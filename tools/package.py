@@ -112,7 +112,7 @@ GENERATED_FILES = ({"MaaShinyColors.exe", "PACKAGE_MANIFEST.json", "UPDATE_FILES
 # Release artifacts (2026-11-27): every full zip lists its files ({path: sha256}) so an update knows what changed; an
 # update zip carries only the changed files of one version step. Player data next to the exe is never part of either.
 UPDATE_FILES = "UPDATE_FILES.json"      # full zip: {"version", "files": {path: sha256}}
-UPDATE_PATCH = "UPDATE_PATCH.json"      # update zip: {"from", "to", "files": {path: sha256}, "removed": [path]}
+UPDATE_PATCH = "UPDATE_PATCH.json"      # update zip: {"from": [versions], "to", "files": {path: sha256}, "removed": [path]}
 USER_DATA_PREFIXES = ("dev_assets/", "ui/game-assets/", "host/ui/game-assets/")
 PACKAGE_ROOT = "MaaShinyColors"
 RELEASES = PRIVATE / "package-build" / "releases"                  # <version>/MaaShinyColors.zip for later patches
@@ -554,27 +554,36 @@ def zip_listing(archive: Path) -> tuple[str, dict[str, str]]:
         return version, {path: _entry_sha(handle, info) for path, info in entries.items()}
 
 
-def make_patch(old: Path, new: Path, out_dir: Path) -> Path:
-    """MaaShinyColors-update-<old>-to-<new>.zip: the files that differ, UPDATE_PATCH.json and nothing of the player's."""
-    old_version, old_files = zip_listing(old)
+UPDATE_ZIP = f"{PACKAGE_ROOT}-update.zip"
+
+
+def make_patch(olds: list[Path], new: Path, out_dir: Path) -> Path:
+    """MaaShinyColors-update.zip (user 2026-11-27: one name, every earlier release to this one): every file that differs
+    from any of the old full zips, the files any of them has that this one dropped, and UPDATE_PATCH.json ("from" lists
+    the versions it applies to). Overlaying it on any listed version gives exactly the new full zip."""
     new_version, new_files = zip_listing(new)
-    if version_key(new_version) <= version_key(old_version):
-        raise ValueError(f"update must go forward: {old_version} -> {new_version}")
-    changed = sorted(path for path, sha in new_files.items() if old_files.get(path) != sha)
-    removed = sorted(path for path in old_files if path not in new_files and path != UPDATE_FILES)
+    bases = [zip_listing(old) for old in olds]
+    if not bases:
+        raise ValueError("no earlier release to update from")
+    for version, _ in bases:
+        if version_key(new_version) <= version_key(version):
+            raise ValueError(f"update must go forward: {version} -> {new_version}")
+    changed = sorted(path for path, sha in new_files.items() if any(files.get(path) != sha for _, files in bases))
+    removed = sorted({path for _, files in bases for path in files if path not in new_files and path != UPDATE_FILES})
     bad = [path for path in changed + removed if is_user_data(path)]
     if bad:
         raise ValueError(f"player data in a release zip: {bad[:5]}")
     out_dir.mkdir(parents=True, exist_ok=True)
-    archive = out_dir / f"{PACKAGE_ROOT}-update-{old_version}-to-{new_version}.zip"
-    patch = {"from": old_version, "to": new_version, "files": {path: new_files[path] for path in changed},
-             "removed": removed}
+    archive = out_dir / UPDATE_ZIP
+    versions = sorted({version for version, _ in bases}, key=version_key)
+    patch = {"from": versions, "to": new_version, "files": {path: new_files[path] for path in changed}, "removed": removed}
     with zipfile.ZipFile(new) as source, zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as handle:
         entries = _zip_entries(source)
         for path in changed:
             handle.writestr(f"{PACKAGE_ROOT}/{path}", source.read(entries[path]))
         handle.writestr(f"{PACKAGE_ROOT}/{UPDATE_PATCH}", json.dumps(patch, ensure_ascii=False, indent=1) + "\n")
-    log(f"update {archive.name}: {len(changed)} changed, {len(removed)} removed, {archive.stat().st_size / 2**20:.1f} MiB")
+    log(f"update {archive.name} ({', '.join(versions)} -> {new_version}): {len(changed)} changed, {len(removed)} removed, "
+        f"{archive.stat().st_size / 2**20:.1f} MiB")
     return archive
 
 
@@ -619,13 +628,12 @@ def release(args) -> int:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     shutil.copy2(full, out / f"{PACKAGE_ROOT}.zip")
-    previous = args.previous
-    if previous is None and RELEASES.is_dir():
-        older = [p for p in RELEASES.iterdir() if (p / f"{PACKAGE_ROOT}.zip").is_file()
-                 and version_key(p.name) < version_key(version)]
-        previous = max(older, key=lambda p: version_key(p.name)) / f"{PACKAGE_ROOT}.zip" if older else None
+    previous = list(args.previous or [])
+    if not previous and RELEASES.is_dir():
+        previous = [p / f"{PACKAGE_ROOT}.zip" for p in RELEASES.iterdir() if (p / f"{PACKAGE_ROOT}.zip").is_file()
+                    and version_key(p.name) < version_key(version)]
     upload = [out / f"{PACKAGE_ROOT}.zip"]
-    if previous is not None:
+    if previous:
         upload.append(make_patch(previous, full, out))
     else:
         log("no previous release zip: no update zip")
@@ -812,7 +820,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--package", type=Path, default=DEFAULT_OUT)
     rel = sub.add_parser("release", help="full zip + update zip (GitHub) + with-resources zip (local) in dist/release-<v>")
     rel.add_argument("--zip", type=Path, default=DEFAULT_OUT.parent / f"{PACKAGE_ROOT}.zip")
-    rel.add_argument("--previous", type=Path, help="previous full zip (default: newest kept release below this one)")
+    rel.add_argument("--previous", type=Path, action="append", help="earlier full zip (repeatable; default: every kept release below this one)")
     rel.add_argument("--resources", type=Path, help=f"private resource pack (default {RESOURCES_PACK})")
     rel.add_argument("--out", type=Path)
     pack = sub.add_parser("resources-from", help="recover the private resource pack from an old with-resources zip")

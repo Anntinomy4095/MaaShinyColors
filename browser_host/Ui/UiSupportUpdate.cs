@@ -10,8 +10,8 @@ namespace MaaShinyColors.BrowserHost.Ui;
 
 /// <summary>
 /// 设置 → 更新 → 「下载更新」 / 「重启并更新」 (2026-11-27). After 检查更新 found a newer release of the same repo, the
-/// player's click downloads that release's update zip for exactly this version (MaaShinyColors-update-&lt;current&gt;-to-
-/// &lt;new&gt;.zip), or else its full MaaShinyColors.zip, checks GitHub's SHA-256 when given and every file's SHA-256 from
+/// player's click downloads that release's MaaShinyColors-update.zip (every earlier release it lists in "from"), or else
+/// its full MaaShinyColors.zip, checks GitHub's SHA-256 when given and every file's SHA-256 from
 /// the zip's own list, and stages only the files that differ under dev_assets/private/update/staged/ (ready.txt last).
 /// The launcher (MaaShinyColors.exe --update, or the next normal start) applies it with backup and restore. Player data
 /// (dev_assets/, ui/game-assets/) is never staged. A source checkout has no launcher and is refused.
@@ -98,9 +98,20 @@ internal sealed partial class UiSupport
             ?? throw new InvalidDataException("release_unreadable");
         var target = tag.TrimStart('v', 'V');
         var assets = (release["assets"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
-        var asset = assets.FirstOrDefault(a => (string?)a["name"] == $"{PackageRoot}-update-{current}-to-{target}.zip")
-            ?? assets.FirstOrDefault(a => (string?)a["name"] == $"{PackageRoot}.zip")
-            ?? throw new InvalidDataException("no_asset");
+        // MaaShinyColors-update.zip covers every earlier release it lists; a version it does not list takes the full zip.
+        var update = assets.FirstOrDefault(a => (string?)a["name"] == $"{PackageRoot}-update.zip");
+        var full = assets.FirstOrDefault(a => (string?)a["name"] == $"{PackageRoot}.zip");
+        if (update is null && full is null) { throw new InvalidDataException("no_asset"); }
+        if (update is not null)
+        {
+            try { return await DownloadAndStageAsset(repo, update, current, target).ConfigureAwait(false); }
+            catch (InvalidDataException exception) when (full is not null && exception.Message == "patch_base") { }
+        }
+        return await DownloadAndStageAsset(repo, full!, current, target).ConfigureAwait(false);
+    }
+
+    private async Task<JsonObject> DownloadAndStageAsset(string repo, JsonObject asset, string current, string target)
+    {
         var url = (string?)asset["browser_download_url"] ?? throw new InvalidDataException("no_asset");
         if (!url.StartsWith($"https://github.com/{repo}/releases/download/", StringComparison.Ordinal)) { throw new InvalidDataException("asset_url"); }
         var size = asset["size"]?.GetValue<long>() ?? 0;
@@ -200,7 +211,8 @@ internal sealed partial class UiSupport
         if (entries.ContainsKey("UPDATE_PATCH.json"))
         {
             var patch = ReadJson("UPDATE_PATCH.json");
-            if ((string?)patch["from"] != current) { throw new InvalidDataException("patch_base"); }
+            var bases = patch["from"] is JsonArray list ? list.Select(n => (string?)n).ToList() : new List<string?> { (string?)patch["from"] };
+            if (!bases.Contains(current)) { throw new InvalidDataException("patch_base"); }
             if ((string?)patch["to"] != target) { throw new InvalidDataException("patch_target"); }
             stage = Listing(patch["files"] as JsonObject);
             removed = (patch["removed"] as JsonArray ?? new JsonArray()).Select(n => CheckedRelative((string?)n ?? "")).ToList();

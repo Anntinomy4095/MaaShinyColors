@@ -109,7 +109,7 @@ internal static partial class UiSelfTest
         var patch = Zip("update-patch.zip", new()
         {
             ["agent/a.py"] = "new a",
-            ["UPDATE_PATCH.json"] = "{\"from\":\"0.1.1\",\"to\":\"0.1.2\",\"files\":{\"agent/a.py\":\"" + Sha("new a") + "\"},\"removed\":[\"agent/gone.py\"]}",
+            ["UPDATE_PATCH.json"] = "{\"from\":[\"0.1.0\",\"0.1.1\"],\"to\":\"0.1.2\",\"files\":{\"agent/a.py\":\"" + Sha("new a") + "\"},\"removed\":[\"agent/gone.py\"]}",
         });
         var staged = UiSupport.Stage(root, patch, "0.1.1", "0.1.2");
         var ready = Ready();

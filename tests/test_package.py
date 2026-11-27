@@ -298,23 +298,42 @@ class ReleaseArtifactTests(unittest.TestCase):
         self.new = _full_zip(self.tmp / "new.zip", "0.1.1", {"agent/a.py": b"a2", "host/x.dll": b"x", "ui/new.js": b"n"})
 
     def test_update_zip_carries_only_changed_files_and_removals(self):
-        archive = package.make_patch(self.old, self.new, self.tmp / "out")
-        self.assertEqual(archive.name, "MaaShinyColors-update-0.1.0-to-0.1.1.zip")
+        archive = package.make_patch([self.old], self.new, self.tmp / "out")
+        self.assertEqual(archive.name, "MaaShinyColors-update.zip")
         with zipfile.ZipFile(archive) as handle:
             names = sorted(handle.namelist())
             patch = json.loads(handle.read("MaaShinyColors/UPDATE_PATCH.json"))
             self.assertEqual(handle.read("MaaShinyColors/agent/a.py"), b"a2")
         self.assertEqual(names, ["MaaShinyColors/UPDATE_PATCH.json", "MaaShinyColors/agent/a.py",
                                  "MaaShinyColors/assets/interface.json", "MaaShinyColors/ui/new.js"])
-        self.assertEqual((patch["from"], patch["to"], patch["removed"]), ("0.1.0", "0.1.1", ["agent/gone.py"]))
+        self.assertEqual((patch["from"], patch["to"], patch["removed"]), (["0.1.0"], "0.1.1", ["agent/gone.py"]))
         self.assertEqual(set(patch["files"]), {"agent/a.py", "assets/interface.json", "ui/new.js"})
         with self.assertRaises(ValueError):
-            package.make_patch(self.new, self.old, self.tmp / "out")       # never backwards
+            package.make_patch([self.new], self.old, self.tmp / "out")     # never backwards
+
+    def test_one_update_zip_covers_every_earlier_release(self):
+        # user 2026-11-27: one MaaShinyColors-update.zip from 0.1.0 (or any later release) to the newest
+        newest = _full_zip(self.tmp / "v2.zip", "0.1.2", {"agent/a.py": b"a2", "host/x.dll": b"x2", "ui/new.js": b"n"})
+        archive = package.make_patch([self.old, self.new], newest, self.tmp / "out2")
+        with zipfile.ZipFile(archive) as handle:
+            patch = json.loads(handle.read("MaaShinyColors/UPDATE_PATCH.json"))
+            names = set(handle.namelist())
+        self.assertEqual(patch["from"], ["0.1.0", "0.1.1"])
+        self.assertIn("MaaShinyColors/agent/a.py", names)          # differs from 0.1.0 only
+        self.assertIn("MaaShinyColors/ui/new.js", names)           # missing in 0.1.0 only
+        self.assertIn("MaaShinyColors/host/x.dll", names)          # differs from both
+        self.assertEqual(patch["removed"], ["agent/gone.py"])
+        _, full = package.zip_listing(newest)
+        for old in (self.old, self.new):                           # overlay on either base = the new full zip
+            _, files = package.zip_listing(old)
+            merged = {k: v for k, v in files.items() if k not in patch["removed"]}
+            merged.update(patch["files"])
+            self.assertEqual(merged, full)
 
     def test_player_data_never_enters_an_update(self):
         bad = _full_zip(self.tmp / "bad.zip", "0.1.2", {"dev_assets/private/x.json": b"1"})
         with self.assertRaises(ValueError):
-            package.make_patch(self.new, bad, self.tmp / "out")
+            package.make_patch([self.new], bad, self.tmp / "out")
 
     def test_with_resources_adds_only_player_data(self):
         pack = self.tmp / "pack.zip"
@@ -346,7 +365,7 @@ class ReleaseArtifactTests(unittest.TestCase):
         with mock.patch.object(package, "RELEASES", releases):
             package.release(SimpleNamespace(zip=self.new, previous=None, resources=pack, out=out))
         self.assertEqual(sorted(p.name for p in out.iterdir()),
-                         ["MaaShinyColors-update-0.1.0-to-0.1.1.zip", "MaaShinyColors-with-resources.zip",
+                         ["MaaShinyColors-update.zip", "MaaShinyColors-with-resources.zip",
                           "MaaShinyColors.zip", "SHA256SUMS.txt"])
         sums = (out / "SHA256SUMS.txt").read_text(encoding="utf-8")
         self.assertNotIn("with-resources", sums)                         # never listed for upload
