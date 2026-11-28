@@ -62,7 +62,8 @@ LAYOUTS = {
     },
     "home_counters": {
         "kind": "counters",
-        "anchors": {"produce": ((985, 628, 150, 52), r"プロデュース"), "fes": ((1128, 628, 120, 52), r"フ[ェエ]ス"),
+        # 2026-11-27 live: the home label read as 「プロデュ-ス」 (long-vowel mark as a hyphen) on an unchanged layout.
+        "anchors": {"produce": ((985, 628, 150, 52), r"プロデュ[ーｰ\-－‐—―]ス"), "fes": ((1128, 628, 120, 52), r"フ[ェエ]ス"),
                     "business": ((760, 655, 90, 45), r"営業")},
         "blockers": (r"キャンセル", r"閉じる", r"^OK$", r"確認$"),
         "counters": {

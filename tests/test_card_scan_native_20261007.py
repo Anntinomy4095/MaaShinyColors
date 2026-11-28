@@ -289,8 +289,8 @@ class NativeIdolListChainTests(unittest.TestCase):
     """Shipped card_scan.json on native frames (catalog enabled only in a test copy; the replay controller injects nothing).
 
     首页 → アイドル → 一覧（フェス标签）→ 点サポート → サポート顶部 → 滚一格 → 返回 → 返回 → 首页. The frame after the wheel step
-    repeats the サポート top frame because no native scroll pair exists: it stands in for the step and ends the tab as
-    ``content_stopped``. This proves the guards/decisions bind on native pixels, not the wheel displacement or coverage.
+    repeats the サポート top frame because no native scroll pair exists: since 2026-11-28 a wheel that did not move the
+    list is sent again (STILL_RETRIES), then the tab ends incomplete (``content_stuck``), never as a complete list. This proves the guards/decisions bind on native pixels, not the wheel displacement or coverage.
     """
 
     def test_entry_on_the_fes_tab_taps_support_then_scans(self):
@@ -313,7 +313,8 @@ class NativeIdolListChainTests(unittest.TestCase):
                 self.assertTrue(resource.register_custom_recognition(name, obj))
             for name, obj in actions.items():
                 self.assertTrue(resource.register_custom_action(name, obj))
-            frames = [HOMES[0], PORTAL_AFTER, LIST_FES, LIST_SUPPORT, LIST_SUPPORT, PORTAL_AFTER, HOMES[1]]
+            frames = [HOMES[0], PORTAL_AFTER, LIST_FES, LIST_SUPPORT, LIST_SUPPORT, LIST_SUPPORT, LIST_SUPPORT,
+                      PORTAL_AFTER, HOMES[1]]
             images = [np.ascontiguousarray(rgb(f)[:, :, ::-1]) for f in frames]
             scenario = launcher.ReplayScenario(images, ["click"] * len(images), allow_input=True, table=_test_table(),
                                                actions=set(PROPOSED) | set(EXISTING))
@@ -322,11 +323,11 @@ class NativeIdolListChainTests(unittest.TestCase):
             tasker = Tasker()
             self.assertTrue(tasker.bind(resource, controller))
             job = tasker.post_task("SC.CardScan.Entry", _enabled_override({"tabs": ["support"]})).wait()
-            self.assertTrue(job.succeeded, runtime.outcome)
-            self.assertEqual(scenario.actions, ["home-idol", "idol-portal-list", "idol-list-tab-support",
-                                                "idol-list-scroll-down", "nav-back", "nav-back"])
+            self.assertEqual(scenario.actions, ["home-idol", "idol-portal-list", "idol-list-tab-support"]
+                             + ["idol-list-scroll-down"] * 3 + ["nav-back", "nav-back"])
             self.assertEqual(scenario.refused, [])
-            self.assertEqual(runtime.outcome, "scanned")
+            self.assertTrue(runtime.outcome.startswith("partial"), runtime.outcome)       # back home, read kept
+            self.assertEqual(runtime.result["tabs"][0]["end_reason"], "content_stuck")
             self.assertEqual(runtime.session.holds, 0)
             accepted = [r for r in runtime.session.records if r["status"] == "accepted"]
             self.assertGreaterEqual(len(accepted), 15)                     # the サポート top frame is read once

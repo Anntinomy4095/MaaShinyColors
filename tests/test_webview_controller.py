@@ -488,7 +488,7 @@ class WebViewControllerTest(unittest.TestCase):
                 continue  # needs a grant (test_pipeline_consuming_action_needs_a_frame_bound_grant) / drag-only
             # 3 points per action; a fresh gate per action keeps 325+ actions under the 600-click run cap.
             gate = self.gate(PIPELINE, pipeline=True, limits=wc.ClickLimits(run_max=600))
-            plus = action.id.startswith("match-skip-plus-")  # Plus also sends the observed point (validated in-rect)
+            plus = pa.is_dynamic_target_action(action.id)  # Plus / filter tick send the observed point (in-rect)
             x, y, w, h = action.rect
             for point in ((x, y), (x + w - 1, y + h - 1), (x + w // 2, y + h // 2)):
                 with self.subTest(action=action.id, point=point):
@@ -544,8 +544,8 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(TABLE.consuming_ids, ["shop-exchange-confirm", "training-start", "grade-rehearsal-easy",
                                                "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-tension-confirm",
                                                "match-skip-confirm", "match-play-live-start", "weekly-auto-skip",
-                                               "weekly-auto-start", "weekly-auto-soda-start", "wing-reward-reroll-confirm",
-                                               "wing-produce-start", "collabo-tension-decide"])   # W.I.N.G. start 2026-10-09; rehearsal/reroll consume
+                                               "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
+                                               "wing-reward-reroll-confirm", "wing-produce-start"])   # W.I.N.G. start 2026-10-09; rehearsal/reroll consume
 
     def test_pipeline_consuming_action_needs_a_frame_bound_grant(self):
         import numpy as np

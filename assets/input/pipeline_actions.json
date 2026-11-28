@@ -3,7 +3,7 @@
     "canvas": [1280, 720],
     "margin_percent": 20,
     "min_inner_px": 4,
-    "families": ["startup", "popup", "nav", "mission", "shop-money", "training-bronze", "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "knowhow-scan", "present", "mission-claim", "weekly-auto", "wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup", "wing-halo", "collabo-fes"],
+    "families": ["startup", "popup", "nav", "mission", "shop-money", "training-bronze", "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "knowhow-scan", "present", "mission-claim", "weekly-auto", "collabo-fes", "wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup", "wing-halo"],
     "actions": [
         {
             "id": "game-start",
@@ -125,8 +125,8 @@
             "family": "nav",
             "consuming": false,
             "rect": [20, 628, 74, 66],
-            "source": "native/shop_list/back.png [20,628,74,66]; the same lower-left back key on announcement, mission, idol, training, match, fes and shop pages; also the back key of the business top screen (B6 sampling, only when visible and undimmed) and of the Grade difficulty dialog and of 参加ユニット (before テンション決定 only)",
-            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back"]
+            "source": "native/shop_list/back.png [20,628,74,66]; the same lower-left back key on announcement, mission, idol, training, match, fes and shop pages; also the back key of the business top screen (B6 sampling, only when visible and undimmed) and of the Grade difficulty dialog and of 参加ユニット (before テンション決定 only) and of the フェスユニット編成 page opened from it (2026-11-29, Grade unit choice)",
+            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back"]
         },
         {
             "id": "home-mission",
@@ -230,7 +230,7 @@
             "consuming": false,
             "rect": [1058, 320, 58, 52],
             "source": "native/training_detail/plus.png [1058,320,58,52] (+ of ブロンズトレーニングチケット; old point (1085,347))",
-            "nodes": ["SC.Training.Detail.Plus"]
+            "nodes": ["SC.Training.Detail.Plus.Lv50.Row2", "SC.Training.Detail.More.Lv50.Row2", "SC.Training.Detail.Plus.Top.Row2", "SC.Training.Detail.More.Top.Row2"]
         },
         {
             "id": "training-bronze-plus-top",
@@ -239,7 +239,16 @@
             "enabled": true,
             "rect": [1058, 184, 58, 52],
             "source": "2026-10-11 native 22-training-detail-settled.png: Bronze is the first material row when the Lv50 ticket row is absent; identity and top Bronze layout verified before preview, never reuse the lower-row plus.",
-            "nodes": ["SC.Training.Detail.Plus.Top"]
+            "nodes": ["SC.Training.Detail.Plus.Top.Row1", "SC.Training.Detail.More.Top.Row1"]
+        },
+        {
+            "id": "training-ticket-plus-row3",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1058, 454, 58, 52],
+            "source": "2026-11-27 live (training-tickets-20261127/detail-gold1.png): + of the third material row (top layout: Gold; lv50 layout: Silver), 134 px below row 2; the row label is read before the first tap",
+            "nodes": ["SC.Training.Detail.Plus.Top.Row3", "SC.Training.Detail.More.Top.Row3", "SC.Training.Detail.Plus.Lv50.Row3", "SC.Training.Detail.More.Lv50.Row3"]
         },
         {
             "id": "training-submit",
@@ -388,6 +397,123 @@
             "rect": [728, 440, 84, 33],
             "source": "B5h: 「再開」 button of the フェス再開 dialog (pink, x ~657..822, y ~433..510; manual-capture-kept-20261002/fes-resume-popup-20261003.png): resumes a live whose right was already spent (non-consuming); upper-right part x>=728 so it stays disjoint from popup-reward-ok and training-result-close, y<473 for training-start. 「終了」 (left) forfeits the spent right and is deliberately not an action",
             "nodes": ["SC.Grade.Resume"]
+        },
+        {
+            "id": "grade-unit-edit-open",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [305, 388, 165, 40],
+            "source": "2026-11-29 grade-run-07c-normal-frames/frame-024.png (参加ユニット(Normal), 1280x720): 「フェスユニット編成」 button of the own-unit panel (button x ~305..470, y ~388..428); opens the unit 編成 page (non-consuming, テンション決定 not yet pressed). DISABLED until one supervised live check (the page reached from 参加ユニット and its 「←」 are unsampled)",
+            "nodes": ["SC.Grade.Unit.EditOpen"]
+        },
+        {
+            "id": "grade-unit-edit-page-prev",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [1184, 88, 32, 32],
+            "source": "2026-11-29 Grade Fes formation frame: left arrow in the top unit tab row. Only used when the first visible tab is unit 11; supervised verification pending.",
+            "nodes": ["SC.Grade.UnitEdit.PagePrev"]
+        },
+        {
+            "id": "grade-unit-edit-page-next",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [1219, 88, 32, 32],
+            "source": "2026-11-29 Grade Fes formation frame: right arrow in the top unit tab row. Only used when the first visible tab is unit 1; supervised verification pending.",
+            "nodes": ["SC.Grade.UnitEdit.PageNext"]
+        },
+        {
+            "id": "grade-unit-edit-tab-1",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [32, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット1 tab of フェスユニット編成 (tab row y ~82..126, left x ~22, width ~104); same rect as match-play-unit-1, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab1"]
+        },
+        {
+            "id": "grade-unit-edit-tab-2",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [146, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット2 tab of フェスユニット編成 (tab row y ~82..126, left x ~134, width ~104); same rect as match-play-unit-2, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab2"]
+        },
+        {
+            "id": "grade-unit-edit-tab-3",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [259, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット3 tab of フェスユニット編成 (tab row y ~82..126, left x ~247, width ~104); same rect as match-play-unit-3, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab3"]
+        },
+        {
+            "id": "grade-unit-edit-tab-4",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [369, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット4 tab of フェスユニット編成 (tab row y ~82..126, left x ~360, width ~104); same rect as match-play-unit-4, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab4"]
+        },
+        {
+            "id": "grade-unit-edit-tab-5",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [484, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット5 tab of フェスユニット編成 (tab row y ~82..126, left x ~472, width ~104); same rect as match-play-unit-5, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab5"]
+        },
+        {
+            "id": "grade-unit-edit-tab-6",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [596, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット6 tab of フェスユニット編成 (tab row y ~82..126, left x ~584, width ~104); same rect as match-play-unit-6, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab6"]
+        },
+        {
+            "id": "grade-unit-edit-tab-7",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [708, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット7 tab of フェスユニット編成 (tab row y ~82..126, left x ~697, width ~104); same rect as match-play-unit-7, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab7"]
+        },
+        {
+            "id": "grade-unit-edit-tab-8",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [821, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット8 tab of フェスユニット編成 (tab row y ~82..126, left x ~810, width ~104); same rect as match-play-unit-8, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab8"]
+        },
+        {
+            "id": "grade-unit-edit-tab-9",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [933, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット9 tab of フェスユニット編成 (tab row y ~82..126, left x ~922, width ~104); same rect as match-play-unit-9, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab9"]
+        },
+        {
+            "id": "grade-unit-edit-tab-10",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": false,
+            "rect": [1046, 88, 80, 28],
+            "source": "2026-11-29 dev_assets/private/grade-unit-20261129 (fes-unit-hensei-unit10/unit9.png, 1280x720): ユニット10 tab of フェスユニット編成 (tab row y ~82..126, left x ~1034, width ~104); same rect as match-play-unit-10, bound to the Grade node. The selection persists after leaving the page (Fes top unit score 21,801 -> 15,917 after ユニット9). DISABLED until one supervised live check",
+            "nodes": ["SC.Grade.UnitEdit.Tab10"]
         },
         {
             "id": "match-latest-area-up",
@@ -1549,6 +1675,71 @@
             "nodes": ["SC.Training.SortPopup.Apply"]
         },
         {
+            "id": "training-filter-open",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [826, 110, 86, 26],
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: list 「絞り込み」 button x 787-952 y 104-146 (same rect as knowhow-filter-open)",
+            "nodes": ["SC.Training.Filter.Open"]
+        },
+        {
+            "id": "training-filter-scroll-down",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": -120,
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: popup content right margin (wheel only); step differs per machine, the idol name is re-found by OCR after every wheel",
+            "nodes": ["SC.Training.Filter.ScrollDown"]
+        },
+        {
+            "id": "training-filter-scroll-up",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": 120,
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: popup content right margin (wheel only), used once the content stops moving downward",
+            "nodes": ["SC.Training.Filter.ScrollUp"]
+        },
+        {
+            "id": "training-filter-idol",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [240, 108, 740, 458],
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: idol checkbox column area (centres x 272/441/610/779/948); dynamic target = the checkbox left of the OCR'd given name (name x - 65), host allows a target only for this node",
+            "nodes": ["SC.Training.Filter.Tick"]
+        },
+        {
+            "id": "training-filter-apply",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [770, 604, 96, 40],
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: popup 決定 x 737-899 y 588-662",
+            "nodes": ["SC.Training.Filter.Apply"]
+        },
+        {
+            "id": "training-filter-reset",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [586, 606, 110, 36],
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: popup リセット x 558-720 y 588-662",
+            "nodes": ["SC.Training.Filter.Reset"]
+        },
+        {
+            "id": "training-filter-cancel",
+            "family": "training-bronze",
+            "consuming": false,
+            "enabled": true,
+            "rect": [404, 606, 115, 36],
+            "source": "2026-11-28 training 絞り込み by idol; native popup dev_assets/private/training-tickets-20261127/list-filter-popup.png, filter-idol-section.png: popup キャンセル x 380-544 y 588-662",
+            "nodes": ["SC.Training.Filter.Cancel"]
+        },
+        {
             "id": "idol-portal-list",
             "family": "card-scan",
             "consuming": false,
@@ -1678,6 +1869,36 @@
             "wheel": -60,
             "source": "native knowhow_1020_detail_top.png: detail name/effect column, clear of the per-row buttons x 360-420 and of 保護/売却 below y 625 (wheel only, never a click); wheel step UNVERIFIED: measured by the KnowhowScan calibration mode first",
             "nodes": ["SC.KnowhowScan.Detail.ScrollDown"]
+        },
+        {
+            "id": "knowhow-detail-scroll-down-70",
+            "family": "knowhow-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [60, 340, 200, 30],
+            "wheel": -70,
+            "source": "same rect as knowhow-detail-scroll-down; wheel -70: px calibrated by the scan (a row seen on both pages); wheel step UNVERIFIED: measured by the KnowhowScan calibration mode first",
+            "nodes": ["SC.KnowhowScan.Detail.ScrollDown70"]
+        },
+        {
+            "id": "knowhow-detail-scroll-down-80",
+            "family": "knowhow-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [60, 340, 200, 30],
+            "wheel": -80,
+            "source": "same rect as knowhow-detail-scroll-down; wheel -80: px calibrated by the scan (a row seen on both pages); wheel step UNVERIFIED: measured by the KnowhowScan calibration mode first",
+            "nodes": ["SC.KnowhowScan.Detail.ScrollDown80"]
+        },
+        {
+            "id": "knowhow-detail-scroll-down-90",
+            "family": "knowhow-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [60, 340, 200, 30],
+            "wheel": -90,
+            "source": "same rect as knowhow-detail-scroll-down; wheel -90: px calibrated by the scan (a row seen on both pages); wheel step UNVERIFIED: measured by the KnowhowScan calibration mode first",
+            "nodes": ["SC.KnowhowScan.Detail.ScrollDown90"]
         },
         {
             "id": "knowhow-tile-r0c0",
@@ -2927,6 +3148,295 @@
             "nodes": ["SC.WeeklyProduce.Picker.Tile24"]
         },
         {
+            "id": "collabo-banner",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1015, 445, 215, 95],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.Banner"]
+        },
+        {
+            "id": "collabo-banner-next",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1232, 462, 36, 44],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.BannerNext"]
+        },
+        {
+            "id": "collabo-wrong-event-back",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [24, 630, 68, 62],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.WrongEventBack"]
+        },
+        {
+            "id": "collabo-event-back",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [24, 630, 68, 62],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.EventBack"]
+        },
+        {
+            "id": "collabo-difficulty-back",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [24, 630, 68, 62],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.DifficultyBack"]
+        },
+        {
+            "id": "collabo-stage-vocal",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1125, 280, 117, 82],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.StageVocal"]
+        },
+        {
+            "id": "collabo-stage-dance",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [345, 247, 103, 78],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.StageDance"]
+        },
+        {
+            "id": "collabo-stage-visual",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [873, 86, 107, 83],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.StageVisual"]
+        },
+        {
+            "id": "collabo-stage-center",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [682, 350, 115, 77],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.StageCenter"]
+        },
+        {
+            "id": "collabo-difficulty-hard",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [870, 330, 280, 100],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.Hard"]
+        },
+        {
+            "id": "collabo-level-plus",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1110, 350, 52, 42],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.LevelPlus"]
+        },
+        {
+            "id": "collabo-level-minus",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [868, 350, 50, 42],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.LevelMinus"]
+        },
+        {
+            "id": "collabo-level-ok",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [960, 450, 100, 80],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.LevelOk"]
+        },
+        {
+            "id": "collabo-unit-tab-1",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [30, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab1"]
+        },
+        {
+            "id": "collabo-unit-tab-2",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [142, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab2"]
+        },
+        {
+            "id": "collabo-unit-tab-3",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [255, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab3"]
+        },
+        {
+            "id": "collabo-unit-tab-4",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [368, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab4"]
+        },
+        {
+            "id": "collabo-unit-tab-5",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [480, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab5"]
+        },
+        {
+            "id": "collabo-unit-tab-6",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [592, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab6"]
+        },
+        {
+            "id": "collabo-unit-tab-7",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [705, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab7"]
+        },
+        {
+            "id": "collabo-unit-tab-8",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [818, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab8"]
+        },
+        {
+            "id": "collabo-unit-tab-9",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [930, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab9"]
+        },
+        {
+            "id": "collabo-unit-tab-10",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1042, 84, 88, 36],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitTab10"]
+        },
+        {
+            "id": "collabo-unit-live",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1105, 622, 150, 48],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitLive"]
+        },
+        {
+            "id": "collabo-tension-decide",
+            "family": "collabo-fes",
+            "consuming": true,
+            "enabled": true,
+            "rect": [1100, 624, 150, 40],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.Tension"]
+        },
+        {
+            "id": "collabo-live-start",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1100, 624, 150, 40],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.LiveStart"]
+        },
+        {
+            "id": "collabo-skill-first",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [330, 625, 170, 75],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.Skill"]
+        },
+        {
+            "id": "collabo-panel-second",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1010, 180, 250, 60],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.PanelConfirm"]
+        },
+        {
+            "id": "collabo-report-ok",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1105, 628, 145, 62],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.ReportOk"]
+        },
+        {
+            "id": "collabo-panel-drag",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1000, 90, 270, 486],
+            "drag_rect": [1000, 175, 270, 70],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.DragSecond"]
+        },
+        {
+            "id": "collabo-unit-back",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [24, 630, 68, 62],
+            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
+            "nodes": ["SC.Collabo.Do.UnitBack"]
+        },
+        {
+            "id": "collabo-full-close",
+            "family": "collabo-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 428, 165, 76],
+            "source": "2026-11-19 live sample run_logs/diagnostics/failures/20261119T015935884497Z.png",
+            "nodes": ["SC.Collabo.Do.FullClose"]
+        },
+        {
             "id": "wing-commu-skip",
             "family": "wing-nav",
             "consuming": false,
@@ -3960,6 +4470,71 @@
             "rect": [1100, 615, 120, 50],
             "source": "wing_nav.TARGETS[halo_picker_decide] (say \"Halo\" H1 frames 2026-11-01: the user's taps and the buttons' OCR boxes; RunOptions.halo_route only); new feature: disabled until the H2c self-test and the user's go-ahead for the supervised run",
             "nodes": ["SC.Wing.Click.BookPicker.halo_picker_decide"]
+        },
+        {
+            "id": "wing-halo-book-filter-open",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [826, 110, 86, 26],
+            "source": "wing_nav.TARGETS[halo_book_filter_open] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookPicker.halo_book_filter_open"]
+        },
+        {
+            "id": "wing-halo-book-filter-scroll-down",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": -120,
+            "source": "wing_nav.TARGETS[halo_book_filter_scroll_down] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookFilter.halo_book_filter_scroll_down"]
+        },
+        {
+            "id": "wing-halo-book-filter-scroll-up",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": 120,
+            "source": "wing_nav.TARGETS[halo_book_filter_scroll_up] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookFilter.halo_book_filter_scroll_up"]
+        },
+        {
+            "id": "wing-halo-book-filter-idol",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [240, 108, 740, 458],
+            "source": "wing_nav.TARGETS[halo_book_filter_idol] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookFilter.halo_book_filter_idol"]
+        },
+        {
+            "id": "wing-halo-book-filter-apply",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [770, 604, 96, 40],
+            "source": "wing_nav.TARGETS[halo_book_filter_apply] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookFilter.halo_book_filter_apply"]
+        },
+        {
+            "id": "wing-halo-book-filter-reset",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [586, 606, 110, 36],
+            "source": "wing_nav.TARGETS[halo_book_filter_reset] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookFilter.halo_book_filter_reset"]
+        },
+        {
+            "id": "wing-halo-book-filter-cancel",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [404, 606, 115, 36],
+            "source": "wing_nav.TARGETS[halo_book_filter_cancel] (带书 picker 絞り込み, 「第一屏外」: live picker frames 20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given name, training_filter.FilterPlan); book target runs only; supervised live check pending",
+            "nodes": ["SC.Wing.Click.BookFilter.halo_book_filter_cancel"]
         },
         {
             "id": "wing-total-eval-tap",
@@ -6285,295 +6860,6 @@
             "rect": [585, 418, 110, 45],
             "source": "wing_nav.TARGETS[options_saved_close] (閉じる of 「オプション / 設定を保存しました。」 (live frame 2026-10-25 20261025T035257995279Z: button x ~558-722 / y ~403-478); the user closed it by hand once and asked Maa to do it)",
             "nodes": ["SC.Wing.Click.Options.options_saved_close"]
-        },
-        {
-            "id": "collabo-banner",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1015, 445, 215, 95],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.Banner"]
-        },
-        {
-            "id": "collabo-banner-next",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1232, 462, 36, 44],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.BannerNext"]
-        },
-        {
-            "id": "collabo-wrong-event-back",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [24, 630, 68, 62],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.WrongEventBack"]
-        },
-        {
-            "id": "collabo-event-back",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [24, 630, 68, 62],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.EventBack"]
-        },
-        {
-            "id": "collabo-difficulty-back",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [24, 630, 68, 62],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.DifficultyBack"]
-        },
-        {
-            "id": "collabo-stage-vocal",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1125, 280, 117, 82],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.StageVocal"]
-        },
-        {
-            "id": "collabo-stage-dance",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [345, 247, 103, 78],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.StageDance"]
-        },
-        {
-            "id": "collabo-stage-visual",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [873, 86, 107, 83],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.StageVisual"]
-        },
-        {
-            "id": "collabo-stage-center",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [682, 350, 115, 77],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.StageCenter"]
-        },
-        {
-            "id": "collabo-difficulty-hard",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [870, 330, 280, 100],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.Hard"]
-        },
-        {
-            "id": "collabo-level-plus",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1110, 350, 52, 42],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.LevelPlus"]
-        },
-        {
-            "id": "collabo-level-minus",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [868, 350, 50, 42],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.LevelMinus"]
-        },
-        {
-            "id": "collabo-level-ok",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [960, 450, 100, 80],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.LevelOk"]
-        },
-        {
-            "id": "collabo-unit-tab-1",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [30, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab1"]
-        },
-        {
-            "id": "collabo-unit-tab-2",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [142, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab2"]
-        },
-        {
-            "id": "collabo-unit-tab-3",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [255, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab3"]
-        },
-        {
-            "id": "collabo-unit-tab-4",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [368, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab4"]
-        },
-        {
-            "id": "collabo-unit-tab-5",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [480, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab5"]
-        },
-        {
-            "id": "collabo-unit-tab-6",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [592, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab6"]
-        },
-        {
-            "id": "collabo-unit-tab-7",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [705, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab7"]
-        },
-        {
-            "id": "collabo-unit-tab-8",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [818, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab8"]
-        },
-        {
-            "id": "collabo-unit-tab-9",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [930, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab9"]
-        },
-        {
-            "id": "collabo-unit-tab-10",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1042, 84, 88, 36],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitTab10"]
-        },
-        {
-            "id": "collabo-unit-live",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1105, 622, 150, 48],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitLive"]
-        },
-        {
-            "id": "collabo-tension-decide",
-            "family": "collabo-fes",
-            "consuming": true,
-            "enabled": true,
-            "rect": [1100, 624, 150, 40],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.Tension"]
-        },
-        {
-            "id": "collabo-live-start",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1100, 624, 150, 40],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.LiveStart"]
-        },
-        {
-            "id": "collabo-skill-first",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [330, 625, 170, 75],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.Skill"]
-        },
-        {
-            "id": "collabo-panel-second",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1010, 180, 250, 60],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.PanelConfirm"]
-        },
-        {
-            "id": "collabo-report-ok",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1105, 628, 145, 62],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.ReportOk"]
-        },
-        {
-            "id": "collabo-panel-drag",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [1000, 90, 270, 486],
-            "drag_rect": [1000, 175, 270, 70],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.DragSecond"]
-        },
-        {
-            "id": "collabo-unit-back",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [24, 630, 68, 62],
-            "source": "2026-11-18 live samples dev_assets/private/wing_samples/2026-11-18",
-            "nodes": ["SC.Collabo.Do.UnitBack"]
-        },
-        {
-            "id": "collabo-full-close",
-            "family": "collabo-fes",
-            "consuming": false,
-            "enabled": true,
-            "rect": [557, 428, 165, 76],
-            "source": "2026-11-19 live sample run_logs/diagnostics/failures/20261119T015935884497Z.png",
-            "nodes": ["SC.Collabo.Do.FullClose"]
         }
     ]
 }

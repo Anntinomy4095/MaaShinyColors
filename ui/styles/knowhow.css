@@ -217,6 +217,8 @@
   border: 1px solid var(--sc-border); border-radius: var(--r-m); background: var(--sc-surface-2);
 }
 .kh-target-bar.is-empty { align-items: flex-start; }
+.kh-target-bar.is-empty.is-compact { align-items: center; }
+.kh-target-bar.is-compact .kh-tb-label, .kh-target-bar.is-compact > .muted { line-height: 1.4; }
 .kh-tb-label { flex: none; font-size: var(--fs-12); color: var(--sc-text-2); line-height: 28px; }
 .kh-picker { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 12em; min-width: 0; }
 .kh-new-target { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--sc-border); }
@@ -360,6 +362,7 @@
 .kh-micro.is-main { border-color: var(--sc-primary); color: var(--sc-primary-text); font-weight: 700; }
 .kh-micro.is-kept { border-color: var(--sc-success); color: var(--sc-success); }
 .kh-micro.is-unsure { border-color: var(--sc-uncertain); color: var(--sc-uncertain); }
+.kh-micro.is-sell { border-color: var(--sc-danger); color: var(--sc-danger); }
 .kh-detail { padding: 2px var(--sp-2) 6px 10px; gap: 4px; }
 .kh-entries li { padding: 2px 0; font-size: var(--fs-12); }
 .kh-effects-toggle { align-self: flex-start; }
@@ -557,3 +560,70 @@ label.kh-k4 { display: inline-flex; flex-direction: row; align-items: center; ga
 .kh-manual-entry .kh-form-row { grid-template-columns: 6em minmax(0, 1fr); }
 .kh-manual-entry .kh-form-row.is-all { padding-bottom: 4px; border-bottom: 1px dashed var(--sc-border); }
 .kh-row-more.is-hit { color: var(--sc-primary-text); font-weight: 600; }
+
+/* 2026-11-28 书库: chip counts, identical-content copies (×N tag, the list of each copy, differing fields), sale reason. */
+.kh-chip-count { margin-left: 4px; font-size: 10px; opacity: .75; }
+.kh-filter-chip.is-on .kh-chip-count { opacity: 1; font-weight: 700; }
+.kh-micro.is-dup { border-color: var(--sc-primary); color: var(--sc-primary-text); background: color-mix(in srgb, var(--sc-primary) 10%, transparent); font-weight: 700; }
+.kh-copies { border-left: 2px solid color-mix(in srgb, var(--sc-primary) 45%, transparent); padding: 2px 0 2px 8px; }
+.kh-copies-head { display: flex; flex-wrap: wrap; gap: 4px 10px; font-weight: 600; }
+.kh-copies-head .muted { font-weight: 400; }
+.kh-sell-why { display: flex; align-items: center; gap: 6px; margin: 0; }
+
+/* 2026-11-28 书库 tools: 全部书 / 按词条选书 / 书本对比, 筛选 and 排序 rows, entry picker, comparison table, edits. */
+.kh-lib-tools { margin-bottom: 6px; }
+.kh-lib-tools .segmented { width: 100%; }
+.kh-lib-tools .segment { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+.kh-lib-controls { margin: 2px 0 0; gap: 4px; }
+.kh-lib-controls .kh-form-row { align-items: start; }
+.kh-lib-controls .kh-form-label { padding-top: 3px; }
+.kh-idol-chip { display: inline-flex; align-items: center; gap: 2px; }
+.kh-idol-chev { width: 12px; height: 12px; transition: transform .15s; }
+.kh-idol-chev.is-open { transform: rotate(180deg); }
+.kh-sell-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.kh-entry-panel { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--sc-border); border-radius: var(--r-s); }
+.kh-entry-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.kh-entry-bar .search-wrap { flex: 1 1 10em; min-width: 8em; }
+.kh-entry-groups { margin: 0; gap: 4px; max-height: 16em; overflow-y: auto; }
+.kh-entry-groups .kh-form-row { grid-template-columns: 5em minmax(0, 1fr); align-items: start; }
+.kh-entry-groups .kh-form-label { padding-top: 2px; }
+.kh-filter-chip.is-none:not(.is-on) { opacity: .55; }
+.kh-micro.is-cmp { border-color: var(--sc-primary); color: var(--sc-primary-text); }
+.kh-micro.is-edit { border-color: var(--sc-uncertain); color: var(--sc-uncertain); }
+.kh-cmp-wrap { overflow-x: auto; max-width: 100%; }
+.kh-cmp { border-collapse: collapse; font-size: var(--fs-12); min-width: 100%; }
+.kh-cmp th, .kh-cmp td { padding: 3px 8px; border-bottom: 1px solid var(--sc-border); text-align: center; vertical-align: middle; }
+.kh-cmp thead th { vertical-align: bottom; min-width: 8.5em; max-width: 13em; }
+.kh-cmp tbody th { text-align: left; font-weight: 400; color: var(--sc-text-2); white-space: nowrap; position: sticky; left: 0; background: var(--sc-surface); }
+.kh-cmp .kh-cmp-corner { position: sticky; left: 0; background: var(--sc-surface); min-width: 0; }
+.kh-cmp-book { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.kh-cmp-book .kh-idol-bar { align-self: stretch; min-height: 14px; }
+.kh-cmp-idol { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kh-cmp-title { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 13em; }
+.kh-cmp-x { border: none; background: none; color: var(--sc-text-2); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.kh-cmp-x:hover { color: var(--sc-danger); }
+.kh-cmp td.is-best { color: var(--sc-primary-text); font-weight: 700; background: color-mix(in srgb, var(--sc-primary) 10%, transparent); }
+.kh-cmp td.is-missing { color: var(--sc-text-2); opacity: .6; }
+.kh-cmp-where td { min-width: 8.5em; }
+.kh-cmp-where .btn { margin-top: 2px; }
+.kh-cmp-sep th { padding-top: 6px; font-size: 10px; letter-spacing: .04em; }
+.kh-cmp-stat td { font-variant-numeric: tabular-nums; }
+.kh-edit { display: flex; flex-direction: column; gap: 4px; }
+.kh-edit .kh-rows-input { width: 100%; font-family: inherit; }
+.kh-pending-summary { display: inline-flex; align-items: center; gap: 6px; }
+.kh-fold-close {
+  border: none; background: none; color: var(--sc-text-2); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; border-radius: var(--r-s);
+}
+.kh-fold-close:hover { color: var(--sc-text); background: var(--sc-surface-2); }
+.kh-edit-table { display: flex; flex-direction: column; gap: 4px; }
+.kh-edit-rows { display: flex; flex-direction: column; }
+.kh-edit-item { border-bottom: 1px solid var(--sc-border); padding: 3px 0; }
+.kh-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.kh-edit-name { flex: 0 1 auto; min-width: 7em; max-width: 100%; justify-content: space-between; }
+.kh-edit-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kh-edit-name.is-empty { border-style: dashed; }
+.kh-edit-name.is-bad { border-color: var(--sc-warning); color: var(--sc-warning); }
+.kh-edit-lv { gap: 3px; }
+.kh-edit-lv .kh-filter-chip { min-width: 1.9em; padding: 1px 6px; }
+.kh-edit-row .kh-cmp-x { margin-left: auto; }
+.kh-edit-item > .kh-entry-panel { margin-top: 4px; }

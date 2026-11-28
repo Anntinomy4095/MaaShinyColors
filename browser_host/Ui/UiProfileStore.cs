@@ -92,6 +92,24 @@ internal sealed class UiTaskSchema
         }
         return flags.ToList();
     }
+
+    /// <summary>
+    /// Issue #1 (0.1.1, 2026-11-28): the page leaves UI-only options out of run.start, so a spend option whose default
+    /// is off (「Grade使用参加权」) never reached the run and GradeFes always ended spend_not_enabled. The host writes the
+    /// consent into the run's rows itself, only for flags it re-derived from the saved profile.
+    /// </summary>
+    internal void ApplySpendConsent(JsonArray runTasks, IReadOnlyCollection<string> derivedFlags)
+    {
+        foreach (var node in runTasks)
+        {
+            if (node is not JsonObject row || row["enabled"]?.GetValue<bool>() != true) { continue; }
+            var name = (string?)row["name"];
+            if (name is null || !_tasks.TryGetValue(name, out var task)) { continue; }
+            if (task.SpendKey is null || task.SpendWhen is null || task.SpendFlag is null || !derivedFlags.Contains(task.SpendFlag)) { continue; }
+            if (row["option"] is not JsonObject option) { option = new JsonObject(); row["option"] = option; }
+            option[task.SpendKey] = task.SpendWhen;
+        }
+    }
 }
 
 /// <summary>

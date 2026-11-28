@@ -13,7 +13,8 @@ runtime, DEMO3, OCR3 = learning.runtime, learning.DEMO3, learning.OCR3
 class RuntimeRoutesTests(unittest.TestCase):
     def setup_route(self):
         rt = runtime()
-        rt.memory.team_slots = {"P": "1049990010", "S": ["2049990010", "2049990030", "2049990040", "2049990050"],
+        # S4 sits on the left petal (clockwise from P: S1 right ... S4 left, guest top_left)
+        rt.memory.team_slots = {"P": "1049990010", "S": ["2049990030", "2049990040", "2049990050", "2049990010"],
                                 "guest": "2049990060"}
         signature = json.dumps({"team": rt.memory.team_slots, "owned": None}, sort_keys=True)
         rt._sp_local_cache = {"signature": signature, "catalog": catalog()}

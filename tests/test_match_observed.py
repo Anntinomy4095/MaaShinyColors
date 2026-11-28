@@ -86,9 +86,26 @@ class ObservedPlannerTests(unittest.TestCase):
     def test_missing_overlap_fails_before_any_selection(self):
         planner = self.planner()
         planner.step(page((1, 2), (193, 326), 1))
-        decision = planner.step(page((3, 4, 5), (426, 560), 2))
+        # 2026-11-28 fallback: the list is read again from the top once; a second mismatch stops before any selection
+        self.assertEqual(planner.step(page((3, 4, 5), (426, 560), 2)).kind, "scroll_up")
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 3)).kind, "scroll_down")
+        decision = planner.step(page((3, 4, 5), (426, 560), 4))
         self.assertEqual(decision.outcome, "stage_evidence_incomplete")
         self.assertEqual(planner.pressed, 0)
+
+    def test_a_wheel_that_did_not_move_is_sent_again(self):
+        planner = self.planner()
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 1)).kind, "scroll_down")
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 2)).kind, "wait")
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 3)).kind, "scroll_down")       # resend 1
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 4)).kind, "wait")
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 5)).kind, "scroll_down")       # resend 2
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 6)).kind, "wait")
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 7)).outcome, "scroll_no_effect")
+        planner = self.planner()
+        planner.step(page((1, 2), (193, 326), 1))
+        planner.unsure = True                                                                 # host refused the wheel
+        self.assertEqual(planner.step(page((1, 2), (193, 326), 2)).kind, "scroll_down")
 
     def test_target_before_bottom_scrolls_back_before_selecting(self):
         planner = self.planner("A1-S1")

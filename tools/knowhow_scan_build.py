@@ -45,10 +45,13 @@ TILE_POST_DELAY = 800
 # Detail / grid wheel: short wait, then the session proves the frame settled before reading it (detail: one full notch
 # measured or two identical captures; grid: two identical captures, checked on pixels before any OCR) and paces itself
 # to the host limit (knowhow_scan.DETAIL_PACE / GRID_PACE); 2026-10-24.
-POST_DELAYS = {"knowhow-detail-scroll-down": 600, "knowhow-grid-scroll-down": 600, "knowhow-grid-scroll-up": 600}
-SETTLE_TAILS = {"knowhow-detail-scroll-down": "画面停稳由 Agent 核对（位移一整格或两帧相同），并按宿主限速自行等待。",
-                "knowhow-grid-scroll-down": "画面停稳由 Agent 核对（两帧相同才做文字识别），并按宿主限速自行等待。",
-                "knowhow-grid-scroll-up": "画面停稳由 Agent 核对（两帧相同才做文字识别），并按宿主限速自行等待。"}
+# 2026-11-28: detail 600 -> 300 ms (the session proves the frame settled itself); one action per detail wheel size.
+DETAIL_IDS = ["knowhow-detail-scroll-down"] + [f"knowhow-detail-scroll-down-{k}" for k in ks.DETAIL_STEPS[1:]]
+# Grid 600 -> 300 ms: a first capture that moved one full notch is read at once (ks.GRID_NOTCH_PX).
+POST_DELAYS = {**{i: 300 for i in DETAIL_IDS}, "knowhow-grid-scroll-down": 300, "knowhow-grid-scroll-up": 300}
+SETTLE_TAILS = {**{i: "画面停稳由 Agent 核对（位移等于该档已测距离或两帧相同），并按宿主限速自行等待。" for i in DETAIL_IDS},
+                "knowhow-grid-scroll-down": "画面停稳由 Agent 核对（位移一整格或两帧相同才做文字识别），并按宿主限速自行等待。",
+                "knowhow-grid-scroll-up": "画面停稳由 Agent 核对（位移一整格或两帧相同才做文字识别），并按宿主限速自行等待。"}
 SETTLE_POST_DELAY = 300      # SC.KnowhowScan.List.Settle: re-capture while a wheel's settle check is pending
 
 
@@ -255,6 +258,7 @@ def build(table_text: str | None = None, pipeline_text: str | None = None):
     new_table = sync_table(table_text)
     if any(str(n.get("doc", "")).startswith(PLACEHOLDER) for n in nodes.values()):
         nodes = bound_pipeline(nodes, new_table)
+    detail_step_nodes(nodes)
     for action in table_entries():
         if "wheel" not in action:
             continue
@@ -279,7 +283,8 @@ def build(table_text: str | None = None, pipeline_text: str | None = None):
     # (SC.Popup.CloseKnown alone 0.53 s). The list-page inputs of the scan loop come right after List.Hold, whose
     # capture is already observed: each tests its cached Want (peek) and then List.Guard (undimmed list page), so a
     # popup, loading screen or other page still fails them and reaches the nodes below unchanged.
-    loop = ["[JumpBack]SC.KnowhowScan.Detail.ScrollDown", "[JumpBack]SC.KnowhowScan.Grid.ScrollDown",
+    loop = ["[JumpBack]SC.KnowhowScan.Detail.ScrollDown"] + [
+            f"[JumpBack]{DETAIL_NODE}{k}" for k in ks.DETAIL_STEPS[1:]] + ["[JumpBack]SC.KnowhowScan.Grid.ScrollDown",
             "[JumpBack]SC.KnowhowScan.Grid.ScrollUp"] + [f"[JumpBack]{ks.slot_node(a['id'])}" for a in kg.SLOT_ACTIONS] + [
             f"[JumpBack]{KEEP_PROTECT}"]
     rest = [name for name in main if name not in early and name not in loop]
@@ -290,6 +295,37 @@ def build(table_text: str | None = None, pipeline_text: str | None = None):
 
 
 LIST_GUARD = "SC.KnowhowScan.List.Guard"
+DETAIL_NODE = "SC.KnowhowScan.Detail.ScrollDown"
+DETAIL_WANT = "SC.KnowhowScan.Want.DetailScrollDown"
+
+
+def detail_step_nodes(nodes: dict) -> None:
+    """One Want/Click pair per larger detail wheel size (ks.DETAIL_STEPS), cloned from the -60 pair; the -60 Want
+    matches key None only, each larger one its own size. Placed right after the -60 node. Idempotent."""
+    base_want = dict(nodes[DETAIL_WANT]["custom_recognition_param"])
+    nodes[DETAIL_WANT]["custom_recognition_param"] = {**{k: v for k, v in base_want.items() if k not in ("key", "peek")},
+                                                      "key": None, "peek": True}
+    out, generated = {}, {}
+    for k in ks.DETAIL_STEPS[1:]:
+        want, click = f"{DETAIL_WANT}{k}", f"{DETAIL_NODE}{k}"
+        generated[want] = {"recognition": "Custom", "custom_recognition": "SC.KnowhowScan.Want",
+                           "custom_recognition_param": {"want": "scroll_detail", "direction": "down", "key": str(k),
+                                                        "peek": True}}
+        node = copy.deepcopy(nodes[DETAIL_NODE])
+        node["all_of"] = [want, LIST_GUARD]
+        node["focus"] = {"Node.Action.Starting": f"书库详情：滚轮 -{k}（越过已读完整的行）"}
+        generated[click] = node
+    stale = re.compile(rf"\A(?:\[JumpBack\])?(?:{re.escape(DETAIL_NODE)}|{re.escape(DETAIL_WANT)})\d+\Z")
+    for name, node in nodes.items():
+        if name in generated or stale.match(name):
+            continue
+        out[name] = node
+        if name == DETAIL_NODE:
+            out.update(generated)
+    main = out["SC.KnowhowScan.Main"]
+    main["next"] = [n for n in main["next"] if not stale.match(n) or n.removeprefix("[JumpBack]") in generated]
+    nodes.clear()
+    nodes.update(out)
 
 
 def peek_list_nodes(nodes: dict) -> None:

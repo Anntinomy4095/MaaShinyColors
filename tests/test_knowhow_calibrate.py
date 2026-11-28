@@ -394,7 +394,8 @@ class BindingTests(unittest.TestCase):
         repo = pa.default_table()
         self.assertIn(ks.FAMILY, table.families)
         knowhow = [a for a in table.actions if a.family == ks.FAMILY]
-        self.assertEqual(len(knowhow), 63)            # + 4 絞り込み popup actions + 30 drifting-grid tap slots
+        self.assertEqual(len(knowhow), 66)            # + 4 絞り込み popup actions + 30 drifting-grid tap slots
+                                                      # + detail wheel -70/-80/-90
         #                                               + 1 獲得順 sort key (2026-10-25, newest-books scan)
         #                                               + 4 jump-probe actions (2026-10-25, calibration only)
         #                                               + 1 detail 保護 (2026-10-26, keep step, lock runs only)
@@ -402,7 +403,8 @@ class BindingTests(unittest.TestCase):
         self.assertEqual({a.id for a in knowhow if a.wheel is not None},
                          {"knowhow-grid-scroll-down", "knowhow-grid-scroll-up", "knowhow-detail-scroll-down",
                           "knowhow-filter-scroll-down", "knowhow-filter-scroll-up",
-                          "knowhow-grid-jump-down", "knowhow-grid-jump-up"})
+                          "knowhow-grid-jump-down", "knowhow-grid-jump-up",
+                          "knowhow-detail-scroll-down-70", "knowhow-detail-scroll-down-80", "knowhow-detail-scroll-down-90"})
         self.assertTrue(all("UNVERIFIED" in a["source"] for a in json.loads(table_text)["actions"]
                             if a.get("wheel") is not None and a["family"] == ks.FAMILY))
         # every other entry keeps its id, rect, flags; only the three navigation actions gain KnowhowScan nodes
@@ -419,7 +421,7 @@ class BindingTests(unittest.TestCase):
             clickable = launcher.click_node_actions(d, table)
         self.assertEqual({n for n in clickable if n.startswith("SC.KnowhowScan.")},
                          {n for n, node in nodes.items() if node.get("action") == "Click"})
-        self.assertEqual(len([n for n in nodes.values() if n.get("action") == "Click"]), 68)   # + 30 OpenSlot, + Keep.Protect
+        self.assertEqual(len([n for n in nodes.values() if n.get("action") == "Click"]), 71)   # + 30 OpenSlot, + Keep.Protect, + detail -70/-80/-90
         #                                                                            + 4 jump probe
         #                                                                            + 1 獲得順 key
         self.assertFalse(any(str(n.get("doc", "")).startswith(builder.PLACEHOLDER) for n in nodes.values()))
@@ -712,7 +714,9 @@ class LiveDetailMerge20261012Tests(unittest.TestCase):
                                  _maa_ocr, scan_id="replay-20261012",
                                  # resume now needs a matching scan_id; the 2026-10-12 record predates it
                                  resume={**json.loads(record.read_text(encoding="utf-8")), "scan_id": "replay-20261012"})
-        kinds = [session.observe(rgb(scan / f"frame-{n:04d}.png")).kind for n in range(1, 9)]
+        from unittest import mock
+        with mock.patch.object(ks, "DETAIL_STEPS", (60,)):   # frames recorded with -60 wheels only
+            kinds = [session.observe(rgb(scan / f"frame-{n:04d}.png")).kind for n in range(1, 9)]
         self.assertEqual(kinds, ["open_tile"] + ["scroll_detail"] * 7)
 
     def test_preset_dialog_frame_is_recognised_and_the_list_is_not(self):

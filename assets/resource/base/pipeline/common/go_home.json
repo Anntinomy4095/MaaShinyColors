@@ -33,9 +33,10 @@
             "SC.Common.Variant.HomeMission",
             "SC.Common.Color.HomeUndimmed"
         ],
+        "doc": "timeout 8 s (2026-11-28 live: the login-bonus 報酬受け取り popup appeared >3 s after home was matched)",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Common.HomeClean",
             "[JumpBack]SC.Popup.CloseKnown",

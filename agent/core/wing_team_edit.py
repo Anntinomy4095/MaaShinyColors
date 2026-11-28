@@ -364,6 +364,9 @@ def _at_top(reading: Mapping[str, Any]) -> bool:
     return top is not None and top <= THUMB_TOP_MAX and offset is not None and abs(offset - GRID_TOP_OFFSET) <= 2
 
 
+STALL_RESENDS = 2          # a picker wheel that did not move (not at the list end): sent again before it is the end
+
+
 def picker_step(visit: dict, reading: Mapping[str, Any], card: str, verified=None) -> dict:
     """One decision on the picker frame ``reading`` (wing_screen.read_picker): {"action": "tap", "intent", ...} |
     {"action": "scroll", "intent", "dir"} | {"action": "wait", "reason"} | {"action": "stop", "reason", ...}.
@@ -390,12 +393,29 @@ def picker_step(visit: dict, reading: Mapping[str, Any], card: str, verified=Non
             return {"action": "wait", "reason": "picker_scrolling"}
         before = visit["prev"]
         moved = before is not None and before != sig
+        direction = visit["pending"]
         if moved and before[2] and sig[2] and not set(before[2]) & set(sig[2]):
-            return {"action": "stop", "reason": "team_edit_scroll_overlap_lost", "dir": visit["pending"]}
-        if moved:
-            visit["pos"] += 1 if visit["pending"] == "down" else -1
-        visit["end"] = {visit["pending"]: not moved}
-        visit["pending"] = None
+            if visit.get("rewound"):
+                return {"action": "stop", "reason": "team_edit_scroll_overlap_lost", "dir": direction}
+            # 2026-11-28 fallback: positions are lost; go back to the list top once and count (and survey) again
+            visit["rewound"], visit["rewind"], visit["seen"], visit["surveyed"] = True, True, {}, False
+            visit["pending"], visit["end"], visit["stalls"] = None, {}, 0
+            visit["settle"], visit["prev"], visit["last"] = 0, sig, sig
+            moved = None
+        if moved is False and visit.get("stalls", 0) < STALL_RESENDS and not (
+                (direction == "down" and reading.get("picker_at_bottom") is True)
+                or (direction == "up" and _at_top(reading))):
+            # 2026-11-28 fallback: the wheel may not have taken; the same wheel again before it counts as the list end
+            visit["stalls"] = visit.get("stalls", 0) + 1
+            visit["settle"], visit["prev"], visit["last"] = 0, sig, None
+            return {"action": "scroll", "intent": SCROLL_INTENTS[direction], "dir": direction,
+                    "why": f"scroll_resend_{visit['stalls']}"}
+        if moved is not None:
+            if moved:
+                visit["pos"] += 1 if direction == "down" else -1
+                visit["stalls"] = 0
+            visit["end"] = {direction: not moved}
+            visit["pending"] = None
     visit["settle"] = 0
     visit["prev"] = visit["last"] = sig
     tiles, offset = reading.get("picker_tiles"), reading.get("picker_offset")

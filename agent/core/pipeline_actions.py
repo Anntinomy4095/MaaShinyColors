@@ -11,7 +11,8 @@ coordinate alone. Disabled version-2 entries reserve future nodes without enabli
 rect shrunk by ``margin_percent`` on each side (centre when the inner rect is smaller than ``min_inner_px``).
 The table lives outside ``assets/resource`` because the schema check treats every JSON there as a Pipeline file.
 
-B5b: an action may carry ``wheel`` (one of ±60/±120/±240, never consuming). Its Pipeline node is still a Click
+B5b: an action may carry ``wheel`` (a multiple of 10 with 20 <= |delta| <= 240, never consuming; 2026-11-28: was
+±60/±120/±240, widened for the knowhow detail scroll sizes). Its Pipeline node is still a Click
 whose target is the rect; the controller maps the point to the action id exactly as for a click, and the host sends a
 pointer move plus that fixed wheel delta inside the rect instead of a button gesture (no coordinates, no button).
 """
@@ -30,7 +31,7 @@ CANVAS = (1280, 720)
 ID_PATTERN = re.compile(r"\A[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 TOP_KEYS = {"version", "canvas", "margin_percent", "min_inner_px", "families", "actions"}
 ACTION_KEYS = {"id", "family", "consuming", "rect", "source", "nodes"}
-WHEEL_DELTAS = (-240, -120, -60, 60, 120, 240)
+WHEEL_DELTAS = tuple(sorted(s * m for m in range(20, 250, 10) for s in (-1, 1)))
 NODE_PATTERN = re.compile(r"\ASC\.[A-Za-z0-9_.]+\Z")
 
 
@@ -56,8 +57,27 @@ def is_drag_node(node, action):
             and node.get("begin_offset") in (None, [0, 0, 0, 0]) and node.get("end_offset") in (None, [0, 0, 0, 0]))
 
 
+# Dynamic-target nodes besides Match +: action -> (node, And all_of). The host (PipelineInput.TargetRefusal) keeps the
+# same list; the recognised box must lie inside the action rect.
+DYNAMIC_TARGETS = {"training-filter-idol": ("SC.Training.Filter.Tick",
+                                            ["SC.Training.Filter.Guard", "SC.Training.Filter.Plan.Tick"]),
+                   # W.I.N.G./Halo picker 絞り込み idol checkbox: box of SC.Wing.Decide (box_index 0)
+                   "wing-halo-book-filter-idol": ("SC.Wing.Click.BookFilter.halo_book_filter_idol",
+                                                  ["SC.Wing.Pick.BookFilter.halo_book_filter_idol",
+                                                   "SC.Wing.Screen.BookFilter", "SC.Wing.State.Settled"])}
+DYNAMIC_BOX_INDEX = {"wing-halo-book-filter-idol": 0}
+
+
+def is_dynamic_target_action(action_id):
+    return action_id in DYNAMIC_TARGETS or any(action_id == f"match-skip-plus-{i}" for i in range(1, 7))
+
+
 def is_match_row_target(name, node, action_id):
-    """Only the six Match + nodes may click their observed row instead of a fixed rectangle."""
+    """Only the six Match + nodes (and ``DYNAMIC_TARGETS``) may click their observed box instead of a fixed rectangle."""
+    for action, (bound, all_of) in DYNAMIC_TARGETS.items():
+        if name == bound:
+            return (action_id == action and node.get("target") is True and node.get("recognition") == "And"
+                    and node.get("box_index") == DYNAMIC_BOX_INDEX.get(action, 1) and node.get("all_of") == all_of)
     for slot in range(1, 7):
         if name == f"SC.Match.Skip.Plus{slot}":
             return (action_id == f"match-skip-plus-{slot}" and node.get("target") is True

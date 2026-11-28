@@ -203,6 +203,31 @@ class Decision:
         return {k: v for k, v in dataclasses.asdict(self).items() if v not in (None, ())}
 
 
+# Scroll fallbacks (「仅仅不确定就中断而且无法继续…需要兜底」): a wheel whose thumb did not move gets one
+# settle frame, then the same wheel again (at most SCROLL_RESENDS per move); a host-refused wheel (``unsure``) is resent
+# at once. Only a list that still does not move ends with scroll_no_effect. Nothing is pressed before the list is read.
+SCROLL_RESENDS = 2
+MAX_SCROLL_REFUSALS = 3
+
+
+def stalled_scroll(planner, outcome="scroll_no_effect"):
+    """Decision after a wheel whose thumb did not move: wait once, resend, then abort."""
+    planner.stalls = getattr(planner, "stalls", 0) + 1
+    unsure = getattr(planner, "unsure", False)
+    if planner.stalls == 1 and not unsure:
+        return Decision("wait", notes=("thumb_unchanged_after_scroll",))
+    if getattr(planner, "resends", 0) < SCROLL_RESENDS:
+        planner.resends = getattr(planner, "resends", 0) + 1
+        planner.stalls, planner.unsure = 0, False
+        return Decision(planner.last, notes=(f"scroll_resend_{planner.resends}",))
+    return Decision("abort", outcome=outcome, notes=("thumb_unchanged_after_scroll",))
+
+
+def scroll_moved(planner):
+    planner.stalls = planner.resends = 0
+    planner.unsure = False
+
+
 class SkipPlanner:
     """Stateful planner of one dialog session (per task run). ``step(view)`` is called once per fresh frame."""
 
@@ -219,6 +244,8 @@ class SkipPlanner:
         self.last = None          # last decision kind that changed the screen
         self.last_thumb = None
         self.waits = 0
+        self.stalls = self.resends = 0
+        self.unsure = False
 
     def _wait_or(self, outcome, *notes):
         self.waits += 1
@@ -243,7 +270,9 @@ class SkipPlanner:
         selected, available = view.cost
         moved = self.last in ("scroll_down", "scroll_up")
         if moved and view.thumb == self.last_thumb:
-            return self._wait_or("scroll_no_effect", "thumb_unchanged_after_scroll")
+            return stalled_scroll(self)
+        if moved:
+            scroll_moved(self)
         if not self.scan_done:
             if selected != 0:
                 return Decision("abort", outcome="counts_not_zero", notes=(f"selected_{selected}",))

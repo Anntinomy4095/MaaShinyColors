@@ -167,7 +167,9 @@ class FixFlow(unittest.TestCase):
         walk.options(view(TOP, OFF), view(MID, OFF))
         low = ({**BOTTOM[0], "wing_warning_popup": 480}, BOTTOM[1])
         walk.options(low)                                            # popup above the list end: wheel on
-        d = walk.options(low)                                        # the list did not move: the end
+        for n in range(1, wo.OPTIONS_STALL_RESENDS + 1):             # 2026-11-28: a stalled wheel is resent first
+            self.assertEqual(walk.options(low).reason, f"options_scroll_resend_{n}")
+        d = walk.options(low)                                        # still did not move: the end
         self.assertEqual((d.action, d.reason), ("stop", "options_row_moved"))
         self.assertFalse(set(FIX_INTENTS) & {i for i, _ in walk.after})
 

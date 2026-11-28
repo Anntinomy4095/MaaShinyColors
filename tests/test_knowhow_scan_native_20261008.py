@@ -115,7 +115,8 @@ class KnowhowScanNativeReplayTests(unittest.TestCase):
         bottom = self.frame("knowhow_1020_detail_bottom")             # a jump with no overlapping rows
         self.assertEqual(s.observe(bottom).reason, "detail_settling")
         d = s.observe(bottom)
-        self.assertEqual((d.kind, d.reason), ("stop", "detail_overlap_lost"))
+        # 2026-11-28: a book that cannot be read whole is skipped (re-read by the next scan), the scan goes on
+        self.assertEqual((d.kind, s.skipped), ("open_tile", {0: "detail_overlap_lost"}))
         s = ks.ScanSession(ks.ScanOptions(recover_home=False), kf.read_texts)
         s.observe(self.frame("knowhow_rating_grid"))
         d = s.observe(self.frame("knowhow_1010_protected_top"))       # ✓ on another tile than the one opened
@@ -123,7 +124,7 @@ class KnowhowScanNativeReplayTests(unittest.TestCase):
         s = ks.ScanSession(ks.ScanOptions(recover_home=False), kf.read_texts)
         s.observe(self.frame("knowhow_rating_grid"))
         d = s.observe(self.frame("knowhow_1020_detail_05"))           # panel not at the top after opening
-        self.assertEqual((d.kind, d.reason), ("stop", "detail_not_at_top"))
+        self.assertEqual((d.kind, s.skipped), ("open_tile", {0: "detail_not_at_top"}))   # skipped, scan goes on
 
     def test_modes_popups_and_destructive_frames_stop_without_input(self):
         cases = {"knowhow_protect_mode": "mode_protect", "knowhow_sale_mode": "destructive_marker",

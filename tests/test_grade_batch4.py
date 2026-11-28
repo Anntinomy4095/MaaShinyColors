@@ -1,7 +1,7 @@
 """Batch 4 (2026-10-08, offline): Grade Fes page flow additions.
 
-- 参加ユニット binding: the user's chosen Fes unit is bound by the evaluation number shown on 参加ユニット (「21801」);
-  a configured number must equal the fresh reading before テンション決定, otherwise the run goes back without spending.
+- Chosen Fes unit (2026-11-29, replaces the evaluation-number binding): option Grade编队 = 当前编队 / ユニット1–20;
+  the flow is tested in tests/test_grade_unit_choice.py.
 - フェスリハーサル difficulty dialog: a recognition-only guard; the formal Grade difficulty guard never holds on it and
   rehearsal uses separate consuming difficulty nodes after the 2026-10-11 live sample.
 """
@@ -22,39 +22,41 @@ REHEARSAL_FRAMES = [P + f"manual-capture-kept-20261002/shop-grade/{i:03d}.png" f
 GRADE_DIFF_MANUAL = P + "manual-capture-kept-20261002/shop-grade/066.png"
 
 
-class UnitBindingRuleTests(unittest.TestCase):
-    def test_config_accepts_only_empty_or_a_plain_number(self):
-        self.assertEqual(gt.GradeConfig.from_params({}).unit_score, "")
-        self.assertEqual(gt.GradeConfig.from_params({"unit_score": "21801"}).unit_score, "21801")
-        for bad in ("21,801", "12", "1234567", "abc", 21801, None):
+class UnitChoiceRuleTests(unittest.TestCase):
+    def test_config_accepts_current_unit_or_one_to_twenty(self):
+        self.assertEqual(gt.GradeConfig.from_params({}).unit, 0)
+        self.assertEqual(gt.GradeConfig.from_params({"unit": 10}).unit, 10)
+        self.assertEqual(gt.GradeConfig.from_params({"unit": 11}).unit, 11)
+        self.assertEqual(gt.GradeConfig.from_params({"unit": 20}).unit, 20)
+        self.assertEqual(gt.GradeConfig.from_params({"unit_score": "21801"}).unit, 0)  # removed 2026-11-29, still loads
+        for bad in (21, -1, "3", None, True):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                gt.GradeConfig.from_params({"unit_score": bad})
+                gt.GradeConfig.from_params({"unit": bad})
 
-    def test_reading_and_reasons(self):
-        self.assertEqual(gt.unit_score_reading("21801"), "21801")
-        self.assertEqual(gt.unit_score_reading(" ２１８０１ "), "21801")
-        self.assertEqual(gt.unit_score_reading("21,801"), "21801")
-        self.assertIsNone(gt.unit_score_reading("S+"))
-        self.assertIsNone(gt.unit_score_reading(""))
-        unbound, bound = gt.GradeConfig(), gt.GradeConfig(unit_score="21801")
-        self.assertEqual(gt.unit_binding_reasons(unbound, "garbage"), [])
-        self.assertEqual(gt.unit_binding_reasons(bound, "21801"), [])
-        self.assertEqual(gt.unit_binding_reasons(bound, "21800"), ["unit_score_mismatch"])
-        self.assertEqual(gt.unit_binding_reasons(bound, None), ["unit_score_unreadable"])
+    def test_unit_edit_reading(self):
+        self.assertEqual(gt.parse_unit_edit("G10/20"), 10)  # an icon glyph precedes the number
+        self.assertEqual(gt.parse_unit_edit("9/20"), 9)
+        self.assertEqual(gt.parse_unit_edit(" 11 /20"), 11)
+        for unreadable in (None, "Group", "21/20", "9/10", "111/20"):
+            self.assertIsNone(gt.parse_unit_edit(unreadable))
         notice = gt.ONE_RIGHT + gt.NO_RETURN
-        # The unit page checks themselves are unchanged (TensionDecided / ライブ開始 re-checks never read the score).
-        self.assertEqual(gt.unit_reasons(bound, "参加ユニット(Normal)", notice, (20, 20), None), [])
+        # The unit page checks themselves are unchanged (TensionDecided / ライブ開始 re-checks never touch the unit).
+        self.assertEqual(gt.unit_reasons(gt.GradeConfig(unit=3), "参加ユニット(Normal)", notice, (20, 20), None), [])
 
     def test_pipeline_option_and_python_defaults_agree(self):
         nodes = pipeline_nodes()
-        self.assertEqual(nodes["SC.Grade.Config.Unit"]["attach"], {"unit_score": ""})
+        self.assertEqual(nodes["SC.Grade.Config.Unit"]["attach"], {"unit": 0})
         self.assertIn("SC.Grade.Config.Unit", nodes["SC.Grade.Entry"]["custom_action_param"]["config_nodes"])
         tasks = json.loads((ROOT / "assets/tasks/grade_fes.json").read_text(encoding="utf-8"))
-        option = tasks["option"]["Grade参加ユニット"]
-        self.assertEqual(option["type"], "input")
-        self.assertEqual(option["inputs"][0]["default"], "")
-        self.assertEqual(option["pipeline_override"]["SC.Grade.Config.Unit"]["attach"], {"unit_score": "{score}"})
-        self.assertIn("Grade参加ユニット", tasks["task"][0]["option"])
+        option = tasks["option"]["Grade编队"]
+        self.assertEqual(option["type"], "select")
+        self.assertEqual(option["default_case"], "当前编队")
+        self.assertEqual([c["name"] for c in option["cases"]], ["当前编队"] + [f"ユニット{n}" for n in range(1, 21)])
+        for number, case in enumerate(option["cases"]):
+            self.assertEqual(case["pipeline_override"], {"SC.Grade.Config.Unit": {"attach": {"unit": number}}})
+        self.assertIn("Grade编队", tasks["task"][0]["option"])
+        self.assertNotIn("Grade参加ユニット", tasks["option"])
+        self.assertNotIn("Grade参加ユニット", tasks["task"][0]["option"])
 
     def test_rehearsal_guard_is_recognition_only(self):
         nodes = pipeline_nodes()
@@ -96,31 +98,12 @@ class GradeBatch4ReplayTests(unittest.TestCase):
     def unit_decision(self, report):
         return [d for d in report["decisions"] if d.get("stage") == "Unit"][0]
 
-    def test_unbound_run_reads_and_reports_the_unit_score(self):
+    def test_current_unit_run_never_opens_the_unit_page(self):
         task, report = self.run_grade(GRADE_CHAIN + [TENSION, HOME])
         self.assertEqual(task["simulated_actions"], GRADE_ACTIONS)
         unit = self.unit_decision(report)
-        self.assertEqual((unit["unit_score"], unit["unit_score_bound"], unit["reasons"]), ("21801", None, []))
-
-    def test_bound_unit_that_matches_proceeds_to_tension(self):
-        task, report = self.run_grade(GRADE_CHAIN + [TENSION, HOME], option={"Grade参加ユニット": "21801"})
-        self.assertEqual(task["simulated_actions"], GRADE_ACTIONS)
-        self.assertEqual(task["simulated_spends"][0], ["grade-tension-confirm", "sent"])
-        unit = self.unit_decision(report)
-        self.assertEqual((unit["unit_score"], unit["unit_score_bound"], unit["reasons"]), ("21801", "21801", []))
-
-    def test_bound_unit_that_differs_goes_back_without_spending(self):
-        task, report = self.run_grade([HOME, FESMENU, FESMAIN, MODE, DIFF, UNIT, DIFF, MODE, HOME],
-                                      option={"Grade参加ユニット": "21800"})
-        self.assertEqual(task["status"], "failed")
-        self.assertEqual(task["simulated_actions"], ["home-fes", "fes-grade-entry", "grade-join-open", "grade-mode-grade",
-                                                     "grade-difficulty-normal", "nav-back", "nav-back", "nav-back"])
-        for point, action in zip(task["simulated_clicks"], task["simulated_actions"]):
-            self.assertTrue(TABLE.get(action).contains(point), (point, action))
-        self.assertEqual(task["simulated_spends"], [])
-        self.assertEqual(report["outcome"], "unit_mismatch")
-        self.assertIn("unit_score_mismatch", report["notes"])
-        self.assertFalse((self.root / "grade-2026-10-02.jsonl").is_file())  # no tension_intent was ever written
+        self.assertEqual((unit["unit"], unit["reasons"]), (None, []))
+        self.assertFalse(any(a.startswith("grade-unit-edit") for a in task["simulated_actions"]))
 
     def test_rehearsal_and_grade_difficulty_guards_never_overlap(self):
         from maa.custom_action import CustomAction

@@ -38,6 +38,9 @@ STARS = {1: {"ta": 20, "la": 8, "bonus": 4}, 2: {"ta": 15, "la": 6, "bonus": 3},
 EXCELLENT = 2.0
 MAX_SWITCHES = 2                    # extra card selections per turn to read unknown tooltips
 OPTIMISTIC_MULTIPLIER = 5.0         # an unread card might be this strong (observed maximum in the demos)
+# Fallback (a misread hand must not stop the task): after the bounded re-reads, an unread card is
+# valued with the weakest team skill of its attribute (catalog), else this; the turn is played instead of stopped.
+FALLBACK_MULTIPLIER = 1.0
 SIGNATURE_TOLERANCE = 9.0           # mean |Δgrey| between two pictures of the same card
 SECURED_MIN_MENTAL = 0.5            # our mental / max must stay above this before Auto takes over
 
@@ -135,7 +138,7 @@ def parse_tooltip(texts) -> dict | None:
 
 
 def target_judge(judges: Sequence[Mapping], *, primary: str | None, estimate: Mapping | None,
-                 special_rule: str | None = None) -> dict:
+                 special_rule: str | None = None, fallback: bool = False) -> dict:
     """The judge to attack: trend #1 while present (user habit), unless the pre-audition estimate says the
     own-attribute plan is clearly better; when trend #1 has left, the best remaining trend. ``reason`` explains.
     ``special_rule`` "trend2" (S3 limited audition): trend 1 only when it is the primary's trend, else trend 2."""
@@ -144,7 +147,13 @@ def target_judge(judges: Sequence[Mapping], *, primary: str | None, estimate: Ma
         return {"attribute": None, "reason": "no_judge_present"}
     ranks = {j["attribute"]: j.get("trend_rank") for j in judges if j.get("attribute") in ATTRIBUTES}
     if any(not isinstance(ranks.get(j["attribute"]), int) for j in present):
-        return {"attribute": None, "reason": "trend_unread"}
+        if not fallback:
+            return {"attribute": None, "reason": "trend_unread"}
+        # fallback: the primary attribute's judge, else the best read trend, else the first present judge
+        own = next((j for j in present if j["attribute"] == primary), None)
+        read = [j for j in present if isinstance(ranks.get(j["attribute"]), int)]
+        pick = own or (min(read, key=lambda j: ranks[j["attribute"]]) if read else present[0])
+        return {"attribute": pick["attribute"], "reason": "fallback_trend_unread"}
     best = min(present, key=lambda j: ranks[j["attribute"]])
     if special_rule == "trend2" and ranks.get(primary) != 1:
         second = next((j for j in present if ranks[j["attribute"]] == 2), None)
@@ -176,6 +185,13 @@ def card_value(card: Mapping, target: str, stats: Mapping | None) -> float | Non
     power = float(power) if isinstance(power, (int, float)) and power > 0 else 1.0
     buff = 1.0 + (card.get("buff") or 0) / 100.0
     return mult * power * buff * (EXCELLENT if matches(attr, target) else 1.0)
+
+
+def fallback_multiplier(attribute: str | None, catalog: Mapping[str, dict] | None) -> float:
+    """Conservative multiplier of an unreadable card: the weakest team Live skill of its attribute."""
+    values = [e["multiplier"] for e in (catalog or {}).values()
+              if attribute == ALL or attribute in (e.get("attributes") or ())]
+    return float(min(values)) if values else FALLBACK_MULTIPLIER
 
 
 def choose_card(hand: Sequence[Mapping], target: str, stats: Mapping | None, *, selected: int | None = None,
@@ -306,7 +322,8 @@ def plan_turn(readings: Mapping[str, Any], memory: Any, *, primary: str | None, 
                "present": not j.get("left")} for j in live.get("judges") or ()]
     if phase == "timing":
         return {"action": "timing", "reason": "appeal_timing"}
-    target = target_judge(judges, primary=primary, estimate=estimate, special_rule=special_rule)
+    fallback = bool(getattr(memory, "live_fallback", False))
+    target = target_judge(judges, primary=primary, estimate=estimate, special_rule=special_rule, fallback=fallback)
     if target["attribute"] is None:
         return {"action": "stop", "reason": "live_" + target["reason"]}
     sigs = readings.get("hand_sigs") or [None, None, None]
@@ -329,8 +346,14 @@ def plan_turn(readings: Mapping[str, Any], memory: Any, *, primary: str | None, 
         card_attr = attr if attr == ALL else (info.get("attribute") or attr)
         hand.append({"slot": slot, "attribute": card_attr, "multiplier": info.get("multiplier"),
                      "appeal": None, "buff": None})
-    if len(hand) != 3:
+    if len(hand) != 3 and not (fallback and hand):
         return {"action": "stop", "reason": "live_hand_unread", "hand": hand}
+    if fallback:
+        # still unread after the re-reads: value the card conservatively (weakest team skill of its attribute)
+        for card in hand:
+            if card["multiplier"] is None and (phase == "select_card" or card["slot"] == readings.get("selected_card")):
+                card["multiplier"] = fallback_multiplier(card["attribute"], catalog)
+                card["guessed"] = True
     # 2026-10-15 live: the green-sparkle starter card (OTHER: restores 5 % mental, no appeal; user: the first card to
     # be replaced) is read so the phase is known, but never played.
     hand = [c for c in hand if c["attribute"] != OTHER]

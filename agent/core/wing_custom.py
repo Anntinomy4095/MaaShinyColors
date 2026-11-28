@@ -238,6 +238,19 @@ class WingRun:
         self.started_at = None
 
 
+
+def context_changed(saved: dict, current: dict) -> bool:
+    """A resumed Produce's settings differ: another team or difficulty, or a known Lv/凸 that is now different.
+    Values unknown at the start (missing card or field) are not a change."""
+    if saved.get("team") != current.get("team") or saved.get("difficulty") != current.get("difficulty"):
+        return True
+    before, now = saved.get("levels") or {}, current.get("levels") or {}
+    for card, values in before.items():
+        for key, value in (values or {}).items():
+            if key in (now.get(card) or {}) and now[card][key] != value:
+                return True
+    return False
+
 class WingSession:
     """One navigator session (one launcher task or the AgentServer process)."""
 
@@ -420,8 +433,14 @@ class WingSession:
             if saved_difficulty in nav.DIFFICULTY_CHOICES and saved_difficulty != runtime.memory.difficulty:
                 raise ValueError("当前育成的难度与设置不一致，请恢复原难度后继续")
             context = ident.get("verified_context")
-            if isinstance(context, dict) and context != runtime.resume_context():
+            current = runtime.resume_context()
+            if isinstance(context, dict) and context_changed(context, current):
                 raise ValueError("当前育成的编队或等级、凸数设置已变化，请恢复本局设置后继续")
+            if isinstance(context, dict) and context != current:
+                # 2026-11-28: Lv/凸 that were unknown when the Produce started (no owned-card data) are filled in now;
+                # only a known value that differs is a change.
+                ident["verified_context"] = current
+                runtime.log.append({"event": "resume_context_completed", "levels": sorted(current.get("levels") or {})})
         runtime.memory.restore(data)
         runtime.memory.segment_resumed = ident is not None
         sp = runtime.memory.sp_session
@@ -751,6 +770,28 @@ class WingSession:
         except Exception:   # diagnostics only: never blocks a run
             LOGGER.exception("saving an OCR evaluation frame failed")
 
+    def _keep_trouble_sample(self, image, readings) -> None:
+        """2026-11-28: the shown trouble rate stayed 10 at stamina 94 (wiki: only stamina, reporter articles, トラブル
+        ガード change it). Save the first Schedule frame per session whose rate is above the stamina formula."""
+        if self.unknown_dir is None or getattr(self, "_trouble_sample_saved", False):
+            return
+        rate, stamina = readings.get("trouble_rate"), readings.get("stamina_pct")
+        try:
+            from agent.core.wing_score import trouble_rate
+            if type(rate) is not int or type(stamina) is not int or rate <= trouble_rate(stamina):
+                return
+            self._trouble_sample_saved = True
+            from PIL import Image
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            folder = Path(self.unknown_dir) / stamp[:8]
+            folder.mkdir(parents=True, exist_ok=True)
+            name = f"{stamp}-trouble-{rate}-stamina-{stamina}"
+            Image.fromarray(image[:, :, ::-1].copy()).save(folder / f"{name}.png")
+            self.runtime.log.append({"event": "trouble_above_stamina", "rate": rate, "stamina": stamina,
+                                     "file": f"{stamp[:8]}/{name}.png"})
+        except Exception:   # diagnostics only: never blocks a run
+            LOGGER.exception("saving a trouble-rate frame failed")
+
     def _keep_unknown(self, image, digest) -> None:
         """Save an unclassified frame that shows real UI text (not a fade/loading frame); never raises."""
         if self.unknown_dir is None or len(self.unknown_saved) >= MAX_UNKNOWN_SAMPLES or digest in self.unknown_saved:
@@ -1001,6 +1042,8 @@ class WingSession:
                 static = readings.pop(wsc.SCHEDULE_STATIC_KEY, None)
                 verdict = self._check_numbers(screen, readings, digest)
                 readings = verdict.readings
+                if screen == "Schedule":
+                    self._keep_trouble_sample(image, readings)
                 if screen == "Live" and not laps.get("timing_shortcut"):
                     self.live_readings = (rt.acts, copy.deepcopy(readings))
                 if screen != "Schedule":

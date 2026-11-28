@@ -31,8 +31,10 @@ from agent.core import halo_growth as hg
 from agent.core import halo_policy as hp
 from agent.core import wing_options as wo
 from agent.core import wing_skill_panel as wsp
+from agent.core.wing_sp_catalog import inspect_score
 from agent.core import wing_sp_view as wsv
 from agent.core import wing_team_edit as wte
+from agent.core import training_filter as tf
 from agent.core import picker_sort as ps
 
 LIVE_INPUT_ENABLED = False          # AgentServer default; the launcher enables a run through RunOptions only
@@ -49,9 +51,22 @@ MAX_SAME_INTENT_IN_A_ROW = 3        # same intent on an unchanged screen -> stop
 REPEAT_LIMITS = {"minigame_pass": 60, **{i: wte.MAX_PICKER_SCROLLS + 1 for i in wte.SCROLL_INTENTS.values()},
                  wo.READ_INTENTS["scroll"]: wo.OPTIONS_MAX_SCROLLS + 1, "audition_next": 6,
                  "halo_card_next": 80, "halo_card_prev": 80,
-                 **{f"halo_growth_{k}_{s}": 120 for k in ("stat", "cap") for s in ("vo", "da", "vi")}}
+                 **{f"halo_growth_{k}_{s}": 120 for k in ("stat", "cap") for s in ("vo", "da", "vi")},
+                 "halo_book_filter_scroll_down": tf.MAX_WHEELS + 1, "halo_book_filter_scroll_up": tf.MAX_WHEELS + 1}
 # Wheel targets (fixed delta in the action table, no button; wing_nav_build writes the "wheel" field).
-WHEEL_INTENTS = {**wte.SCROLL_WHEEL, wo.READ_INTENTS["scroll"]: wo.OPTIONS_SCROLL_WHEEL}
+WHEEL_INTENTS = {**wte.SCROLL_WHEEL, wo.READ_INTENTS["scroll"]: wo.OPTIONS_SCROLL_WHEEL,
+                 "halo_book_filter_scroll_down": -120, "halo_book_filter_scroll_up": 120}
+# 带书「第一屏外」: the picker's 絞り込み popup is the same popup as the training list / ノウハウ library
+# one (live picker frame 20261128T115007 wait.png: title, 「該当するノウハウブック 509」, キャンセル/リセット/決定 at the
+# training rects; idol section as knowhow-scan/filter_calibrate-20261012T125059Z frame-0006). training_filter.FilterPlan
+# drives it: tick the book's idol, verify the count dropped, 決定; after the book is chosen リセット + 決定.
+# Click intents whose point is the decision's box (inside the TARGETS rect), not the fixed rect: the Click node clicks
+# the SC.Wing.Decide box (box_index 0); pipeline_actions.DYNAMIC_TARGETS / PipelineInput.DynamicTargetNodes allow it.
+DYNAMIC_INTENTS = frozenset({"halo_book_filter_idol"})
+BOOK_FILTER_INTENTS = {"open": "halo_book_filter_open", "reset": "halo_book_filter_reset",
+                       "tick": "halo_book_filter_idol", "apply": "halo_book_filter_apply",
+                       "cancel": "halo_book_filter_cancel", "down": "halo_book_filter_scroll_down",
+                       "up": "halo_book_filter_scroll_up"}
 MINIGAME_MAX_PASSES = 80            # passes per 大富豪 game before the run stops (minigame_too_long)
 UNIT_SEARCH_MAX_TAPS = 24           # unit tabs + page arrows tapped while looking for the configured team (1–20)
 WAIT_LIMIT_DEFAULT = 120            # consecutive polls of one wait screen (~60 s at 500 ms) before wait_stalled
@@ -225,6 +240,14 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     "halo_book_slot1": ((590, 300, 110, 100), True),
     **{f"halo_picker_tile_{r}_{c}": ((550 + 138 * c, 215 + 138 * r, 70, 50), True) for r in range(3) for c in range(5)},
     "halo_picker_decide": ((1100, 615, 120, 50), True),
+    # picker 絞り込み (2026-11-28; rects = training-filter-* of the same popup, live 20261128T115002 tap r03c22 opened it)
+    "halo_book_filter_open": ((826, 110, 86, 26), True),
+    "halo_book_filter_scroll_down": ((1060, 300, 30, 40), True),
+    "halo_book_filter_scroll_up": ((1060, 300, 30, 40), True),
+    "halo_book_filter_idol": (tf.TICK_RECT, True),     # dynamic: the checkbox left of the OCR'd given name
+    "halo_book_filter_apply": ((770, 604, 96, 40), True),
+    "halo_book_filter_reset": ((586, 606, 110, 36), True),
+    "halo_book_filter_cancel": ((404, 606, 115, 36), True),
     # Third demo: 総合評価 advances on a tap anywhere: (1130,654) #701 -> #703 FesDetail (clean), also
     # (762,501) #641 -> #642 ClearReward. Rect moved to the empty lower right (clear of the card art).
     "total_eval_tap": ((1060, 610, 140, 80), True),
@@ -465,6 +488,8 @@ WING_FAMILIES = ("wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end",
 GIVEUP_HOLD_MS = 2500                # long press of 「諦める」 (the Match ＋ hold length, host range 300–4000 ms)
 LIVE_HAND = 3
 LIVE_SELECTED_WAITS = 6             # frames to re-read a just-tapped card before live_selected_card_unread stops
+LIVE_STEP_RESETS = 3                # step-order mismatches per Live re-read from the screen before a stop
+MAX_LIVE_SWITCHES = 2               # wing_live_policy.MAX_SWITCHES: a reset step makes no further inspections
 LIVE_UNREAD_LIMIT = 80              # consecutive Live frames without a play phase (cut-ins, appeal animations) -> stop
 LIVE_JUDGES = 3
 # Live play phases the reader must report (``readings["live_phase"]``); anything else stops the run (no guessing).
@@ -771,7 +796,10 @@ SCREENS: tuple[ScreenRule, ...] = (
        note="ノウハウブックプリセット：halo_book=preset1/2 时点该行 セット 一次；否则停止"),
     _r("BookHistory", "decide", point="book", fallback="wait", expect=("BookSelect", "BookHistory", "Loading"),
        note="ノウハウブック設定履歴：halo_book=history 时点最新一组 呼び出し 一次；否则停止"),
-    _r("BookPicker", "decide", point="book_picker", fallback="wait", expect=("BookPicker", "BookSelect", "Loading"),
+    _r("BookFilter", "decide", point="book_filter", fallback="wait", expect=("BookFilter", "BookPicker", "Loading"),
+       note="选书的絞り込み：滚到这本书的偶像、勾选、核对数量变少后決定；选好书后リセット+決定 还原；对不上就キャンセル"),
+    _r("BookPicker", "decide", point="book_picker", fallback="wait",
+       expect=("BookPicker", "BookFilter", "BookSelect", "Loading"),
        note="选书（带书「ノウハウ页指定」）：按評価値在第一屏找书，点一次后核对书名与 Vo/Da/Vi/Me，不对就取消再找；"
             "排序不是評価値降順、书不在第一屏或已选的书不对即停止"),
     _r("BookSelect", "decide", point="book", fallback="wait",
@@ -851,7 +879,10 @@ _POINT_INTENTS = {
     "mission_popup": ("mission_popup_ok",),
     "setup_tab": ("produce_tab_train", "halo_tab_special", "halo_scenario_down", "halo_scenario_next"),
     "book": ("halo_book_auto", "halo_book_history", "halo_book_preset", "halo_book_decide", "halo_book_slot1"),
-    "book_picker": (*(f"halo_picker_tile_{r}_{c}" for r in range(3) for c in range(5)), "halo_picker_decide"),
+    "book_picker": (*(f"halo_picker_tile_{r}_{c}" for r in range(3) for c in range(5)), "halo_picker_decide",
+                    "halo_book_filter_open"),
+    "book_filter": ("halo_book_filter_reset", "halo_book_filter_idol", "halo_book_filter_apply",
+                    "halo_book_filter_cancel", "halo_book_filter_scroll_down", "halo_book_filter_scroll_up"),
     "minigame_top": ("minigame_daifugo",),
     "minigame_course": ("minigame_course_1",),
     "minigame_rules": ("tutorial_next", "popup_close"),
@@ -1220,6 +1251,8 @@ class RunMemory:
     live_cards: dict = dataclasses.field(default_factory=dict)
     live_auto_secured: bool = False       # the game's Auto was switched on because 1st place was secured this Live
     live_unread: int = 0                  # consecutive Live frames without a readable play phase (animations)
+    live_fallback: bool = False           # this turn plays on conservative guesses (wing_live_policy fallback)
+    live_step_resets: int = 0             # step-order mismatches recovered by re-reading the screen (per Live)
     # Batch c: configured team per ユニット編成 slot ({"P": id, "S": [ids], "guest": id}) for the fingerprint check,
     # the unit search state, the 大富豪 game state and アイドルの応援 (True once seen active before this Produce).
     team_slots: dict = dataclasses.field(default_factory=dict)
@@ -1401,7 +1434,7 @@ class RunMemory:
     PRODUCE_FACTS = ("pending", "pending_audition", "pending_special", "wins", "promise", "wing_won", "true_end_seen", "last_week_decision",
                      "live_step", "live_trend", "live_top_appeal", "stat_caps", "lesson_probe", "live_need_first",
                      "auditions_seen", "entered_audition", "end", "last_sp", "final_sp_checked", "last_stats",
-                     "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured",
+                     "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured", "live_fallback", "live_step_resets",
                      "room_previews", "reward_review", "produce", "segment_resumed", "resume_info", "live_special",
                      "numbers", "giveup", "halo", "halo_state", "halo_facts")
 
@@ -1497,6 +1530,7 @@ class WingNavRuntime:
             from agent.core import produce_end as pe
             end_config = pe.EndGateConfig(pause_at_reward=False)
         self.end_config = end_config        # produce_end.EndGateConfig (None = its defaults)
+        self._book_filter = None            # training_filter.FilterPlan of the picker's 絞り込み (this segment only)
         self.active = False
         self.finished: str | None = None
         self.stop_text: str | None = None   # Chinese ``detail.text`` of the stop decision (UI shows it with the code)
@@ -1573,6 +1607,7 @@ class WingNavRuntime:
         if screen in RESULT_FLOW and screen != "Live":
             self.memory.live_step, self.memory.live_auto_secured = None, False
             self.memory.live_trend = self.memory.live_top_appeal = None
+            self.memory.live_fallback, self.memory.live_step_resets = False, 0
             self.memory.live_special = None
         gated = self._end_gate(screen, readings)
         if gated is not None:
@@ -2813,6 +2848,22 @@ class WingNavRuntime:
         self.log.append({"event": "live_unread_auto", "reason": reason})
         return _click("live_auto", "live_unread_auto", unread=reason)
 
+    def _live_step_reset(self, r: Mapping[str, Any], step, turn) -> NavDecision | None:
+        """select_judge with a different raised card than the step remembers (a tap that landed late, a misread
+        raise): take the raised card on screen as this turn's card and plan again (bounded per Live)."""
+        m = self.memory
+        if m.live_step_resets >= LIVE_STEP_RESETS or r.get("selected_card") not in (1, 2, 3):
+            return None
+        m.live_step_resets += 1
+        old = dict(step or {})
+        m.live_step = {"turn": turn, "step": "card", "slot": r.get("selected_card"), "switches": MAX_LIVE_SWITCHES,
+                       "inspected": sorted({*(old.get("inspected") or ()), r.get("selected_card")}), "resumed": True,
+                       "sigs": old.get("sigs") or list(r.get("hand_sigs") or [None, None, None]),
+                       "reads": old.get("reads") or {}}
+        self.log.append({"event": "live_step_reset", "why": "out_of_order", "step": _brief_step(old),
+                         "selected": r.get("selected_card")})
+        return _wait("live:step_reset")
+
     def _live_play(self, r: Mapping[str, Any], plan: Mapping[str, Any]) -> NavDecision:
         """One step of our own Live play with the trend-#1 focus policy (``wing_live_policy.plan_turn``): card
         (inspect / switch / best) -> judge -> APPEAL timing. Each step needs a positive phase reading and the previous
@@ -2854,6 +2905,8 @@ class WingNavRuntime:
             r = {**r, "live_state": live, "trend": dict(m.live_trend)}
         if step is not None and turn is not None and step.get("turn") is None:
             step = m.live_step = {**step, "turn": turn}   # the turn counter was hidden when the step began
+        if phase == "select_card" and m.live_fallback and (step is None or step.get("step") in ("judge", "timing")):
+            m.live_fallback = False       # a new turn reads normally again
         if step is not None and phase == "select_card" and (
                 (turn is not None and step.get("turn") != turn) or step.get("step") in ("judge", "timing")):
             # A new turn starts on select_card only: the previous turn's plan is spent. The turn counter OCR is
@@ -2897,6 +2950,17 @@ class WingNavRuntime:
             if self._selected_waits <= LIVE_SELECTED_WAITS:
                 return _wait("live:selected_card_settling" if turn_plan.get("reason") == "live_selected_card_unread"
                              else "live:turn_reread")
+            if not m.live_fallback:
+                # 2026-11-28 user (do not stall the task): still unread -> this turn plays on conservative guesses
+                m.live_fallback = True
+                retry = wlp.plan_turn(r, m, primary=self._primary(), estimate=estimate, stats=m.last_stats,
+                                      catalog=catalog, portraits=self._hand_portraits(catalog),
+                                      special_rule=special.live if special is not None else None)
+                self.log.append({"event": "live_fallback", "reason": turn_plan.get("reason"),
+                                 "action": retry.get("action")})
+                if retry.get("action") != "stop":
+                    turn_plan, action = retry, retry.get("action")
+                    self._selected_waits = 0
         else:
             self._selected_waits = 0
         if action == "stop":
@@ -2925,11 +2989,20 @@ class WingNavRuntime:
                         m.live_step = {**step, "reselected": True}
                         return _click(f"live_card_{step['slot']}", "live_reselect_after_deselect",
                                       step=_brief_step(m.live_step))
+                    if m.live_step_resets < LIVE_STEP_RESETS:
+                        # 2026-11-28: nothing is selected; re-read the turn from the screen instead of stopping
+                        m.live_step_resets += 1
+                        m.live_step = None
+                        self.log.append({"event": "live_step_reset", "why": "not_confirmed", "step": _brief_step(step)})
+                        return _wait("live:step_reset")
                     return _stop("live_step_not_confirmed", step=_brief_step(step), phase=phase)
                 m.live_step = {"turn": turn, "step": "card", "slot": slot, "sigs": turn_plan.get("sigs"),
                                "switches": 0, "inspected": [slot], "target": turn_plan["target"]["attribute"]}
             else:
                 if step is None or step.get("step") != "card" or r.get("selected_card") != step.get("slot"):
+                    reset = self._live_step_reset(r, step, turn)
+                    if reset is not None:
+                        return reset
                     return _stop("live_step_out_of_order", step=_brief_step(step), phase=phase,
                                  selected=r.get("selected_card"))
                 m.live_step = {**step, "slot": slot, "switches": step.get("switches", 0) + 1,
@@ -2940,6 +3013,9 @@ class WingNavRuntime:
             return _click(intent, "live_" + turn_plan["reason"], expect=_expect("card"), step=_brief_step(m.live_step))
         if action == "judge":
             if step is None or step.get("step") != "card" or r.get("selected_card") != step.get("slot"):
+                reset = self._live_step_reset(r, step, turn)
+                if reset is not None:
+                    return reset
                 return _stop("live_step_out_of_order", step=_brief_step(step), phase=phase,
                              selected=r.get("selected_card"))
             intent = f"live_judge_{turn_plan['index']}"
@@ -3320,6 +3396,22 @@ class WingNavRuntime:
                 known[intent] = merged
             s["route_summary"] = [{k: route.get(k) for k in ("node_id", "card_id", "name", "multiplier",
                                                             "remaining_cost", "petal")} for route in routes["routes"]]
+        # 2026-11-28 user (resume after manual weeks: read the current progress): a Live skill the panel shows learned
+        # that the held list lacks was learned by hand; it joins the list (the list is short of 4, so it was never
+        # replaced by a forget; the forget page re-reads all four rows anyway).
+        if m.live_skills is not None:
+            held = {wsp.normalise(str(k.get("name") or "")) for k in m.live_skills}
+            for intent, e in known.items():
+                name, mult = e.get("name"), e.get("multiplier")
+                if (len(m.live_skills) < 4 and e.get("kind") == "live_skill" and name and type(mult) in (int, float)
+                        and (intent in learned or e.get("state") == "learned"
+                             or (slots.get(intent) or {}).get("state") == "learned")
+                        and wsp.normalise(str(name)) not in held):
+                    m.live_skills.append({"row": len(m.live_skills) + 1, "name": name,
+                                          "attributes": list(e.get("attributes") or ()), "multiplier": float(mult),
+                                          "kind": "live_skill", "description": e.get("description")})
+                    held.add(wsp.normalise(str(name)))
+                    self.log.append({"event": "live_skill_synced", "name": name, "intent": intent})
         # Pricing a duplicate bridge is known; clicking an unopened zero-SP node has no supervised sample yet.
         # Keep it in the route summary, exclude only its execution path, and continue other learnable targets.
         zero_bridges = {k for k in graph if known.get(k, {}).get("duplicate_skill") and k not in learned}
@@ -3372,6 +3464,11 @@ class WingNavRuntime:
                                                 attrs[0] if len(attrs) == 1 else None, float(k["multiplier"]),
                                                 k.get("skill_identity")))
         nodes = self._sp_nodes(graph, slots, known, skills, sp, lookahead)
+        # Support Live skill names (support_live_max counts the held ones by name; wing_sp SP redesign 2026-11-28).
+        catalog_cards = ((getattr(self, "_sp_local_cache", None) or {}).get("catalog") or {}).get("cards") or {}
+        sp_params.setdefault("support_skill_names", sorted({
+            str(n.get("name")) for c in catalog_cards.values() if c.get("source") != "p_card"
+            for n in (c.get("nodes") or {}).values() if n.get("kind") == "live_skill" and n.get("name")}))
         extra = {}
         if plan_fn is wing_sp.plan_sp:
             extra = {"stats": dict(stats)} if stats else {}
@@ -3399,7 +3496,11 @@ class WingNavRuntime:
                        "target": [{"intent": t, "name": (known.get(t) or {}).get("name"),
                                   "value": (known.get(t) or {}).get("value"),
                                   "path_cost": (graph.get(t) or {}).get("cost")}
-                                 for t in target_ids]}
+                                 for t in target_ids],
+                       # whole-run learning order (wing_sp whole_run_plan): kept for the log and the panel
+                       "schedule": [{"intent": st.node_id, "name": (known.get(st.node_id) or {}).get("name"),
+                                     "cost": st.cost, "kind": st.category}
+                                    for st in getattr(plan, "schedule", ()) or ()]}
         # Local routes are planning data. Inspect only a required unknown step, or
         # an unbound card's petal; never hand a catalog ID to the click executor.
         if routes["graph"]:
@@ -3410,7 +3511,16 @@ class WingNavRuntime:
             if unbound and s.get("inspected", 0) < sp_inspect_budget(sp):
                 if s["taps"] >= SP_SESSION_MAX_TAPS:
                     return _stop("sp_tap_budget_exhausted", taps=s["taps"])
-                target = min(unbound, key=lambda c: ((graph.get(c) or {}).get("cost") or 0, _slot_distance(slots[c]), c))
+                # 2026-11-28: the cheapest node (ring 2, 「Vocal上限UP」 on most S cards) rarely names a card; tap the
+                # ring whose names best split the petal's remaining candidate cards.
+                free = [cid for cid in (getattr(self, "_sp_local_cache", None) or {}).get("catalog", {}).get("cards", {})
+                        if cid not in routes["bindings"].values()]
+                cands = routes.get("petal_candidates") or {}
+                catalog = (getattr(self, "_sp_local_cache", None) or {}).get("catalog") or {}
+                target = min(unbound, key=lambda c: (
+                    round(inspect_score(catalog, cands.get(slots[c]["petal"]) or free,
+                                        wsp.hex_distance(tuple(slots[c]["slot"]))), 3),
+                    (graph.get(c) or {}).get("cost") or 0, _slot_distance(slots[c]), c))
                 s["last_tap"], s["taps"] = target, s["taps"] + 1
                 s["inspected"] = s.get("inspected", 0) + 1
                 return _click(slots[target].get("action_intent", target), "sp_bind_inspect", slot=slots[target]["slot"],
@@ -3455,9 +3565,11 @@ class WingNavRuntime:
                 visible = {k: g for k, g in graph.items() if not k.startswith("catalog:")
                            and not any(str(r).startswith("catalog:") for r in g.get("requires") or ())}
                 try:
+                    # 2026-11-28: the route's target has no tap target here, so the whole-run order (keep SP for it) does
+                    # not apply to the on-screen nodes: they are planned by the session rules.
                     plan = plan_fn(self._sp_nodes(visible, slots, known, skills, sp, lookahead), sp=max(0, sp - hold), primary=primary,
                                    stat=stats.get(primary), cap=caps.get(primary), skills=skills, wing_won=m.wing_won,
-                                   params=sp_params or None, **extra)
+                                   params={**sp_params, "whole_run_plan": False}, **extra)
                 except Exception as exc:  # scorer errors stop the run; never guess
                     return _stop(f"scorer_error:{type(exc).__name__}", message=str(exc))
                 if not plan.steps or plan.steps[0].node_id not in slots:
@@ -3519,7 +3631,7 @@ class WingNavRuntime:
 
     def _sp_local_routes(self, slots: Mapping, known: Mapping, learned) -> dict:
         """Resolve six-card local routes once; observed names bind their real petals."""
-        from agent.core.wing_sp_catalog import load_sp_catalog, bind_sp_catalog
+        from agent.core.wing_sp_catalog import load_sp_catalog, bind_sp_catalog, team_petals
         m = self.memory
         team = m.team_observed or m.team_slots or {}
         ids = [team.get("P"), *(team.get("S") or ()), team.get("guest")]
@@ -3537,9 +3649,21 @@ class WingNavRuntime:
             bindings = {}
         if team.get("P"):
             bindings = {**bindings, wsp.P_PETAL: team["P"]}
+        # The petals follow the unit order, no tap needed. A read that contradicts it falls back to
+        # reading the petals (petal_order_conflict, kept for the run).
+        assumed = {}
+        if not run.get("petal_order_conflict"):
+            order = team_petals(team)
+            kept = set(run.get("petal_assumed") or ()) if run.get("team_signature") == signature else set()
+            assumed = {p: cid for p, cid in order.items() if p not in bindings or (p in kept and bindings[p] == cid)}
+            bindings = {**bindings, **assumed}
         bound = bind_sp_catalog(cache["catalog"], slots, known, petal_cards=bindings, learned=learned,
-                                mastered_skills=run.get("mastered_skills") or ())
+                                mastered_skills=run.get("mastered_skills") or (), assumed=tuple(assumed))
+        if bound.get("petal_conflict"):
+            run["petal_order_conflict"] = bound["petal_conflict"]
+            self.log.append({"event": "sp_petal_order_conflict", "conflict": bound["petal_conflict"]})
         run["mastered_skills"] = bound.get("mastered_skills") or []
+        run["petal_assumed"] = sorted(p for p, cid in assumed.items() if bound["bindings"].get(p) == cid)
         run["team_signature"], run["petal_cards"] = signature, dict(bound["bindings"])
         return bound
 
@@ -4471,7 +4595,27 @@ class WingNavRuntime:
             return self._halo_wait("halo_picker_decide_no_effect", self.HALO_BOOK_WAITS)
         view = r.get("picker") or {}
         tiles = {(t["r"], t["c"]): t for t in view.get("tiles") or ()}
-        if (not view.get("sort") or not view.get("order") or len(tiles) != 15
+        fp = self._book_filter
+        if fp is not None and fp.phase in ("applying", "restoring"):
+            step = fp.observe_list(view.get("filter"))
+            if step.kind == "hold":
+                return self._halo_wait("picker_filter_pending", self.HALO_BOOK_WAITS, filter=fp.to_dict())
+            if step.kind != "done":
+                return _stop("picker_filter_" + (fp.reason or step.reason), filter=fp.to_dict())
+            self.log.append({"event": "halo_picker_filter", "filter": fp.to_dict()})
+            s.get("waits") and s.update(waits=0)
+        if fp is not None and fp.phase == "restored" and p["done"]:
+            # the list is unfiltered again: the chosen book may be off the first screen; 選択数 1/1 proves it is kept
+            if view.get("chosen") != [1, 1]:
+                return self._halo_wait("picker_choice_after_reset", self.HALO_BOOK_WAITS, chosen=view.get("chosen"))
+            return self._halo_tap("picker_decide", "halo_picker_decide", "halo_picker_decided", self.HALO_BOOK_WAITS,
+                                  tile=p["done"], filter="restored")
+        # a filtered list holds fewer than 15 books: read slots are a prefix, the rest empty
+        read = [k for k in sorted(tiles) if tiles[k].get("eval") is not None]
+        filtered = fp is not None and fp.phase == "applied"
+        if filtered and read and read == sorted(tiles)[:len(read)]:
+            tiles = {k: tiles[k] for k in read}
+        if (not view.get("sort") or not view.get("order") or (len(tiles) != 15 and not filtered)
                 or any(t.get("eval") is None or t.get("grey") is None or t.get("selected") is None
                        for t in tiles.values())):
             return self._halo_wait("picker_unread", self.HALO_BOOK_WAITS)
@@ -4501,13 +4645,51 @@ class WingNavRuntime:
         if selected != ([p["done"]] if p["done"] else []):
             return _stop("picker_selection_unexpected", selected=selected)
         if p["done"]:
+            if fp is not None and fp.phase == "applied":
+                # leave the picker as it was: リセット + 決定 in the popup before the book page's 決定
+                fp.request_restore()
+                return self._book_filter_click(fp.observe_list(view.get("filter")), fp)
             return self._halo_tap("picker_decide", "halo_picker_decide", "halo_picker_decided", self.HALO_BOOK_WAITS,
                                   tile=p["done"])
         same = [t for t in tiles.values() if t["eval"] == plan["eval"] and [t["r"], t["c"]] not in p["not"]]
         free = [t for t in same if not t["grey"]]
         if not free:
-            return _stop("target_book_blocked" if same else "target_book_not_visible", eval=plan["eval"])
+            stale = tf.filter_active(view.get("filter"))
+            given = tf.given_name(str(plan.get("title") or "").split("】")[-1])
+            if fp is None and given and stale is not None:
+                # 2026-11-28 user: the book is not on the first screen -> filter the picker to the book's idol
+                self._book_filter = tf.FilterPlan(given, stale=bool(stale))
+                self.log.append({"event": "halo_picker_filter_open", "given": given, "stale": bool(stale),
+                                 "eval": plan["eval"]})
+                return _click(BOOK_FILTER_INTENTS["open"], "halo_picker_filter_idol", given=given)
+            return _stop("target_book_blocked" if same else "target_book_not_visible", eval=plan["eval"],
+                         filter=None if fp is None else fp.to_dict())
         return self._picker_tap(p, free[0]["r"], free[0]["c"], True)
+
+    def _book_filter_click(self, step, fp) -> NavDecision:
+        """One FilterPlan step as a click / wait / stop of the picker's 絞り込み."""
+        if step.kind == "hold":
+            return _wait("book_filter:" + step.reason, filter=fp.to_dict())
+        if step.kind in ("done", "stop"):
+            return _stop("book_filter_" + (fp.reason or step.reason), filter=fp.to_dict())
+        intent = BOOK_FILTER_INTENTS[step.direction if step.kind == "scroll" else step.kind]
+        detail = {"filter": fp.to_dict(), "step": step.reason}
+        if step.kind == "tick":
+            return NavDecision("click", intent, tuple(step.box), "book_filter_tick", detail)
+        return _click(intent, "book_filter_" + step.kind, **detail)
+
+    def _decide_book_filter(self, screen: str, r: dict) -> NavDecision:
+        """The picker's 絞り込み popup Maa opened (``_book_filter``); one Maa did not open stops untouched."""
+        fp = self._book_filter
+        o = self.options
+        if fp is None or o.mode != "start" or o.halo_book != "target" or self.memory.start_attempted:
+            return _stop("book_filter_not_ours")
+        view = r.get("book_filter") or {}
+        items = view.get("items") or []
+        step = fp.observe_popup(view.get("count"), items, lambda box: _tick_near(items, box))
+        if fp.phase in ("failed", "restore_failed") and step.kind == "cancel":
+            self.log.append({"event": "halo_picker_filter_failed", "filter": fp.to_dict()})
+        return self._book_filter_click(step, fp)
 
     def _picker_tap(self, p: dict, row: int, col: int, select: bool) -> NavDecision:
         if p["taps"] >= self.HALO_PICKER_TAPS:
@@ -5067,7 +5249,13 @@ class WingNavRuntime:
             return False, "run_not_active"
         if decision.intent not in screen_intents(screen):
             return False, "intent_not_bound"
-        _, verified = TARGETS[decision.intent]
+        rect, verified = TARGETS[decision.intent]
+        if decision.intent in DYNAMIC_INTENTS:
+            box = tuple(decision.target or ())
+            if not (len(box) == 4 and all(type(v) is int for v in box) and box[2] > 0 and box[3] > 0
+                    and rect[0] <= box[0] and rect[1] <= box[1] and box[0] + box[2] <= rect[0] + rect[2]
+                    and box[1] + box[3] <= rect[1] + rect[3]):
+                return False, "dynamic_target_outside_rect"
         key = (screen, decision.intent)
         self._repeat = self._repeat + 1 if key == self._last_intent else 1
         self._last_intent = key
@@ -5096,6 +5284,14 @@ class WingNavRuntime:
             self.memory.start_attempted = True     # whatever happens next, never attempted twice
         self.acts += 1
         return True, "sent"
+
+
+def _tick_near(items, box) -> float:
+    """Pink share of the checkbox ``box`` from the reader's per-name ``tick`` (halo_screen.parse_book_filter): the
+    item whose checkbox lies within 8 px of it; 0.0 when none (an unread box never counts as ticked)."""
+    x, y = box[0], box[1]
+    best = [i for i in items if i.get("check") and abs(i["check"][0] - x) <= 8 and abs(i["check"][1] - y) <= 8]
+    return float(best[0].get("tick") or 0.0) if len(best) == 1 else 0.0
 
 
 def p_card_weak(card_id) -> bool:

@@ -368,7 +368,12 @@ def same_book_title(a: str | None, b: str | None) -> bool:
     # seg10: 「…】黛冬優子」 / 「…】黛冬偃優子」; 2026-10-24 seg26: 「…】斑ル力」 / 「…】斑儿ル力」 (斑鳩ルカ). One substituted,
     # inserted or dropped glyph in a name of >= 4 characters (every idol name) is an OCR slip; the caller's ✓-tile,
     # stats and ノウハウ数 binding still decides.
-    return _idol_slip(ia, ib)
+    if _idol_slip(ia, ib):
+        return True
+    # 2026-11-28 (other machine, book 180 stopped every resume): 「【10個、光】浅倉透」 read 「…浅膚透」 / 「…浅眉透」. A 3-glyph
+    # name with one slip counts too when the card name before 】 reads identically (>= 2 glyphs).
+    card_a, card_b = "".join(parts_a[:-1]), "".join(parts_b[:-1])
+    return len(card_a) >= 3 and card_a == card_b and min(len(ia), len(ib)) >= 2 and _one_edit(ia, ib)
 
 
 def _one_edit(a: str, b: str) -> bool:

@@ -255,6 +255,31 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(wlp.plan_turn(expired, memory, primary="Vo", estimate=None, stats={"Vo": 1000})["action"], "judge")
 
 
+class FallbackTests(unittest.TestCase):
+    """2026-11-28 user: a hand / tooltip / trend the OCR cannot read must not stop the Live."""
+
+    def test_unread_selected_card_is_played_on_the_weakest_team_skill_of_its_attribute(self):
+        from types import SimpleNamespace
+        live = {"turn": 2, "judges": judges((1, 2, 3)),
+                "options": [{"id": f"card{i}", "attribute": a} for i, a in ((1, "Vo"), (2, "Da"), (3, "Vo"))]}
+        read = {"live_phase": "select_judge", "live_state": live, "selected_card": 1, "hand_sigs": [None] * 3,
+                "tooltip": {"name": None, "multiplier": None}}
+        memory = SimpleNamespace(live_cards={}, live_step={"sigs": [None] * 3, "inspected": [1, 3], "switches": 2})
+        self.assertEqual(wlp.plan_turn(read, memory, primary="Vo", estimate=None, stats=None)["action"], "stop")
+        memory.live_fallback = True
+        catalog = {"a": {"name": "a", "multiplier": 3.5, "attributes": ["Vo"]},
+                   "b": {"name": "b", "multiplier": 2.0, "attributes": ["Vo"]}}
+        self.assertEqual(wlp.fallback_multiplier("Vo", catalog), 2.0)
+        self.assertEqual(wlp.fallback_multiplier("Da", catalog), wlp.FALLBACK_MULTIPLIER)
+        plan = wlp.plan_turn(read, memory, primary="Vo", estimate=None, stats=None, catalog=catalog)
+        self.assertEqual((plan["action"], plan["index"]), ("judge", 1))      # Vo judge (trend 1)
+
+    def test_unread_trend_targets_the_primary_judge(self):
+        js = judges((None, None, None))
+        self.assertEqual(wlp.target_judge(js, primary="Vo", estimate=None)["reason"], "trend_unread")
+        self.assertEqual(wlp.target_judge(js, primary="Vi", estimate=None, fallback=True)["attribute"], "Vi")
+
+
 def _ocr(seq):
     for line in OCR2.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)

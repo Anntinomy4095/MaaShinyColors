@@ -27,6 +27,7 @@ internal sealed partial class UiTeamPropose
     private string? _finishedAt;
     private int _generation;
     private int[]? _progress;
+    private string? _progressStage;
     private readonly string _outputGameAssets;
 
     internal UiTeamPropose(string repoRoot, Func<string> profilePath, Func<string, string, ProcessStartInfo>? command = null,
@@ -41,7 +42,7 @@ internal sealed partial class UiTeamPropose
     [GeneratedRegex(@"^1\d{9}$")]
     private static partial Regex PCardId();
 
-    [GeneratedRegex(@"^\{""progress"": \[(\d{1,3}), (\d{1,3})\]\}$")]
+    [GeneratedRegex(@"^\{""progress"": \[(\d{1,3}), (\d{1,3})\](?:, ""stage"": ""(1\d{9}|hints)"")?\}$")]
     private static partial Regex ProgressLine();
 
     /// <summary>[done, total] from one recommender stdout line, or null (anything else, or done &gt; total).</summary>
@@ -52,6 +53,13 @@ internal sealed partial class UiTeamPropose
         int done = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         int total = int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
         return total > 0 && done <= total ? new[] { done, total } : null;
+    }
+
+    /// <summary>What the step does: the compared P card's id or "hints" (练级提示); null when absent.</summary>
+    internal static string? ParseProgressStage(string? line)
+    {
+        var match = ProgressLine().Match(line ?? "");
+        return match.Success && match.Groups[3].Success ? match.Groups[3].Value : null;
     }
 
     /// <summary>pCard: a P card id, or "auto" (推荐编队, 2026-10-14: Maa picks the P card); primary: Vo/Da/Vi or "auto"
@@ -92,11 +100,13 @@ internal sealed partial class UiTeamPropose
             }
             _process = process;
             _progress = null;
+            _progressStage = null;
             // Drain the pipes so a chatty process never blocks; keep only this process's latest progress line.
             _process.OutputDataReceived += (_, e) =>
             {
                 if (ParseProgress(e.Data) is not { } step) { return; }
-                lock (_gate) { if (ReferenceEquals(_process, process)) { _progress = step; } }
+                var stage = ParseProgressStage(e.Data);
+                lock (_gate) { if (ReferenceEquals(_process, process)) { _progress = step; _progressStage = stage; } }
             };
             _process.ErrorDataReceived += (_, _) => { };
             _process.BeginOutputReadLine();
@@ -170,7 +180,7 @@ internal sealed partial class UiTeamPropose
                 ["finished_at"] = _finishedAt,
                 ["generation"] = _generation,
                 ["progress"] = _state == "running" && _progress is { } step
-                    ? new JsonObject { ["done"] = step[0], ["total"] = step[1] } : null,
+                    ? new JsonObject { ["done"] = step[0], ["total"] = step[1], ["stage"] = _progressStage } : null,
             };
         }
     }

@@ -112,7 +112,8 @@ class LookaheadPlannerTests(unittest.TestCase):
                  S("pas", "passive", 10, 0.1, ("Vo",))]
         waiting = self.plan(50, 20, nodes=nodes)
         self.assertEqual(waiting.steps, ())
-        self.assertEqual((waiting.target, waiting.reserve), (("deep",), 46))
+        # 2026-11-28 whole-run plan: all SP is kept for the plan (no filler), not only the part income won't cover
+        self.assertEqual((waiting.target, waiting.reserve), (("deep",), 50))
         ready = self.plan(60, 0, nodes=nodes)
         self.assertEqual([(s.node_id, s.cost) for s in ready.steps],
                          [("inner", 10), ("bridge", 10), ("deep", 40)])
@@ -137,14 +138,14 @@ class LookaheadPlannerTests(unittest.TestCase):
     def test_reserve_for_a_reachable_target_instead_of_low_value_nodes(self):
         plan = self.plan(60, 40, nodes=[n for n in line_panel() if n.id != "live25"])
         self.assertEqual(plan.steps, ())
-        self.assertEqual((plan.target, plan.reserve), (("live5",), 80 - 28))
-        self.assertIn("reserve_for_live_target", plan.reasons)
+        self.assertEqual((plan.target, plan.reserve), (("live5",), 60))     # 2026-11-28: everything kept
+        self.assertIn("reserve_for_plan", plan.reasons)
         legacy = wing_sp.plan_sp([n for n in line_panel() if n.id != "live25"], sp=60, primary="Vo", stat=400,
                                  cap=600, skills=INITIAL)
         self.assertEqual([s.node_id for s in legacy.steps], ["pas"])
-        # surplus above the reserve still buys the passive
+        # 2026-11-28: a 0.1 passive is below passive_min_value, so the surplus is kept instead
         rich = self.plan(110, 40, nodes=[n for n in line_panel() if n.id != "live25"])
-        self.assertEqual([s.node_id for s in rich.steps], ["bridge", "live5", "pas"])
+        self.assertEqual([s.node_id for s in rich.steps], ["bridge", "live5"])
 
     def test_last_chance_spends_everything_useful(self):
         plan = self.plan(60, 0, nodes=[n for n in line_panel() if n.id != "live25"])
@@ -153,6 +154,9 @@ class LookaheadPlannerTests(unittest.TestCase):
 
     def test_unreachable_target_does_not_block_spending(self):
         plan = self.plan(60, 5, nodes=[n for n in line_panel() if n.id != "live25"])   # 60 + 3 < 80
+        # 2026-11-28: the 0.1 passive waits for the last chance (passive_min_value); a worthwhile one is still bought
+        self.assertEqual([s.node_id for s in plan.steps], [])
+        plan = self.plan(60, 5, nodes=[n for n in line_panel() if n.id != "live25"], params={"passive_min_value": 0})
         self.assertEqual([s.node_id for s in plan.steps], ["pas"])
 
     def test_cap_line_near_the_cap_uses_the_reserve(self):

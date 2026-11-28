@@ -382,7 +382,7 @@
             36
         ],
         "on_error": [
-            "SC.CardScan.Abort"
+            "SC.CardScan.List.InputRefused"
         ],
         "next": [
             "SC.CardScan.List.SupportSettled"
@@ -409,7 +409,7 @@
             44
         ],
         "on_error": [
-            "SC.CardScan.Abort"
+            "SC.CardScan.List.InputRefused"
         ],
         "next": [
             "SC.CardScan.List.ProduceSettled"
@@ -438,7 +438,7 @@
             40
         ],
         "on_error": [
-            "SC.CardScan.Abort"
+            "SC.CardScan.List.InputRefused"
         ],
         "next": [
             "SC.CardScan.List.Settled"
@@ -467,7 +467,7 @@
             40
         ],
         "on_error": [
-            "SC.CardScan.Abort"
+            "SC.CardScan.List.InputRefused"
         ],
         "next": [
             "SC.CardScan.List.Settled"
@@ -679,6 +679,20 @@
         "custom_action": "SC.CardScan.Advance",
         "pre_delay": 0,
         "post_delay": 0,
+        "on_error": [
+            "SC.CardScan.Abort"
+        ]
+    },
+    "SC.CardScan.List.InputRefused": {
+        "doc": "2026-11-27 实机：宿主拒绝了一次滚轮（审计写盘后帧已变，未发送）。不盲目重发：清除本步决策，下一张新帧由 Agent 判断列表是否移动——没动就同一步再滚，动了一格就按正常一步核对重叠。每次扫描最多 3 次，之后停止。",
+        "recognition": "DirectHit",
+        "action": "Custom",
+        "custom_action": "SC.CardScan.Refused",
+        "pre_delay": 0,
+        "post_delay": 500,
+        "next": [
+            "SC.CardScan.List.Settled"
+        ],
         "on_error": [
             "SC.CardScan.Abort"
         ]

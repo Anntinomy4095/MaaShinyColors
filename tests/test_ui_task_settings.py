@@ -64,8 +64,11 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(self.interface.tasks["Training"]["option"], ["训练卡", "训练券", "训练数量"])
         for gone in ("训练每日一次", "训练列表滚动"):
             self.assertNotIn(gone, self.interface.options)
-        self.assertEqual([c["name"] for c in self.interface.options["训练券"]["cases"]], ["ブロンズトレーニングチケット"])
-        self.assertEqual([c["name"] for c in self.interface.options["训练数量"]["cases"]], ["1"])
+        self.assertEqual([c["name"] for c in self.interface.options["训练券"]["cases"]],
+                         ["ブロンズトレーニングチケット", "シルバートレーニングチケット", "ゴールドトレーニングチケット"])
+        self.assertEqual([c["name"] for c in self.interface.options["训练数量"]["cases"]], [str(n) for n in range(1, 11)])
+        self.assertEqual((self.interface.options["训练券"]["default_case"], self.interface.options["训练数量"]["default_case"]),
+                         ("ブロンズトレーニングチケット", "1"))
         params = entry_params(self.training, "SC.Training.Entry", [
             {"card_id": "2050170010"},   # input option "训练卡": run_tasks substitutes {card}
             attach_of(self.interface, "训练券", "ブロンズトレーニングチケット"), attach_of(self.interface, "训练数量", "1")])
@@ -75,7 +78,7 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(config.max_scroll_steps, 10)  # 2026-10-11: whole-list search budget
         self.assertEqual((config.ticket, config.quantity), ("basic_bronze", 1))
         with self.assertRaises(Exception):
-            tt.TrainingConfig.from_params({**params, "quantity": 2})
+            tt.TrainingConfig.from_params({**params, "quantity": 11})   # 1–10
 
     def test_match_stage_defaults_to_the_latest_stage_of_the_progress(self):
         # 2026-10-11: default = the latest stage of the observed progress; 最新 Vo/Da/Vi stop with
@@ -127,10 +130,12 @@ class InterfaceTests(unittest.TestCase):
         rehearsal = gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade模式", "フェスリハーサル"),
                                                 **attach_of(self.interface, "Grade每日次数", "2")})
         self.assertEqual((rehearsal.grade_runs, rehearsal.rehearsal_runs), (0, 2))
-        self.assertEqual(gt.GradeConfig.from_params({**base, "unit_score": "21801"}).unit_score, "21801")
-        self.assertEqual(gt.GradeConfig.from_params({**base, "mode": "rehearsal", "unit_score": "21801"}).unit_score, "")
+        self.assertEqual(gt.GradeConfig.from_params(base).unit, 0)
+        self.assertEqual(gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade编队", "ユニット7")}).unit, 7)
+        self.assertEqual(gt.GradeConfig.from_params({**base, "mode": "rehearsal", "unit": 7}).unit, 0)
+        self.assertEqual(gt.GradeConfig.from_params({**base, "unit_score": "21801"}).unit, 0)  # removed option still loads
         notes = json.loads((ROOT / "ui" / "annotations.json").read_text(encoding="utf-8"))["options"]
-        self.assertEqual(notes["Grade参加ユニット"]["show_when"], {"Grade模式": "グレードフェス"})
+        self.assertEqual(notes["Grade编队"]["show_when"], {"Grade模式": "グレードフェス"})
         bulk = gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade一次消耗", "5")})
         self.assertEqual(bulk.bulk_count, 5)
         with self.assertRaises(Exception):
@@ -370,15 +375,15 @@ class UiControlTests(unittest.TestCase):
         self.assertEqual(out["match"][:5], ["Match推进", "Match编队", "Match失败重试", "Match关卡", "Match次数"])
         # Both Grade and rehearsal are supported; only unimplemented bulk/recovery controls stay hidden.
         # 2026-10-26 (user: 勾选即同意): the Grade tick is the 参加权 consent, so its switch is hidden too.
-        self.assertEqual(out["grade"][:4], ["Grade模式", "Grade难度", "Grade每日次数", "Grade参加ユニット"])
+        self.assertEqual(out["grade"][:4], ["Grade模式", "Grade难度", "Grade每日次数", "Grade编队"])
         for hidden in ("Grade使用参加权", "Grade一次消耗", "Grade回复券", "Grade回复券上限", "Grade采样每日上限"):
             self.assertNotIn(hidden, out["grade"])
         for hidden in ("Match回复券", "Match回复券上限", "Match只采样"):
             self.assertNotIn(hidden, out["match"])
         self.assertFalse(out["shop"])
         self.assertEqual((out["matchGroups"], out["gradeGroups"]), (0, 0))
-        self.assertIn("铜训练券", out["ticket"])
-        self.assertIn("每天 1 张", out["qty"])
+        self.assertEqual(out["ticket"], "训练券铜银金")
+        self.assertIn("1", out["qty"])
 
     def test_fes_plan_mirrors_bulk_and_mode(self):
         out = self.run_js(

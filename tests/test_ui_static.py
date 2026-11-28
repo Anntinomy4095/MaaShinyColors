@@ -494,7 +494,7 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertEqual(knowhow["required"], ["confirmed", "mode"])
         # 2026-10-25: 补读新书 = mode newest with count 1..10 (one screen of 獲得順 tiles); still no path or budget
         self.assertEqual(knowhow["properties"], {"confirmed": {"const": True}, "mode": {"enum": ["calibrate", "scan", "newest"]},
-                                                 "count": {"type": "integer", "minimum": 1, "maximum": 10}})
+                                                 "count": {"type": "integer", "minimum": 0, "maximum": 10}})
         self.assertFalse(knowhow["additionalProperties"])
         self.assertIn("knowhow_scan", protocol["events"]["status.update"]["data"]["properties"])
 

@@ -16,8 +16,8 @@ internal static partial class UiSelfTest
     {
         const string P = "S";
         var schema = UiTaskSchema.LoadFromUiFolder(UiPaths.OutputUiFolder());
-        // A card-id input (exactly one of P 1xxxxxxxxx / S 2xxxxxxxxx); other single inputs such as Grade参加ユニット
-        // (3–6 digit score) or 营业队伍 (free team name) have different rules and are not what this phase checks.
+        // A card-id input (exactly one of P 1xxxxxxxxx / S 2xxxxxxxxx); other single inputs such as
+        // 营业队伍 (free team name) have different rules and are not what this phase checks.
         var input = schema.Options.Values.FirstOrDefault(o => o.Type == "input" && o.SingleInput && o.Verify is not null
             && o.Verify.IsMatch("1000000001") != o.Verify.IsMatch("2000000001"));
         var owner = input is null ? null : schema.Tasks.Values.FirstOrDefault(t => t.Options.Contains(input.Key));
@@ -251,7 +251,12 @@ internal static partial class UiSelfTest
         // 2026-10-26 推荐进度条: only the recommender's exact progress line is read; anything else is ignored.
         checks.Add(P, "team_propose_progress_line", UiTeamPropose.ParseProgress("{\"progress\": [3, 9]}") is [3, 9]
             && UiTeamPropose.ParseProgress("{\"progress\": [9, 3]}") is null && UiTeamPropose.ParseProgress("{\"progress\": [0, 0]}") is null
-            && UiTeamPropose.ParseProgress("{\"engine\": \"true_end\"}") is null && UiTeamPropose.ParseProgress(null) is null);
+            && UiTeamPropose.ParseProgress("{\"engine\": \"true_end\"}") is null && UiTeamPropose.ParseProgress(null) is null
+            && UiTeamPropose.ParseProgress("{\"progress\": [3, 9], \"stage\": \"1040010010\"}") is [3, 9]
+            && UiTeamPropose.ParseProgressStage("{\"progress\": [3, 9], \"stage\": \"1040010010\"}") == "1040010010"
+            && UiTeamPropose.ParseProgressStage("{\"progress\": [9, 9], \"stage\": \"hints\"}") == "hints"
+            && UiTeamPropose.ParseProgressStage("{\"progress\": [3, 9]}") is null
+            && UiTeamPropose.ParseProgress("{\"progress\": [3, 9], \"stage\": \"x\"}") is null);
 
         var refuse = Run("refuse", fast);
         var refuseFinal = Finished(refuse.Events);
@@ -419,6 +424,13 @@ internal static partial class UiSelfTest
         checks.Add(P, "wing_spend_from_unticked_row", schema.DeriveSpendFlags(unticked, wingOnly, savedEnabledRequired: false).Contains(UiMessageRouter.WingSpendFlag)
             && !schema.DeriveSpendFlags(unticked, wingOnly).Contains(UiMessageRouter.WingSpendFlag)
             && unticked["tasks"]?[0]?["option"]?["Produce可开新局"] is null, unticked);
+        // Issue #1 (0.1.1): the run rows carry the saved Grade consent (UI-only option, default No), only for a derived flag.
+        var gradeRows = JsonNode.Parse("[{\"name\":\"GradeFes\",\"enabled\":true,\"option\":{\"Grade难度\":\"Hard\"}},{\"name\":\"Shop\",\"enabled\":true}]")!.AsArray();
+        schema.ApplySpendConsent(gradeRows, new[] { "allow_grade_spend" });
+        var noConsent = JsonNode.Parse("[{\"name\":\"GradeFes\",\"enabled\":true}]")!.AsArray();
+        schema.ApplySpendConsent(noConsent, Array.Empty<string>());
+        checks.Add(P, "daily_grade_spend_consent_reaches_run", (string?)gradeRows[0]?["option"]?["Grade使用参加权"] == "Yes"
+            && gradeRows[1]?["option"] is null && noConsent[0]?["option"] is null, gradeRows);
 
         // ANN-17 supervised daily on the same (fake) game host: refusals before the engine starts.
         string Daily(bool confirmed, string tasks, string flags) => (string?)Reply(wingRouter.Handle(Home, Req("run.start",

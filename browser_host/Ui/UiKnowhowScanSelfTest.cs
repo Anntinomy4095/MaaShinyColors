@@ -48,7 +48,6 @@ internal static partial class UiSelfTest
             ("start_rejects_unknown_mode", Req("knowhow.scan.start", "{\"confirmed\":true,\"mode\":\"sell\"}")),
             ("start_rejects_budget", Req("knowhow.scan.start", "{\"confirmed\":true,\"mode\":\"scan\",\"max_books\":600}")),
             ("start_rejects_path", Req("knowhow.scan.start", "{\"confirmed\":true,\"mode\":\"scan\",\"resume_record\":\"C:/x.json\"}")),
-            ("start_newest_needs_count", Req("knowhow.scan.start", "{\"confirmed\":true,\"mode\":\"newest\"}")),
             ("start_newest_rejects_11", Req("knowhow.scan.start", "{\"confirmed\":true,\"mode\":\"newest\",\"count\":11}")),
             ("start_scan_rejects_count", Req("knowhow.scan.start", "{\"confirmed\":true,\"mode\":\"scan\",\"count\":3}")),
         })
@@ -99,20 +98,21 @@ internal static partial class UiSelfTest
             && (string?)calib["tasks"]![0]!["option"]!["mode"] == "calibrate" && calib["max_clicks"] is null
             && calib["task_max_clicks"] is null && calib["allow_spend"]!.AsArray().Count == 0);
         checks.Add(P, "config_scan", (string?)scan["tasks"]![0]!["option"]!["mode"] == "scan" && scan["max_clicks"] is null
-            && scan["tasks"]![0]!["option"]!["resume_record"] is null
+            && scan["tasks"]![0]!["option"]!["resume_record"] is null       // no scan id: nothing reused
             && scan["allow_spend"]!.AsArray().Count == 0);
         var continued = UiKnowhowScanSupervisor.BuildConfig("scan", "current-scan", resume: true);
         checks.Add(P, "config_continuation_has_current_scan_id", (string?)continued["tasks"]![0]!["option"]!["scan_id"] == "current-scan"
             && (string?)continued["tasks"]![0]!["option"]!["resume_record"] == "latest");
         var newest = UiKnowhowScanSupervisor.BuildConfig("newest", count: 3);
         checks.Add(P, "config_newest", (string?)newest["tasks"]![0]!["option"]!["mode"] == "scan"
-            && (string?)newest["tasks"]![0]!["option"]!["newest"] == "auto" && (bool)newest["tasks"]![0]!["option"]!["details"]!
+            && (string?)newest["tasks"]![0]!["option"]!["topup"] == "prefer_new" && (bool)newest["tasks"]![0]!["option"]!["details"]!
             && newest["max_clicks"] is null && newest["allow_spend"]!.AsArray().Count == 0);
         bool threw;
         try { UiKnowhowScanSupervisor.BuildConfig("sell"); threw = false; } catch (ArgumentException) { threw = true; }
         checks.Add(P, "config_rejects_unknown_mode", threw);
+        // 2026-11-27: count 0 = the agent decides N from 所持数 (補読新书 without a known count)
         try { UiKnowhowScanSupervisor.BuildConfig("newest", count: 0); threw = false; } catch (ArgumentException) { threw = true; }
-        checks.Add(P, "config_newest_needs_count", threw);
+        checks.Add(P, "config_newest_count_zero_is_auto", !threw);
 
         // ---- readiness and gate ----------------------------------------------------------------------------------------
         var rect = new Rectangle(1, 1, 10, 10);
@@ -211,7 +211,8 @@ internal static partial class UiSelfTest
         }) { UiKnowhowScanSupervisor.ApplyEvent(run, line); }
         checks.Add(P, "events_progress", run.Books == 2 && run.Scrolls == 1 && !run.Entered);
 
-        // A new user scan is fresh. Only a non-interrupted automatic segment can reuse its private record.
+        // 2026-11-28: every scan offers the latest unfinished record; the agent re-checks books of another scan id on
+        // their first page. A segment after game input gets a new id (its books are then checked, not trusted).
         foreach (var changed in new[] { "none", "manual_click_seq", "run_window", "clicks_this_run" })
         {
             long clock = 0;
@@ -231,15 +232,15 @@ internal static partial class UiSelfTest
             while ((int?)supervisor.Status()["finished_seq"] == 0 && watch.ElapsedMilliseconds < 10_000)
             { supervisor.Tick(); Thread.Sleep(20); }
             var firstId = (string?)configs.FirstOrDefault()?["tasks"]?[0]?["option"]?["scan_id"];
-            checks.Add(P, "fresh_scan_ignores_old_record_" + changed, started && !string.IsNullOrEmpty(firstId)
-                && configs[0]["tasks"]![0]!["option"]!["resume_record"] is null && supervisor.Active);
+            checks.Add(P, "scan_offers_latest_record_" + changed, started && !string.IsNullOrEmpty(firstId)
+                && (string?)configs[0]["tasks"]![0]!["option"]!["resume_record"] == "latest" && supervisor.Active);
             if (changed != "none") { host[changed] = 999L; }
             clock = 31_001;
             supervisor.Tick();
             var option = configs.LastOrDefault()?["tasks"]?[0]?["option"];
             checks.Add(P, "continuation_activity_" + changed, configs.Count == 2 && (changed == "none"
                 ? (string?)option?["scan_id"] == firstId && (string?)option?["resume_record"] == "latest"
-                : (string?)option?["scan_id"] != firstId && option?["resume_record"] is null));
+                : (string?)option?["scan_id"] != firstId && (string?)option?["resume_record"] == "latest"));
             supervisor.RequestStop();
         }
 
@@ -296,7 +297,7 @@ internal static partial class UiSelfTest
             checks.Add(P, "user_start_resumes_" + (touched ? "touched" : "untouched"),
                 (string?)stopped["reason"] == "detail_rows_missing" && restarted && configs.Count == 2 && resumable == !touched
                 && (touched
-                    ? (string?)second?["scan_id"] != (string?)first["scan_id"] && second?["resume_record"] is null
+                    ? (string?)second?["scan_id"] != (string?)first["scan_id"] && (string?)second?["resume_record"] == "latest"
                     : (string?)second?["scan_id"] == (string?)first["scan_id"] && (string?)second?["resume_record"] == "latest"));
             supervisor.RequestStop();
         }

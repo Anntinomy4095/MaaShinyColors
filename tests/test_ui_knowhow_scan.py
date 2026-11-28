@@ -74,16 +74,21 @@ class HostConfigContractTests(unittest.TestCase):
         self.assertEqual(checked["attach"]["scan_id"], "automatic-scan")
         self.assertEqual(checked["attach"]["resume_record"], "latest")
 
-    def test_newest_config_matches_the_launcher_cap(self):
-        # 补读新书: BuildConfig("newest", count) = {"mode": "scan", "details": true, "newest": "auto"}, the
-        # agent's count-based top-up (topup "only"); its own input budget is the one for NewestMax books
-        self.assertIn('["mode"] = "scan", ["details"] = true, ["newest"] = "auto"', self.source)
+    def test_newest_config_continues_the_full_scan(self):
+        # 补读新书: the full-scan option with topup "prefer_new" plus the shared scan id / resume record: new
+        # books on a baseline count, else the unfinished full scan resumes (no nothing_pending failure)
+        self.assertIn('if (mode == "newest") { option["topup"] = "prefer_new"; }', self.source)
+        self.assertIn("if (LibraryMode(mode) && scanId is not null)", self.source)
         self.assertEqual(self.const("NewestMax"), 10)
+        checked = run_tasks.knowhow_scan_options({**self.option("ScanOption"), "topup": "prefer_new",
+                                                  "scan_id": "abc", "resume_record": "latest"})
+        self.assertEqual((checked["attach"]["topup"], checked["attach"]["resume_record"]), ("prefer_new", "latest"))
+        # after a Produce the automatic top-up stays count-based only (never a full scan)
         checked = run_tasks.knowhow_scan_options({"mode": "scan", "details": True, "newest": "auto"})
         self.assertEqual((checked["attach"]["topup"], checked["attach"]["newest"]), ("only", 0))
         self.assertEqual(checked["cap"], 8 + 12 * 10 + 5)
-        # 读取书库 sends the plain scan option: the agent turns it into topup "prefer" (new books only for a 1..10 gap)
-        self.assertEqual(run_tasks.knowhow_scan_options(self.option("ScanOption"))["attach"]["topup"], "prefer")
+        # 2026-11-27: 完整扫描 is a true full read (topup "off"); 补读新书 is the separate newest mode
+        self.assertEqual(run_tasks.knowhow_scan_options(self.option("ScanOption"))["attach"]["topup"], "off")
 
 
 @unittest.skipUnless(shutil.which("node"), "node missing")
@@ -127,8 +132,8 @@ console.log(JSON.stringify([
 ]));""")
         partial, running, hostile, resumable = out
         self.assertIn("2 本需要你确认", partial)
-        self.assertIn("再次扫描将重新读取全库", partial)
-        self.assertIn("再次扫描从断点接续", resumable)       # 2026-11-24: resume after any stop while the game is untouched
+        self.assertIn("再次扫描沿用已读的书", partial)       # 2026-11-28: any new full scan reuses matching books
+        self.assertIn("再次扫描沿用已读的书", resumable)
         self.assertIn("排序仍为评价值顺", partial)
         self.assertIsNone(running)
         self.assertNotIn("<img>", hostile)
@@ -205,13 +210,13 @@ console.log(JSON.stringify({ topupText, noneText: none.textContent, ok: m.openLi
         self.assertIn("未读取", out["noneText"])
         self.assertIsNone(out["ok"])
         self.assertEqual(out["calls"], [["newest", 2], ["scan", 0], ["confirm", "newest"]])
-        self.assertIn("补读新书 2 本", out["confirmText"])
+        self.assertIn("补读新书（约 2 本）", out["confirmText"])
 
     def test_panel_uses_the_gate_and_app_sends_mode(self):
         panel = (ROOT / "ui" / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
         app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
         self.assertIn("knowhowScanGate(state?.policy, state?.host)", panel)
-        self.assertIn('mode === "newest" ? { confirmed: true, mode, count } : { confirmed: true, mode: "scan" }', app)
+        self.assertIn('mode === "newest" ? { confirmed: true, mode, count: Number.isInteger(count) ? count : 0 } : { confirmed: true, mode: "scan" }', app)
         self.assertIn('bridge.request("knowhow.scan.start", params)', app)
         # 2026-10-25: turning 自动卖书 on (or changing its strategy) checks the library through the panel's own confirmation
         task_panel = (ROOT / "ui" / "components" / "task-panel.js").read_text(encoding="utf-8")

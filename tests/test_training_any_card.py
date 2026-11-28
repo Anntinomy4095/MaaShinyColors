@@ -252,8 +252,15 @@ class RuntimeTests(unittest.TestCase):
             def text(self, image, roi, threshold=None):
                 if list(roi) == tt.CARD_NAME_BOX:
                     return test.NAMES.get(int(image[0, 0, 0]))
+                if tuple(roi) in map(tuple, tt.ROW_LABEL_BOXES):
+                    return tt.TICKETS[tt.TICKET]['label']
+                if list(roi) == tt.CONFIRM_QUANTITY_BOX:
+                    return 'x1'
                 sort, direction = test.order_text
                 return {tuple(ts.SORT_BOX): sort, tuple(ts.DIRECTION_BOX): direction, tuple(ts.FILTER_BOX): "絞り込み"}[tuple(roi)]
+
+            def hit(self, node, image):
+                return node == tt.CONFIRM_TICKET_NODES[tt.TICKET]
 
             def number(self, image, crop, kind, pattern, cutoff=128, unanimous=False):
                 return "2"

@@ -193,9 +193,24 @@ console.log(JSON.stringify({
         # no Halo item = the default goals (halo_policy.Goals()); S.T.E.P.-only items do not count
         self.assertEqual(out["none"], {"text": "目标（默认）：施設効率相談 · 施設効率相談+ · チーム完成度 100%", "warn": False})
         self.assertEqual(out["step"], out["none"])
-        self.assertTrue(out["bad"]["warn"])           # Halo items, none for the dig route: refused (tools/ui_wing)
+        self.assertEqual(out["bad"], out["none"])     # Halo items, none for the dig route: default goals
         self.assertEqual(out["full"], {"text": "目标：施設効率相談 · 施設効率相談+ · チーム完成度 100% · 粉丝不超 10 万", "warn": False})
         self.assertEqual(out["half"], {"facility": False, "facilityPlus": False, "completion": 51, "fansCap": False})
+
+    def test_halo_start_notice_only_without_a_supported_goal(self):
+        out = run_js("""
+const { haloStartNotice } = await import('./ui/components/wing-run.js');
+const notice = (wanted, scenario = 'say "Halo"') => {
+  const entry = { name: 'AutoProduce', option: { 'Produce剧本': scenario } };
+  return haloStartNotice(state({ tasks: [entry] }, { prefs: { knowhow_wanted: wanted } }), entry);
+};
+console.log(JSON.stringify([
+  notice([]), notice([{ name: 'Dance適正◎' }]), notice([{ name: '施設効率相談', purpose: 'step' }]),
+  notice([{ name: '施設効率相談' }]), notice([{ name: 'パッシブスキル延長' }]), notice([{ name: '昂揚' }]),
+  notice([], 'W.I.N.G.'),
+]));
+""")
+        self.assertEqual(out, ["当前无 Halo 专属目标词条"] * 3 + [""] * 4)
 
 
 class CopyAuditTests(unittest.TestCase):

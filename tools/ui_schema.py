@@ -73,8 +73,10 @@ TASK_SPEND_ACTIONS = {"AutoProduce": {"spend_action": "wing-produce-start", "spe
 UI_ONLY_OPTIONS = {
     "商店兑换": {"label": "兑换", "default_case": "Yes",
                  "description": "关闭则只识别本日限定列表，不兑换。"},
-    "训练使用铜券": {"label": "使用铜券", "default_case": "Yes",
-                     "description": "关闭则只走到训练确认前，不消耗训练券。"},
+    # 2026-11-27 user: the switch meant nothing; ticking the task is the consent (ticket and count are the task's
+    # 训练券 / 训练数量 options), so it is fixed to Yes and hidden like Collabo使用Pass.
+    "训练使用铜券": {"label": "使用训练券", "default_case": "Yes", "cases": ("Yes",),
+                     "description": "固定开启：勾选任务即同意。消耗：所选训练券×数量。"},
     "Grade使用参加权": {"label": "使用 Fes 参加权", "default_case": "No",
                         "description": "默认关闭：不开始演出，不消耗参加权。"},
     # 2026-10-12 (user): one run = one W.I.N.G.; resume an in-progress run, otherwise start one (stamina 30), at most
@@ -306,7 +308,7 @@ LEGACY_CASES = {"Produce目标": {"粉丝": "只过季门槛"},
                 "Collabo等级": {f"Lv.{n}": str(n) for n in range(1, 31)}}
 # 2026-10-09: settings removed from the UI (no shop budget at all since 2026-10-28; reserve is visible as of 10-12),
 # 训练 once-per-day (always) and list scroll steps (3). A saved profile drops them instead of failing the run config.
-REMOVED_OPTIONS = {"Shop": ("商店预算",), "Training": ("训练每日一次", "训练列表滚动"), "GradeFes": ("Grade彩排次数",),
+REMOVED_OPTIONS = {"Shop": ("商店预算",), "Training": ("训练每日一次", "训练列表滚动"), "GradeFes": ("Grade彩排次数", "Grade参加ユニット"),
                    "AutoProduce": ("Produce开新一局",),
                    "WeeklyProduce": ("Auto核对P偶像", "Auto设定オート1", "Auto核对ユニット名")}
 LEGACY_REHEARSAL = "Grade彩排次数"

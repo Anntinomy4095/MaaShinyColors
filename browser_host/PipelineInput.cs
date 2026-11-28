@@ -89,15 +89,25 @@ internal static class PipelineInputPolicy
         return "action_not_in_pipeline_vocabulary";
     }
 
-    // Match's observed row can move after scrolling; only its six Plus nodes may supply a point.
+    // Besides Match +: the training 絞り込み idol checkbox (2026-11-28; agent/core/pipeline_actions.py DYNAMIC_TARGETS).
+    internal static readonly IReadOnlyDictionary<string, string> DynamicTargetNodes =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["training-filter-idol"] = "SC.Training.Filter.Tick",
+            // W.I.N.G./Halo picker 絞り込み idol checkbox
+            ["wing-halo-book-filter-idol"] = "SC.Wing.Click.BookFilter.halo_book_filter_idol",
+        };
+
+    // Match's observed row can move after scrolling; only its six Plus nodes (and DynamicTargetNodes) may supply a point.
     internal static string? TargetRefusal(PipelineActionTable table, string action, string? node, Point? target)
     {
         if (target is not Point point) { return null; }
         if (table.IsAction(action) && table.DragOf(action) is not null)
         { return table.Get(action).Rect.Contains(point) ? null : "pipeline_target_out_of_bounds"; }
         var match = Regex.Match(action, "\\Amatch-skip-plus-([1-6])\\z");
-        if (!match.Success || !table.IsAction(action)) { return "pipeline_target_not_allowed"; }
-        if (node != $"SC.Match.Skip.Plus{match.Groups[1].Value}") { return "pipeline_target_node_mismatch"; }
+        string? bound = match.Success ? $"SC.Match.Skip.Plus{match.Groups[1].Value}" : DynamicTargetNodes.GetValueOrDefault(action);
+        if (bound is null || !table.IsAction(action)) { return "pipeline_target_not_allowed"; }
+        if (node != bound) { return "pipeline_target_node_mismatch"; }
         var entry = table.Get(action);
         if (entry.Consuming || entry.Wheel is not null) { return "pipeline_target_not_allowed"; }
         return entry.Rect.Contains(point) ? null : "pipeline_target_out_of_bounds";

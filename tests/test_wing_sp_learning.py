@@ -223,24 +223,19 @@ class SessionTests(unittest.TestCase):
         rt.decide("Review", review(66, selected="skill_node_c06_r06", open_slots=("skill_node_c06_r06", "skill_node_c05_r09"),
                                    learned=("skill_node_c08_r06",)))
         rt.decide("LearnConfirm", {"learn_confirm": {"cost": 20, "sp_before": 66, "sp_after": 46, "name": "Vocal上限UP"}})
-        d = rt.decide("Review", review(46, selected="skill_node_c06_r06", state="learned",
-                                       open_slots=("skill_node_c05_r09",),
-                                       learned=("skill_node_c08_r06", "skill_node_c06_r06")))
-        self.assertEqual(d.intent, "skill_node_c05_r09")
-        rt.decide("Review", review(46, selected="skill_node_c05_r09", open_slots=("skill_node_c05_r09",),
-                                   learned=("skill_node_c08_r06", "skill_node_c06_r06")))
-        rt.decide("LearnConfirm", {"learn_confirm": {"cost": 20, "sp_before": 46, "sp_after": 26,
-                                                     "name": "Vocal&Visual35%UP"}})
-        done = rt.decide("Review", review(26, selected="skill_node_c05_r09", state="learned", open_slots=(),
-                                          learned=("skill_node_c08_r06", "skill_node_c06_r06", "skill_node_c05_r09")))
+        # 2026-11-28 SP redesign: the 0.105 passive is below passive_min_value before the last chance; the 46 SP
+        # are kept for the run plan.
+        done = rt.decide("Review", review(46, selected="skill_node_c06_r06", state="learned",
+                                          open_slots=("skill_node_c05_r09",),
+                                          learned=("skill_node_c08_r06", "skill_node_c06_r06")))
         self.assertEqual((done.intent, done.reason), ("page_return", "sp_session_done"))
         self.assertIsNone(rt.memory.pending)
         self.assertEqual(rt.memory.sp_done_keys, [[1, 4]])
         learned = [e for e in rt.log if e.get("event") == "sp_learned"]
-        self.assertEqual([e["name"] for e in learned], ["あなたと、月の満ちる頃", "Vocal上限UP", "Vocal&Visual35%UP"])
+        self.assertEqual([e["name"] for e in learned], ["あなたと、月の満ちる頃", "Vocal上限UP"])
         # back on Schedule the same week: the request is satisfied, the audition goes ahead
         self.assertEqual(rt.decide("Hub").intent, "hub_schedule")
-        self.assertEqual(rt.decide("Schedule", {**WEEK, "sp": 26}).intent, "schedule_audition_tab")
+        self.assertEqual(rt.decide("Schedule", {**WEEK, "sp": 46}).intent, "schedule_audition_tab")
 
     def test_guards(self):
         rt = self.open_session()
@@ -257,6 +252,7 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(rt.memory.pending)
         # a mismatching confirm dialog is cancelled and the node skipped
         rt = self.open_session()
+        rt.params.setdefault("sp", {})["passive_min_value"] = 0      # keep a passive to plan after the skip
         rt.memory.sp_session["owned"] = "unread"
         rt.memory.sp_session["catalog"] = {k: {**v, "state": "learnable", "source": wsp.slot_source(
             wsp.SLOT_INTENTS[k])} for k, v in INFO.items()}

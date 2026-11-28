@@ -11,7 +11,7 @@
                 "Grade难度",
                 "Grade每日次数",
                 "Grade一次消耗",
-                "Grade参加ユニット",
+                "Grade编队",
                 "Grade参加权保留",
                 "Grade回复券",
                 "Grade回复券上限",
@@ -354,27 +354,223 @@
                 }
             ]
         },
-        "Grade参加ユニット": {
-            "type": "input",
-            "label": "参加ユニット 绑定（编队评价值）",
-            "description": "仅正式 Grade Fes：填「参加ユニット」页的编队评价值（如 21801），开演前数字不一致就返回，不消耗。留空不核对；编队变化后需重填。彩排使用游戏当前编队，不核对评价值。",
-            "inputs": [
+        "Grade编队": {
+            "type": "select",
+            "label": "编队",
+            "description": "正式 Fes 开演前切到这支フェスユニット；当前编队不动。彩排使用游戏当前编队。",
+            "default_case": "当前编队",
+            "cases": [
                 {
-                    "name": "score",
-                    "label": "编队评价值",
-                    "default": "",
-                    "pipeline_type": "string",
-                    "verify": "^([0-9]{3,6})?$",
-                    "pattern_msg": "3–6 位数字（不含逗号），留空=不绑定"
-                }
-            ],
-            "pipeline_override": {
-                "SC.Grade.Config.Unit": {
-                    "attach": {
-                        "unit_score": "{score}"
+                    "name": "当前编队",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 0
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット1",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 1
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット2",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 2
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット3",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 3
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット4",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 4
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット5",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 5
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット6",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 6
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット7",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 7
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット8",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 8
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット9",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 9
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット10",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 10
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット11",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 11
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット12",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 12
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット13",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 13
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット14",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 14
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット15",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 15
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット16",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 16
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット17",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 17
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット18",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 18
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット19",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 19
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ユニット20",
+                    "pipeline_override": {
+                        "SC.Grade.Config.Unit": {
+                            "attach": {
+                                "unit": 20
+                            }
+                        }
                     }
                 }
-            }
+            ]
         },
         "Grade参加权保留": {
             "type": "select",

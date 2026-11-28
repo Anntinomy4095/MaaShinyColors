@@ -2,10 +2,10 @@
     "task": [
         {
             "name": "Training",
-            "label": "S 卡训练（基础铜券×1）",
+            "label": "S 卡训练",
             "entry": "SC.Training.Entry",
             "default_check": true,
-            "description": "消耗：基础铜训练券 ×1。训练所选 S 卡：按卡身份在训练列表定位，核对材料只有铜券 ×1 后开始，再核验库存 −1 与等级或经验增长。未选卡取当前排序第一张可训练的 S 卡。",
+            "description": "消耗：所选训练券 × 数量（默认铜券 ×1）。按卡身份在训练列表定位，核对券种、张数与预览经验后开始，再核验库存减少与等级或经验增长。未选卡取当前排序第一张可训练的 S 卡。",
             "option": [
                 "训练卡",
                 "训练券",
@@ -39,7 +39,7 @@
         "训练券": {
             "type": "select",
             "label": "训练券",
-            "description": "只用基础铜训练券（ブロンズトレーニングチケット）。",
+            "description": "铜、银或金训练券（不用 Lv.50 チケット）。",
             "default_case": "ブロンズトレーニングチケット",
             "cases": [
                 {
@@ -51,13 +51,33 @@
                             }
                         }
                     }
+                },
+                {
+                    "name": "シルバートレーニングチケット",
+                    "pipeline_override": {
+                        "SC.Training.Config.Ticket": {
+                            "attach": {
+                                "ticket": "silver"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "ゴールドトレーニングチケット",
+                    "pipeline_override": {
+                        "SC.Training.Config.Ticket": {
+                            "attach": {
+                                "ticket": "gold"
+                            }
+                        }
+                    }
                 }
             ]
         },
         "训练数量": {
             "type": "select",
             "label": "数量",
-            "description": "每次 1 张。",
+            "description": "每次训练使用的张数。",
             "default_case": "1",
             "cases": [
                 {
@@ -66,6 +86,96 @@
                         "SC.Training.Config.Quantity": {
                             "attach": {
                                 "quantity": 1
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "2",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 2
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "3",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 3
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "4",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 4
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "5",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 5
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "6",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 6
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "7",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 7
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "8",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 8
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "9",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 9
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "10",
+                    "pipeline_override": {
+                        "SC.Training.Config.Quantity": {
+                            "attach": {
+                                "quantity": 10
                             }
                         }
                     }

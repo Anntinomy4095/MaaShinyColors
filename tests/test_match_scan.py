@@ -267,11 +267,12 @@ class NativeSkipScanTests(unittest.TestCase):
 
     def test_unchanged_thumb_sends_one_wheel_then_cancels(self):
         from tests.test_task_launcher import HOME
-        summary = self.survey([BASE + "match_main_top.png", FRAMES[0], FRAMES[0],
-                               BASE + "match_skip_cancelled.png", HOME])
+        # 2026-11-28 fallback: the same wheel is sent again twice before the survey gives up
+        summary = self.survey([BASE + "match_main_top.png"] + [FRAMES[0]] * 4
+                              + [BASE + "match_skip_cancelled.png", HOME])
         task, = summary["tasks"]
-        self.assertEqual(task["simulated_actions"], ["match-skip-open", "match-skip-scroll-down",
-                                                     "match-skip-cancel", "nav-back"])
+        self.assertEqual(task["simulated_actions"], ["match-skip-open"] + ["match-skip-scroll-down"] * 3
+                         + ["match-skip-cancel", "nav-back"])
         self.assertEqual(task["simulated_spends"], [])
         report, = [r for r in task["reports"] if r["kind"] == "match"]
         self.assertEqual(report["outcome"], "scroll_no_effect")

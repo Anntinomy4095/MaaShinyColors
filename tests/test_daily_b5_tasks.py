@@ -184,7 +184,7 @@ class TrainingRuleTests(unittest.TestCase):
                          (tt.CARD_ID, "basic_bronze", 1, False, "2050170010"))
         self.assertTrue(config.selected)
         for bad in ({"card": "【別】カード"}, {"card": tt.CARD_ID, "card_id": "2050010010"},
-                    {"card": tt.CARD_ID, "max_scroll_steps": 13}, {"card": tt.CARD_ID, "max_scroll_steps": True}, {"ticket": "silver"}, {"quantity": 2}, {"quantity": True},
+                    {"card": tt.CARD_ID, "max_scroll_steps": 13}, {"card": tt.CARD_ID, "max_scroll_steps": True}, {"ticket": "platinum"}, {"quantity": 11}, {"quantity": True},
                     {"skip_if_done_today": "yes"}, {"extra": 1}):
             with self.assertRaises(ValueError):
                 tt.TrainingConfig.from_params(bad)
@@ -479,8 +479,9 @@ class SkipPlannerTests(unittest.TestCase):
         self.assertEqual(poor.step(view(TOP, thumb=FULL_THUMB)).outcome, "rights_insufficient")
         stuck = self.planner()
         stuck.step(view(TOP))
-        for _ in range(mt.MAX_UNREADABLE_FRAMES):
-            self.assertEqual(stuck.step(view(TOP)).kind, "wait")
+        # 2026-11-28 scroll fallback: one settle frame, then the same wheel again (mt.SCROLL_RESENDS), then stop
+        for kind in ("wait", "scroll_down") * mt.SCROLL_RESENDS + ("wait",):
+            self.assertEqual(stuck.step(view(TOP)).kind, kind)
         self.assertEqual(stuck.step(view(TOP)).outcome, "scroll_no_effect")
         dirty = self.planner()
         self.assertEqual(dirty.step(view(TOP, {1: 1}, (1, 20))).outcome, "counts_not_zero")
@@ -561,7 +562,7 @@ class TaskFilesTests(unittest.TestCase):
         start = nodes["SC.Training.Confirm.Start"]
         self.assertEqual((start["enabled"], start["target"], start["max_hit"], start["on_error"], start["all_of"]),
                          (False, list(TABLE.get("training-start").rect), 1, ["SC.Training.SpendError"],
-                          ["SC.Training.Confirm.Guard", "SC.Training.Check.Confirm"]))
+                          ["SC.Training.ConfirmShell.Guard", "SC.Training.Check.Confirm"]))
         self.assertEqual(nodes["SC.Training.Confirm.Sent"]["any_of"], ["SC.Training.ResultAny.Guard"])
         # B6c: any accepted result title (成功/大成功/超成功 by OCR); the one 閉じる node is the Training node, also
         # reached from the shared popup whitelist so a left-over result dialog never blocks the later tasks.
@@ -577,14 +578,19 @@ class TaskFilesTests(unittest.TestCase):
                                     "[JumpBack]SC.Training.Result.Wait", "[JumpBack]SC.Training.Resolve.Elsewhere"])
         # 2026-10-11: the guarded 並び替え popup nodes (Unexpected, Pick.R?C?, Apply) precede the shared known-popup close.
         popup = main[4:main.index("[JumpBack]SC.Resource.Observe.TrainingList")]
+        # 2026-11-28: the 絞り込み popup nodes and its list opener come first (agent/core/training_filter.py)
+        self.assertEqual(popup[:8], [f"[JumpBack]SC.Training.Filter.{n}" for n in
+                                     ("Reset", "ScrollDown", "ScrollUp", "Tick", "Apply", "Cancel", "Hold", "Open")])
+        popup = popup[8:]
         self.assertEqual(popup, ["[JumpBack]SC.Training.SortPopup.Unexpected",
                                  *[f"[JumpBack]SC.Training.SortPopup.Pick.R{r}C{c}" for r in range(1, 4) for c in range(1, 4)],
                                  "[JumpBack]SC.Training.SortPopup.Apply"])
         # 2026-10-24: the non-consuming detail/list/idol-page nodes (each page guard needs an undimmed back button) run
         # before the shared popup close (~0.5 s per round); the ticket-consuming 開始 stays after it.
         close = main.index("[JumpBack]SC.Popup.CloseKnown")
-        for name in ("SC.Training.Detail.Identity", "SC.Training.Detail.Submit", "SC.Training.Detail.Plus.Top",
-                     "SC.Training.Detail.Plus", "SC.Training.List.Select", "SC.Training.List.Hold",
+        for name in ("SC.Training.Detail.Identity", "SC.Training.Detail.Submit", "SC.Training.Detail.Plus.Top.Row1",
+                     "SC.Training.Detail.Plus.Lv50.Row2", "SC.Training.Detail.More.Top.Row2",
+                     "SC.Training.Detail.Preview.Hold", "SC.Training.List.Select", "SC.Training.List.Hold",
                      "SC.Training.Idol.Open"):
             self.assertLess(main.index(f"[JumpBack]{name}"), close, name)
             self.assertIn("SC.Common.Color.BackUndimmed", self._parts(nodes, nodes[name]["all_of"][0]), name)
@@ -677,7 +683,9 @@ class TaskFilesTests(unittest.TestCase):
                          {"match-skip-scroll-down": -60, "match-skip-scroll-up": 60,
                           "idol-list-scroll-down": -60, "idol-list-scroll-up": 60,  # CardScan (live-calibrated 2026-10-08)
                           # training list ∓120
-                          "training-list-scroll-down": -120, "training-list-scroll-up": 120})
+                          "training-list-scroll-down": -120, "training-list-scroll-up": 120,
+                          # training 絞り込み popup ∓120
+                          "training-filter-scroll-down": -120, "training-filter-scroll-up": 120})
 
     def test_difficulty_guard_and_click_rects_avoid_the_campaign_badge(self):
         """Dynamic-element rule (B5g): no circle-label anchors; each click rect inside its circle in both layouts.
@@ -801,7 +809,7 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_spends"], [])
         report = self.report(task, "training")
         self.assertEqual(report["outcome"], "confirm_mismatch")
-        self.assertIn("material_not_sole_bronze_x1", report["notes"])
+        self.assertIn("material_not_sole_basic_bronze_x1", report["notes"])
         self.assertEqual(self.events("training"), [])
 
     def test_training_unknown_result_stops_the_run_and_a_later_run_trains_from_the_screen(self):
@@ -1242,10 +1250,11 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual((task["status"], self.report(task, "match")["outcome"]), ("failed", "counter_mismatch"))
 
     def test_match_unchanged_scroll_never_repeats_wheel_or_spends(self):
-        summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP, SKIP, MATCH, HOME], spend=["match-skip-confirm"])
+        summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP] + [SKIP] * 3 + [MATCH, HOME],
+                                spend=["match-skip-confirm"])
         task, = summary["tasks"]
-        self.assertEqual(task["simulated_actions"], ["match-skip-open", "match-skip-scroll-down", "match-skip-cancel",
-                                                     "nav-back"])
+        self.assertEqual(task["simulated_actions"], ["match-skip-open"] + ["match-skip-scroll-down"] * 3
+                         + ["match-skip-cancel", "nav-back"])   # the wheel is resent twice (match_task.SCROLL_RESENDS)
         self.assertEqual(task["simulated_spends"], [])
         self.assertEqual((task["status"], self.report(task, "match")["outcome"]), ("failed", "scroll_no_effect"))
 
@@ -1286,7 +1295,7 @@ class B5ReplayTests(unittest.TestCase):
         from agent.core.task_actions import ReportSink
 
         guards = {"SC.Training.Detail.Guard": {ZERO, AFTER}, "SC.Training.One.Guard": {ONE},
-                  "SC.Training.Confirm.Guard": {CONFIRM}, "SC.Training.ConfirmShell.Guard": {CONFIRM, EXTRA_MATERIAL},
+                  "SC.Training.ConfirmShell.Guard": {CONFIRM, EXTRA_MATERIAL},
                   "SC.Training.Result.Guard": {RESULT}, "SC.Training.ResultAny.Guard": {RESULT, GREAT, RESULT_STEM_ONLY},
                   "SC.Fes.Menu.Guard": {FESMENU},
                   "SC.Grade.Mode.Guard": {MODE}, "SC.Grade.Difficulty.Guard": {DIFF, DIFF_MONEY2X, DIFF_PULSE},

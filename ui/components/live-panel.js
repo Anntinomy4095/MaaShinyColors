@@ -295,14 +295,16 @@ class LivePanel extends HTMLElement {
     }
     const w = model.wing;
     const queue = model.tasks.length <= 1 ? null : h("section", { class: "live-card live-queue-card" }, queueCard(model, state));
-    this.append(h("div", { class: "panel-scroll live-scroll", dataset: { scrollKey: "live" } },
+    this.append(h("div", { class: `panel-scroll live-scroll${w ? " is-produce" : ""}`, dataset: { scrollKey: "live" } },
       heroCard(model, state, actions),
       w ? wingHeader(w) : null,
       w?.decision ? decisionCard(w.decision) : null,
       w ? timeline(w.events) : null,
-      queue),
+      queue));
+    // 2026-11-28 (user): a Produce run keeps the whole page for its status; the log stays one tap away (日志 N).
+    if (w) return;
     // 2026-11-20 (user: the lower half stayed empty): the log, newest first, fills the rest of the run view.
-    h("section", { class: "live-log", "aria-label": "日志" },
+    this.append(h("section", { class: "live-log", "aria-label": "日志" },
       h("button", { class: "live-log-head", type: "button", title: "日志全部与筛选", onclick: () => actions.setLogView?.("logs") },
         h("span", { class: "live-h", text: "日志" }), h("span", { class: "muted small num", text: String(state.logs.length) }),
         h("span", { class: "live-log-more muted small", text: "筛选 ›" })),

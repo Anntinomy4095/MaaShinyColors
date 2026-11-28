@@ -294,12 +294,10 @@ class MatchRuntime(task_custom.TaskRuntime):
         view = self.read_dialog(context, image)
         settle = getattr(run, "settle", None)
         state = settle.observe(image) if settle is not None else "settled"
-        if state == "settled":
+        if state in ("settled", "exhausted"):   # exhausted: read anyway; the planner's checks decide
             run.settle = None
         if state == "moving":
             decision = mt.Decision("wait", notes=("scroll_settling",))
-        elif state == "exhausted":
-            decision = mt.Decision("abort", outcome="scroll_not_settled")
         elif run.rights is None:
             decision = mt.Decision("abort", outcome="rights_unreadable", notes=("main_rights_not_observed",))
         elif view.cost is not None and view.cost[1] != run.rights[0]:
@@ -516,10 +514,7 @@ class MatchRuntime(task_custom.TaskRuntime):
             if state == "moving":
                 return False
             self.sample_settle = None
-            if state == "exhausted":
-                run.abort_outcome = "scroll_not_settled"
-                self.sample_scan_ready = True
-                return False
+            # exhausted: read it anyway; the page overlap check decides whether it fits
         page = ms.read_skip_page(self.vision(context), image, self.clock())
         if page is not None:
             run.note({"skip_page_observation": page.to_dict()})
@@ -532,9 +527,12 @@ class MatchRuntime(task_custom.TaskRuntime):
             return False
         if page is not None and page.readable and self.sample_pending_thumb == page.thumb:
             self.sample_waits += 1
-            if self.sample_waits > mt.MAX_UNREADABLE_FRAMES:
+            if self.sample_waits > 1 + mt.SCROLL_RESENDS:
                 run.abort_outcome = "scroll_no_effect"
                 self.sample_scan_ready = True
+            elif self.sample_waits > 1:          # the wheel did not take: the survey sends the same wheel again
+                self.sample_scrolls += 1
+                return True
             return False
         if not self.sample_scan.add(page):
             run.abort_outcome = "dialog_unreadable" if self.sample_scan.reason == "dialog_unreadable" else "stage_evidence_incomplete"
@@ -701,8 +699,17 @@ class MatchRuntime(task_custom.TaskRuntime):
         return False
 
     def mark_abort(self, context, p):
-        """on_error of a non-consuming dialog click (refused/failed): clear and cancel instead of leaving counts."""
+        """on_error of a non-consuming dialog click (refused/failed): clear and cancel instead of leaving counts. A refused
+        wheel (2026-11-28 fallback) is re-observed instead: the planner resends it when the list did not move."""
         run = self.run
+        planner = getattr(run, "planner", None) if run is not None else None
+        if (run is not None and run.phase == "planning" and planner is not None
+                and getattr(planner, "last", None) in ("scroll_down", "scroll_up")
+                and getattr(run, "scroll_refusals", 0) < mt.MAX_SCROLL_REFUSALS):
+            run.scroll_refusals = getattr(run, "scroll_refusals", 0) + 1
+            planner.unsure = True
+            run.note({"scroll_refused": run.scroll_refusals})
+            return True
         if run is not None and run.phase == "planning":
             run.phase, run.abort_outcome = "aborting", "dialog_click_failed"
             return True

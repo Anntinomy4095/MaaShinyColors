@@ -197,6 +197,9 @@ ANCHORS = {
     "BookSelect.Auto": ocr([535, 630, 180, 50], [r"おまかせ"]),
     # 带书「ノウハウ页指定」 picker (weekly Auto 10-30: same title as the book page, 「選択数」 tells them apart).
     "BookPicker.Count": ocr([545, 100, 95, 45], [r"^選択数"]),
+    # picker 絞り込み popup (live 20261128T115007): title and 「該当するノウハウブック」 (the library's popup says the same)
+    "BookFilter.Title": ocr([190, 40, 140, 44], [r"^絞り込み$"]),
+    "BookFilter.Label": ocr([826, 44, 176, 36], [r"該当するノウハウ"]),
     "BookHistory.Title": ocr([38, 10, 400, 52], [r"^ノウハウブック設定履"]),
     "BookHistory.Call": ocr([1000, 150, 140, 55], [r"^呼び出し$"]),
     "BookPreset.Title": ocr([355, 25, 340, 45], [r"^ノウハウブックプリセット$"]),
@@ -265,6 +268,11 @@ READS = {
     "Halo.LeaveQuestion": reader([420, 275, 440, 50]),
     "Halo.PickerTiles": reader([535, 180, 690, 420]),
     "Halo.PickerDetail": reader([140, 88, 320, 120]),
+    # picker 絞り込み: the button text (「絞り込み」 / 「絞り込みON」), 選択数 n/m, the popup count and content
+    "Halo.PickerFilter": reader([790, 105, 160, 40]),
+    "Halo.PickerChosen": reader([640, 100, 120, 50]),
+    "Halo.FilterCount": reader([1000, 40, 130, 44]),
+    "Halo.FilterContent": reader([160, 100, 950, 472]),
     # 成長 (H2c batch 3, agent/core/halo_growth.py): the five points left, the four rows (labels, 「N回」, costs), the
     # projected stat / cap bar.
     "Halo.GrowthTop": reader([620, 35, 640, 45]),
@@ -406,6 +414,7 @@ SCREENS = {
     "BookPreset": ["BookPreset.Title", "BookPreset.Close"],
     "BookHistory": ["BookHistory.Title", "BookHistory.Call"],
     "BookPicker": ["BookSelect.Title", "BookPicker.Count"],
+    "BookFilter": ["BookFilter.Title", "BookFilter.Label"],
     "BookSelect": ["BookSelect.Title", "BookSelect.Auto"],
     "FesBirthSkillDialog": ["FesBirth.SkillTitle", "FesBirth.SkillBody"],
     "ProduceEndCommu": ["EndCommu.Speaker", "EndCommu.Text"],
@@ -509,7 +518,10 @@ def build() -> dict:
                 out[click] = {
                     # Decision first (cached per round; a miss is cheap), then the native positive screen guard.
                     "recognition": "And", "all_of": [pick, S + screen, "SC.Wing.State.Settled"],
-                    "action": "Click", "target": list(nav.TARGETS[intent][0]), "pre_delay": 0, "post_delay": 200,
+                    # nav.DYNAMIC_INTENTS: the decision's box (inside the rect, checked by act() and the host)
+                    **({"box_index": 0, "target": True} if intent in nav.DYNAMIC_INTENTS
+                       else {"target": list(nav.TARGETS[intent][0])}),
+                    "action": "Click", "pre_delay": 0, "post_delay": 200,
                    
                     "max_hit": 1 if intent in ("fes_birth", "fes_birth_ok", *nav.CONSUMING_INTENTS) else 999,
                     # on_error: the click was refused (gate/host) or no expected screen followed within the timeout;
@@ -669,6 +681,11 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
         elif intent in HALO_GROWTH_SOURCES:
             source = (f"wing_nav.TARGETS[{intent}] ({HALO_GROWTH_SOURCES[intent]}); 成長 visit Maa opened "
                       "(RunOptions.halo_route, H2c batch 3)")
+        elif intent.startswith("halo_book_filter_"):
+            source = (f"wing_nav.TARGETS[{intent}] (带书 picker 絞り込み, 「第一屏外」: live picker frames "
+                      "20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the "
+                      "training-filter-* rects of the same popup; idol checkbox = dynamic box left of the OCR'd given "
+                      "name, training_filter.FilterPlan); book target runs only; supervised live check pending")
         elif intent.startswith("halo_"):
             source = (f"wing_nav.TARGETS[{intent}] (say \"Halo\" H1 frames 2026-11-01: the user's taps and the buttons' OCR "
                       "boxes; RunOptions.halo_route only); new feature: disabled until the H2c "

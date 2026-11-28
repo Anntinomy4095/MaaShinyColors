@@ -163,7 +163,10 @@ export function cleanUserBook(raw) {
   const text = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
   return {
     fingerprint: raw.fingerprint, title: text(raw.title, 60), idol: text(raw.idol, 20) ? normalizeName(raw.idol) : null, stats, rows,
-    eval_value: null, marked: null, protected: typeof raw.protected === "boolean" ? raw.protected : null,
+    // an edit of a scanned book (editBook) keeps its 評価値 / マーク (location and sale rules) and names the record it replaces
+    eval_value: intIn(raw.eval_value, 0, 99999), marked: typeof raw.marked === "boolean" ? raw.marked : null,
+    protected: typeof raw.protected === "boolean" ? raw.protected : null,
+    replaces: typeof raw.replaces === "string" && raw.replaces.length <= 40 ? raw.replaces : null,
     complete: rows.every((r) => r.level !== null), knowhow_count: rows.length, unknowns: [], count: 1, source: "user",
     seen: typeof raw.seen === "string" && !Number.isNaN(Date.parse(raw.seen)) ? raw.seen : null,
     run: typeof raw.run === "string" ? raw.run.slice(0, 40) : null,
@@ -241,7 +244,29 @@ export function activeTarget(plan) {
 /** Scanned books + user-registered books (user books after, tagged source "user"). */
 export function mergeBooks(scanned, plan) {
   const fps = new Set(scanned.map((b) => b.fingerprint));
-  return [...scanned, ...(plan?.userBooks || []).filter((b) => !fps.has(b.fingerprint))];
+  // a manual edit stands in for its scanned record only while that record is unfinished; once a scan reads it in full
+  // (or it is gone) the scan wins and the edit is ignored
+  const open = new Set(scanned.filter((b) => !b.complete).map((b) => b.fingerprint));
+  const user = (plan?.userBooks || []).filter((b) => !fps.has(b.fingerprint) && (!b.replaces || open.has(b.replaces)));
+  const replaced = new Set(user.map((b) => b.replaces).filter(Boolean));
+  return [...scanned.filter((b) => !replaced.has(b.fingerprint)), ...user];
+}
+
+/** The user-book fingerprint of a manual edit of scanned record `fp`. */
+export function editFingerprint(fp) {
+  return `u-e-${String(fp).replace(/[^\w-]/g, "").slice(0, 36)}`;
+}
+
+/**
+ * 手动编辑 an unfinished scanned book: a user book with the typed idol / rows that replaces it (mergeBooks); title,
+ * stats, 評価値, 保護 and マーク stay as read. Saving again overwrites the earlier edit.
+ */
+export function editBook(plan, book, { idol = book.idol, rows = book.rows } = {}) {
+  const fingerprint = editFingerprint(book.replaces || book.fingerprint);
+  const clean = cleanUserBook({ fingerprint, replaces: book.replaces || book.fingerprint, idol, title: book.title, rows, stats: book.stats,
+    eval_value: book.eval_value, protected: book.protected, marked: book.marked, seen: new Date().toISOString() });
+  if (!clean) return plan;
+  return { ...plan, userBooks: [...plan.userBooks.filter((b) => b.fingerprint !== fingerprint), clean].slice(-MAX_USER_BOOKS) };
 }
 
 // ---- immutable updates (each returns a new plan) -------------------------------------------------------------------

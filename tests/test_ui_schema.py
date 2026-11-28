@@ -63,7 +63,7 @@ class UiSchemaExportTests(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)), key)
             if option["type"] == "switch":
                 # 2026-10-13: the retired 开局 choice keeps only Yes (saved "No" values are migrated away)
-                self.assertEqual(set(names), {"Yes"} if key in ("Produce可开新局", "Collabo使用Pass", "Auto开始消耗体力") else {"Yes", "No"}, key)
+                self.assertEqual(set(names), {"Yes"} if key in ("Produce可开新局", "Collabo使用Pass", "Auto开始消耗体力", "训练使用铜券") else {"Yes", "No"}, key)
 
     def test_cases_carry_no_pipeline_override(self):
         self.assertNotIn("pipeline_override", json.dumps(self.schema, ensure_ascii=False))
@@ -343,8 +343,12 @@ class UiProfileRoundTripTests(unittest.TestCase):
         self.assertEqual(ui_schema.profile_to_run_config(self.schema, advance)["allow_spend"],
                          ["match-play-live-start", "match-skip-confirm"])
         self.assertEqual(run([{"name": "MatchSkip", "enabled": False}]), [])
-        self.assertEqual(run([{"name": "Shop", "enabled": True, "option": {"商店兑换": "No"}},
-                              {"name": "Training", "enabled": True, "option": {"训练使用铜券": "No"}}]), [])
+        self.assertEqual(run([{"name": "Shop", "enabled": True, "option": {"商店兑换": "No"}}]), [])
+        # 2026-11-27 user: the Training switch is gone (fixed Yes, hidden); a saved "No" is migrated away.
+        old = {"schema_version": 1, "tasks": [{"name": "Training", "enabled": True, "option": {"训练使用铜券": "No"}}]}
+        migrated = ui_schema.migrate_legacy_profile(self.schema, old)
+        self.assertNotIn("训练使用铜券", migrated["tasks"][0].get("option", {}))
+        self.assertEqual(run(migrated["tasks"]), ["allow_training_spend"])
         self.assertEqual(run([{"name": "Shop", "enabled": True}, {"name": "Training", "enabled": True}]),
                          ["allow_shop_spend", "allow_training_spend"])
         self.assertEqual(run([{"name": "Startup", "enabled": True}, {"name": "Business", "enabled": True},
@@ -359,7 +363,7 @@ class UiProfileRoundTripTests(unittest.TestCase):
             json.loads(PROFILE.read_text(encoding="utf-8")),
             {"schema_version": 1, "tasks": [{"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes", "Grade难度": "Hard"}},
                                             {"name": "MatchSkip", "enabled": True, "option": {"Match只采样": "No"}},
-                                            {"name": "Training", "enabled": True, "option": {"训练使用铜券": "No"}}]},
+                                            {"name": "Training", "enabled": True, "option": {"训练使用铜券": "Yes"}}]},
         ]
         script = ("import { profileToRunConfig, profileSpendFlags } from './ui/components/store.js';"
                   "import { readFileSync } from 'node:fs';"

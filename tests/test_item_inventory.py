@@ -177,6 +177,14 @@ class HomeCounterTests(unittest.TestCase):
         self.assertEqual(result["counters"]["stamina"]["reason"], "format_mismatch")
         self.assertNotIn("プロデューサー", json.dumps(result, ensure_ascii=False))   # player name is never read
 
+    def test_produce_label_read_with_a_hyphen(self):
+        # 2026-11-27 live: 「プロデュ-ス」 (long-vowel mark read as a hyphen) on the unchanged home layout
+        texts = [(("プロデュ-ス" if t == "プロデュース" else t), s, b) for t, s, b in HOME_ANCHORS] + [
+            ("18,105,077", 1.0, (354, 17, 104, 22)), ("300/300", 0.99, (1005, 665, 103, 33)), ("20/20+0", 0.99, (1138, 671, 95, 22))]
+        result = ii.recognise(self.frame(), None, "home_counters", texts)
+        self.assertTrue(result["screen_ok"])
+        self.assertEqual(result["items"]["stamina"]["count"], 300)
+
     def test_low_ocr_and_dialog_are_refused(self):
         texts = HOME_ANCHORS + [("17,693,906", 0.4, (354, 17, 104, 22))]
         result = ii.recognise(self.frame(), None, "home_counters", texts)

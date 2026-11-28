@@ -293,6 +293,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
                 return False
             outcome = ("unexpected_unit" if reasons == ["unexpected_unit"] else
                        "spend_not_enabled" if reasons == ["spend_not_enabled"] else
+                       "unit_choice_not_enabled" if reasons == ["unit_choice_not_enabled"] else
+                       "unit_choice_failed" if reasons[0].startswith("unit_edit_") else
                        "attempt_unresolved" if reasons == ["attempt_unresolved"] else "unit_mismatch")
             run.finish(outcome, *reasons)
             return True
@@ -352,6 +354,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             return self.check_rehearsal(context, image, p)
         if stage == "unit":
             return self.check_unit(context, image)
+        if stage == "unit_edit":
+            return self.check_unit_edit(context, image, p)
         if stage == "tension_observe":
             return self.check_tension_observe(context, image)
         if stage == "live_start":
@@ -484,22 +488,24 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         if run.finished or run.phase != "difficulty_tapped":
             run.confirm_rejected = run.confirm_rejected or ["unexpected_unit"]
             return False
+        if run.unit_edit == "back_sent":  # back from the chosen unit's 編成 page (confirmed there): carry on
+            run.unit_edit = "done"
+            run.note({"stage": "UnitEdit", "unit": run.config.unit, "before": run.unit_shown_before,
+                      "tab_taps": run.unit_edit_taps["tab"], "result": "confirmed"})
         title, notice, text, rights = self.unit_texts(context, image)
-        # Batch 4: the chosen Fes unit is bound by the evaluation number on this page (read every time, reported).
-        score_text = self.vision(context).text(image, gt.TEXT_BOXES["unit_score"])
         reasons = gt.unit_reasons(run.config, title, notice, rights, run.rights)
-        reasons += gt.unit_binding_reasons(run.config, score_text)
         reasons += gt.rights_reasons(run.config, self.state_now(), rights) if not reasons else []
         if not self.can_spend():
             reasons.append("spend_not_enabled")
-        run.note({"stage": "Unit", "title": title, "notice": notice, "rights": text,
-                  "unit_score": gt.unit_score_reading(score_text), "unit_score_bound": run.config.unit_score or None,
+        run.note({"stage": "Unit", "title": title, "notice": notice, "rights": text, "unit": run.config.unit or None,
                   "reasons": reasons})
         if reasons and self._retry(run, title, notice, rights):
             return False
         if reasons:
             run.confirm_rejected = reasons
             return False
+        if run.config.unit and run.unit_edit != "done":
+            return self._unit_edit_gate(run)  # テンション決定 only after the chosen unit is confirmed
         intent = {"difficulty": run.config.difficulty, "rights_before": list(rights)}
         if not self._log({"event": "tension_intent", **intent}):
             run.confirm_rejected = ["log_write_failed"]
@@ -511,6 +517,119 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             return False
         run.rights, run.unreadable, run.phase = rights, 0, "tension_tapped"
         self._start_watch(run, "grade-after-tension", gt.TENSION_FRAME_LIMIT)
+        return True
+
+    # -- chosen Fes unit: 参加ユニット -> 編成 -> visible tab page / tab -> confirm 「N/20」 -> 参加ユニット
+    UNIT_EDIT_ACTIONS = (gt.UNIT_OPEN_ACTION, gt.UNIT_BACK_ACTION, *gt.UNIT_PAGE_ACTIONS, *gt.UNIT_TAB_ACTIONS)
+
+    def unit_edit_enabled(self):
+        """The unit-selection taps are in the action table and enabled (they start disabled until a supervised check)."""
+        from agent.core import pipeline_actions as pa
+
+        table = pa.default_table()
+        return all(table.get(action).enabled for action in self.UNIT_EDIT_ACTIONS)
+
+    def _unit_edit_gate(self, run):
+        """On 参加ユニット with every other check passed and a unit chosen that is not yet confirmed: never grants
+        テンション決定. Arms the 「フェスユニット編成」 tap once; any state other than 'not started' that is seen
+        here again (the page did not change, or came back without being confirmed) stops through Unit.Back."""
+        state = run.unit_edit
+        if state is None:
+            if not self.unit_edit_enabled():
+                run.confirm_rejected = ["unit_choice_not_enabled"]
+            else:
+                run.unit_open_ok = True
+        elif state == "open_sent":
+            run.unit_edit_frames += 1
+            if run.unit_edit_frames > gt.UNIT_EDIT_SETTLE_FRAMES:
+                run.confirm_rejected = ["unit_edit_open_no_effect"]
+        else:
+            run.confirm_rejected = ["unit_edit_unexpected_state:" + str(state)]
+        return False
+
+    def check_unit_edit(self, context, image, p):
+        run, want = self.run, p.get("want")
+        if run is None:
+            return False
+        if want == "read":
+            return self.unit_edit_read(context, image)
+        if run.finished or run.phase != "difficulty_tapped" or not run.config.unit:
+            return False
+        if want == "open":
+            if run.unit_edit is None and run.unit_open_ok and not run.confirm_rejected:
+                run.unit_open_ok = False
+                run.unit_edit, run.unit_edit_frames = "open_sent", 0
+                run.note({"stage": "UnitEdit", "unit": run.config.unit, "tap": "open"})
+                return True
+            return False
+        pending = run.unit_edit_next
+        if want == "page" and pending == ("page", p.get("direction")):
+            run.unit_edit_next = None
+            run.unit_edit_taps["page"] += 1
+            run.unit_edit_frames = 0
+            run.note({"stage": "UnitEdit", "unit": run.config.unit, "tap": f"page_{pending[1]}"})
+            return True
+        if want == "tab" and pending == ("tab", p.get("n")):
+            run.unit_edit_next = None
+            run.unit_edit_taps["tab"] += 1
+            run.unit_edit_frames = 0
+            run.note({"stage": "UnitEdit", "unit": run.config.unit, "tap": "tab", "slot": pending[1]})
+            return True
+        if want == "back" and pending == ("back",):
+            run.unit_edit_next = None
+            run.unit_edit, run.unit_edit_frames = "back_sent", 0
+            run.note({"stage": "UnitEdit", "unit": run.config.unit, "tap": "back"})
+            return True
+        return False
+
+    def unit_edit_read(self, context, image):
+        """The 編成 page, once per frame before its tap nodes: decide the next step (``run.unit_edit_next``) from the
+        shown unit and visible tabs. True = wait or stop; False = a tap node may follow."""
+        run = self.run
+        run.unit_edit_next = None
+        if run.finished or run.phase != "difficulty_tapped" or not run.config.unit:
+            return False
+
+        def stop(reason):
+            run.finish("unit_choice_failed", reason)
+            return True
+
+        if run.unit_edit == "back_sent":  # ← was pressed but this page is still shown
+            run.unit_edit_frames += 1
+            return stop("unit_edit_back_no_effect") if run.unit_edit_frames > gt.UNIT_EDIT_SETTLE_FRAMES else True
+        if run.unit_edit != "open_sent":
+            return stop("unit_edit_page_unexpected:" + str(run.unit_edit))
+        vision = self.vision(context)
+        shown_text = vision.text(image, gt.UNIT_EDIT_BOXES["shown"])
+        shown = gt.parse_unit_edit(shown_text)
+        if shown is None:
+            run.unit_edit_unread += 1
+            run.note({"stage": "UnitEdit", "shown": shown_text, "reasons": ["unit_edit_unreadable"]})
+            return stop("unit_edit_unreadable") if run.unit_edit_unread > gt.MAX_UNREADABLE_FRAMES else True
+        run.unit_edit_unread = 0
+        if run.unit_shown_before is None:
+            run.unit_shown_before = shown
+        want = run.config.unit
+        if shown == want:
+            run.unit_edit_next = ("back",)
+            return False
+        if run.unit_edit_taps["tab"] == 0:
+            page = gt.parse_unit_page(vision.text(image, gt.UNIT_EDIT_BOXES["first_tab"]))
+            want_page, slot = divmod(want - 1, gt.UNIT_TABS)
+            if page == want_page:
+                run.unit_edit_frames = 0
+                run.unit_edit_next = ("tab", slot + 1)
+                return False
+            if page is not None and run.unit_edit_taps["page"] == 0:
+                run.unit_edit_next = ("page", "next" if want_page > page else "prev")
+                return False
+            run.unit_edit_frames += 1
+            if run.unit_edit_frames > gt.UNIT_EDIT_SETTLE_FRAMES:
+                return stop("unit_edit_page_unreadable" if page is None else "unit_edit_page_no_effect")
+            return True
+        run.unit_edit_frames += 1  # tapped once and still another unit: the tap may be settling; never tap again
+        if run.unit_edit_frames > gt.UNIT_EDIT_SETTLE_FRAMES:
+            return stop(f"unit_edit_mismatch:shown_{shown}_wanted_{want}")
         return True
 
     def check_tension_observe(self, context, image):

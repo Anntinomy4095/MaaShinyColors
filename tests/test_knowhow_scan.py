@@ -52,6 +52,9 @@ class ClosedLoopTests(unittest.TestCase):
         self.assertEqual(r["grid"]["count"], 23)
         self.assertEqual(r["grid"]["values"], sorted((b.value for b in books), reverse=True))
         self.assertGreater(r["partial_reads"], 0)                   # detail steps read only the left panel
+        # 2026-11-28: a book's later pages read only the list band (header / ノウハウ数 reused while unchanged)
+        self.assertEqual(r["band_reads"], game.inputs.count("scroll_detail"))
+        self.assertGreater(r["band_reads"], 0)
         self.assertEqual(len(r["books"]), 23)
         self.assertTrue(all(b["complete"] and b["fingerprint"].startswith("b-") for b in r["books"]))
         first = r["books"][0]
@@ -189,12 +192,13 @@ class DriftClosedLoopTests(unittest.TestCase):
         for i in scrolls:
             nxt = log[i + 1]
             self.assertEqual((nxt["kind"], nxt["reason"]), ("hold", "grid_settling"))   # the moving frame is not read
-            self.assertEqual(log[i + 2]["kind"], "hold")                                # first settled pair needs 2
         read_frames = [e["frame"] for e in s.step_log]
         scroll_frames = [log[i]["frame"] for i in scrolls]
         for f in read_frames:
             last = max(x for x in scroll_frames if x < f)
-            self.assertGreaterEqual(f - last, 3)
+            self.assertGreaterEqual(f - last, 2)
+        # 2026-11-28: the capture that shows the whole notch is read at once (no second, identical capture)
+        self.assertGreater(s.settle["grid_notch"], 0)
         self.assertTrue(s.result()["grid_complete"])
 
     def test_never_settling_grid_stops(self):
@@ -374,11 +378,22 @@ class StopTests(unittest.TestCase):
                 f = super().render()
                 f.texts = [("4/4", t[1], 0.99) if t[0] == "5/5" else t for t in f.texts]
                 return f
-        self.assertStops(WrongCount(kf.library(8), sort=kb.SORT_EVAL), "detail_mismatch")
+        self.assertSkips(WrongCount(kf.library(8), sort=kb.SORT_EVAL), "detail_mismatch")
+
+    def assertSkips(self, game, reason):
+        """2026-11-28: a book that cannot be read is left unread; the scan goes on to the next tile."""
+        s = session(**BIG)
+        out = kf.run(s, game)
+        result = s.result()
+        self.assertEqual(out[-1].kind, "leave")
+        self.assertTrue(result["skipped"])
+        self.assertIn(reason, set(result["skipped"].values()))
+        self.assertFalse(result["details_complete"])
+        return s
 
     def test_detail_steps_need_overlap_and_movement(self):
-        self.assertStops(kf.Game(kf.library(5, rows=9), sort=kb.SORT_EVAL, detail_step=3), "detail_overlap_lost")
-        self.assertStops(kf.Game(kf.library(5, rows=9), sort=kb.SORT_EVAL, detail_step=0), "detail_stalled")
+        self.assertSkips(kf.Game(kf.library(5, rows=9), sort=kb.SORT_EVAL, detail_step=3), "detail_overlap_lost")
+        self.assertSkips(kf.Game(kf.library(5, rows=9), sort=kb.SORT_EVAL, detail_step=0), "detail_stalled")
 
     def test_unreadable_tiles_hold_then_stop(self):
         class NoPill(kf.Game):
@@ -481,6 +496,39 @@ class ResumeTests(unittest.TestCase):
         s4 = session(resume=first, scan_id="continuous", max_inputs=1, max_frames=500)
         kf.run(s4, kf.Game(shifted))
         self.assertEqual((s4.result()["carried"], s4.result()["books"]), (0, []))
+
+    def test_one_unreadable_book_is_skipped_and_the_next_scan_reads_only_it(self):
+        books = kf.library(8, rows=9)
+
+        class OneBadBook(kf.Game):        # book 3's detail jumps three rows per wheel: overlap lost
+            def apply(self, d):
+                if d.kind == "scroll_detail" and self.selected == 3:
+                    self.detail_offset = min(max(0, len(self.books[3].rows) - 3), self.detail_offset + 3)
+                    self.inputs.append(d.kind)
+                    return
+                super().apply(d)
+        first = session(scan_id="first", **BIG)
+        out = kf.run(first, OneBadBook(books, sort=kb.SORT_EVAL))
+        saved = first.result()
+        self.assertEqual(out[-1].kind, "leave")
+        self.assertEqual(list(saved["skipped"].values()), ["detail_overlap_lost"])
+        self.assertEqual(saved["books_complete"], 7)
+        self.assertTrue(saved["partial"])
+        # A new scan (another id, e.g. after the user played): each saved book is opened once and checked on its
+        # first page, no detail wheel; only the skipped book is read in full.
+        game = kf.Game(books, sort=kb.SORT_EVAL)
+        now = session(resume=saved, scan_id="second", **BIG)
+        out = kf.run(now, game)
+        result = now.result()
+        self.assertTrue(result["details_complete"])
+        self.assertEqual(len(result["verified"]), 7)
+        skipped = int(next(iter(saved["skipped"])))
+        self.assertNotIn(skipped, result["verified"])
+        wheels = sum(1 for d in out if d.kind == "scroll_detail")
+        full = session(scan_id="third", **BIG)
+        full_out = kf.run(full, kf.Game(books, sort=kb.SORT_EVAL))
+        self.assertLess(wheels * 4, sum(1 for d in full_out if d.kind == "scroll_detail"))
+        self.assertEqual([b["rows"] for b in result["books"]], [b["rows"] for b in full.result()["books"]])
 
     def test_resume_keeps_the_recorded_original_sort(self):
         record = {"orig_sort": "デフォルト", "partial": True, "scan_id": "continuous", "grid": {"tiles": []}, "books": []}
@@ -841,6 +889,22 @@ class TopUpTests(unittest.TestCase):
         self.assertEqual((s.result()["mode"], s.result()["topup"]["reason"], s.result()["grid_complete"]),
                          ("full", "library_up_to_date", True))
 
+    def test_prefer_new_reads_new_books_leaves_when_current_and_else_scans_in_full(self):
+        # 补读新书: no nothing_pending failure; without a baseline it is the (resumable) full scan
+        game = kf.Game(list(self.books))
+        s, out, _ = topup(self.inv, game, mode="prefer_new")
+        self.assertEqual((s.result()["mode"], game.inputs.count("open_tile")), ("newest", 2))
+        game = kf.Game(list(self.books))
+        s, out, _ = topup(self.inv, game, mode="prefer_new")
+        r = s.result()
+        self.assertEqual((r["mode"], r["topup"]["reason"], game.inputs.count("open_tile"), game.sort),
+                         ("newest", "library_up_to_date", 0, "デフォルト"))
+        game = kf.Game(list(self.books))
+        s, out, _ = topup(kb.KnowhowInventory(), game, mode="prefer_new",
+                          **{k: v for k, v in BIG.items() if k != "max_inputs"}, max_inputs=6000)
+        r = s.result()
+        self.assertEqual((r["mode"], r["topup"]["reason"], r["grid_complete"]), ("full", "nothing_pending", True))
+
     def test_sold_books_lower_the_count_the_sync_compares(self):
         # knowhow_books.record_removed (自动卖书, 2026-10-25): baseline and recent drop with 所持数, the sync stays valid
         topup(self.inv, kf.Game(list(self.books)))
@@ -1032,7 +1096,25 @@ class DetailSettleTests(unittest.TestCase):
         s.last_image = end
         self.assertIsNone(s._detail_settling(end))                               # list end: stopped short, unchanged
         self.assertEqual(s.settle, {"notch": 1, "still": 1, "holds": 2, "pace_holds": 0, "grid_holds": 0,
-                                    "grid_pace_holds": 0})
+                                    "grid_pace_holds": 0, "grid_notch": 0})
+
+    def test_grid_first_capture_with_a_full_notch_is_read_at_once(self):
+        """2026-11-28: the 97 grid wheels of the 11-27 live scan; each first capture moved 160-163 px and equalled the
+        next capture, so it is read without the second (settle) capture. The pre-wheel frame itself is no notch."""
+        import json
+        from tests.maa_probe import rgb
+        scan = ROOT / "dev_assets/private/knowhow-scan/scan-20261127T160645Z"
+        record = ROOT / "dev_assets/private/knowhow-scan/knowhow-scan-20261127T161626Z-partial.json"
+        if not record.exists() or not (scan / "frame-0251.png").exists():
+            self.skipTest("需要 2026-11-27 实机扫描私有帧")
+        frames = [l["frame"] for l in json.loads(record.read_text(encoding="utf-8"))["log"] if l.get("kind") == "scroll_grid"]
+        self.assertGreater(len(frames), 90)
+        for f in frames[::8]:
+            pre = {"image": rgb(scan / f"frame-{f:04d}.png"), "direction": "down"}
+            with self.subTest(frame=f):
+                self.assertTrue(ks.ScanSession._grid_notch(pre, rgb(scan / f"frame-{f + 1:04d}.png")))
+                self.assertFalse(ks.ScanSession._grid_notch(pre, pre["image"]))
+                self.assertFalse(ks.ScanSession._grid_notch({**pre, "direction": "up"}, rgb(scan / f"frame-{f + 1:04d}.png")))
 
     def test_rows_that_never_settle_stop(self):
         holds = ks.DETAIL_SETTLE_HOLDS
@@ -1052,12 +1134,72 @@ class DetailSettleTests(unittest.TestCase):
         sent = []
         original = game.apply
         game.apply = lambda d: (sent.append(s.clock()) if d.kind == "scroll_detail" else None, original(d))[1]
-        out = kf.run(s, game, capture_s=0.6)
+        out = kf.run(s, game, capture_s=0.3)
         self.assertEqual(out[-1].kind, "leave")
         self.assertTrue(s.result()["details_complete"])
         self.assertGreater(s.settle["pace_holds"], 0)
-        self.assertGreater(len(sent), 30)
-        self.assertTrue(all(sum(1 for t in sent if a <= t < a + 60) <= 30 for a in sent))
+        self.assertGreater(len(sent), ks.DETAIL_PACE[0])
+        # host limit 60 per action and minute
+        self.assertTrue(all(sum(1 for t in sent if a <= t < a + 60) <= 60 for a in sent))
+
+
+class VariableDetailStepTests(unittest.TestCase):
+    """2026-11-28: the detail wheel size is picked from the last row read; larger sizes calibrate themselves."""
+
+    @staticmethod
+    def page(*ys, level=3):
+        return {"rows": [{"name": f"r{y}", "level": level, "y": y} for y in ys]}
+
+    def test_only_minus_60_until_the_next_size_is_calibrated(self):
+        s = session(**BIG)
+        self.assertEqual(s._pick_step(self.page(300, 420, 520)), 70)      # 520-262-40=218 >= 186.1*1.15
+        self.assertEqual(s._pick_step(self.page(300, 420, 480)), 60)      # 178: no room for an uncalibrated -70
+        self.assertEqual(s._pick_step(self.page(320)), 60)                # one long row: the -60 notch as before
+        self.assertEqual(s._pick_step({"rows": []}), 60)
+
+    def test_confirmed_shift_calibrates_and_unlocks_the_next_size(self):
+        s = session(**BIG)
+        prev, now = self.page(330, 545), self.page(358, 540)
+        self.assertEqual(s._confirm_step(70, 187, prev, now, at_bottom=False), 187)   # 545-187=358: same row
+        self.assertEqual(s.step_px[70], [187])
+        self.assertEqual(s._pick_step(self.page(300, 420, 520)), 70)      # -80 scaled 213.7*1.15=245.8 > 218
+        self.assertEqual(s._pick_step(self.page(300, 420, 550)), 80)      # 248 >= 245.8
+        s._confirm_step(80, 214, self.page(330, 550), self.page(336, 540), at_bottom=False)
+        self.assertEqual(s._pick_step(self.page(300, 420, 560)), 90)      # linear: -90 scaled 240.8*1.05 <= 258
+        self.assertEqual(s.result()["detail_steps"]["80"]["px"], [214])
+
+    def test_linear_sizes_unlock_the_next_with_a_small_margin(self):
+        """2026-11-28 live: -70 191 px, -80 219 px (2.73 px per unit): -90 (246 px) is tried with 5 % room."""
+        s = session(**BIG)
+        s.step_px.update({70: [191, 191], 80: [219, 219]})
+        self.assertTrue(s._linear())
+        self.assertEqual(s._pick_step(self.page(300, 420, 562)), 90)      # 260 >= 246.4*1.05
+        self.assertEqual(s._pick_step(self.page(300, 420, 545)), 80)      # 243: -80 (219+4)
+        s.step_px[70] = [175]                                             # not linear: the 15 % margin again
+        self.assertFalse(s._linear())
+        self.assertEqual(s._pick_step(self.page(300, 420, 562)), 80)
+
+    def test_unconfirmed_shift_retires_the_size(self):
+        s = session(**BIG)
+        out = s._confirm_step(70, 150, self.page(330, 545), self.page(358, 540), at_bottom=False)
+        self.assertIsNone(out)
+        self.assertIn(70, s.step_bad)
+        self.assertEqual(s._pick_step(self.page(300, 420, 545)), 60)
+        self.assertEqual(s.result()["detail_steps"]["70"]["bad"], True)
+
+    def test_list_end_shift_is_used_but_not_learned(self):
+        s = session(**BIG)
+        self.assertEqual(s._confirm_step(70, 90, self.page(330, 545), self.page(455, 540), at_bottom=True), 90)
+        self.assertNotIn(70, s.step_px)
+
+    def test_node_per_size(self):
+        self.assertEqual(ks.pipeline_node(ks.Decision("scroll_detail", "next_rows", direction="down")),
+                         "SC.KnowhowScan.Detail.ScrollDown")
+        self.assertEqual(ks.pipeline_node(ks.Decision("scroll_detail", "next_rows", key="90", direction="down")),
+                         "SC.KnowhowScan.Detail.ScrollDown90")
+        ids = {a["id"]: a for a in ks.ACTIONS}
+        for k in ks.DETAIL_STEPS[1:]:
+            self.assertEqual(ids[f"knowhow-detail-scroll-down-{k}"]["wheel"], -k)
 
 
 class _Sink:
@@ -1093,7 +1235,7 @@ class RuntimeTests(unittest.TestCase):
         self.rt = ksa.KnowhowScanRuntime(sink=self.sink, run_dir=self.tmp / "runs", inventory_path=self.tmp / "inv.json",
                                          ui_path=self.tmp / "knowhow.js")
 
-    def test_runtime_latest_partial_uses_only_the_current_automatic_scan(self):
+    def test_runtime_latest_partial_is_the_newest_unfinished_full_scan(self):
         prior = session(scan_id="current", max_books=1, max_inputs=100)
         kf.run(prior, kf.Game(kf.library(3)))
         self.rt.run_dir.mkdir(parents=True)
@@ -1103,10 +1245,15 @@ class RuntimeTests(unittest.TestCase):
         unrelated.write_text(json.dumps({**prior.result(), "scan_id": "another"}), encoding="utf-8")
         config = {"scan_id": "current", "resume_record": "latest", "max_inputs": 100}
         self.assertTrue(self.rt.begin(_Context(config), {"config_nodes": ["SC.KnowhowScan.Config"]}))
-        self.assertEqual(self.rt.latest_partial("current"), matching)
+        # 2026-11-28: any unfinished full scan (its books are re-checked on their first page when the id differs).
+        self.assertEqual(self.rt.latest_partial("current"), unrelated)
         self.assertIsNotNone(self.rt.session.resume)
+        self.assertTrue(self.rt.session.resume["verify"])
         self.assertEqual(self.rt.session.scan_id, "current")
-        # An old CLI option or a new user scan cannot opt into positional reuse just by naming 'latest'.
+        # A complete scan newer than the partials ends the reuse.
+        (self.rt.run_dir / "knowhow-scan-20261018T000003Z.json").write_text("{}", encoding="utf-8")
+        self.assertIsNone(self.rt.latest_partial("current"))
+        # Without a scan id (old CLI option) nothing is reused.
         self.assertTrue(self.rt.begin(_Context({"resume_record": "latest", "max_inputs": 100}),
                                       {"config_nodes": ["SC.KnowhowScan.Config"]}))
         self.assertIsNone(self.rt.session.resume)
@@ -1344,7 +1491,8 @@ class RuntimeTests(unittest.TestCase):
         newer = kf.Book(value=700, rows=[("Q", 2)], title="【新】偶像")
         newer.acquired = "2026/10/26"
         runs = [("only", books, "newest_read", 2), ("only", books, "library_up_to_date", 0),
-                ("prefer", books + [newer], "scanned", 1)]       # the 扫描ノウハウ button: a top-up is a scan
+                ("prefer", books + [newer], "scanned", 1),       # the 扫描ノウハウ button: a top-up is a scan
+                ("prefer_new", books + [newer], "library_up_to_date", 0)]     # 补读新书 with nothing new
         for mode, library, outcome, opened in runs:
             with self.subTest(mode=mode, outcome=outcome):
                 self.assertTrue(self.rt.begin(_Context({"topup": mode, "max_inputs": 128}),
@@ -1513,8 +1661,9 @@ class PipelineContractTests(unittest.TestCase):
                          (["SC.KnowhowScan.List.Guard", "SC.KnowhowScan.Want.Settle"], 300))
         self.assertEqual(self.nodes["SC.KnowhowScan.Want.Settle"]["custom_recognition_param"], {"want": "settle"})
         self.assertEqual(self.nodes["SC.KnowhowScan.List.Hold"]["post_delay"], 800)
-        for name in ("SC.KnowhowScan.Grid.ScrollDown", "SC.KnowhowScan.Grid.ScrollUp", "SC.KnowhowScan.Detail.ScrollDown"):
-            self.assertEqual(self.nodes[name]["post_delay"], 600, name)
+        # 2026-11-28: 300 ms for every wheel (detail sizes and grid); the session proves the content settled itself
+        for name in ["SC.KnowhowScan.Grid.ScrollDown", "SC.KnowhowScan.Grid.ScrollUp", "SC.KnowhowScan.Detail.ScrollDown"] + [f"SC.KnowhowScan.Detail.ScrollDown{k}" for k in ks.DETAIL_STEPS[1:]]:
+            self.assertEqual(self.nodes[name]["post_delay"], 300, name)
 
     def test_hold_node_hit_cap_never_ends_a_segment_before_the_session_does(self):
         """2026-10-23 live seg11: List.Hold max_hit 30 ran out after ~30 grid_settling holds; no node matched and
@@ -1688,11 +1837,12 @@ class LiveDriftReplayTests(unittest.TestCase):
         self.assertIsNone(s.final, last)
         self.assertEqual(game.i, len(LIVE_FRAMES) - 1)                       # every frame was read
         self.assertEqual(s.grid_steps, len(LIVE_FRAMES) - 1)
-        # settled-gating: the first capture after every wheel is never read
+        # settled-gating: the first capture after a wheel is read only when it moved one full notch;
+        # these settled live frames all did, so none waits for a second capture
         log = s.log
-        for k, e in enumerate(log):
-            if e["kind"] == "scroll_grid" and k + 1 < len(log):
-                self.assertEqual((log[k + 1]["kind"], log[k + 1]["reason"]), ("hold", "grid_settling"))
+        waited = sum(1 for k, e in enumerate(log) if e["kind"] == "scroll_grid" and k + 1 < len(log)
+                     and (log[k + 1]["kind"], log[k + 1]["reason"]) == ("hold", "grid_settling"))
+        self.assertEqual(s.settle["grid_notch"] + waited, s.grid_steps)
         # offset tracking: the bound scroll position equals the record's accumulated shift (px)
         for frame, _, n, offset in screens:
             self.assertLessEqual(abs(n * kg.PITCH_Y - offset - self.scroll[frame]), 4.0, frame)

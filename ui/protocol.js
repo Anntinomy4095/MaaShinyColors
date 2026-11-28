@@ -748,7 +748,7 @@ export default {
       }
     },
     "knowhow.scan.start": {
-      "description": "扫描ノウハウ：mode=calibrate只校准滚动；mode=scan读取整个书库及详情，分段自动接续，结束恢复原排序；mode=newest按獲得順补读最新 count（1–10）本。页面只选择模式（与补读本数），不提供路径或预算。结果写入knowhow.js，不操作保護、マーク或売却。",
+      "description": "扫描ノウハウ：mode=calibrate只校准滚动；mode=scan读取整个书库及详情，分段自动接续，结束恢复原排序；mode=newest按所持数补读新增的书（最多10本；count 为页面估计，0=未知）。页面只选择模式（完整扫描/补读新书），不提供路径或预算。结果写入knowhow.js，不操作保護、マーク或売却。",
       "params": {
         "type": "object",
         "required": [
@@ -769,7 +769,7 @@ export default {
           },
           "count": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
             "maximum": 10
           }
         }

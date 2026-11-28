@@ -118,7 +118,9 @@ class PlanTest(unittest.TestCase):
         for intent in wte.PICKER_INTENTS:
             self.assertIn(intent, nav.screen_intents("IdolPicker"))
         self.assertEqual(nav.WHEEL_INTENTS, {"picker_scroll_down": -60, "picker_scroll_up": 60,
-                                             "options_scroll_down": -60})   # + オプション read pass
+                                             "options_scroll_down": -60,    # + オプション read pass
+                                             "halo_book_filter_scroll_down": -120,   # 選書 絞り込み
+                                             "halo_book_filter_scroll_up": 120})
         self.assertTrue(nav.TARGETS["unit_page_next"][1])
         with self.assertRaises(ValueError):
             nav.RunOptions(mode="attach", team_edit=True)
@@ -279,11 +281,27 @@ class PickerScanTest(unittest.TestCase):
         visit = wte.new_visit("S1")
         wte.picker_step(visit, frame([tile("r1c1", "2040990010")]), TEAM["S"][0], ALL)
         jumped = frame([tile("r1c1", "2040990030")], offset=200, thumb=260)
+        # 2026-11-28 fallback: back to the list top once (positions re-counted); a second loss stops
+        step = settle(visit, jumped, TEAM["S"][0])
+        self.assertEqual((step["action"], step["dir"], step["why"]), ("scroll", "up", "rewind"))
+        self.assertTrue(visit["rewound"])
+        visit["pending"], visit["prev"], visit["last"] = "down", visit["prev"], None
+        visit["prev"] = wte._signature(frame([tile("r1c1", "2040990010")]))
         self.assertEqual(settle(visit, jumped, TEAM["S"][0])["reason"], "team_edit_scroll_overlap_lost")
         visit = wte.new_visit("S1")
         end = frame([tile("r1c1", "2040990010")], bottom=True)
         step = wte.picker_step(visit, end, TEAM["S"][0], ALL)
         self.assertEqual((step["reason"], step["cards"]), ("team_edit_card_not_in_list", {TEAM["S"][0]: "card_not_in_list"}))
+
+    def test_a_wheel_that_did_not_move_is_sent_again(self):
+        visit = wte.new_visit("S1")
+        still = frame([tile("r1c1", "2040990010")])
+        self.assertEqual(wte.picker_step(visit, still, TEAM["S"][0], ALL)["dir"], "down")
+        for n in (1, 2):
+            step = settle(visit, still, TEAM["S"][0])
+            self.assertEqual((step["action"], step["why"]), ("scroll", f"scroll_resend_{n}"))
+        step = settle(visit, still, TEAM["S"][0])
+        self.assertEqual(step["reason"], "team_edit_card_not_in_list")
 
     def test_scroll_budget_and_unsettled(self):
         visit = wte.new_visit("S1")

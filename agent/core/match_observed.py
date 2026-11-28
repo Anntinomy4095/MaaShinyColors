@@ -15,6 +15,8 @@ HOLD_MIN_COUNT = 3
 
 class ObservedSkipPlanner:
     hold_used = False
+    stalls = resends = 0
+    unsure = rewound = rewinding = False      # scroll fallbacks (match_task.stalled_scroll; one re-read from the top)
     def __init__(self, config):
         if config.explicit() is None:
             raise ValueError("实时跳过列表只能核对用户指定关卡，不能推断最新开放关卡")
@@ -64,9 +66,24 @@ class ObservedSkipPlanner:
         if scan_page is None or not scan_page.readable:
             return self._wait("dialog_unreadable")
         if self.last in ("scroll_up", "scroll_down") and self.last_thumb == page.thumb:
-            return self._wait("scroll_no_effect")
+            return mt.stalled_scroll(self)
+        if self.last in ("scroll_up", "scroll_down"):
+            mt.scroll_moved(self)
+        if self.rewinding:
+            if not page.at_top():
+                return self._scroll("scroll_up", page)
+            self.rewinding, self.scan = False, ms.SkipListScan()
+            scan_page = ms.covered_view(page, self.scan.stages) or page
         if not self.scan_done:
             if not self.scan.add(scan_page):
+                if not self.rewound and not self.pressed:
+                    # pages did not line up (a wheel too far, a list still loading): read the list again from the top
+                    self.rewound, self.rewinding, self.scrolls = True, True, 0
+                    if not page.at_top():
+                        return self._scroll("scroll_up", page)
+                    self.rewinding, self.scan = False, ms.SkipListScan()
+                    if self.scan.add(page):
+                        return self._scroll("scroll_down", page) if not self.scan_done else self.step(page)
                 return mt.Decision("abort", outcome="stage_evidence_incomplete", notes=(self.scan.reason,))
             if not self.scan_done:
                 return self._scroll("scroll_down", page)

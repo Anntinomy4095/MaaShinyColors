@@ -5,6 +5,7 @@ import dataclasses
 
 from agent.core import task_common as tc
 from agent.core import task_custom
+from agent.core import training_filter as tf
 from agent.core import training_select as ts
 from agent.core import training_task as tt
 
@@ -69,7 +70,8 @@ class TrainingRuntime(task_custom.TaskRuntime):
         vision = self.vision(context)
         texts = {name: vision.text(image, list(box)) for name, box in
                  (("sort", ts.SORT_BOX), ("direction", ts.DIRECTION_BOX), ("filter", ts.FILTER_BOX))}
-        order, reasons = ts.parse_order(texts["sort"], texts["direction"], texts["filter"])
+        allow = bool(self.run.config.card_id) and ts.filter_wired(self.table())
+        order, reasons = ts.parse_order(texts["sort"], texts["direction"], texts["filter"], allow_filter=allow)
         return texts, order, reasons
 
     def list_decision(self, context, image):
@@ -100,6 +102,11 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.finish(outcome, *reasons)
             return ts.Decision("stop", outcome), None
         run.list_unreadable = 0
+        plan = getattr(run, "filter_plan", None)
+        if plan is not None and plan.phase == "open_requested" and not getattr(run, "filter_open_sent", False):
+            # The fixed 絞り込み button needs the fresh list/order guard, not another expensive card-art pass.
+            # A previous recognition may have planned it without reaching the click node.
+            return ts.Decision("filter_open", "filter_idol"), tf.OPEN_ACTION
         spec = None
         try:
             index = self.card_index()
@@ -125,7 +132,9 @@ class TrainingRuntime(task_custom.TaskRuntime):
             at_top = getattr(run, "default_top_verified", False)
             view = ts.locate_default(frame, index, require_top=not at_top)
         settle = (view.offset, view.digest, view.status)
-        if getattr(run, "list_settle", None) != settle and getattr(run, "list_settle_holds", 0) < tt.MAX_SETTLE_HOLDS:
+        last = getattr(run, "list_settle", None)
+        settled = last is not None and last[0] == settle[0] and last[2] == settle[2] and ts.same_grid(last[1], settle[1])
+        if not settled and getattr(run, "list_settle_holds", 0) < tt.MAX_SETTLE_HOLDS:
             run.list_settle, run.list_settle_holds = settle, getattr(run, "list_settle_holds", 0) + 1
             return ts.Decision("hold", "list_settling"), None
         run.list_settle_holds = 0
@@ -134,6 +143,9 @@ class TrainingRuntime(task_custom.TaskRuntime):
         if run.list_search is None:
             run.list_search = ts.ListSearch(run.config.max_scroll_steps)
         table = self.table()
+        step = self._filter_step(texts, spec, view, table)
+        if step is not None:
+            return step
         sort = self._sort_step(order, spec, view, table)
         if sort is not None:
             return sort
@@ -397,22 +409,32 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if getattr(run, "sort_expected", None) is not None:
                 run.sort_sent = True
             return True
+        if want == "filter_open_sent":
+            # Only the node after the actual Open click can start waiting for the popup. A different list node
+            # may have planned the open, or its And guard may have rejected it without sending any input.
+            run.filter_open_sent = True
+            return True
         if want in ("sort_pick", "sort_apply", "sort_popup_unexpected"):
             return self.sort_popup_step(context, image, p)
+        if want == "filter_popup":
+            return self.filter_popup_step(context, image, p)
+        if want == "filter_open" and run.finished:
+            return self.filter_restore_open(context, image, p)
         if want == "hold":
             if run.finished:
                 return not run.halted
             held = run.list_frame is not None and run.list_frame[1].kind == "hold"
-            if held and run.list_frame[1].reason == "list_settling":
+            if held:
                 # The hold ends this round: the next capture (even pixel-identical = a still list) is a new reading.
                 # Consuming here, never on a timer, keeps every Want of one capture on the same decision.
                 run.list_frame = None
             return held
         if run.finished or run.phase != "active":
             return False
-        if want not in ("open", "scroll", "sort", "sort_open"):
+        if want not in ("open", "scroll", "sort", "sort_open", "filter_open"):
             return False
-        requested = ({"open": p.get("action"), "sort": ts.SORT_ACTION, "sort_open": ts.SORT_OPEN_ACTION}.get(want)
+        requested = ({"open": p.get("action"), "sort": ts.SORT_ACTION, "sort_open": ts.SORT_OPEN_ACTION,
+                      "filter_open": tf.OPEN_ACTION}.get(want)
                      or ts.SCROLL_ACTIONS.get(p.get("direction")))
         refusal = ts.binding_refusal(self.table(), p.get("node"), requested)
         if refusal is not None:
@@ -481,6 +503,152 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.sort_key_phase = "applied"
             return True
         return False
+
+    # -- 絞り込み by idol (2026-11-28, agent/core/training_filter.py)
+    def _filter_step(self, texts, spec, view, table):
+        """Explicit card: filter the list to the target's idol when it is not on the first settled screen (or a filter
+        is already on). None continues the normal search; a (Decision, action) opens the popup, holds or stops."""
+        run = self.run
+        if spec is None:
+            return None
+        active = tf.filter_active(texts["filter"])
+        plan = getattr(run, "filter_plan", None)
+        if plan is None:
+            if not active and view.status != "absent":
+                return None
+            given = tf.given_name(spec.name) if ts.filter_wired(table) else None
+            if given is None:
+                if active:
+                    run.finish("list_filter_active", "filter_active:" + str(texts["filter"]))
+                    return ts.Decision("stop", "list_filter_active"), None
+                return None
+            run.filter_plan = tf.FilterPlan(given, stale=bool(active))
+            run.note({"stage": "Filter", "plan": run.filter_plan.to_dict(), "list_filter": texts["filter"]})
+            return ts.Decision("filter_open", "filter_idol"), tf.OPEN_ACTION
+        if plan.phase == "open_requested" and not getattr(run, "filter_open_sent", False):
+            return ts.Decision("filter_open", "filter_idol"), tf.OPEN_ACTION
+        if plan.phase == "applying":
+            result = plan.observe_list(texts["filter"])
+            if result.kind == "done":
+                run.note({"stage": "Filter", "applied": plan.to_dict()})
+                run.list_search.reset()
+                return None
+            if result.kind == "hold":
+                return ts.Decision("hold", "filter_settling"), None
+            run.finish("filter_unverified", result.reason)
+            return ts.Decision("stop", "filter_unverified"), None
+        if plan.phase == "applied":
+            if active is False:
+                run.finish("list_filter_changed", "filter_off_after_apply")
+                return ts.Decision("stop", "list_filter_changed"), None
+            return None
+        if plan.phase == "failed":
+            if active:
+                run.finish("list_filter_active", plan.reason or "filter_not_reset")
+                return ts.Decision("stop", "list_filter_active"), None
+            return None       # filter not usable (idol not found, ...): the normal search
+        # open_requested / seek / ticked on a list frame: the popup did not open or closed by itself
+        plan.holds += 1
+        if plan.holds <= tf.MAX_HOLDS:
+            return ts.Decision("hold", "filter_popup_pending"), None
+        run.finish("filter_unverified", "popup_not_shown:" + plan.phase)
+        return ts.Decision("stop", "filter_unverified"), None
+
+    def filter_popup_step(self, context, image, p):
+        """One popup Plan node (``kind`` reset/scroll/tick/apply/cancel/hold): True when this frame's single decision
+        is that kind (bound to the node's action). A popup this run did not open is cancelled."""
+        run = self.run
+        if run is None:
+            return False
+        kind = p.get("kind")
+        digest = tc.image_digest(image)
+        cached = getattr(run, "filter_popup_frame", None)
+        if cached is None or cached[0] != digest:
+            cached = (digest, self._filter_popup_decide(context, image))
+            run.filter_popup_frame = cached
+        step = cached[1]
+        if step.kind != kind or (kind == "scroll" and step.direction != p.get("direction")):
+            return False
+        if step.action is not None:
+            refusal = ts.binding_refusal(self.table(), p.get("node"), step.action)
+            if refusal is not None:
+                run.note({"stage": "Filter", "binding": refusal})
+                if not run.finished:
+                    run.finish("list_binding_invalid", refusal)
+                return False
+        run.filter_popup_frame = None       # every positive answer ends this frame's decision
+        run.filter_tick_box = step.box if kind == "tick" else None
+        return True
+
+    def _filter_popup_decide(self, context, image):
+        from agent.core.task_actions import _ocr_items
+
+        run = self.run
+        plan = getattr(run, "filter_plan", None)
+        expecting = plan is not None and plan.phase in ("open_requested", "resetting_stale", "seek", "ticked",
+                                                        "restore_requested", "restore_resetting")
+        if not expecting or (run.finished and not plan.restore_pending):
+            run.note({"stage": "Filter", "popup": "unexpected", "phase": plan.phase if plan else None})
+            return tf.Step("cancel", "popup_unexpected")
+        count = tf.parse_count(self.vision(context).text(image, list(tf.POPUP_COUNT_BOX)))
+        items = _ocr_items(context.run_recognition("SC.Training.Filter.OCR", image))
+        step = plan.observe_popup(count, items, image[:, :, ::-1])
+        record = {"stage": "Filter", "popup": step.to_dict(), "count": count, "plan": plan.to_dict()}
+        if step.kind == "scroll":
+            record["names"] = [i.get("text") for i in items][:30]
+        run.note(record)
+        return step
+
+    def filter_restore_open(self, context, image, p):
+        """After the conclusion: on the list, open 絞り込み to reset this run's filter; verify the list shows it off."""
+        import time
+
+        run = self.run
+        plan = getattr(run, "filter_plan", None)
+        if plan is None or not plan.restore_pending:
+            return False
+        started = getattr(run, "filter_restore_started", None)
+        if started is None:
+            run.filter_restore_started = started = time.monotonic()
+        if time.monotonic() - started > tf.RESTORE_MAX_S:
+            plan.phase, plan.reason = "restore_failed", "restore_timeout"
+            run.note({"stage": "Filter", "restore": plan.to_dict()})
+            return False
+        result = plan.observe_list(self.vision(context).text(image, list(ts.FILTER_BOX)))
+        if result.kind == "open":
+            return ts.binding_refusal(self.table(), p.get("node"), tf.OPEN_ACTION) is None
+        if result.kind != "hold":
+            run.note({"stage": "Filter", "restore": plan.to_dict(), "result": result.to_dict()})
+        return False
+
+    def filter_error(self, context, p):
+        """on_error of a 絞り込み input. During the restore the trained result stands (the list may stay filtered);
+        before it the list state is unknown -> list_input_unverified."""
+        del context
+        run = self.run
+        plan = getattr(run, "filter_plan", None) if run is not None else None
+        if plan is not None and plan.restore_pending:
+            plan.phase, plan.reason = "restore_failed", "input_failed:" + str(p.get("node"))
+            run.note({"stage": "Filter", "restore": plan.to_dict()})
+            return True
+        if run is not None and not run.finished:
+            run.finish("list_input_unverified", "filter_input:" + str(p.get("node")))
+        self.report()
+        return False
+
+    def list_refused(self, context, p):
+        """on_error of a list wheel: the host refused it (live 2026-11-27 in CardScan). Re-read a fresh frame instead of
+        failing; the search decides whether the list moved. Bounded (``ts.MAX_INPUT_REFUSALS``)."""
+        del context, p
+        run = self.run
+        if run is None or run.finished or run.list_search is None:
+            return False
+        if not run.list_search.input_refused():
+            run.finish("list_input_unverified", "wheel_refused")
+            return False
+        run.list_frame, run.list_settle = None, None
+        run.note({"stage": "List", "input_refused": run.list_search.refusals})
+        return True
 
     def abort(self, context, p):
         """Shared abort; a list input whose effect was not observed (``list_error``) gets its own outcome."""
@@ -594,10 +762,30 @@ class TrainingRuntime(task_custom.TaskRuntime):
         texts = {}
         for name in tt.STAGE_FIELDS[stage]:
             crop, kind, cutoff, pattern, unanimous = tt.NUMERIC_FIELDS[name]
-            if name == "inventory" and getattr(self.run, "ticket_layout", None) == "top":
-                crop = tt.TOP_INVENTORY_BOX
+            if name == "inventory":
+                row = tt.ticket_row(self.run.config.ticket, getattr(self.run, "ticket_layout", None) or "lv50")
+                crop = tt.ROW_INVENTORY_BOXES[row] if row is not None else crop
             texts[name] = vision.number(image, crop, kind, pattern, cutoff=cutoff, unanimous=unanimous)
         return texts, tt.parse_fields(texts)
+
+    def count(self, context, image, row):
+        """Selected count of one material row (the number between - and +), None when not a clean integer."""
+        text = self.vision(context).text(image, tt.ROW_COUNT_BOXES[row])
+        return int(text) if text and text.isdigit() else None
+
+    def preview(self, context, image):
+        """(texts, fields, counts) of the preview after the plus taps: inventory/level of the detail plus 獲得Exp and
+        the count of every visible row (lv50 layout: row 0 is the Lv.50 ticket, whose count a tooltip may cover; the
+        獲得Exp check excludes it)."""
+        run = self.run
+        texts, fields = self.read(context, image, "One")
+        exp = self.vision(context).text(image, tt.EXP_GAIN_BOX)
+        exp = exp if exp and exp.isdigit() else None
+        fields = dict(fields, exp_gain=tc.to_int(exp), layout=getattr(run, "ticket_layout", "lv50"))
+        texts = dict(texts, exp_gain=exp)
+        rows = range(1 if fields["layout"] == "lv50" else 0, tt.VISIBLE_ROWS)
+        counts = {row: self.count(context, image, row) for row in rows}
+        return texts, fields, counts
 
     def _unreadable(self, run, stage):
         run.unreadable += 1
@@ -606,6 +794,25 @@ class TrainingRuntime(task_custom.TaskRuntime):
         return False
 
     # -- recognitions
+    def state(self, context, image, p):
+        """``finished`` waits while this run's 絞り込み is being reset (filter_restore_open, bounded by RESTORE_MAX_S)."""
+        run = self.run
+        if p.get("is") == "finished" and run is not None and run.finished and not run.halted:
+            plan = getattr(run, "filter_plan", None)
+            if plan is not None:
+                if plan.request_restore():
+                    run.note({"stage": "Filter", "restore": "requested"})
+                if plan.restore_pending:
+                    import time
+                    started = getattr(run, "filter_restore_started", None)
+                    if started is None:
+                        run.filter_restore_started = started = time.monotonic()
+                    if time.monotonic() - started <= tf.RESTORE_MAX_S:
+                        return False
+                    plan.phase, plan.reason = "restore_failed", "restore_timeout"
+                    run.note({"stage": "Filter", "restore": plan.to_dict()})
+        return super().state(context, image, p)
+
     def extra_state(self, want, context, image, p):
         run = self.run
         if want == "closing":
@@ -618,6 +825,10 @@ class TrainingRuntime(task_custom.TaskRuntime):
                 run.target_id, run.target_name, run.target_mode = run.config_target
                 run.ticket_layout = "lv50"
             return False
+        if want == "previewing":
+            # The plus/more/submit plans of this frame neither acted nor concluded: wait for the next frame (bounded by
+            # their unreadable counters), never fall through to the generic back step.
+            return run.phase == "plus_tapped" and not run.finished
         if want == "confirm_cancel":
             if run.phase == "awaiting_result":
                 return False
@@ -625,9 +836,13 @@ class TrainingRuntime(task_custom.TaskRuntime):
                 return True
             reasons = run.confirm_rejected or (["unexpected_confirm"] if run.phase != "submitted" else
                                                ["spend_not_enabled"] if not self.can_spend() else None)
-            if not reasons and not self.vision(context).hit("SC.Training.Confirm.Guard", image):
-                # The dialog shell is shown but the sole-material proof (Bronze x1 only) is missing: never confirm.
-                reasons = ["material_not_sole_bronze_x1"]
+            if not reasons and self.material_reasons(context, image):
+                # The dialog shell is shown but the sole-material proof (chosen ticket x count only) is missing: wait a
+                # few frames (fade-in), then cancel; never confirm.
+                if run.unreadable < tt.MAX_UNREADABLE_FRAMES:
+                    run.unreadable += 1
+                    return False
+                reasons = [f"material_not_sole_{run.config.ticket}_x{run.config.quantity}"]
             if not reasons:
                 return False
             outcome = ("unexpected_confirm" if reasons == ["unexpected_confirm"] else
@@ -647,10 +862,20 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return False  # not proven the configured card on this frame (Detail.Identity concludes or holds)
         if step == "plus" and run.phase == "active":
             layout = p.get("layout", "lv50")
+            row = tt.ticket_row(run.config.ticket, layout)
+            if row is None:
+                run.finish("ticket_row_hidden", f"{run.config.ticket}@{layout}")
+                return False
+            if row != p.get("row", tt.ticket_row(tt.TICKET, layout)):
+                return False      # the plus node of another material row
             run.ticket_layout = layout
+            label = self.vision(context).text(image, tt.ROW_LABEL_BOXES[row])
+            if label != tt.TICKETS[run.config.ticket]["label"]:
+                run.note({"stage": "Zero", "row": row, "label": label})
+                return self._unreadable(run, "ticket_label")
             texts, fields = self.read(context, image, "Zero")
-            reasons = tt.baseline_reasons(fields)
-            run.note({"stage": "Zero", "ocr": texts, "reasons": reasons})
+            reasons = tt.baseline_reasons(fields, run.config.quantity)
+            run.note({"stage": "Zero", "ocr": texts, "ticket": run.config.ticket, "row": row, "reasons": reasons})
             if reasons == ["ocr_unreadable"]:
                 return self._unreadable(run, "Zero")
             if reasons:
@@ -661,15 +886,34 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if not self.can_spend():
                 run.finish("spend_not_enabled", "zero_page_read_only")  # nothing to gain from a preview
                 return False
-            run.baseline, run.unreadable, run.phase = dict(fields), 0, "plus_tapped"
+            run.baseline, run.unreadable, run.phase, run.plus_sent = dict(fields), 0, "plus_tapped", 1
+            return True
+        if step == "more" and run.phase == "plus_tapped":
+            # Count 2..N: one more plus only after the row shows every earlier tap.
+            row = tt.ticket_row(run.config.ticket, run.ticket_layout)
+            if p.get("layout") != run.ticket_layout or p.get("row") != row or run.plus_sent >= run.config.quantity:
+                return False
+            count = self.count(context, image, row)
+            if count is None or count < run.plus_sent:
+                return self._unreadable(run, "count")    # unreadable or the last tap not shown yet: next frame
+            if count > run.plus_sent:
+                run.finish("baseline_mismatch", f"count_{count}_after_{run.plus_sent}_taps")
+                return False
+            run.unreadable = 0
+            run.plus_sent += 1
             return True
         if step == "submit" and run.phase == "plus_tapped":
-            texts, fields = self.read(context, image, "One")
-            reasons = tt.one_reasons(run.baseline, fields)
-            run.note({"stage": "One", "ocr": texts, "reasons": reasons})
+            if run.plus_sent < run.config.quantity:
+                return False
+            texts, fields, counts = self.preview(context, image)
+            reasons = tt.preview_reasons(run.config, run.baseline, fields, counts)
+            run.note({"stage": "One", "ocr": texts, "counts": counts, "reasons": reasons})
             if reasons == ["ocr_unreadable"]:
                 return self._unreadable(run, "One")
             if reasons:
+                if run.unreadable < tt.MAX_UNREADABLE_FRAMES:
+                    run.unreadable += 1                  # count/EXP may still animate after the last tap
+                    return False
                 run.finish("baseline_mismatch", *reasons)
                 return False
             run.unreadable, run.phase = 0, "submitted"
@@ -690,25 +934,44 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return self.check_after(context, image)
         return False
 
+    def material_reasons(self, context, image):
+        """Reasons the トレーニング確認 dialog does not show exactly the chosen ticket x count (empty = proven): the ticket
+        icon template at the centred single-material slot, plain dialog on both sides (two materials sit off-centre,
+        live 2026-11-27 Silver x2 + Gold x1) and the 「xN」 under the icon."""
+        import numpy as np
+
+        run, vision = self.run, self.vision(context)
+        reasons = []
+        if not vision.hit(tt.CONFIRM_TICKET_NODES[run.config.ticket], image):
+            reasons.append("ticket_icon")
+        pixels = np.asarray(image)
+        if any(float(pixels[y:y + h, x:x + w].std()) > tt.CONFIRM_FLANK_MAX_STD for x, y, w, h in tt.CONFIRM_FLANKS):
+            reasons.append("more_than_one_material")
+        text = vision.text(image, tt.CONFIRM_QUANTITY_BOX, tt.CONFIRM_QUANTITY_THRESHOLD)
+        if (text or "").lower().replace("×", "x") != f"x{run.config.quantity}":
+            reasons.append(f"quantity:{text}")
+        return reasons
+
     def check_confirm(self, context, image):
         run = self.run
         if run.finished or run.phase != "submitted":
             run.confirm_rejected = run.confirm_rejected or ["unexpected_confirm"]
             return False
         texts, fields = self.read(context, image, "Confirm")
-        reasons = tt.confirm_reasons(run.config, run.baseline, fields)
+        material = self.material_reasons(context, image)
+        reasons = tt.confirm_reasons(run.config, run.baseline, fields) + material
         reasons += self.identity(context, image)  # the dimmed detail behind the dialog still names the card
         if not self.can_spend():
             reasons.append("spend_not_enabled")
         run.note({"stage": "Confirm", "ocr": texts, "reasons": reasons})
-        if (reasons and set(reasons) <= {"level_unreadable", "card_name_unreadable"}
+        if (reasons and set(reasons) <= {"level_unreadable", "card_name_unreadable", *material}
                 and run.unreadable < tt.MAX_UNREADABLE_FRAMES):
             run.unreadable += 1
             return False
         if reasons:
             run.confirm_rejected = reasons
             return False
-        intent = {"card": run.target_name or run.config.card, "ticket": tt.TICKET, "quantity": tt.QUANTITY,
+        intent = {"card": run.target_name or run.config.card, "ticket": run.config.ticket, "quantity": run.config.quantity,
                   "ticket_layout": getattr(run, "ticket_layout", "lv50"),
                   **({"card_id": run.target_id} if run.target_id else {}), **run.baseline}
         if not self._log({"event": "intent", **intent}):
@@ -769,7 +1032,8 @@ class TrainingRuntime(task_custom.TaskRuntime):
         if run.phase != "result_closing":
             return False
         texts, fields = self.read(context, image, "After")
-        reasons = tt.after_reasons(run.baseline, fields) + self.identity(context, image)
+        quantity = (run.intent or {}).get("quantity", run.config.quantity)
+        reasons = tt.after_reasons(run.baseline, fields, quantity) + self.identity(context, image)
         run.note({"stage": "After", "ocr": texts, "reasons": reasons})
         if reasons and run.unreadable < tt.MAX_UNREADABLE_FRAMES:
             run.unreadable += 1  # numbers may still animate; the Hold node waits for another frame
@@ -787,8 +1051,21 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
 RUNTIME = TrainingRuntime()
 RECOGNITIONS = {"State": "state", "Plan": "plan", "Check": "check", "List": "list_step"}
-ACTIONS = {"Begin": "begin", "Finish": "finish_action", "Abort": "abort", "SpendError": "spend_error"}
+ACTIONS = {"Begin": "begin", "Finish": "finish_action", "Abort": "abort", "SpendError": "spend_error",
+           "ListRefused": "list_refused", "FilterError": "filter_error"}
+
+
+class FilterTickRecognition(task_custom.RuntimeRecognition):
+    """The idol checkbox chosen on this frame (training_filter.checkbox_for) as the Click's native target."""
+    def analyze(self, context, argv):
+        result = super().analyze(context, argv)
+        box = getattr(self.runtime.run, "filter_tick_box", None) if result is not None else None
+        if box is None:
+            return None
+        return task_custom.CustomRecognition.AnalyzeResult(box=tuple(box), detail=result.detail)
 
 
 def training_registrations(runtime):
-    return task_custom.registrations(runtime, PREFIX, RECOGNITIONS, ACTIONS)
+    recognitions, actions = task_custom.registrations(runtime, PREFIX, RECOGNITIONS, ACTIONS)
+    recognitions[PREFIX + ".FilterTick"] = FilterTickRecognition(runtime, "list_step")
+    return recognitions, actions

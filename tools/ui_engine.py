@@ -281,7 +281,8 @@ def training_name_conflicts(cards, manifest_path=None):
     return tt.swapped_names(manifest, library)
 
 
-def training_default_card(schema, profile, owned_cards, *, interface=None, snapshot=None, cards=None, readings=None):
+def training_default_card(schema, profile, owned_cards, *, interface=None, snapshot=None, cards=None, readings=None,
+                          art_present=None):
     """训练卡留空 (agent/core/training_pick.py): writes the chosen S card id into the ticked Training
     item of ``profile`` and returns the pick; None (option untouched, in-game default mode) when Training is not
     ticked, a card is already chosen, or no owned card fits."""
@@ -306,9 +307,26 @@ def training_default_card(schema, profile, owned_cards, *, interface=None, snaps
         team += snap["s_cards"]
     chosen = training_pick.pick(owned, cards, team, training_readings() if readings is None else readings,
                                 skip=training_name_conflicts(cards))
+    if chosen is not None and not (art_present or card_art_present)(chosen["id"]):
+        # Issue #1 (0.1.1): without the card art (game assets not downloaded) the picked card cannot be found in the
+        # list and Training stopped identity_reference_missing; leave it to the in-game default instead.
+        return None
     if chosen is not None:
         option["训练卡"] = chosen["id"]
     return chosen
+
+
+def card_art_present(card_id, asset_dir=None):
+    """The list identity of an S card needs its art in ui/game-assets (card_inventory.CardIndex.from_assets)."""
+    from agent.core import card_inventory as ci
+
+    root = Path(asset_dir) if asset_dir is not None else ci.ASSET_DIR
+    try:
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    listed = {str(c.get("id", "")) for c in [*manifest.get("p_cards", []), *manifest.get("cards", [])]}
+    return str(card_id) in listed and (root / "cards" / f"{card_id}.png").is_file()
 
 
 def auto_team_prep(schema, profile, config, owned_cards, *, interface=None, snapshot=None, cards=None, colors=None):

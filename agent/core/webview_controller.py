@@ -274,8 +274,10 @@ def pipeline_click_request(session, status, frame_sha256, action, nonce=None, ta
         request.update(target=list(target), drag_to=list(drag_to), drag_ms=drag_ms)
         return request
     if target is not None:
+        from agent.core.pipeline_actions import DYNAMIC_TARGETS
         slot = next((i for i in range(1, 7) if action == f"match-skip-plus-{i}"), None)
-        _require(slot is not None and node_name == f"SC.Match.Skip.Plus{slot}", "识别位置只用于Match加号")
+        _require((slot is not None and node_name == f"SC.Match.Skip.Plus{slot}")
+                 or (action in DYNAMIC_TARGETS and node_name == DYNAMIC_TARGETS[action][0]), "识别位置只用于Match加号与筛选勾选")
         _require(isinstance(target, (list, tuple)) and len(target) == 2
                  and all(type(value) is int for value in target), "Match加号位置无效")
         x, y, w, h = table.get(action).rect
@@ -929,7 +931,7 @@ class WebViewInputGate:
                                                  frame_binding_seq=permit.frame.host_binding_seq,
                                                  node_name=permit.node_name,
                                                  target=(list(args[:2]) if kind == "swipe" else
-                                                         point if action in {f"match-skip-plus-{i}" for i in range(1, 7)} else None),
+                                                         point if pipeline_actions.is_dynamic_target_action(action) else None),
                                                  appeal_timing=appeal_timing,
                                                  hold_ms=hold[1] if hold is not None and hold[0] == action else None,
                                                  drag_to=list(args[2:4]) if kind == "swipe" else None,

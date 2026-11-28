@@ -34,8 +34,21 @@ def strict_live_identity(name, effects, *, unsupported=()) -> str | None:
         return None
 
 
+_IDENTITY_CACHE: dict = {}
+
+
 def panel_skill_identity(panel) -> str | None:
-    return strict_live_identity(None, panel.effects, unsupported=panel.unsupported) if panel.kind == "live" else None
+    """Cached per panel object (2026-11-28: 67M calls, a third of a 110 s 推荐编队 run, each a json.dumps)."""
+    if panel.kind != "live":
+        return None
+    hit = _IDENTITY_CACHE.get(id(panel))
+    if hit is not None and hit[0] is panel:
+        return hit[1]
+    value = strict_live_identity(None, panel.effects, unsupported=panel.unsupported)
+    if len(_IDENTITY_CACHE) > 200_000:
+        _IDENTITY_CACHE.clear()
+    _IDENTITY_CACHE[id(panel)] = (panel, value)
+    return value
 
 
 def with_live_skill_names(card, raw):

@@ -288,8 +288,9 @@ internal static partial class UiSelfTest
         store.Save(JsonNode.Parse("{\"schema_version\":1,\"tasks\":[{\"name\":\"Training\",\"enabled\":false,"
             + "\"option\":{\"训练使用铜券\":\"No\"}}]}"));
         router.Handle(Home, Req("run.start", "{\"mode\":\"supervised_daily\",\"confirmed\":true," + OneTraining));
-        checks.Add(P, "daily_saved_no_spend_still_refuses_page_flag", router.LastRun is { DerivedFlags.Count: 0 }
-            && router.LastRun.IgnoredPageFlags.SequenceEqual(new[] { "allow_training_spend" }), router.LastRun);
+        // 2026-11-27: 训练使用铜券 has the single case Yes (ticking Training is the consent); an old saved "No" is dropped.
+        checks.Add(P, "daily_old_no_ticket_option_is_migrated", router.LastRun is { } migrated
+            && migrated.DerivedFlags.SequenceEqual(new[] { "allow_training_spend" }) && migrated.IgnoredPageFlags.Count == 0, router.LastRun);
         store.Save(originalProfile);
         var defaults = schema.DeriveSpendFlags(store.Sanitize(JsonNode.Parse(
             "{\"schema_version\":1,\"tasks\":[{\"name\":\"Training\",\"enabled\":true},{\"name\":\"GradeFes\",\"enabled\":true},{\"name\":\"MatchSkip\",\"enabled\":true}]}")));

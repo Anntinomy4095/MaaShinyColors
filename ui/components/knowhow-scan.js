@@ -3,7 +3,8 @@
 // (card-scan.js): same host conditions, the page only asks (after its own confirmation), watches the host's status.update
 // `knowhow_scan` object and can stop. It supplies only the mode (calibrate | scan | newest + count), never a path, option
 // or budget. Calibration comes first: it only measures the wheel steps and never changes the sort.
-// 补读新书 (newest, 2026-10-25): the newest 1–10 books in 獲得順; offered when the library only lacks new books.
+// 补读新书 (newest, 2026-10-25): the newest 1–10 books in 獲得順; offered when the library only lacks new books. Since
+// 2026-11-28 a library without a complete read continues the unfinished full scan instead (host topup "prefer_new").
 import { h, jaText } from "./dom.js";
 import { factLine } from "./common.js";
 import { BLOCKER_TEXT as CARD_BLOCKER_TEXT, reasonText as cardReasonText, gateTitle } from "./card-scan.js";
@@ -12,7 +13,7 @@ const CODE = /^[a-z_]{1,40}(?::[a-z0-9,-]{1,200})?$/;
 const SAFE = /^[A-Za-z0-9_:.,-]{1,80}$/;
 
 export { gateTitle };
-export const MODES = [["scan", "扫描书库"]];
+export const MODES = [["scan", "完整扫描"], ["newest", "补读新书"]];
 export const NEWEST_MAX = 10;      // agent/core/knowhow_scan.NEWEST_MAX: one screen of 獲得順 tiles
 
 export const BLOCKER_TEXT = {
@@ -31,6 +32,7 @@ export const REASON_TEXT = {
   grid_overlap_lost: "网格滚动后与上一屏对不上（滚动步长不符）",
   grid_overlap_ambiguous: "网格滚动后对不准位置",
   detail_binding_lost: "打开的书与格子对不上",
+  detail_title_unstable: "书名识别不稳定，跳过这本",
   detail_mismatch: "详情与格子内容不一致",
   detail_overlap_lost: "详情滚动后与上一页对不上",
   detail_not_at_top: "详情不是从顶部开始",
@@ -50,6 +52,7 @@ export const REASON_TEXT = {
   topup_too_many: "新书超过 10 本",
   topup_misaligned: "最新的书与上次补读的对不上",
   sync_broken: "上次补读没对上",
+  nothing_pending: "书库还没读全，请读取书库",
   halted: "扫描已停止（原因见运行记录）",
 };
 
@@ -97,7 +100,8 @@ export const CONFIRM_LINES = {
     "扫描时勿触碰游戏；可随时停止",
   ],
   newest: [
-    "读取新书（最多 10 本），结束后恢复排序",
+    "按所持数读新书（最多 10 本），结束后恢复排序",
+    "书库没读全时接着上次扫描读",
     "不修改书库",
   ],
 };
@@ -108,7 +112,7 @@ const newestCount = (count) => (Number.isInteger(count) && count >= 1 && count <
 export function openKnowhowScanConfirm({ onConfirm, mode = "scan", count = 0 } = {}) {
   if (typeof document === "undefined" || typeof document.createElement("dialog").showModal !== "function") return null;
   const n = newestCount(count);
-  const modes = n ? [...MODES, ["newest", `补读新书 ${n} 本`]] : MODES;
+  const modes = MODES.map(([key, label]) => [key, key === "newest" && n ? `${label}（约 ${n} 本）` : label]);
   let chosen = modes.some(([k]) => k === mode) ? mode : "scan";
   const dialog = h("dialog", { class: "dialog card-scan-dialog", "aria-labelledby": "knowhow-scan-confirm-title" });
   const close = () => { dialog.close(); dialog.remove(); };
@@ -164,8 +168,8 @@ export function knowhowScanResultNote(scan) {
   const reason = reasonText(scan.reason);
   let text;
   let tone = "warning";
-  // 2026-11-24: a stopped scan resumes while the game was not touched since (host `resumable`).
-  const again = scan.resumable === true ? "再次扫描从断点接续" : "再次扫描将重新读取全库";
+  // 2026-11-28: every new full scan reuses the books an unfinished scan read while the library is unchanged.
+  const again = "再次扫描沿用已读的书";
   if (scan.outcome === "scanned") {
     text = `上次扫描读完整个书库${Number.isFinite(scan.books_read) ? `（${scan.books_read} 本）` : ""}。`; tone = "success";
   } else if (scan.outcome === "newest_read") {
@@ -176,7 +180,7 @@ export function knowhowScanResultNote(scan) {
     text = `所持数与书库对不上${reason ? `（${reason}）` : ""}：请读取书库。`;
   } else if (scan.outcome === "partial") {
     text = `上次扫描读了一部分${Number.isFinite(scan.books_read) ? `（${scan.books_read} 本）` : ""}：${reason || "未知原因"}。已读资料已保存；${again}。`;
-  } else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。${scan.resumable === true ? `${again}。` : ""}`;
+  } else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。${again}。`;
   else if (scan.outcome === "uncertain") text = `上次扫描结果不确定：${reason || "进程被终止"}。请在游戏中核对，可能需要手动改回排序。`;
   else text = `上次扫描失败：${reason || "未知原因"}。`;
   if (scan.sort_restore_needed === true) text += "排序仍为评价值顺，可在游戏内调整。";

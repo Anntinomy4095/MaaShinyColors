@@ -25,9 +25,19 @@ WHITE, PINK, YELLOW, DARK = (246, 246, 246), (250, 70, 160), (235, 195, 40), (11
 
 class Frame(np.ndarray):
     texts: list = []
+    origin: tuple = (0, 0)        # (x, y) of this view inside the full frame (a crop read like a real OCR crop)
 
     def __array_finalize__(self, obj):
         self.texts = getattr(obj, "texts", [])
+        self.origin = getattr(obj, "origin", (0, 0))
+        base = getattr(obj, "__array_interface__", None)
+        if (base is not None and isinstance(obj, Frame) and obj.ndim >= 2 and self.ndim >= 2
+                and np.shares_memory(self, obj)):
+            offset = self.__array_interface__["data"][0] - base["data"][0]
+            row, col = obj.strides[0], obj.strides[1]
+            if 0 <= offset < obj.nbytes and row > 0 and col > 0:
+                dy, rest = divmod(offset, row)
+                self.origin = (obj.origin[0] + rest // col, obj.origin[1] + dy)
 
 
 def frame(image, texts) -> Frame:
@@ -37,7 +47,18 @@ def frame(image, texts) -> Frame:
 
 
 def read_texts(image):
-    return image.texts
+    """Tokens of the frame; for a crop (2026-11-28 band reads) only those inside it, in crop coordinates."""
+    ox, oy = getattr(image, "origin", (0, 0))
+    if (ox, oy) == (0, 0) and image.shape[0] == 720:
+        return image.texts
+    h, w = image.shape[:2]
+    out = []
+    for t in image.texts:
+        x, y, bw, bh = t[1]
+        cx, cy = x + bw / 2, y + bh / 2
+        if ox <= cx < ox + w and oy <= cy < oy + h:
+            out.append((t[0], (x - ox, y - oy, bw, bh), *t[2:]))
+    return out
 
 
 @dataclasses.dataclass

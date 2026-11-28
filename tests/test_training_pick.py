@@ -46,9 +46,21 @@ class TrainingDefaultCardTest(unittest.TestCase):
         snap = {"version": 1, "unit": 1, "p_card": "1000000001", "s_cards": ["2000000006", "2000000011",
                 "2000000012", "2000000013"], "guest": "2000000014"}
         o = owned({"2000000001": (10, 0), "2000000006": (20, 0)})
-        chosen = ui_engine.training_default_card({}, profile, o, snapshot=snap, cards=CARDS, readings={})
+        chosen = ui_engine.training_default_card({}, profile, o, snapshot=snap, cards=CARDS, readings={},
+                                                 art_present=lambda card_id: True)
         self.assertEqual(chosen["id"], "2000000006")
         self.assertEqual(profile["tasks"][0]["option"]["训练卡"], "2000000006")
+
+    def test_pick_without_card_art_leaves_the_in_game_default(self):
+        # issue #1 (0.1.1): game assets not downloaded -> the pick could not be found in the list (identity missing)
+        profile = self.profile()
+        snap = {"version": 1, "unit": 1, "p_card": "1000000001", "s_cards": ["2000000006", "2000000011",
+                "2000000012", "2000000013"], "guest": "2000000014"}
+        o = owned({"2000000001": (10, 0), "2000000006": (20, 0)})
+        self.assertIsNone(ui_engine.training_default_card({}, profile, o, snapshot=snap, cards=CARDS, readings={},
+                                                          art_present=lambda card_id: False))
+        self.assertEqual(profile["tasks"][0]["option"]["训练卡"], "")
+        self.assertFalse(ui_engine.card_art_present("2999999999"))
 
     def test_user_choice_is_kept(self):
         profile = self.profile("2000000001")

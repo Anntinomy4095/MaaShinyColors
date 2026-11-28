@@ -293,6 +293,122 @@ class KnowhowCompactViewTests(unittest.TestCase):
         self.assertEqual(out["names"][3:], ["アピUP(高)", "アピUP(低)"])   # high / low stay apart when shortened
         self.assertTrue(out["names"][2].startswith("エキシビ") and out["names"][2].endswith("…"))
 
+    def test_duplicates_chip_counts_copy_records_and_recent_sort(self):
+        # 2026-11-28 书库: 「重复」 = rows standing for >= 2 physical books (same record ×N or identical content under
+        # another fingerprint); chip counts are physical books; each copy lists what tells it apart (only fields that differ).
+        books = [bk("A", "樋口円香", [("歌姫", 3)], ev=900, protected=True, first_seen="2026-10-12T00:00:00Z"),
+                 dict(bk("A", "樋口円香", [("歌姫", 3)], ev=900, protected=False, first_seen="2026-11-27T00:00:00Z"), fingerprint="b-A2"),
+                 bk("B", "福丸小糸", [("歌姫", 1)], ev=950, count=2, protected=False, first_seen="2026-11-01T00:00:00Z"),
+                 bk("C", "福丸小糸", [("歌姫", 2)], ev=980, protected=False)]
+        out = run_node(
+            "const bs = d.cleanBooks({ books: data }).map((b) => ({ ...b, complete: true }));\n"
+            "const rows = v.libraryRows(bs, []);\n"
+            "const dupes = v.libraryList(rows, { status: 'dupes' });\n"
+            "const a = dupes.find((r) => r.book.title === 'A');\n"
+            "console.log(JSON.stringify({ dupes: dupes.map((r) => [r.book.title, r.copies]).sort(),\n"
+            "  all: v.libraryList(rows, {}).length, counts: v.statusCounts(rows, new Map([['b-C', { copies: 1 }]])),\n"
+            "  rec: v.copyRecords(a), single: v.copyRecords(dupes.find((r) => r.book.title === 'B')).records.map((r) => r.count),\n"
+            "  recent: v.libraryRows(bs, [], { sort: 'new' }).map((r) => r.book.fingerprint),\n"
+            "  keys: v.LIBRARY_STATUS.map(([k]) => k) }));", books)
+        self.assertEqual(out["dupes"], [["A", 2], ["B", 2]])
+        self.assertEqual(out["all"], 3)
+        self.assertEqual(out["counts"], {"all": 5, "wanted": 0, "sell": 1, "dupes": 4, "protected": 1, "unprotected": 4, "incomplete": 0})
+        self.assertEqual(out["rec"]["differs"], ["protected"])      # same 評価値 and stats: only 保護 tells them apart
+        self.assertEqual(out["rec"]["copies"], 2)
+        self.assertEqual(out["rec"]["protected"], 1)
+        self.assertEqual([r["seen"][:10] for r in out["rec"]["records"]], ["2026-10-12", "2026-11-27"])
+        self.assertEqual(out["single"], [2])                         # one record ×2 stays one line
+        self.assertEqual(out["recent"], ["b-A2", "b-B", "b-A", "b-C"])   # newest first, unread time last
+        self.assertNotIn("source", out["keys"])
+        self.assertIn("dupes", out["keys"])
+
+    def test_compare_model_aligns_entries_and_marks_the_best(self):
+        # 2026-11-28 书本对比: one column per book, rows aligned by entry name (head first), missing = null.
+        books = [bk("A", "樋口円香", [("思い出+", 3), ("VocalUP", 2)], ev=900),
+                 bk("B", "福丸小糸", [("思い出+", 5), ("歌姫", 1)], ev=950)]
+        out = run_node(
+            "const m = v.compareModel(d.cleanBooks({ books: data }));\n"
+            "console.log(JSON.stringify({ ev: m.stats[0], entries: m.entries.map((e) => [e.label, e.values, e.best, e.same, e.shared]) }));", books)
+        self.assertEqual(out["ev"]["values"], [900, 950])
+        self.assertEqual(out["ev"]["best"], 950)
+        self.assertEqual(out["entries"], [["VocalUP", [2, None], 2, False, False],      # head entry first
+                                          ["思い出+", [3, 5], 5, False, True],
+                                          ["歌姫", [None, 1], 1, False, False]])
+
+    def test_entry_filter_and_catalog_groups(self):
+        # 词条 filter: books with all / any ticked entries at >= min Lv; the catalogue groups every obtainable entry by the
+        # scenario that gives it (knowhow-sources.js; several scenarios = 通用) and counts the books holding it.
+        books = [bk("A", "樋口円香", [("パーフェクトリィ", 3), ("WING優勝", 1)], ev=900),
+                 bk("B", "福丸小糸", [("パーフェクトリィ", 5)], ev=950),
+                 bk("C", "浅倉透", [("WING優勝", 2)], ev=990)]
+        out = run_node(
+            "const bs = d.cleanBooks({ books: data }); const rows = v.libraryRows(bs, [], { sort: 'eval' });\n"
+            "const t = (picks, o) => v.entryFilter(rows, picks, o).map((r) => r.book.title);\n"
+            "const cat = v.entryCatalog(bs); const where = (n) => cat.find((g) => g.entries.some((e) => e.name === n));\n"
+            "const count = (n) => where(n).entries.find((e) => e.name === n).count;\n"
+            "console.log(JSON.stringify({ all: t(['パーフェクトリィ', 'WING優勝'], {}), any: t(['パーフェクトリィ', 'WING優勝'], { mode: 'any' }),\n"
+            "  lv: t(['パーフェクトリィ'], { minLevel: 4 }), none: t([], {}).length,\n"
+            "  hit: v.entryFilter(rows, ['WING優勝'], {})[0].hits[0],\n"
+            "  groups: [where('パーフェクトリィ').key, where('WING優勝').key, where('思い出(ノウハウ)++').key, where('施設効率相談').key],\n"
+            "  counts: [count('パーフェクトリィ'), count('施設効率相談')] }));", books)
+        self.assertEqual(out["all"], ["A"])
+        self.assertEqual(out["any"], ["C", "B", "A"])                  # library sort kept
+        self.assertEqual(out["lv"], ["B"])
+        self.assertEqual(out["none"], 3)                               # no ticks = no filter
+        self.assertEqual(out["hit"], {"name": "WING優勝", "level": 2})  # the ticked entry leads the row's chips
+        self.assertEqual(out["groups"], ["GRAD", "WING", "common", "HALO"])
+        self.assertEqual(out["counts"], [2, 0])                        # obtainable but not in the library: 0
+
+    def test_manual_edit_replaces_an_unfinished_record_until_a_scan_reads_it(self):
+        books = [bk("A", "樋口円香", [("思い出+", None)], ev=900, total=3, complete=False),
+                 bk("B", "福丸小糸", [("歌姫", 2)], ev=950)]
+        out = run_node(
+            "const p = await import(new URL('ui/components/knowhow-plan.js', base));\n"
+            "const bs = d.cleanBooks({ books: data }); const a = bs[0];\n"
+            "const plan = p.editBook(p.migratePlan(null, []), a, { idol: '樋口円香', rows: [{ name: '思い出+', level: 4 }, { name: '歌姫', level: 1 }] });\n"
+            "const saved = p.migratePlan(JSON.parse(JSON.stringify(plan)), []);\n"
+            "const merged = p.mergeBooks(bs, saved);\n"
+            "const read = p.mergeBooks([{ ...a, fingerprint: 'b-A', complete: true }, bs[1]], saved);\n"
+            "const again = p.editBook(saved, merged.find((b) => b.replaces), { rows: [{ name: '思い出+', level: 5 }] });\n"
+            "console.log(JSON.stringify({ fps: merged.map((b) => b.fingerprint), edit: merged.find((b) => b.replaces),\n"
+            "  read: read.map((b) => b.fingerprint), again: again.userBooks.length }));", books)
+        self.assertEqual(out["fps"], ["b-B", "u-e-b-A"])                 # the edit stands in for the unfinished record
+        self.assertEqual(out["edit"]["replaces"], "b-A")
+        self.assertEqual(out["edit"]["eval_value"], 900)                 # 評価値 kept: location still works
+        self.assertTrue(out["edit"]["complete"])
+        self.assertEqual(out["read"], ["b-A", "b-B"])                    # a full read wins, the edit is ignored
+        self.assertEqual(out["again"], 1)                                # editing the edit overwrites it
+
+    def test_manual_edit_rows_come_from_the_catalogue(self):
+        out = run_node(
+            "const names = new Set(['歌姫', 'パーフェクトリィ']);\n"
+            "const c = (rows) => v.checkEdit({ rows }, names);\n"
+            "console.log(JSON.stringify([c([{ name: '歌姫', level: 3 }, { name: '', level: null }]), c([{ name: '歌姫x', level: 3 }]),\n"
+            "  c([{ name: '歌姫', level: null }]), c([])]));")
+        ok, typed, nolv, empty = out
+        self.assertEqual(ok, {"rows": [{"name": "歌姫", "level": 3}], "errors": []})   # an untouched new row is dropped
+        self.assertEqual(typed["errors"], ["有条目不在词条列表里"])
+        self.assertEqual(nolv["errors"], ["有一行没有选 Lv"])
+        self.assertEqual(empty["errors"], ["至少一条"])
+        panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
+        edit = panel[panel.index("  editTable(book, ctx) {"):panel.index("  /**\n   * 条目相同")]
+        self.assertNotIn("textarea", edit)                     # no free text: entries and 名义 are picked
+        self.assertNotIn('type: "text"', edit)
+
+    def test_library_has_no_book_source_filter(self):
+        # 2026-11-28 (user): a book's origin scenario is not recorded; an entry tag (「WING優勝」) says nothing about the book.
+        panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
+        self.assertNotIn("来源剧本", panel)
+        self.assertNotIn("view.src", panel)
+        self.assertNotIn("kh-lib-src", panel)
+        # 书本对比 is a view of 书库 (not inside 整理复核); the 新获得 notice closes per viewer and comes back for new books
+        self.assertIn('const LIB_MODES = [["list", "全部书"], ["compare", "书本对比"]];', panel)
+        self.assertNotIn("compareTool", panel[panel.index("  reviewSection("):])
+        self.assertIn("saveLocal(PENDING_HIDDEN_KEY, data.pending.map((b) => b.fingerprint))", panel)
+        self.assertIn("data.pending.some((b) => !hidden.includes(b.fingerprint))", panel)
+        # 重新读取 only opens the existing 读取书库 confirmation (no new host message)
+        self.assertIn('openKnowhowScanConfirm({ mode: "scan", onConfirm: (mode) => actions.knowhowScanStart?.(mode) }) }, "重新读取")', panel)
+
     def test_auto_step_book_entries(self):
         books = [{"title": "【ポシェットの中には】 福丸小糸", "stats": {"vo": 110, "da": 30, "vi": 30, "me": 40}, "eval_value": 1010},
                  {"title": "【A】x", "stats": {"vo": 1, "da": 1, "vi": 1}, "eval_value": 10},

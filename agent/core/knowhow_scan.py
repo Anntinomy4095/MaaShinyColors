@@ -63,6 +63,7 @@ import collections
 import copy
 import dataclasses
 import re
+import statistics
 import time
 from typing import Any, Callable, Mapping, Sequence
 
@@ -96,9 +97,16 @@ PICK_NODES = {"デフォルト": "SC.KnowhowScan.Sort.PickDefault", kb.SORT_EVAL
 # sort change): the scan backs out home instead of halting on the list (once; a second problem halts as before).
 RECOVERABLE_STOPS = frozenset({
     "hold_budget_exhausted", "grid_not_settled", "grid_locate_failed", "grid_overlap_lost", "grid_overlap_ambiguous", "grid_thumb_mismatch",
-    "grid_changed_during_detail", "detail_binding_lost", "detail_mismatch", "detail_not_at_top", "detail_stalled",
+    "grid_changed_during_detail", "detail_binding_lost", "detail_title_unstable", "detail_mismatch", "detail_not_at_top", "detail_stalled",
     "detail_overlap_lost", "detail_rows_missing", "detail_scroll_budget_exhausted"})
 RECOVERABLE_PHASES = ("seek_top", "grid", "detail")
+GRID_STALL_RESENDS = 2     # a grid wheel that did not move the list (not at its end): sent again before it is the end
+# One book that cannot be read in full ("扫了一个小时后停止是不太能接受的"): the book is left unread and the
+# scan opens the next tile (the panel shows the new book from its top; the grid did not move). The book stays unread in
+# the partial record, so the next scan (resume) reads only it. Grid / binding problems still back out (RECOVERABLE_STOPS).
+BOOK_SKIP_STOPS = frozenset({"detail_title_unstable", "detail_mismatch", "detail_not_at_top", "detail_stalled", "detail_overlap_lost",
+                             "detail_rows_missing", "detail_scroll_budget_exhausted", "hold_budget_exhausted"})
+MAX_SKIPPED_BOOKS = 25
 COLS, ROWS = kb.LIST_GRID["cols"], kb.LIST_GRID["rows"]
 # drifting grid (2026-10-12 live: a wheel notch moves 159-160 px, rows are 157.5 px apart)
 GRID_VIEW_PX = kg.VIEW_BOTTOM - kg.VIEW_TOP     # 481: a larger step cannot share a row with the previous screen
@@ -119,7 +127,10 @@ NEWEST_MAX = 10
 # the first 一覧 frame from 所持数 and the inventory (``topup_plan``): baseline = 所持数 of the last complete library
 # scan, plus the books top-ups read since (``KnowhowInventory.recent``). "only" (after a Produce) reads N or leaves;
 # "prefer" (the full-scan button) reads N when a baseline count differs by 1..NEWEST_MAX, else scans the whole library.
-TOPUP_MODES = ("off", "only", "prefer")
+# "prefer_new" (the 补读新书 button, 「补读新获得的书 如果中断也要安排续读 或者可以融入完整扫描选项中」): N new
+# books on a baseline count; nothing new leaves; no baseline (a library never read in full) or a count that needs a full
+# scan continues the unfinished full scan (resume record "latest") instead of failing with nothing_pending.
+TOPUP_MODES = ("off", "only", "prefer", "prefer_new")
 TOPUP_ANCHOR = 3                  # tile-key fields compared at index N: (date, Lv5 N, ノウハウ数 M); the lock may change
 # Keep step (lock / sell the new books after a W.I.N.G. run, both opt-in). The detail panel's 保護
 # button toggles one book (保護 <-> 保護解除, knowhow_books.DETAIL_PROTECT_ROI); its first live press is the sample: any
@@ -222,6 +233,10 @@ class Decision:
         return dataclasses.asdict(self) | {"notes": list(self.notes)}
 
 
+def _step_of(decision) -> int:
+    return int(decision.key) if decision.kind == "scroll_detail" and decision.key else 60
+
+
 def pipeline_node(decision: Decision) -> str | None:
     """The SC.KnowhowScan.* node that performs this decision (None for hold/stop)."""
     if decision.kind == "open_sort":
@@ -237,7 +252,7 @@ def pipeline_node(decision: Decision) -> str | None:
             return slot_node(decision.key)
         return f"SC.KnowhowScan.Grid.OpenTile.R{decision.row}C{decision.col}"
     if decision.kind == "scroll_detail":
-        return "SC.KnowhowScan.Detail.ScrollDown"
+        return "SC.KnowhowScan.Detail.ScrollDown" + (decision.key or "")
     if decision.kind == "leave":
         return "SC.KnowhowScan.List.Back"
     if decision.kind == "open_filter":
@@ -302,19 +317,62 @@ def _grid_region(image):
 
 # Detail wheel settle (2026-10-24, replaces the fixed 2 s wait): a capture is read only once it provably shows the final
 # position: the rows moved by one full notch (wheel -60 = 159-160 px live; the list end stops short), or the rows
-# region is identical to the previous capture. Pacing keeps the detail wheel under the host limit (30 per action and
+# region is identical to the previous capture. Pacing keeps the detail wheel under the host limit (60 per action and
 # minute): at most DETAIL_PACE[0] wheels in DETAIL_PACE[1] s.
 DETAIL_NOTCH_PX = (158, 161)
 DETAIL_ROWS_ROI = (24, 262, 400, 306)     # knowhow_calibrate.DETAIL_ROI
 DETAIL_SETTLE_HOLDS = 6                   # re-captures while the rows still move; then stop
-DETAIL_PACE = (28, 61.0)
+DETAIL_PACE = (56, 61.0)               # host limit 60 per action and minute since 2026-10-28 (7500cd1)
 # Grid wheel settle (2026-10-24, replaces the fixed 2 s wait and the full OCR of the moving first capture): checked on
 # pixels before any OCR, a capture is read only once it equals the previous capture (knowhow_grid.settled). No
 # one-notch shortcut as for the detail: the grid shift reads 159-165 px for 159-160 px steps (2026-10-23 live, 253
 # wheels), too coarse for GRID_STILL_TOL. Paced like the detail wheel, per direction (separate host actions).
 GRID_SETTLE_HOLDS = 6
+# Grid notch shortcut: the first capture after a wheel is read at once when the grid moved one full notch
+# (|dy| 158-164 px against the pre-wheel capture, residual cost <= GRID_NOTCH_COST). Offline on the 97 grid wheels of
+# the 11-27 live scan (scan-20261127T160645Z): every first capture moved 160-163 px (cost <= 5.2, static >= 19.4) and
+# equalled the next capture, so the second capture only cost time. Anything else (list end, still moving) still waits
+# for two identical captures.
+GRID_NOTCH_PX = (158, 164)
+GRID_NOTCH_COST = 8.0
 GRID_PACE = DETAIL_PACE
 SETTLE_REASONS = ("grid_settling", "grid_stall_check", "detail_settling")   # short re-capture (SC.KnowhowScan.List.Settle)
+
+# Variable detail wheel (2026-11-28, user: scroll past the rows already read). One host action per wheel size; the session
+# picks the largest size that puts the last read row (its Lv centre minus DETAIL_ROW_HEAD) no higher than the list top.
+# Only -60 is calibrated live (159-160 px); a larger size is first tried when the next smaller one is calibrated, with
+# DETAIL_STEP_MARGIN room for a non-linear response, and learns its px from a measured shift that a row read on both pages
+# confirms (same Lv, Lv centre within DETAIL_STEP_ROW_TOL px). A size whose shift is not confirmed is not used again.
+DETAIL_STEPS = (60, 70, 80, 90)        # -90 ≈ 240 px if linear: the most a 306 px view allows with a row kept
+DETAIL_STEP_PX0 = 159.5
+DETAIL_ROW_HEAD = 40            # Lv centre to the top of its (two-line) name
+DETAIL_STEP_OVERLAP = 30        # rows kept on both pages for the pixel shift (-60 keeps the 100 px of DETAIL_MIN_OVERLAP)
+DETAIL_STEP_TOL = 4
+DETAIL_STEP_MARGIN = 1.15      # an uncalibrated size may move 15 % further than scaled and still keep the row
+DETAIL_STEP_ROW_TOL = 3
+# 2026-11-28 live (external-step-D, 10 books): -60 159.5, -70 191-194, -80 218-220 px, i.e. linear within 3 %. Once two
+# larger sizes agree per wheel unit within DETAIL_STEP_LINEAR, the next size is tried with DETAIL_STEP_MARGIN_LINEAR.
+DETAIL_STEP_LINEAR = 0.03
+DETAIL_STEP_MARGIN_LINEAR = 1.05
+
+
+# Detail list band (left panel rows y 262..568, DETAIL_ROWS_ROI, plus a margin): later pages of a book OCR only this
+# band; the header above and the ノウハウ数 footer below are reused while their pixels do not change (``ScanSession._left``).
+DETAIL_BAND = (254, 578)
+BAND_STILL_TOL = 0.002       # share of left-panel pixels (> 24 grey levels) that may differ: animation glints only
+
+
+def _band(image, y0, y1):
+    return np.asarray(image[y0:y1, :LEFT_PANEL_W], dtype=np.int16).copy()
+
+
+def _same_pixels(ref, now) -> bool:
+    if ref is None or ref.shape != now.shape:
+        return False
+    diff = np.abs(ref - now)
+    if diff.ndim == 3:
+        diff = diff.max(axis=2)
+    return float((diff > 24).mean()) <= BAND_STILL_TOL
 
 
 def grid_unchanged(ref, image) -> bool:
@@ -461,6 +519,7 @@ class ScanSession:
             self.target_sort = kb.SORT_DATE
         self.basis = dict(basis or {})            # library_basis(inventory) for options.topup
         self.topup: dict | None = None            # the top-up plan once 所持数 was read (result()["topup"])
+        self.topup_left = False                   # prefer_new left with nothing new (a top-up record, not a partial)
         self.scan_id = validate_scan_id(scan_id)
         self.read_texts = read_texts
         self.phase = "enter"
@@ -495,14 +554,23 @@ class ScanSession:
         self.detail: dict | None = None           # {index, row, col, slot, tile, pages, scrolls, thumb}
         self.soft_reason: str | None = None
         self.recovered_from: dict | None = None   # recoverable stop turned into a wind-down (RECOVERABLE_STOPS)
+        self.skipped: dict[int, str] = {}         # grid index -> reason: book left unread this run (BOOK_SKIP_STOPS)
+        self.verify_pending: dict[int, dict] = {}  # grid index -> saved book to check on its first page (foreign resume)
+        self.verified: list[int] = []             # books reused after the first-page check
         self.log: list[dict] = []
         self.resume = self._load_resume(resume, self.scan_id)
         self.resume_valid_upto: int | None = None if self.resume is None else len(self.resume["tiles"])
         self.resumed: list[int] = []
         self.grid_ref = None          # (grid region pixels, grid tokens) of the last full-frame read (``_read``)
         self.partial_reads = 0
-        self.detail_settle: dict | None = None    # {pre, since}: detail wheel sent, frame not yet proven settled
-        self.settle = {"notch": 0, "still": 0, "holds": 0, "pace_holds": 0, "grid_holds": 0, "grid_pace_holds": 0}
+        self.left_ref = None          # (header pixels, footer pixels, their tokens) of the last whole-panel read (``_left``)
+        self.band_reads = 0           # detail pages read from the list band only
+        self.detail_settle: dict | None = None    # {pre, since, step}: detail wheel sent, frame not yet proven settled
+        self.step_px: dict[int, list] = {60: [DETAIL_STEP_PX0]}   # wheel size -> confirmed shifts (px)
+        self.step_bad: set[int] = set()           # sizes whose shift was not confirmed by a row (not used again)
+        self.step_uses: collections.Counter = collections.Counter()
+        self.settle = {"notch": 0, "still": 0, "holds": 0, "pace_holds": 0, "grid_holds": 0, "grid_pace_holds": 0,
+                       "grid_notch": 0}
         self.detail_wheels: collections.deque = collections.deque()   # clock() of each detail wheel (pacing)
         self.grid_wheels = {"down": collections.deque(), "up": collections.deque()}   # per host action
         self.clock: Callable[[], float] = time.monotonic
@@ -519,15 +587,23 @@ class ScanSession:
     # -- resume
     @staticmethod
     def _load_resume(resume, current_scan_id):
-        if (not current_scan_id or not isinstance(resume, Mapping) or resume.get("scan_id") != current_scan_id
-                or resume.get("partial") is not True
+        """2026-11-28 (user: a stop must not mean reading from the top again): any unfinished full scan in the same sort
+        is a positional cache, not only this scan id. A saved book is reused only while 所持数 and every grid tile
+        before and at its index match this run's grid (``_resumed_book``); the first difference ends the reuse."""
+        if (not current_scan_id or not isinstance(resume, Mapping) or not resume.get("scan_id")
+                or resume.get("partial") is not True or resume.get("mode", "full") != "full"
+                or (resume.get("grid") or {}).get("sort", kb.SORT_EVAL) != kb.SORT_EVAL
                 or not isinstance((resume.get("grid") or {}).get("tiles"), list)):
             return None
         tiles = [tuple(t) if isinstance(t, (list, tuple)) else None for t in resume["grid"]["tiles"]]
         books = {b["grid_index"]: dict(b) for b in resume.get("books") or ()
                  if isinstance(b, Mapping) and isinstance(b.get("grid_index"), int)}
         orig = resume.get("orig_sort") if resume.get("orig_sort") in RESTORABLE_SORTS else None
-        return {"tiles": tiles, "books": books, "orig_sort": orig, "owned_total": resume.get("owned_total")}
+        return {"tiles": tiles, "books": books, "orig_sort": orig, "owned_total": resume.get("owned_total"),
+                "scan_id": resume.get("scan_id"),
+                # Another scan's record: a tile signature alone cannot tell two books apart, so each saved book is
+                # reused only after its opened first page matches it (``_first_page_matches``), never blindly.
+                "verify": resume.get("scan_id") != current_scan_id}
 
     def _resumed_book(self, index: int, sig) -> dict | None:
         if self.resume is None or self.resume_valid_upto is None or index >= self.resume_valid_upto:
@@ -565,7 +641,7 @@ class ScanSession:
             self.pending = decision
             self.holds = 0
         if decision.kind == "scroll_detail":       # read again only once the rows provably stopped
-            self.detail_settle = {"pre": self.cur_image, "since": 0}
+            self.detail_settle = {"pre": self.cur_image, "since": 0, "step": _step_of(decision)}
             self.detail_wheels.append(self.clock())
         if decision.kind == "scroll_grid":         # read again only once the grid has settled after this wheel
             self.scroll_from = {"image": self.cur_image, "bar": self.cur_bar, "direction": decision.direction}
@@ -574,6 +650,15 @@ class ScanSession:
         return decision
 
     def _stop(self, reason, *notes) -> Decision:
+        if (reason in BOOK_SKIP_STOPS and self.phase == "detail" and self.detail is not None
+                and len(self.skipped) < MAX_SKIPPED_BOOKS):
+            index = self.detail["index"]
+            self.skipped[index] = reason
+            self.log.append({"frame": self.frames, "phase": self.phase, "kind": "skip_book", "reason": reason,
+                             "index": index, "notes": [str(n) for n in notes]})
+            self.detail = None
+            self.holds = 0
+            return self._next_step()
         if (self.options.recover_home and reason in RECOVERABLE_STOPS and self.phase in RECOVERABLE_PHASES
                 and self.recovered_from is None):
             # A reading/binding problem on the plain 一覧 (screen, mode, popup and 所持数 checks already passed): the
@@ -673,15 +758,74 @@ class ScanSession:
         finally:
             self.last_image = image
 
-    def _detail_shift(self, before, image) -> dict:
-        from agent.core.knowhow_calibrate import detail_shift   # lazy: knowhow_calibrate imports this module
+    def _detail_shift(self, before, image, step: int = 60) -> dict:
+        from agent.core import knowhow_calibrate as kc   # lazy: knowhow_calibrate imports this module
 
         cached = self._shift_cache
-        if cached is not None and cached[0] is before and cached[1] is image:
-            return cached[2]
-        measured = detail_shift(before, image)
-        self._shift_cache = (before, image, measured)
+        if cached is not None and cached[0] is before and cached[1] is image and cached[2] == step:
+            return cached[3]
+        if step == 60:
+            measured = kc.detail_shift(before, image)
+        else:
+            high = DETAIL_ROWS_ROI[3] - DETAIL_STEP_OVERLAP
+            est = self._step_est(step) or high
+            measured = kc.vertical_shift(before, image, kc.DETAIL_ROI, min_overlap=DETAIL_STEP_OVERLAP,
+                                         dy_range=(0, min(high, int(est * 1.5))))
+        self._shift_cache = (before, image, step, measured)
         return measured
+
+    def _step_est(self, step: int) -> float | None:
+        """Expected px of one detail wheel of this size: its median confirmed shift, else scaled from the largest
+        calibrated smaller size (None when that is missing or the size is not used any more)."""
+        if step in self.step_bad:
+            return None
+        if self.step_px.get(step):
+            return float(statistics.median(self.step_px[step]))
+        known = [k for k in DETAIL_STEPS if k < step and self.step_px.get(k)]
+        return None if not known else statistics.median(self.step_px[known[-1]]) * step / known[-1]
+
+    def _pick_step(self, page) -> int:
+        """Largest wheel size that keeps the last row read on this page fully visible at the top of the next page; a
+        size not calibrated yet only when the next smaller one is, with DETAIL_STEP_MARGIN room."""
+        rows = [r for r in page.get("rows") or () if r.get("y") is not None]
+        if not rows:
+            return 60
+        top = kb.DETAIL_LIST_ROI[1]
+        target = min(rows[-1]["y"] - top - DETAIL_ROW_HEAD, DETAIL_ROWS_ROI[3] - DETAIL_STEP_OVERLAP)
+        best, best_px = 60, self._step_est(60)
+        for step in DETAIL_STEPS[1:]:
+            est = self._step_est(step)
+            if est is None:
+                break
+            known = bool(self.step_px.get(step))
+            margin = DETAIL_STEP_MARGIN_LINEAR if self._linear() else DETAIL_STEP_MARGIN
+            if (est + DETAIL_STEP_TOL if known else est * margin) <= target and est > best_px:
+                best, best_px = step, est
+            if not known:
+                break
+        return best
+
+    def _linear(self) -> bool:
+        """Two sizes above -60 calibrated with the same px per wheel unit (within DETAIL_STEP_LINEAR)."""
+        rates = [statistics.median(v) / k for k, v in self.step_px.items() if k != 60 and v]
+        return len(rates) >= 2 and max(rates) <= min(rates) * (1 + DETAIL_STEP_LINEAR)
+
+    def _confirm_step(self, step: int, shift, prev_page, page, at_bottom: bool):
+        """A larger wheel's measured shift, kept only when a row of the previous page is seen again ``shift`` px higher
+        with the same Lv; learned (calibration) unless the list end stopped it short. None = not confirmed."""
+        if step == 60 or shift is None:
+            return shift
+        seen = any(a.get("level") == b.get("level") and a.get("y") is not None and b.get("y") is not None
+                   and abs(a["y"] - shift - b["y"]) <= DETAIL_STEP_ROW_TOL
+                   for a in prev_page.get("rows") or () for b in page.get("rows") or ())
+        if not seen:
+            self.step_bad.add(step)
+            self.log.append({"frame": self.frames, "phase": self.phase, "kind": "step_unconfirmed", "step": step,
+                             "dy": shift})
+            return None
+        if not at_bottom:
+            self.step_px.setdefault(step, []).append(int(shift))
+        return shift
 
     def _detail_settling(self, image) -> Decision | None:
         """After a detail wheel, before any OCR: hold (no input) until the capture is proven settled."""
@@ -689,8 +833,11 @@ class ScanSession:
         if s is None:
             return None
         s["since"] += 1
-        measured = self._detail_shift(s["pre"], image)
-        if measured["moved"] and DETAIL_NOTCH_PX[0] <= measured["dy"] <= DETAIL_NOTCH_PX[1]:
+        step = s.get("step", 60)
+        measured = self._detail_shift(s["pre"], image, step)
+        est = self._step_est(step) if self.step_px.get(step) else None
+        if measured["moved"] and (DETAIL_NOTCH_PX[0] <= measured["dy"] <= DETAIL_NOTCH_PX[1] if step == 60
+                                  else est is not None and abs(measured["dy"] - est) <= DETAIL_STEP_TOL):
             proven = "notch"
         elif s["since"] > 1 and kg.settled(self.last_image, image, roi=DETAIL_ROWS_ROI):
             proven = "still"
@@ -713,6 +860,11 @@ class ScanSession:
         self.since_scroll += 1
         bar = read_thumb(image, GRID_BAR_X, GRID_TRACK)
         stalled = kg.settled(pre["image"], image) and (bar or {}).get("top") == (pre["bar"] or {}).get("top")
+        if not stalled and self._grid_notch(pre, image):
+            self.settle["grid_notch"] += 1
+            self.scroll_from = None
+            self.scrolled = {"pre": pre["image"], "pre_bar": pre["bar"], "stalled": False, "direction": pre["direction"]}
+            return None
         if self.since_scroll > 1 and kg.settled(self.last_image, image):
             self.scroll_from = None
             self.scrolled = {"pre": pre["image"], "pre_bar": pre["bar"], "stalled": stalled,
@@ -724,6 +876,16 @@ class ScanSession:
         self.settle["grid_holds"] += 1
         return self._decide(Decision("hold", "grid_stall_check" if stalled and self.since_scroll == 1
                                      else "grid_settling"))
+
+    @staticmethod
+    def _grid_notch(pre, image) -> bool:
+        from agent.core import knowhow_calibrate as kc   # lazy: knowhow_calibrate imports this module
+
+        sign = 1 if pre["direction"] == "down" else -1
+        m = kc.vertical_shift(pre["image"], image, kc.GRID_ROI,
+                              dy_range=(0, 400) if sign > 0 else (-400, 0))
+        return (m["moved"] and GRID_NOTCH_PX[0] <= sign * m["dy"] <= GRID_NOTCH_PX[1]
+                and m["cost"] <= GRID_NOTCH_COST)
 
     def _pace(self, sent: collections.deque, spec) -> float:
         """Seconds to wait before the next wheel of one host action (0 = send now); ``sent`` holds clock() stamps."""
@@ -766,7 +928,22 @@ class ScanSession:
         return texts
 
     def _left(self, image) -> list:
-        return [t for t in kb._tokens(self.read_texts(image[:, :LEFT_PANEL_W])) if kb._center(t[1])[0] < LEFT_PANEL_W]
+        """Left panel tokens. On a book's later pages (2026-11-28 speed work: OCR cost grows with the area) only the
+        list band is read when the header (title, stats) and footer (ノウハウ数) pixels equal the last whole-panel read;
+        their tokens are reused. The first page of every book, or any header/footer change, reads the whole panel."""
+        ref = self.left_ref
+        later = self.phase == "detail" and self.detail is not None and bool(self.detail.get("pages"))
+        if later and ref is not None and _same_pixels(ref[0], _band(image, 0, DETAIL_BAND[0])) \
+                and _same_pixels(ref[1], _band(image, DETAIL_BAND[1], image.shape[0])):
+            y0, y1 = DETAIL_BAND
+            band = [(t, (b[0], b[1] + y0, b[2], b[3]), sc)
+                    for t, b, sc in kb._tokens(self.read_texts(image[y0:y1, :LEFT_PANEL_W]))]
+            self.band_reads += 1
+            return [t for t in band if kb._center(t[1])[0] < LEFT_PANEL_W] + ref[2]
+        tokens = [t for t in kb._tokens(self.read_texts(image[:, :LEFT_PANEL_W])) if kb._center(t[1])[0] < LEFT_PANEL_W]
+        kept = [t for t in tokens if not DETAIL_BAND[0] <= kb._center(t[1])[1] < DETAIL_BAND[1]]
+        self.left_ref = (_band(image, 0, DETAIL_BAND[0]), _band(image, DETAIL_BAND[1], image.shape[0]), kept)
+        return tokens
 
     def _evaluate(self, image, texts, pending) -> Decision:
         screen = kb.classify_knowhow_screen(texts, image)
@@ -824,7 +1001,9 @@ class ScanSession:
     # -- sort
     def _on_enter(self, screen, image, texts) -> Decision:
         self.current_sort = screen["sort"]
-        self.orig_sort = (self.resume or {}).get("orig_sort") or screen["sort"]
+        # A segment left the list in the scan sort: the user's sort is the one the resumed record saw first.
+        carried = (self.resume or {}).get("orig_sort") if screen["sort"] == self.target_sort else None
+        self.orig_sort = carried or screen["sort"]
         if self.options.topup != "off" and self.topup is None:
             n, reason = topup_plan(self.basis, screen["owned"])
             self.topup = {"mode": self.options.topup, "n": n, "reason": reason, "owned_now": screen["owned"],
@@ -834,6 +1013,9 @@ class ScanSession:
                 self._set_newest(n)
             elif self.options.topup == "only":
                 return self._wind_down(reason)               # nothing to read: leave in the current sort
+            elif self.options.topup == "prefer_new" and reason == "library_up_to_date":
+                self.topup_left = True
+                return self._wind_down(reason)               # 补读新书 with nothing new: leave in the current sort
             else:
                 self.topup["n"] = 0                          # prefer: no baseline top-up, the requested full scan
                 self._set_newest(0)
@@ -885,7 +1067,12 @@ class ScanSession:
             self.phase, self.screen = "grid", None
             return self._evaluate(image, texts, None)       # same settled capture, read as the first screen
         if scrolled is not None and scrolled["stalled"]:
-            return self._stop("grid_stalled_seek_top")
+            # 2026-11-28 fallback: the wheel may not have taken; the same wheel again before stopping
+            self.stall_resends = getattr(self, "stall_resends", 0) + 1
+            if self.stall_resends > GRID_STALL_RESENDS:
+                return self._stop("grid_stalled_seek_top")
+        elif scrolled is not None:
+            self.stall_resends = 0
         if self.grid_scrolls >= self.options.max_grid_scrolls:
             return self._wind_down("grid_scroll_budget_exhausted")
         paced = self._grid_pace_hold("up")
@@ -978,10 +1165,15 @@ class ScanSession:
             self.grid_steps += 1
             if scrolled["stalled"]:
                 n = self.screen_n
-                self.grid_end = "scrollbar_at_end" if bar and bar["at_bottom"] else "content_stopped"
+                at_end = bool(bar and bar["at_bottom"])
+                self.stall_resends = getattr(self, "stall_resends", 0) + 1
+                # 2026-11-28 fallback: a wheel that did not move the list short of its end is sent again (not the end)
+                if at_end or self.stall_resends > GRID_STALL_RESENDS:
+                    self.grid_end = "scrollbar_at_end" if at_end else "content_stopped"
                 self.step_log.append({"step": self.grid_steps, "frame": self.frames, "offset": offset, "n": n,
                                       "d_px": 0.0, "source": "stalled"})
             else:
+                self.stall_resends = 0
                 n, stopped, note = self._place(rows, offset, image, scrolled, bar)
                 self.step_log.append(note)
                 if stopped is not None:
@@ -1021,9 +1213,12 @@ class ScanSession:
         """(tile, index) of the next tile of this screen (complete rows) whose book still has to be read, else None."""
         for index in sorted(self.screen_tiles):
             sig = self.grid.get(index)
-            if sig is None or index in self.books:
+            if sig is None or index in self.books or index in self.skipped:
                 continue
             saved = self._resumed_book(index, sig)
+            if saved is not None and self.resume.get("verify"):
+                self.verify_pending[index] = saved
+                return self.screen_tiles[index], index
             if saved is not None:
                 self.books[index] = saved
                 self.resumed.append(index)
@@ -1050,7 +1245,8 @@ class ScanSession:
                 self.books_opened += 1
                 self.phase = "detail"
                 self.detail = {"index": index, "row": tile["grid_row"], "col": tile["col"], "slot": tile["slot"],
-                               "tile": tile, "pages": [], "scrolls": 0, "thumb": None}
+                               "tile": tile, "pages": [], "scrolls": 0, "thumb": None,
+                               "verify": self.verify_pending.pop(index, None)}
             return decision
         if self.grid_end:
             return self._wind_down(self.soft_reason or "grid_done")
@@ -1277,16 +1473,29 @@ class ScanSession:
         else:
             first = d["pages"][0]
             if not kb.same_book_title(first["title"], page["title"]):
+                if all(first["stats"].get(k) == v for k, v in page["stats"].items() if k in first["stats"]):
+                    # 2026-11-28: only the title OCR differs (stats agree): leave this one book unread, go on
+                    return self._stop("detail_title_unstable", first["title"], page["title"])
                 return self._stop("detail_binding_lost", "title", first["title"], page["title"])
             if any(first["stats"].get(k) != v for k, v in page["stats"].items() if k in first["stats"]):
                 return self._stop("detail_binding_lost", "stats", first["stats"], page["stats"])
             key = lambda p: [(r["name"], r["level"]) for r in p["rows"]]  # noqa: E731
             if key(page) == key(d["pages"][-1]) and (thumb or {}).get("top") == (d["thumb"] or {}).get("top"):
                 return self._stop("detail_stalled", f"index={d['index']}")
+        if not d["pages"] and d.get("verify") is not None:
+            saved, d["verify"] = d["verify"], None
+            if _first_page_matches(saved, page):
+                self.books[d["index"]] = dict(saved)
+                self.verified.append(d["index"])
+                self.detail = None
+                return self._next_step()
+            self.log.append({"frame": self.frames, "phase": self.phase, "kind": "resume_mismatch", "index": d["index"]})
         shift = None
         if d["pages"] and d.get("image") is not None:
-            measured = self._detail_shift(d["image"], image)
+            step = d.get("step", 60)
+            measured = self._detail_shift(d["image"], image, step)
             shift = measured["dy"] if measured["moved"] else None
+            shift = self._confirm_step(step, shift, d["pages"][-1], page, bool((thumb or {}).get("at_bottom")))
         before = d["thumb"], d.get("image")
         d["pages"].append(page)
         d.setdefault("shifts", []).append(shift)
@@ -1314,9 +1523,13 @@ class ScanSession:
             d["thumb"], d["image"] = before
             self.settle["pace_holds"] += 1
             return self._decide(Decision("hold", "detail_pace", notes=(f"wait={wait:.1f}s",)))
-        decision = self._input(Decision("scroll_detail", "next_rows", direction="down", notes=(f"index={d['index']}",)))
+        step = self._pick_step(page)
+        decision = self._input(Decision("scroll_detail", "next_rows", key=None if step == 60 else str(step),
+                                        direction="down", notes=(f"index={d['index']}", f"step={step}")))
         if decision.kind == "scroll_detail":
             d["scrolls"] += 1
+            d["step"] = step
+            self.step_uses[step] += 1
         return decision
 
     def _detail_page(self, texts, image) -> dict:
@@ -1360,7 +1573,7 @@ class ScanSession:
         basis = (f"{self.target_sort}▼降順，{self.grid_steps} 次滚动均逐帧定位行偏移并以已读格对位衔接，读到 {len(present)} 格"
                  f"{'' if self.owned is None else f'，所持数 {self.owned}'}；结束：{self.grid_end or '未到末尾'}")
         return {
-            "version": 1, "scan_id": self.scan_id, "mode": "newest" if self.newest or self.options.topup == "only" else "full",
+            "version": 1, "scan_id": self.scan_id, "mode": "newest" if self.newest or self.options.topup == "only" or self.topup_left else "full",
             "newest": self.newest, "topup": None if self.topup is None else dict(self.topup),
             "partial": not details_complete, "grid_complete": grid_complete,
             "details_complete": details_complete,
@@ -1371,9 +1584,15 @@ class ScanSession:
             "sort_restore_needed": self.orig_sort is not None and self.current_sort != self.orig_sort,
             "owned_total": self.owned, "capacity": self.capacity, "frames": self.frames, "inputs": self.inputs,
             "books_opened": self.books_opened, "books_complete": len(read) + complete_carried,
-            "partial_reads": self.partial_reads,
+            "partial_reads": self.partial_reads, "band_reads": self.band_reads,
+            "detail_steps": {str(k): {"uses": self.step_uses[k], "px": list(self.step_px.get(k) or ()),
+                                      "bad": k in self.step_bad} for k in DETAIL_STEPS
+                             if k in self.step_uses or k in self.step_bad or (k != 60 and self.step_px.get(k))},
             "settle": dict(self.settle),
             "resumed": list(self.resumed), "carried": len(carried_books),
+            "skipped": {str(i): r for i, r in sorted(self.skipped.items())},
+            "verified": list(self.verified),
+            "resume_source": None if self.resume is None else self.resume.get("scan_id"),
             "keep": copy.deepcopy(self.keep),
             "grid": {"complete": grid_complete, "basis": basis,
                      "values": [self.grid[i][0] for i in present] + [t[0] for t in carried_tiles if t is not None],
@@ -1385,6 +1604,24 @@ class ScanSession:
             "books": [books[i] for i in sorted(books)],
             "log": list(self.log),
         }
+
+
+def _first_page_matches(saved: Mapping[str, Any], page: Mapping[str, Any]) -> bool:
+    """The first detail page of an opened book equals a saved complete record of another scan: title (idol part), the
+    four stats, ノウハウ数 and every fully visible row (name and Lv, at least two) in order."""
+    if not kb.same_book_title(saved.get("title"), page.get("title")):
+        return False
+    stats = saved.get("stats") or {}
+    if set(page.get("stats") or {}) != set(kb.STATS) or any(stats.get(k) != v for k, v in page["stats"].items()):
+        return False
+    if page.get("knowhow_count") != saved.get("knowhow_count"):
+        return False
+    rows = [r for r in page.get("rows") or () if not r.get("clipped")]
+    want = saved.get("rows") or []
+    if len(rows) < 2 or len(rows) > len(want):
+        return False
+    return all(kb.normalize_name(r.get("name") or "") == kb.normalize_name(w.get("name") or "")
+               and r.get("level") == w.get("level") for r, w in zip(rows, want))
 
 
 def apply_to_inventory(result: Mapping[str, Any], inv: kb.KnowhowInventory, *, scanned_at: str) -> dict:
@@ -1515,6 +1752,12 @@ ACTIONS: tuple[dict, ...] = (
      "source": "native knowhow_1020_detail_top.png: detail name/effect column, clear of the per-row buttons x 360-420 "
                "and of 保護/売却 below y 625 (wheel only, never a click); " + UNVERIFIED_WHEEL},
 ) + tuple(
+    # 2026-11-28 variable detail wheel (DETAIL_STEPS): same rect, larger sizes; px learned by the scan itself.
+    {"id": f"knowhow-detail-scroll-down-{k}", "rect": [60, 340, 200, 30], "wheel": -k,
+     "nodes": [f"SC.KnowhowScan.Detail.ScrollDown{k}"],
+     "source": f"same rect as knowhow-detail-scroll-down; wheel -{k}: px calibrated by the scan (a row seen on both "
+               "pages); " + UNVERIFIED_WHEEL}
+    for k in DETAIL_STEPS[1:]) + tuple(
     {"id": f"knowhow-tile-r{r}c{c}", "rect": _tile_rect(r, c), "nodes": [f"SC.KnowhowScan.Grid.OpenTile.R{r}C{c}"],
      "source": "native LIST_GRID tile cover centre (knowhow_books.LIST_GRID calibrated on 18 normal 一覧 frames, "
                "2026-10-08); selecting a tile only fills the left detail panel"

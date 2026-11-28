@@ -1,6 +1,6 @@
 """ノウハウ page guidance (2026-10-26 user: 新建 was hard to find, 完成标准 read as jargon, 添加条目 / 目标条目 needed
 explanations; then: only the in-game effect and the source tag, no guide copy, shorter lists, tabs in the order of use,
-no 「?」): template cards with what they hold, the preview Target marked as unsaved with a one-tap 「用这个目标」, plain 完成条件
+no 「?」): template cards with what they hold, the preview Target marked as unsaved with a one-tap 「确认」, plain 完成条件
 options, effect text from the read book details, step marks on the tabs, and OCR-misread 名义 snapped to the 283 roster.
 Node + tests/fixtures/ui/fake_dom.mjs; no browser, no game input."""
 from __future__ import annotations
@@ -44,12 +44,12 @@ class TargetCreationTests(unittest.TestCase):
             "const plan = { ...p.upsertTarget(p.migratePlan(null, []), preview), active: preview.id };\n"
             "const ws = { ...w.workflowState({ plan, books: [], team: { idols: [], slots: [] } }), preview: true };\n"
             "const a = api(); const bar = w.targetBar(ws, a);\n"
-            "const text = bar.textContent; press(bar, '用这个目标');\n"
+            "const text = bar.textContent; press(bar, '确认');\n"
             "const saved = a.saved[0];\n"
             "console.log(JSON.stringify({ text, ids: saved.targets.map((t) => t.id), source: saved.targets[0].source, active: saved.active }));")
         self.assertIn("预览·未保存", out["text"])
-        self.assertIn("用这个目标", out["text"])
-        self.assertIn("换一个", out["text"])
+        self.assertIn("确认", out["text"])
+        self.assertIn("更换", out["text"])
         self.assertEqual(len(out["ids"]), 1)
         self.assertNotIn("t-preview", out["ids"])            # the preview is replaced, not kept beside the saved copy
         self.assertEqual(out["source"], "template:base")

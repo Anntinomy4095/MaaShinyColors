@@ -291,7 +291,7 @@ def read_frame(frame, index: "ci.CardIndex", ocr: OcrFn | None, *, frame_name: s
         box = tuple(tile["box"])
         record: dict[str, Any] = {"frame": frame_name, "slot": tile["slot"], "box": list(box),
                                   "card_id": tile["card_id"], "match": tile["status"], "match_reason": tile["reason"],
-                                  "verify": tile["verify"],
+                                  "verify": tile["verify"], "candidate": tile.get("variant"),
                                   "match_signals": {k: tile[k] for k in ("score", "margin", "verify", "edge", "variant_margin")}}
         stars = read_stars(hsv, box)
         record["stars"] = stars.to_dict()

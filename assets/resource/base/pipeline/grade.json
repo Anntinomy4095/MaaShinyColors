@@ -1199,7 +1199,7 @@
     "SC.Grade.Config.Unit": {
         "recognition": "DirectHit",
         "attach": {
-            "unit_score": ""
+            "unit": 0
         }
     },
     "SC.Grade.Config.Timing": {
@@ -1271,6 +1271,21 @@
             "SC.Grade.Done",
             "[JumpBack]SC.Grade.Tension.Observe",
             "[JumpBack]SC.Grade.Unit.Confirm",
+            "[JumpBack]SC.Grade.Unit.EditOpen",
+            "[JumpBack]SC.Grade.UnitEdit.Read",
+            "[JumpBack]SC.Grade.UnitEdit.PagePrev",
+            "[JumpBack]SC.Grade.UnitEdit.PageNext",
+            "[JumpBack]SC.Grade.UnitEdit.Tab1",
+            "[JumpBack]SC.Grade.UnitEdit.Tab2",
+            "[JumpBack]SC.Grade.UnitEdit.Tab3",
+            "[JumpBack]SC.Grade.UnitEdit.Tab4",
+            "[JumpBack]SC.Grade.UnitEdit.Tab5",
+            "[JumpBack]SC.Grade.UnitEdit.Tab6",
+            "[JumpBack]SC.Grade.UnitEdit.Tab7",
+            "[JumpBack]SC.Grade.UnitEdit.Tab8",
+            "[JumpBack]SC.Grade.UnitEdit.Tab9",
+            "[JumpBack]SC.Grade.UnitEdit.Tab10",
+            "[JumpBack]SC.Grade.UnitEdit.Back",
             "[JumpBack]SC.Grade.Unit.Wait",
             "SC.Grade.Tension.Hold",
             "[JumpBack]SC.Grade.Unit.Back",
@@ -2213,6 +2228,555 @@
         ],
         "pre_delay": 0,
         "post_delay": 0
+    },
+    "SC.Grade.Anchor.UnitEdit.Title": {
+        "recognition": "OCR",
+        "roi": [
+            40,
+            12,
+            250,
+            48
+        ],
+        "expected": [
+            "^フェスユニット編成$"
+        ],
+        "threshold": 0.8
+    },
+    "SC.Grade.UnitEdit.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Anchor.UnitEdit.Title",
+            "SC.Common.Anchor.FesMain.Back",
+            "SC.Common.Color.BackUndimmed"
+        ]
+    },
+    "SC.Grade.Check.UnitEdit.Open": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "open"
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Read": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "read"
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Back": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "back"
+        }
+    },
+    "SC.Grade.Check.UnitEdit.PagePrev": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "page",
+            "direction": "prev"
+        }
+    },
+    "SC.Grade.Check.UnitEdit.PageNext": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "page",
+            "direction": "next"
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 1
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 2
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 3
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 4
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 5
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 6
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 7
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab8": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 8
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab9": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 9
+        }
+    },
+    "SC.Grade.Check.UnitEdit.Tab10": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "unit_edit",
+            "want": "tab",
+            "n": 10
+        }
+    },
+    "SC.Grade.UnitEdit.Sent": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Grade.Unit.Guard",
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Grade.Unit.EditOpen": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Unit.Guard",
+            "SC.Grade.Check.UnitEdit.Open"
+        ],
+        "action": "Click",
+        "target": [
+            305,
+            388,
+            165,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 900,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "参加ユニット：核对通过后点「フェスユニット編成」，在编队页选所设ユニット（非消费，每局一次；之后回到此页才继续）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Read": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Read"
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "focus": {
+            "Node.Recognition.Succeeded": "フェスユニット編成：等待确认标签页或当前编队，超时停止。"
+        }
+    },
+    "SC.Grade.UnitEdit.PagePrev": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.PagePrev"
+        ],
+        "action": "Click",
+        "target": [1184, 88, 32, 32],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": ["SC.Grade.UnitEdit.Sent"],
+        "on_error": ["SC.Grade.Abort"],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：翻到 1–10 队。"
+        }
+    },
+    "SC.Grade.UnitEdit.PageNext": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.PageNext"
+        ],
+        "action": "Click",
+        "target": [1219, 88, 32, 32],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": ["SC.Grade.UnitEdit.Sent"],
+        "on_error": ["SC.Grade.Abort"],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：翻到 11–20 队。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab1"
+        ],
+        "action": "Click",
+        "target": [
+            32,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット1，点ユニット1标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab2"
+        ],
+        "action": "Click",
+        "target": [
+            146,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット2，点ユニット2标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab3"
+        ],
+        "action": "Click",
+        "target": [
+            259,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット3，点ユニット3标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab4"
+        ],
+        "action": "Click",
+        "target": [
+            369,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット4，点ユニット4标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab5"
+        ],
+        "action": "Click",
+        "target": [
+            484,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット5，点ユニット5标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab6"
+        ],
+        "action": "Click",
+        "target": [
+            596,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット6，点ユニット6标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab7"
+        ],
+        "action": "Click",
+        "target": [
+            708,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット7，点ユニット7标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab8": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab8"
+        ],
+        "action": "Click",
+        "target": [
+            821,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット8，点ユニット8标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab9": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab9"
+        ],
+        "action": "Click",
+        "target": [
+            933,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット9，点ユニット9标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Tab10": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Tab10"
+        ],
+        "action": "Click",
+        "target": [
+            1046,
+            88,
+            80,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット編成：当前不是ユニット10，点ユニット10标签（只点一次，之后读「N/20」核对）。"
+        }
+    },
+    "SC.Grade.UnitEdit.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.UnitEdit.Guard",
+            "SC.Grade.Check.UnitEdit.Back"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 900,
+        "max_hit": 40,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェスユニット编成：「N/20」与所设ユニット一致，点←回到参加ユニット（非消费）。"
+        }
     },
     "SC.Grade.Tension.Observe": {
         "recognition": "And",

@@ -38,7 +38,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     /// <summary>Calibration option (tools/run_tasks.knowhow_scan_options): 3 + 2×(1+10) + 120 + 2 + 3 = 150 inputs.</summary>
     internal const string CalibrateOption = """{"mode": "calibrate", "calibration": {"books": 2, "detail_wheels": 10, "grid_wheels": 4, "grid_seek_bottom": true, "max_grid_wheels": 120, "grid_up_wheels": 2, "max_frames": 400, "max_holds": 3}}""";
     /// <summary>Scan the whole library, resuming between host run windows: 590 scan inputs + 5 navigation.</summary>
-    internal const string ScanOption = """{"mode": "scan", "details": true, "max_books": 600, "max_inputs": 590, "max_frames": 8000, "max_holds": 5, "max_grid_scrolls": 300, "max_detail_scrolls": 30, "resume_record": null}""";
+    internal const string ScanOption = """{"mode": "scan", "details": true, "max_books": 600, "max_inputs": 590, "max_frames": 8000, "max_holds": 5, "max_grid_scrolls": 300, "max_detail_scrolls": 30, "topup": "off", "resume_record": null}""";
     /// <summary>Top-up: the agent decides the count from 所持数 (at most NewestMax).</summary>
     internal const int NewestMax = 10;
     internal static readonly string[] Modes = { "calibrate", "scan", "newest" };
@@ -60,6 +60,10 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     private int _finishedSeq;
     private JsonObject? _last;
     private bool _scanAll;
+    private int _segmentRecoveries;   // automatic segments started after a backed-out problem (bounded)
+    private const int MaxSegmentRecoveries = 3;   // in a row without progress (2026-11-28: a segment that read more
+                                                  // books than the last one resets the count; the scan goes on)
+    private int _lastSegmentBooks = -1;
     private long? _continueAtMs;
     private string? _scanId;
     private string? _resumeActivity;
@@ -90,21 +94,28 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     public bool Active => _run is not null || _continueAtMs is not null;
     internal string RunsRoot => _runsRoot;
 
+    /// <summary>读取书库 and 补读新书 share the scan id, resume record and automatic segments.</summary>
+    internal static bool LibraryMode(string? mode) => mode is "scan" or "newest";
     internal static bool ValidMode(string? mode) => mode is "calibrate" or "scan" or "newest";
 
-    internal static bool ValidCount(string mode, int count) => mode == "newest" ? count is >= 1 and <= NewestMax : count == 0;
+    // 2026-11-27 user: 完整扫描 and 补读新书 are separate choices; 补读 counts the new books itself (newest auto), so the
+    // count is only the UI's estimate (0 = unknown).
+    internal static bool ValidCount(string mode, int count) => mode == "newest" ? count is >= 0 and <= NewestMax : count == 0;
 
     /// <summary>The generated run config: the CLI's supervised KnowhowScan with the fixed option of <paramref name="mode"/>.</summary>
     internal static JsonObject BuildConfig(string mode, string? scanId = null, bool resume = false, int count = 0)
     {
         if (!ValidMode(mode) || !ValidCount(mode, count)) { throw new ArgumentException("mode"); }
-        var option = mode == "newest"
-            ? new JsonObject { ["mode"] = "scan", ["details"] = true, ["newest"] = "auto" }
-            : JsonNode.Parse(mode == "calibrate" ? CalibrateOption : ScanOption)!;
-        if (mode == "scan" && scanId is not null)
+        var option = JsonNode.Parse(mode == "calibrate" ? CalibrateOption : ScanOption)!;
+        // 补读新书: new books on a baseline count; with no baseline or a count that needs a full scan it
+        // continues the unfinished full scan (knowhow_scan TOPUP_MODES "prefer_new"), resumable like 读取书库.
+        if (mode == "newest") { option["topup"] = "prefer_new"; }
+        if (LibraryMode(mode) && scanId is not null)
         {
             option["scan_id"] = scanId;
-            option["resume_record"] = resume ? "latest" : null;
+            // 2026-11-28: always offer the latest unfinished scan; the agent reuses a book only where 所持数 and the
+            // grid tiles still match (knowhow_scan._resumed_book), so a stop never means reading from the top again.
+            option["resume_record"] = "latest";
         }
         return new JsonObject
         {
@@ -135,8 +146,9 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     {
         if (!ValidMode(mode) || !ValidCount(mode, count)) { return "invalid_mode"; }
         _newestCount = mode == "newest" ? count : 0;
-        // A scan that stopped part-way resumes from its own record while the game was not touched since (2026-11-24).
-        var refusal = Start(mode, continuation: mode == "scan");
+        // A scan that stopped part-way resumes from its own record while the game was not touched since.
+        if (LibraryMode(mode)) { _segmentRecoveries = 0; _lastSegmentBooks = -1; }
+        var refusal = Start(mode, continuation: LibraryMode(mode));
         if (refusal is not null && !Active) { _scanId = _resumeActivity = null; }
         return refusal;
     }
@@ -157,9 +169,9 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         if (string.IsNullOrEmpty(session) || !File.Exists(session)) { return "session_unavailable"; }
         var host = _hostStatus?.Invoke();
         var activity = InputActivity(host);
-        var resume = mode == "scan" && continuation && _scanId is not null && _resumeActivity is not null
+        var resume = LibraryMode(mode) && continuation && _scanId is not null && _resumeActivity is not null
             && activity == _resumeActivity;
-        _scanId = mode == "scan" ? (resume ? _scanId : Guid.NewGuid().ToString("N")) : null;
+        _scanId = LibraryMode(mode) ? (resume ? _scanId : Guid.NewGuid().ToString("N")) : null;
         _resumeActivity = null;
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         Directory.CreateDirectory(_runsRoot);
@@ -196,11 +208,11 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         process.BeginErrorReadLine();
         run.Process = process;
         _run = run;
-        _scanAll = mode == "scan";
+        _scanAll = LibraryMode(mode);
         Log("info", mode switch
         {
-            "scan" => resume ? "正在接续本轮书库扫描。" : "书库扫描已开始，将重新读取全库，自动分段完成。",
-            "newest" => $"补读新书已开始：按獲得順读最新 {run.Count} 本，只读；请不要触碰游戏画面。",
+            "scan" => resume ? "正在接续本轮书库扫描。" : "书库扫描已开始：沿用上次未完成扫描中已读的书，自动分段完成。",
+            "newest" => "补读新书已开始：按所持数读新书；书库未读全时接着上次扫描读。请不要触碰游戏画面。",
             _ => "ノウハウ校准已开始：只滚轮测步长、打开 ≤2 本书，不改排序；请不要触碰游戏画面。",
         });
         return null;
@@ -309,7 +321,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         {
             foreach (var (key, value) in _last) { status[key] = value?.DeepClone(); }
         }
-        if (_scanAll) { status["mode"] = "scan"; }
+        if (_scanAll && run is null) { status["mode"] = "scan"; }
         status["resumable"] = Resumable;
         return status;
     }
@@ -349,7 +361,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
                 || !root.TryGetProperty("status", out var status) || status.GetString() != "succeeded"
                 || !root.TryGetProperty("node", out var node) || node.GetString() is not string name) { return; }
             if (name == "SC.KnowhowScan.IdolList.OpenKnowhow") { run.Entered = true; }
-            else if (name is "SC.KnowhowScan.Grid.ScrollDown" or "SC.KnowhowScan.Grid.ScrollUp" or "SC.KnowhowScan.Detail.ScrollDown") { run.Scrolls++; }
+            else if (name is "SC.KnowhowScan.Grid.ScrollDown" or "SC.KnowhowScan.Grid.ScrollUp" || name.StartsWith("SC.KnowhowScan.Detail.ScrollDown", StringComparison.Ordinal)) { run.Scrolls++; }
             else if (name.StartsWith("SC.KnowhowScan.Grid.OpenTile.", StringComparison.Ordinal)
                 || name.StartsWith("SC.KnowhowScan.Grid.OpenSlot.", StringComparison.Ordinal)) { run.Books++; }
         }
@@ -385,8 +397,14 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         result["elapsed_s"] = (int)Math.Max(0, (_clockMs() - run.StartMs) / 1000);
         _last = result;
         var outcome = (string)result["outcome"]!;
-        if (_scanAll && outcome == "partial" && (string?)result["reason"] is "book_budget_exhausted" or "input_budget_exhausted")
+        var reason = (string?)result["reason"];
+        var booksNow = result["books_read"] is JsonValue bv && bv.TryGetValue<int>(out var bn) ? bn : -1;
+        if (booksNow > _lastSegmentBooks && _lastSegmentBooks >= 0) { _segmentRecoveries = 0; }
+        _lastSegmentBooks = Math.Max(_lastSegmentBooks, booksNow);
+        var recovered = reason?.StartsWith("recovered:", StringComparison.Ordinal) == true && _segmentRecoveries < MaxSegmentRecoveries;
+        if (_scanAll && outcome == "partial" && (reason is "book_budget_exhausted" or "input_budget_exhausted" || recovered))
         {
+            if (recovered) { _segmentRecoveries++; }
             // Capture after the old process exited and its final navigation completed, before the next run-begin.
             _resumeActivity = InputActivity(_hostStatus?.Invoke());
             if (_resumeActivity is not null)
@@ -398,7 +416,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         }
         _scanAll = false;
         // Any partial or stopped scan keeps its id: the next start resumes only if the game state is unchanged.
-        _resumeActivity = run.Mode == "scan" && _scanId is not null && outcome is "partial" or "stopped"
+        _resumeActivity = LibraryMode(run.Mode) && _scanId is not null && outcome is "partial" or "stopped"
             && (string?)result["reason"] != "manual_game_input" ? InputActivity(_hostStatus?.Invoke()) : null;
         if (_resumeActivity is null) { _scanId = null; }
         Log(outcome is "calibrated" or "scanned" or "newest_read" or "library_up_to_date" ? "info" : "warn", outcome switch

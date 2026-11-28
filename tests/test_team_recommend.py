@@ -695,9 +695,10 @@ class ProgressTests(unittest.TestCase):
 
     def test_steps_run_from_zero_to_total(self):
         steps = []
-        result = recommend(owned(), progress=lambda done, total: steps.append((done, total)))
+        result = recommend(owned(), progress=lambda done, total, stage=None: steps.append((done, total, stage)))
         self.assertEqual(result["engine"], "true_end")
-        self.assertEqual(steps, [(0, 2), (1, 2), (2, 2)])   # one owned P card + 练级提示
+        # one owned P card (reported once compared) + 练级提示
+        self.assertEqual(steps, [(0, 2, None), (1, 2, result["p_card"]), (1, 2, "hints"), (2, 2, None)])
 
     def test_tool_line_matches_the_host_parser(self):
         import contextlib
@@ -713,6 +714,15 @@ class ProgressTests(unittest.TestCase):
         self.assertIn('"--progress"', host)
         pattern = re.search(r'GeneratedRegex\(@"(\^\\\{""progress"".*?)"\)\]', host).group(1).replace('""', '"')
         self.assertRegex(line, pattern)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.print_progress(3, 9, "1040010010")
+            tool.print_progress(9, 9, "hints")
+            tool.print_progress(1, 9, "../x")
+        lines = out.getvalue().strip().splitlines()
+        self.assertEqual([json.loads(x).get("stage") for x in lines], ["1040010010", "hints", None])
+        for line in lines:
+            self.assertRegex(line, pattern)
 
     @unittest.skipUnless(shutil.which("node"), "node is required")
     def test_panel_shows_steps_only_while_running(self):
@@ -723,13 +733,14 @@ class ProgressTests(unittest.TestCase):
             " return [el.textContent, el.dataset.proposeProgress, el.getAttribute('role')]; };"
             "console.log(JSON.stringify([show({ state: 'running', progress: { done: 3, total: 9 } }),"
             " show({ state: 'running', progress: null }), show({ state: 'done', progress: { done: 9, total: 9 } }),"
-            " show({ state: 'running', progress: { done: 12, total: 9 } }), show(null)]));")
+            " show({ state: 'running', progress: { done: 12, total: 9 } }), show(null),"
+            " show({ state: 'running', progress: { done: 8, total: 9, stage: 'hints' } })]));")
         result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True,
                                 encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [["推荐中…3/9", "3/9", "status"], ["推荐中…", "", "status"],
                                                      ["推荐中…", "", "status"], ["推荐中…9/9", "9/9", "status"],
-                                                     ["推荐中…", "", "status"]])
+                                                     ["推荐中…", "", "status"], ["计算练级提示8/9", "8/9", "status"]])
 
 
 

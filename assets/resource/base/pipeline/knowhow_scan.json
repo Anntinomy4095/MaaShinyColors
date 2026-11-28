@@ -242,7 +242,7 @@
             "SC.KnowhowScan.List.Guard"
         ],
         "pre_delay": 0,
-        "post_delay": 600,
+        "post_delay": 300,
         "max_hit": 200,
         "focus": {
             "Node.Action.Starting": "书库网格：本屏已读完，滚轮下一格（步长未校准；必须整行重叠）"
@@ -254,7 +254,7 @@
             90,
             12
         ],
-        "doc": "表绑定滚轮 knowhow-grid-scroll-down（-60）；滚动后等待 600ms，画面停稳由 Agent 核对（两帧相同才做文字识别），并按宿主限速自行等待。",
+        "doc": "表绑定滚轮 knowhow-grid-scroll-down（-60）；滚动后等待 300ms，画面停稳由 Agent 核对（位移一整格或两帧相同才做文字识别），并按宿主限速自行等待。",
         "on_error": [
             "SC.KnowhowScan.Retry"
         ],
@@ -315,7 +315,7 @@
             "SC.KnowhowScan.List.Guard"
         ],
         "pre_delay": 0,
-        "post_delay": 600,
+        "post_delay": 300,
         "max_hit": 200,
         "focus": {
             "Node.Action.Starting": "书库网格：不在顶部，滚轮上一格"
@@ -327,7 +327,7 @@
             90,
             12
         ],
-        "doc": "表绑定滚轮 knowhow-grid-scroll-up（+60）；滚动后等待 600ms，画面停稳由 Agent 核对（两帧相同才做文字识别），并按宿主限速自行等待。",
+        "doc": "表绑定滚轮 knowhow-grid-scroll-up（+60）；滚动后等待 300ms，画面停稳由 Agent 核对（位移一整格或两帧相同才做文字识别），并按宿主限速自行等待。",
         "on_error": [
             "SC.KnowhowScan.Retry"
         ],
@@ -453,6 +453,7 @@
         "custom_recognition_param": {
             "want": "scroll_detail",
             "direction": "down",
+            "key": null,
             "peek": true
         }
     },
@@ -464,7 +465,7 @@
             "SC.KnowhowScan.List.Guard"
         ],
         "pre_delay": 0,
-        "post_delay": 600,
+        "post_delay": 300,
         "max_hit": 6000,
         "focus": {
             "Node.Action.Starting": "书库详情：滚轮下一格直到行数=ノウハウ数且末行完整（不碰行内按钮）"
@@ -476,7 +477,121 @@
             200,
             30
         ],
-        "doc": "表绑定滚轮 knowhow-detail-scroll-down（-60）；滚动后等待 600ms，画面停稳由 Agent 核对（位移一整格或两帧相同），并按宿主限速自行等待。",
+        "doc": "表绑定滚轮 knowhow-detail-scroll-down（-60）；滚动后等待 300ms，画面停稳由 Agent 核对（位移等于该档已测距离或两帧相同），并按宿主限速自行等待。",
+        "on_error": [
+            "SC.KnowhowScan.Retry"
+        ],
+        "next": [
+            "SC.KnowhowScan.Sent.List"
+        ]
+    },
+    "SC.KnowhowScan.Want.DetailScrollDown70": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.KnowhowScan.Want",
+        "custom_recognition_param": {
+            "want": "scroll_detail",
+            "direction": "down",
+            "key": "70",
+            "peek": true
+        }
+    },
+    "SC.KnowhowScan.Detail.ScrollDown70": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.KnowhowScan.Want.DetailScrollDown70",
+            "SC.KnowhowScan.List.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 6000,
+        "focus": {
+            "Node.Action.Starting": "书库详情：滚轮 -70（越过已读完整的行）"
+        },
+        "action": "Click",
+        "target": [
+            60,
+            340,
+            200,
+            30
+        ],
+        "doc": "表绑定滚轮 knowhow-detail-scroll-down-70（-70）；滚动后等待 300ms，画面停稳由 Agent 核对（位移等于该档已测距离或两帧相同），并按宿主限速自行等待。",
+        "on_error": [
+            "SC.KnowhowScan.Retry"
+        ],
+        "next": [
+            "SC.KnowhowScan.Sent.List"
+        ]
+    },
+    "SC.KnowhowScan.Want.DetailScrollDown80": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.KnowhowScan.Want",
+        "custom_recognition_param": {
+            "want": "scroll_detail",
+            "direction": "down",
+            "key": "80",
+            "peek": true
+        }
+    },
+    "SC.KnowhowScan.Detail.ScrollDown80": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.KnowhowScan.Want.DetailScrollDown80",
+            "SC.KnowhowScan.List.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 6000,
+        "focus": {
+            "Node.Action.Starting": "书库详情：滚轮 -80（越过已读完整的行）"
+        },
+        "action": "Click",
+        "target": [
+            60,
+            340,
+            200,
+            30
+        ],
+        "doc": "表绑定滚轮 knowhow-detail-scroll-down-80（-80）；滚动后等待 300ms，画面停稳由 Agent 核对（位移等于该档已测距离或两帧相同），并按宿主限速自行等待。",
+        "on_error": [
+            "SC.KnowhowScan.Retry"
+        ],
+        "next": [
+            "SC.KnowhowScan.Sent.List"
+        ]
+    },
+    "SC.KnowhowScan.Want.DetailScrollDown90": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.KnowhowScan.Want",
+        "custom_recognition_param": {
+            "want": "scroll_detail",
+            "direction": "down",
+            "key": "90",
+            "peek": true
+        }
+    },
+    "SC.KnowhowScan.Detail.ScrollDown90": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.KnowhowScan.Want.DetailScrollDown90",
+            "SC.KnowhowScan.List.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 6000,
+        "focus": {
+            "Node.Action.Starting": "书库详情：滚轮 -90（越过已读完整的行）"
+        },
+        "action": "Click",
+        "target": [
+            60,
+            340,
+            200,
+            30
+        ],
+        "doc": "表绑定滚轮 knowhow-detail-scroll-down-90（-90）；滚动后等待 300ms，画面停稳由 Agent 核对（位移等于该档已测距离或两帧相同），并按宿主限速自行等待。",
         "on_error": [
             "SC.KnowhowScan.Retry"
         ],
@@ -2493,6 +2608,9 @@
             "[JumpBack]SC.KnowhowScan.List.Settle",
             "[JumpBack]SC.KnowhowScan.List.Hold",
             "[JumpBack]SC.KnowhowScan.Detail.ScrollDown",
+            "[JumpBack]SC.KnowhowScan.Detail.ScrollDown70",
+            "[JumpBack]SC.KnowhowScan.Detail.ScrollDown80",
+            "[JumpBack]SC.KnowhowScan.Detail.ScrollDown90",
             "[JumpBack]SC.KnowhowScan.Grid.ScrollDown",
             "[JumpBack]SC.KnowhowScan.Grid.ScrollUp",
             "[JumpBack]SC.KnowhowScan.Grid.OpenSlot.Y0C0",

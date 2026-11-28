@@ -33,6 +33,7 @@ import { applyAppearance, loadDockSide, panelSide, saveDockSide, VISITOR_LABEL, 
 import { loadLayout, saveLayout, watchLayout } from "./components/layout-mode.js";
 import { liveProblems, dailyRunView } from "./components/task-panel.js";
 import { wingRunView } from "./components/wing-panel.js";
+import { haloStartNotice } from "./components/wing-run.js";
 import { logAside } from "./components/log-panel.js";
 import { createChibiVisitor } from "./components/chibi-visitor.js?v=8";
 import "./components/home-panel.js";
@@ -508,6 +509,10 @@ async function main() {
         // the 「运行中」 view takes over at once; the first run_live of this run then only records its id.
         store.set({ run: { active: true, id: runId, mode, tasks: names, startedAt: new Date().toISOString() }, taskStatus: statuses, acks,
           activeTab: "live", logView: "run", liveTakeover: "pending" });
+        if (wing) {
+          const message = haloStartNotice(s, profile.tasks.find((task) => task.name === WING_TASK));
+          if (message) toast(message);
+        }
       } catch (error) {
         toast(`无法开始：${error.message}`, "danger");
       }
@@ -648,7 +653,7 @@ async function main() {
     // ノウハウ → 扫描ノウハウ: the host launches the supervised KnowhowScan (mode chosen in the panel's own confirmation).
     knowhowScanStart: async (mode, count = 0) => {
       // 2026-11-27: 校准 left the UI (the scan measures each scroll itself); the host keeps it for development runs.
-      const params = mode === "newest" ? { confirmed: true, mode, count } : { confirmed: true, mode: "scan" };
+      const params = mode === "newest" ? { confirmed: true, mode, count: Number.isInteger(count) ? count : 0 } : { confirmed: true, mode: "scan" };
       try {
         await bridge.request("knowhow.scan.start", params);
         toast(mode === "newest" ? "补读新书已开始：请勿触碰游戏画面" : "扫描ノウハウ已开始：请勿触碰游戏画面", "warning");

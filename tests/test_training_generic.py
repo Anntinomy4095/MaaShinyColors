@@ -62,9 +62,12 @@ class NativeGenericTrainingTests(unittest.TestCase):
                               (b5.ONE, 'One.Lv50.Guard', 'One.Top.Guard')]:
             self.assertTrue(probe.hits(frame, 'SC.Training.' + yes), (frame, yes))
             self.assertFalse(probe.hits(frame, 'SC.Training.' + no), (frame, no))
-        self.assertTrue(probe.hits(CONFIRM, 'SC.Training.Confirm.Guard'))
+        self.assertTrue(probe.hits(CONFIRM, 'SC.Training.ConfirmShell.Guard'))
+        self.assertTrue(probe.hits(CONFIRM, 'SC.Training.Anchor.Confirm.BronzeTicket'))
         self.assertTrue(probe.hits(RESULT, 'SC.Training.ResultAny.Guard'))
-        self.assertFalse(probe.hits(b5.EXTRA_MATERIAL, 'SC.Training.Confirm.Guard'))
+        # The synthetic extra material sits beside the centred Bronze icon: the agent's flank check rejects it.
+        extra = maa_probe.rgb(b5.EXTRA_MATERIAL)
+        self.assertTrue(any(extra[y:y + h, x:x + w].std() > tt.CONFIRM_FLANK_MAX_STD for x, y, w, h in tt.CONFIRM_FLANKS))
 
     def test_low_score_latin_card_name_still_anchors_the_detail_page(self):
         # 2026-10-12 live: 「【HoP PoP らびっつ】三峰結華」 reads exactly but only at 0.9497.
@@ -117,4 +120,5 @@ class ConfirmWithoutCampaignBubbleTests(unittest.TestCase):
         probe = maa_probe.NodeProbe()
         for frame in (PLAIN_CONFIRM, b5.CONFIRM):
             self.assertTrue(probe.hits(frame, 'SC.Training.Anchor.Confirm.Start'), frame)
-        self.assertTrue(probe.hits(PLAIN_CONFIRM, 'SC.Training.Confirm.Guard'))
+        self.assertTrue(probe.hits(PLAIN_CONFIRM, 'SC.Training.ConfirmShell.Guard'))
+        self.assertTrue(probe.hits(PLAIN_CONFIRM, 'SC.Training.Anchor.Confirm.BronzeTicket'))

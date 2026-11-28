@@ -18,7 +18,7 @@ ADVICE_X0, ADVICE_PITCH = 647.0, 35.3
 HUB_BUTTONS = (("final_live", r"ファイナル"), ("first_live", r"ファースト"), ("produce", r"(プ|ブ)ロデュ"))
 HALO_READ_SCREENS = ("HaloHub", "HaloLesson", "HaloAudition", "HaloPractice", "HaloLiveSelect", "HaloTeamInfo",
                      "BookSelect", "BookHistory", "BookPreset", "BookPicker", "HaloGrowth", "HaloRecruit",
-                     "HaloTeamEdit", "HaloLeaveConfirm")
+                     "HaloTeamEdit", "HaloLeaveConfirm", "BookFilter")
 LEAVE_X0, LEAVE_PITCH = 401, 245          # チーム編集 「離脱させる」 centres under members 2-5 (live 2026-11-15)
 _COUNT = re.compile(r"^[xX×]\s*(\d{1,2})")
 
@@ -316,6 +316,29 @@ def parse_picker(header: Texts, tiles: Texts, image=None) -> dict:
     return {"sort": sort, "order": order, "tiles": out}
 
 
+def parse_chosen(texts: Texts) -> list | None:
+    """選択数 「0 / 1」 of the picker header -> [0, 1]; None when unread."""
+    m = re.search(r"(\d)\s*[/／]\s*(\d)", "".join(_clean(t) for t, _ in texts))
+    return [int(m.group(1)), int(m.group(2))] if m else None
+
+
+def parse_book_filter(count: Texts, content: Texts, image=None) -> dict:
+    """The picker's 絞り込み popup (training_filter geometry): 「該当するノウハウブック N」 and the content's OCR items;
+    an idol given name gets its checkbox box (``check``) and pink share (``tick``) when ``image`` is given."""
+    from agent.core import training_filter as tf
+    n = tf.parse_count("".join(_clean(t) for t, _ in count))
+    items = []
+    for t, b in content:
+        item = {"text": _clean(t), "box": [int(v) for v in b]}
+        if image is not None and tf._norm(item["text"]) in {tf._norm(g) for g in tf.IDOL_NAMES}:
+            status, box = tf.checkbox_for([item], item["text"])
+            if box is not None:
+                item["check"] = list(box)
+                item["tick"] = round(tf.pink_ratio(image, box), 4)
+        items.append(item)
+    return {"count": n, "items": items}
+
+
 def parse_picker_detail(texts: Texts) -> dict:
     """The detail panel of the book last tapped: title and Vo/Da/Vi/Me."""
     title = "".join(_clean(t) for t, b in texts if _in(b, DETAIL_TITLE, 4)) or None
@@ -404,7 +427,11 @@ def read(screen: str, evaluator, frame) -> dict:
         out["leave_name"] = question.split("をチーム")[0] if "をチーム" in question else None
     if screen == "BookPicker":
         out["picker"] = parse_picker(T("PickerHeader"), T("PickerTiles"), frame.image)
+        out["picker"]["filter"] = "".join(_clean(t) for t, _ in T("PickerFilter")) or None
+        out["picker"]["chosen"] = parse_chosen(T("PickerChosen"))
         out["picker_detail"] = parse_picker_detail(T("PickerDetail"))
+    if screen == "BookFilter":
+        out["book_filter"] = parse_book_filter(T("FilterCount"), T("FilterContent"), frame.image)
     if screen == "BookPreset":
         out["presets"] = parse_presets(T("PresetRows"))
     return out

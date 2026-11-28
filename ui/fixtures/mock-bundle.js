@@ -6,7 +6,7 @@ export const schema = {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
     "title": "MaaShinyColors v0.1.1",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "interface_version": 2
   },
   "run_config": {
@@ -90,8 +90,8 @@ export const schema = {
     },
     {
       "name": "Training",
-      "label": "S 卡训练（基础铜券×1）",
-      "description": "消耗：基础铜训练券 ×1。训练所选 S 卡：按卡身份在训练列表定位，核对材料只有铜券 ×1 后开始，再核验库存 −1 与等级或经验增长。未选卡取当前排序第一张可训练的 S 卡。",
+      "label": "S 卡训练",
+      "description": "消耗：所选训练券 × 数量（默认铜券 ×1）。按卡身份在训练列表定位，核对券种、张数与预览经验后开始，再核验库存减少与等级或经验增长。未选卡取当前排序第一张可训练的 S 卡。",
       "entry": "SC.Training.Entry",
       "default_check": true,
       "options": [
@@ -172,7 +172,7 @@ export const schema = {
         "Grade难度",
         "Grade每日次数",
         "Grade一次消耗",
-        "Grade参加ユニット",
+        "Grade编队",
         "Grade参加权保留",
         "Grade回复券",
         "Grade回复券上限",
@@ -856,11 +856,17 @@ export const schema = {
       "key": "训练券",
       "type": "select",
       "label": "训练券",
-      "description": "只用基础铜训练券（ブロンズトレーニングチケット）。",
+      "description": "铜、银或金训练券（不用 Lv.50 チケット）。",
       "default_case": "ブロンズトレーニングチケット",
       "cases": [
         {
           "name": "ブロンズトレーニングチケット"
+        },
+        {
+          "name": "シルバートレーニングチケット"
+        },
+        {
+          "name": "ゴールドトレーニングチケット"
         }
       ]
     },
@@ -868,11 +874,38 @@ export const schema = {
       "key": "训练数量",
       "type": "select",
       "label": "数量",
-      "description": "每次 1 张。",
+      "description": "每次训练使用的张数。",
       "default_case": "1",
       "cases": [
         {
           "name": "1"
+        },
+        {
+          "name": "2"
+        },
+        {
+          "name": "3"
+        },
+        {
+          "name": "4"
+        },
+        {
+          "name": "5"
+        },
+        {
+          "name": "6"
+        },
+        {
+          "name": "7"
+        },
+        {
+          "name": "8"
+        },
+        {
+          "name": "9"
+        },
+        {
+          "name": "10"
         }
       ]
     },
@@ -1536,20 +1569,75 @@ export const schema = {
         }
       ]
     },
-    "Grade参加ユニット": {
-      "key": "Grade参加ユニット",
-      "type": "input",
-      "label": "参加ユニット 绑定（编队评价值）",
-      "description": "仅正式 Grade Fes：填「参加ユニット」页的编队评价值（如 21801），开演前数字不一致就返回，不消耗。留空不核对；编队变化后需重填。彩排使用游戏当前编队，不核对评价值。",
-      "default_case": "",
-      "cases": [],
-      "inputs": [
+    "Grade编队": {
+      "key": "Grade编队",
+      "type": "select",
+      "label": "编队",
+      "description": "正式 Fes 开演前切到这支フェスユニット；当前编队不动。彩排使用游戏当前编队。",
+      "default_case": "当前编队",
+      "cases": [
         {
-          "name": "score",
-          "label": "编队评价值",
-          "default": "",
-          "pipeline_type": "string",
-          "verify": "^([0-9]{3,6})?$"
+          "name": "当前编队"
+        },
+        {
+          "name": "ユニット1"
+        },
+        {
+          "name": "ユニット2"
+        },
+        {
+          "name": "ユニット3"
+        },
+        {
+          "name": "ユニット4"
+        },
+        {
+          "name": "ユニット5"
+        },
+        {
+          "name": "ユニット6"
+        },
+        {
+          "name": "ユニット7"
+        },
+        {
+          "name": "ユニット8"
+        },
+        {
+          "name": "ユニット9"
+        },
+        {
+          "name": "ユニット10"
+        },
+        {
+          "name": "ユニット11"
+        },
+        {
+          "name": "ユニット12"
+        },
+        {
+          "name": "ユニット13"
+        },
+        {
+          "name": "ユニット14"
+        },
+        {
+          "name": "ユニット15"
+        },
+        {
+          "name": "ユニット16"
+        },
+        {
+          "name": "ユニット17"
+        },
+        {
+          "name": "ユニット18"
+        },
+        {
+          "name": "ユニット19"
+        },
+        {
+          "name": "ユニット20"
         }
       ]
     },
@@ -2843,15 +2931,12 @@ export const schema = {
     "训练使用铜券": {
       "key": "训练使用铜券",
       "type": "switch",
-      "label": "使用铜券",
-      "description": "关闭则只走到训练确认前，不消耗训练券。",
+      "label": "使用训练券",
+      "description": "固定开启：勾选任务即同意。消耗：所选训练券×数量。",
       "default_case": "Yes",
       "cases": [
         {
           "name": "Yes"
-        },
-        {
-          "name": "No"
         }
       ],
       "ui_only": true
@@ -4168,7 +4253,7 @@ export const annotations = {
       "name": "训练",
       "item": "bronze_ticket",
       "spend": {
-        "resource": "铜训练券",
+        "resource": "训练券",
         "budget_options": [
           "训练券",
           "训练数量"
@@ -4602,22 +4687,25 @@ export const annotations = {
     },
     "训练券": {
       "label": "训练券",
+      "control": "segmented",
       "always_show": true,
       "item": "bronze_ticket",
       "cases": {
-        "ブロンズトレーニングチケット": "铜训练券"
+        "ブロンズトレーニングチケット": "铜",
+        "シルバートレーニングチケット": "银",
+        "ゴールドトレーニングチケット": "金"
       }
     },
     "训练数量": {
       "label": "数量",
       "control": "stepper",
       "always_show": true,
-      "unit": " 张",
-      "note": "每天 1 张"
+      "unit": " 张"
     },
     "训练使用铜券": {
-      "label": "使用铜券",
-      "dev": true
+      "label": "使用训练券",
+      "hidden": true,
+      "note": "固定开启：勾选任务即同意。消耗：所选训练券×数量。"
     },
     "Match推进": {
       "label": "推进",
@@ -4794,7 +4882,7 @@ export const annotations = {
         "フェスリハーサル": "彩排"
       },
       "hints": {
-        "フェスリハーサル": "彩排使用游戏当前编队，不核对编队评价值"
+        "フェスリハーサル": "彩排使用游戏当前编队"
       }
     },
     "Grade难度": {
@@ -4823,12 +4911,15 @@ export const annotations = {
       ],
       "note": "目前每局 1 个"
     },
-    "Grade参加ユニット": {
-      "label": "编队评价值",
+    "Grade编队": {
+      "label": "编队",
+      "control": "unit_grid",
       "show_when": {
         "Grade模式": "グレードフェス"
       },
-      "note": "正式赛开演前核对，不符就返回、不消耗；留空不核对"
+      "cases": {
+        "当前编队": "当前"
+      }
     },
     "Grade参加权保留": {
       "label": "保留参加权",

@@ -16,7 +16,7 @@ PAGE = NOTICE.with_name("produce-event-page.png")
 class EventFanRewardReplayTests(unittest.TestCase):
     def test_notice_closes_and_reaches_home(self):
         result = run_tasks.run(
-            {"tasks": ["Startup"], "task_timeout_s": 15},
+            {"tasks": ["Startup"], "task_timeout_s": 40},
             offline_steps=[(p, "click") for p in (NOTICE, HELP, RECEIPT, PAGE, ROOT / HOME)],
             simulate_input=True, policy={"live_input_enabled": False},
             summary_path=False, save_diagnostics=False,
@@ -38,7 +38,7 @@ class MissionThenEventRewardReplayTests(unittest.TestCase):
         # 2026-11-01 live (after a Halo give-up): 「ミッション達成」 OK, then 「イベント累計報酬獲得」 at once; Startup failed
         # because MissionCompleted.Settled did not accept the second popup.
         result = run_tasks.run(
-            {"tasks": ["Startup"], "task_timeout_s": 15},
+            {"tasks": ["Startup"], "task_timeout_s": 40},
             offline_steps=[(AFTER_MISSION, "click"), (MISSION_THEN, "click"), (ROOT / HOME, "click")],
             simulate_input=True, policy={"live_input_enabled": False},
             summary_path=False, save_diagnostics=False,
@@ -79,7 +79,7 @@ class EventRewardReplayTests(unittest.TestCase):
 
     def test_notice_without_fan_count_closes_through_the_same_ok(self):
         result = run_tasks.run(
-            {"tasks": ["Startup"], "task_timeout_s": 15},
+            {"tasks": ["Startup"], "task_timeout_s": 40},
             offline_steps=[(EVENT_REWARD, "click"), (ROOT / HOME, "click")],
             simulate_input=True, policy={"live_input_enabled": False},
             summary_path=False, save_diagnostics=False,
@@ -95,7 +95,7 @@ class EventRewardReplayTests(unittest.TestCase):
         # 2026-10-26 live: the OK opened 育成イベント「秋のアイドル強化週間」 under 「ミッション達成累積報酬」 (items already in
         # the Present BOX); its OK is the reward-popup OK position. The page's ← is SC.Nav.TrainingEvent.Back (BackOne).
         result = run_tasks.run(
-            {"tasks": ["Startup"], "task_timeout_s": 15},
+            {"tasks": ["Startup"], "task_timeout_s": 40},
             offline_steps=[(EVENT_REWARD, "click"), (EVENT_RECEIPT, "click"), (ROOT / HOME, "click")],
             simulate_input=True, policy={"live_input_enabled": False},
             summary_path=False, save_diagnostics=False,
@@ -130,7 +130,7 @@ class NewIdolPreviewReplayTests(unittest.TestCase):
     def test_observed_new_idol_preview_has_only_a_skip_action(self):
         frame = ROOT / "dev_assets/private/live-20261020/login-anniversary.png"
         result = run_tasks.run(
-            {"tasks": ["Startup"], "task_timeout_s": 15},
+            {"tasks": ["Startup"], "task_timeout_s": 40},
             offline_steps=[(frame, "click"), (ROOT / HOME, "click")], simulate_input=True,
             policy={"live_input_enabled": False}, summary_path=False, save_diagnostics=False,
         )

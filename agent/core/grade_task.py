@@ -108,12 +108,17 @@ LIVE_RECORD_SETTLE_SECONDS = 2.0
 RIGHTS_FIELDS = {"fes_main": [1145, 665, 42, 16], "difficulty": [1145, 665, 42, 16], "unit": [1137, 669, 48, 18]}
 RIGHTS_PATTERN = r"[0-9]{1,2}/[0-9]{1,2}"
 TEXT_BOXES = {"difficulty_title": [232, 88, 815, 46], "difficulty_prompt": [830, 572, 420, 44],
-              "unit_title": [50, 18, 290, 40], "unit_notice": [628, 632, 460, 60],
-              # Batch 4: the own unit's evaluation under the rank badge (「21801」, x ~52..95, y ~415..429 on the
-              # 2026-10-02 参加ユニット frame); the user's chosen Fes unit is bound by this number.
-              "unit_score": [40, 408, 72, 26]}
-# The Fes unit's evaluation must be a plain 3-6 digit number (no comma on 参加ユニット; the Fes main shows 「21,801」).
-UNIT_SCORE_PATTERN = r"^[0-9]{3,6}$"
+              "unit_title": [50, 18, 290, 40], "unit_notice": [628, 632, 460, 60]}
+# 2026-11-29: the chosen Fes unit (ユニット1–20; 0 = the unit the player has selected). The 編成 page reached from
+# 参加ユニット's 「フェスユニット編成」 button shows 「N/20」 (an icon glyph may precede it), beside an editable name.
+UNIT_TABS = 10
+UNIT_COUNT = 2 * UNIT_TABS
+UNIT_EDIT_BOXES = {"shown": [54, 151, 80, 45], "first_tab": [23, 88, 103, 30]}
+UNIT_EDIT_SETTLE_FRAMES = 3     # frames a tap may need to change the page before it counts as having no effect
+UNIT_OPEN_ACTION = "grade-unit-edit-open"
+UNIT_BACK_ACTION = "nav-back"
+UNIT_PAGE_ACTIONS = ("grade-unit-edit-page-prev", "grade-unit-edit-page-next")
+UNIT_TAB_ACTIONS = tuple(f"grade-unit-edit-tab-{n}" for n in range(1, UNIT_TABS + 1))
 DIFFICULTY_TITLE = "グレードフェスの難易度を選択してください"
 REHEARSAL_DIFFICULTY_TITLE = "フェスリハーサルの難易度を選択してください"
 ONE_RIGHT = "フェス参加権を1消費します"
@@ -124,7 +129,7 @@ NO_RETURN = "テンション決定後は前の画面には戻れません"
 SUCCESS_OUTCOMES = frozenset({"played", "played_reported", "nothing_to_do", "skipped_rights"})
 # Contradictions that keep a reported live a failure (the evidence disagrees with the spend).
 REPORTED_FAILURE_REASONS = frozenset({"fes_main_rights_not_decremented", "log_write_failed"})
-FAILURE_OUTCOMES = frozenset({"config_invalid", "rehearsal_not_sampled", "bulk_not_sampled", "recovery_policy_disabled",
+FAILURE_OUTCOMES = frozenset({"config_invalid", "unit_choice_failed", "unit_choice_not_enabled", "rehearsal_not_sampled", "bulk_not_sampled", "recovery_policy_disabled",
                               "recovery_cap_exceeds_policy", "recovery_not_implemented", "rights_unreadable", "difficulty_mismatch", "unit_mismatch",
                               "spend_not_enabled", "unexpected_unit", "spend_uncertain", "spend_refused",
                               "log_write_failed", "timeout", "tension_uncertain", "unexpected_tension_decided",
@@ -148,11 +153,9 @@ class GradeConfig:
     rehearsal_runs: int = 0
     use_recovery_tickets: bool = False   # separate resource; refused while project_policy fes_tickets is disabled
     recovery_cap: int = 1
-    # Formal Grade only: the user's chosen Fes unit, bound by its evaluation on 参加ユニット (e.g. 「21801」).
-    # "" = not bound (read and reported only). Any other value must equal the fresh reading before テンション決定,
-    # else the run goes back without spending (``unit_mismatch`` / ``unit_score_mismatch``); re-enter it after the
-    # unit, its cards or their levels change (the number changes with them).
-    unit_score: str = ""
+    # Formal Grade only: the user's chosen Fes unit 1–20 (0 = whatever Fes unit the player has selected, nothing is
+    # touched). A number is selected on the 編成 page before テンション決定 and confirmed by its 「N/20」 reading.
+    unit: int = 0
     # 2026-10-09 (UI: one mode selector + one count): ``mode`` "grade" plays グレードフェス ``runs_per_day`` times;
     # "rehearsal" plays the same count as フェスリハーサル (``rehearsal_runs``).
     mode: str = "grade"
@@ -179,8 +182,8 @@ class GradeConfig:
     def from_params(cls, params):
         tc.require(isinstance(params, dict), "Grade 配置必须为对象")
         allowed = {"difficulty", "runs_per_day", "rights_reserve", "bulk", "samples_runs_per_day", "live_play",
-                   "live_speed", "rehearsal_runs", "use_recovery_tickets", "recovery_cap", "unit_score", "mode",
-                   "bulk_count", "live_timed_click"}
+                   "live_speed", "rehearsal_runs", "use_recovery_tickets", "recovery_cap", "unit", "mode",
+                   "bulk_count", "live_timed_click", "unit_score"}  # unit_score: 2026-11-29 removed; old profiles still load
         tc.require(set(params) <= allowed, "Grade 配置含未知字段: " + ",".join(sorted(set(params) - allowed)))
         difficulty = params.get("difficulty", "Normal")
         tc.require(difficulty in DIFFICULTIES, "难度只能为 Easy/Normal/Hard（区分大小写）")
@@ -203,9 +206,8 @@ class GradeConfig:
         tc.require(type(recovery) is bool, "use_recovery_tickets 必须为布尔值")
         cap = params.get("recovery_cap", 1)
         tc.require(type(cap) is int and cap in fa.RECOVERY_CAPS, "recovery_cap 只能为 1/2/3")
-        unit_score = params.get("unit_score", "")
-        tc.require(isinstance(unit_score, str) and (unit_score == "" or re.fullmatch(UNIT_SCORE_PATTERN, unit_score)),
-                   "unit_score 只能为空（不绑定）或 3–6 位数字（参加ユニット 显示的编队评价值）")
+        unit = params.get("unit", 0)
+        tc.require(type(unit) is int and 0 <= unit <= UNIT_COUNT, f"unit 只能为 0（当前编队）或 1–{UNIT_COUNT} 的整数")
         mode = params.get("mode", "grade")
         tc.require(mode in MODES, "mode 只能为 grade/rehearsal")
         tc.require(mode != "grade" or rehearsal == 0,
@@ -213,14 +215,14 @@ class GradeConfig:
         if mode == "rehearsal":
             tc.require(rehearsal in (0, runs), "彩排次数请统一使用 runs_per_day")
             rehearsal = runs
-            # Rehearsal spends at difficulty selection, before a unit-score page is available.
+            # Rehearsal spends at difficulty selection, before 参加ユニット is available.
             # The UI keeps the formal-mode preference, but it is not an effective rehearsal constraint.
-            unit_score = ""
+            unit = 0
         bulk_count = params.get("bulk_count", 1)
         tc.require(type(bulk_count) is int and bulk_count in BULK_COUNTS, "bulk_count 必须为 1–5 的整数")
         timed = params.get("live_timed_click", False)
         tc.require(type(timed) is bool, "live_timed_click 必须为布尔值")
-        return cls(difficulty, runs, reserve, False, samples, live, speed, rehearsal, recovery, cap, unit_score, mode,
+        return cls(difficulty, runs, reserve, False, samples, live, speed, rehearsal, recovery, cap, unit, mode,
                    bulk_count, timed)
 
     def to_dict(self):
@@ -452,26 +454,24 @@ def difficulty_reasons(config, wanted, title, prompt, rights, previous):
     return reasons
 
 
-def unit_score_reading(text):
-    """The own unit's evaluation read on 参加ユニット as a digit string, or None when not a clean number."""
-    digits = str(text or "").replace(" ", "").replace(",", "").translate(str.maketrans("０１２３４５６７８９", "0123456789"))
-    return digits if re.fullmatch(UNIT_SCORE_PATTERN, digits) else None
+def parse_unit_edit(shown_text):
+    """The selected unit's 「N/20」 counter. A leading icon glyph such as 「G」 may be present."""
+    shown = re.search(r"(?<![0-9])([0-9]{1,2})/20$", re.sub(r"\s+", "", str(shown_text or "")))
+    if not shown:
+        return None
+    number = int(shown.group(1))
+    return number if 1 <= number <= UNIT_COUNT else None
 
 
-def unit_binding_reasons(config, score_text):
-    """Batch 4: the chosen Fes unit. Not bound -> no reason (the reading is only reported). Bound -> the fresh
-    reading must be a clean number equal to the configured one; unreadable or different stops before テンション決定."""
-    if not config.unit_score:
-        return []
-    score = unit_score_reading(score_text)
-    if score is None:
-        return ["unit_score_unreadable"]
-    return [] if score == config.unit_score else ["unit_score_mismatch"]
+def parse_unit_page(first_tab_text):
+    """The visible tab page, which can change independently of the selected unit."""
+    label = re.sub(r"\s+", "", str(first_tab_text or ""))
+    return {"ユニット1": 0, f"ユニット{UNIT_TABS + 1}": 1}.get(label)
 
 
 def unit_reasons(config, title, notice, rights, previous):
     """参加ユニット: the configured difficulty, the 1-right / no-return notice and unchanged rights >= 1 + reserve.
-    The chosen unit (batch 4) is checked separately before テンション決定 only (``unit_binding_reasons``)."""
+    The chosen unit is selected on its own 編成 page before テンション決定 (``GradeRuntime.check_unit_edit``)."""
     reasons = []
     if title != f"参加ユニット({config.difficulty})":
         reasons.append("unit_title_not_configured_difficulty")
@@ -506,6 +506,13 @@ class GradeRun(tc.TaskRun):
         self.ref_sig = self.saved_sig = None
         self.skipped_duplicates = 0
         self.live = None            # LivePlay while the live after ライブ開始 is played (B5d)
+        self.unit_edit = None       # chosen unit (config.unit): None -> open_sent -> back_sent -> done (one pass per live)
+        self.unit_edit_taps = {"page": 0, "tab": 0}
+        self.unit_edit_frames = 0   # frames since the last tap of the unit selection
+        self.unit_edit_unread = 0
+        self.unit_open_ok = False   # set by the 参加ユニット check when the 編成 button may be pressed on this frame
+        self.unit_edit_next = None  # ('page', direction) | ('tab', slot) | ('back',), decided on the current frame
+        self.unit_shown_before = None
         self.hold_frames = 0        # consecutive FLOW_PHASES frames no Grade node accepted (SC.Grade.Flow.Hold)
         self.hold_phase = None
         self.hold_saver = None

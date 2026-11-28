@@ -26,6 +26,8 @@ PROPOSED = {   # native geometry in the catalog (enabled 2026-10-08 for the supe
     "idol-list-scroll-down": ([270, 430, 130, 40], -60, ["SC.CardScan.List.ScrollDown"]),
     "idol-list-scroll-up": ([420, 430, 130, 40], 60, ["SC.CardScan.List.ScrollUp"]),
 }
+REFUSABLE = {"SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollUp", "SC.CardScan.List.TapSupport",
+             "SC.CardScan.List.TapProduce"}
 EXISTING = {"home-idol": ["SC.CardScan.Home.OpenIdol"], "nav-back": ["SC.CardScan.List.Back", "SC.CardScan.Portal.Back"]}
 
 
@@ -84,6 +86,40 @@ class PureRuleTests(unittest.TestCase):
 
 
 @unittest.skipUnless(F.present(), "需要第三次录制的一覧原生帧与首页/アイドル页帧")
+class CandidateTests(unittest.TestCase):
+    """待确认: slots never read cleanly are offered with low confidence, never auto-applied."""
+
+    @staticmethod
+    def rec(slot, status, cid=None, candidate=None, match="rejected", score=0.8, tab="support", reasons=("tile:verify_failed",)):
+        return {"tab": tab, "abs_slot": list(slot), "status": status, "card_id": cid, "candidate": candidate, "match": match,
+                "match_signals": {"score": score}, "frame": "f", "slot": "r1c1", "reasons": list(reasons)}
+
+    def test_unread_slots_become_low_confidence_candidates(self):
+        records = [
+            self.rec((0, 1), "accepted", "2040010010", match="accepted"),
+            self.rec((0, 1), "rejected", None, "2040099999"),                       # same slot read cleanly elsewhere
+            self.rec((0, 2), "rejected", "2040020010", match="accepted", reasons=("level:low_score",)),
+            self.rec((0, 2), "rejected", None, "2040030010", score=0.95),           # matched art wins over a guess
+            self.rec((0, 3), "rejected", None, "2040040010", score=0.7),
+            self.rec((0, 4), "rejected", None, "2040010010"),                       # already owned elsewhere: wrong guess
+            self.rec((0, 5), "rejected", None, "2040050010"),
+            self.rec((0, 6), "rejected", None, "2040050010"),                       # two slots, one card: no offer
+            self.rec((0, 7), "rejected", None, "1040010010"),                       # P id on the S tab
+            self.rec((1, 1), "rejected", None, "1040020010", tab="produce"),
+        ]
+        merged = {"cards": {"2040010010": {}}, "conflicts": {"2040060010": [[1, 0], [2, 0]]}}
+        out, unread = cs.unresolved_candidates(records, merged)
+        self.assertEqual({k: v["confidence"] for k, v in out.items()},
+                         {"2040020010": cs.CANDIDATE_MATCHED, "2040040010": cs.CANDIDATE_GUESS,
+                          "2040060010": cs.CANDIDATE_MATCHED, "1040020010": cs.CANDIDATE_GUESS})
+        self.assertEqual(unread, 4)
+        payload = cs.import_payloads({"cards": {"2040010010": {"confidence": 0.9, "frames": 2}}, "complete": True, "tabs": [],
+                                      "conflicts": {}, "rejected_tiles": unread, "details": {}, "candidates": out}, "t")
+        rows = {c["id"]: c for c in payload["inventory"]["cards"]}
+        self.assertEqual(len(rows), 5)
+        self.assertTrue(all(r.get("unconfirmed") and r["confidence"] < 0.7 for k, r in rows.items() if k != "2040010010"))
+
+
 class NativeReaderTests(unittest.TestCase):
     def test_loading_after_a_wheel_keeps_the_measured_position(self):
         virtual = F.VirtualList(F.S_TOP, F.S_ROWS)
@@ -163,12 +199,53 @@ class StopReplayTests(unittest.TestCase):
         self.assertEqual((decisions[-1].reason, device.inputs), ("list_order_mismatch", []))
         self.assertEqual(session.tabs[0].order, cs.ListOrder("加入順", "asc"))
 
-    def test_recorded_scroll_without_overlap_is_a_partial_stop(self):
+    def test_recorded_scroll_without_overlap_ends_the_tab_incomplete(self):
+        # 2026-11-28 fallback: the lost position is searched (up wheels, then once from the top); a list that never
+        # matches ends this tab incomplete instead of stopping the whole scan
         device = F.ScriptedList([F.S_TOP, F.S_ROWS[1][0]])
         session, decisions = self.scan(device, tabs=("support",))
-        self.assertEqual([d.kind for d in decisions], ["scroll", "settle", "stop"])
-        self.assertEqual(decisions[-1].reason, "overlap_lost")
+        self.assertEqual(decisions[-1].reason, "all_tabs_scanned")
+        tab = session.result()["tabs"][0]
+        self.assertIn(tab["end_reason"], ("overlap_lost", "content_stuck"))     # a frozen recording never moves
+        self.assertFalse(tab["complete"])
+        self.assertTrue(tab["reseeked"])
         self.assertFalse(session.result()["complete"])
+
+    def test_a_wheel_that_did_not_take_is_sent_again(self):
+        normal = F.FakeList({"support": F.VirtualList(F.S_TOP, F.S_ROWS)}, "support")
+        base, _ = self.scan(normal, tabs=("support",))
+        device = F.FakeList({"support": F.VirtualList(F.S_TOP, F.S_ROWS)}, "support", script={1: 0})
+        session, decisions = self.scan(device, tabs=("support",))
+        tab = session.result()["tabs"][0]
+        self.assertEqual((decisions[-1].reason, tab["end_reason"], tab["complete"]), ("all_tabs_scanned", "scrollbar_at_end", True))
+        self.assertEqual(len(device.inputs), len(normal.inputs) + 1)
+        self.assertEqual(tab["content_px"], base.result()["tabs"][0]["content_px"])
+
+    def test_a_list_that_never_moves_again_is_not_complete(self):
+        virtual = F.VirtualList(F.S_TOP, F.S_ROWS)
+        device = F.FakeList({"support": virtual}, "support", script={i: 0 for i in range(1, 9)})
+        session, decisions = self.scan(device, tabs=("support",))
+        tab = session.result()["tabs"][0]
+        self.assertEqual((tab["end_reason"], tab["complete"]), ("content_stuck", False))
+        self.assertEqual(device.inputs, [("scroll", "down")] * (2 + cs.STILL_RETRIES))
+
+    def test_a_short_wheel_notch_still_reads_the_whole_list(self):
+        device = F.FakeList({"support": F.VirtualList(F.S_TOP, F.S_ROWS)}, "support", step=100)
+        session, decisions = self.scan(device, tabs=("support",))
+        tab = session.result()["tabs"][0]
+        self.assertEqual((decisions[-1].reason, tab["end_reason"], tab["complete"]), ("all_tabs_scanned", "scrollbar_at_end", True))
+
+    def test_a_step_too_far_is_relocated_from_a_remembered_position(self):
+        normal = F.FakeList({"support": F.VirtualList(F.S_TOP, F.S_ROWS)}, "support")
+        base, _ = self.scan(normal, tabs=("support",))
+        device = F.FakeList({"support": F.VirtualList(F.S_TOP, F.S_ROWS)}, "support", script={1: 400})
+        session, decisions = self.scan(device, tabs=("support",))
+        tab = session.result()["tabs"][0]
+        self.assertEqual((decisions[-1].reason, tab["end_reason"], tab["complete"]), ("all_tabs_scanned", "scrollbar_at_end", True))
+        self.assertIn(("scroll", "up"), device.inputs)
+        self.assertEqual(tab["recoveries"], 1)
+        self.assertTrue(any("relocated" in e for e in session.log))
+        self.assertEqual(tab["content_px"], base.result()["tabs"][0]["content_px"])
 
     def test_order_change_mid_scan_stops(self):
         virtual = F.VirtualList(F.S_TOP, F.S_ROWS)
@@ -193,9 +270,10 @@ class StopReplayTests(unittest.TestCase):
         self.assertEqual(decisions[-1].reason, "tab_switch_failed")
 
     def test_calibration_step_band(self):
-        """9a rule: one down notch must move 154..356 px (one row .. viewport - one row); otherwise stop, never guess."""
-        cases = {100: ("overlap_lost", "step_below_min:100<154"), 400: ("overlap_lost", None),
-                 200: ("scroll_budget_exhausted", None)}
+        """One down notch may move up to 356 px (viewport - one row); farther loses the overlap (2026-11-28: the recovery
+        wheels up, which a one-wheel budget refuses). A shorter notch counts: its overlap is measured."""
+        cases = {100: ("scroll_budget_exhausted", None), 400: ("scroll_budget_exhausted", "score="),
+                 200: ("scroll_budget_exhausted", None)}           # 100: a short step counts (another wheel notch)
         for step, (reason, note) in cases.items():
             with self.subTest(step=step):
                 device = F.FakeList({"support": F.VirtualList(F.S_TOP, F.S_ROWS)}, "support", step=step)
@@ -203,7 +281,8 @@ class StopReplayTests(unittest.TestCase):
                 self.assertEqual(device.inputs, [("scroll", "down")])
                 self.assertEqual((decisions[-1].kind, decisions[-1].reason), ("stop", reason))
                 if note:
-                    self.assertIn(note, decisions[-1].notes)
+                    lost = [e["overlap_lost"] for e in session.log if "overlap_lost" in e]
+                    self.assertTrue(lost and lost[0].startswith(note), lost)
                 shift, = session.result()["tabs"][0]["shifts"]
                 self.assertEqual(set(shift), {"frame", "direction", "phase", "dy", "overlap_px", "score",
                                               "thumb_top", "thumb_bottom", "at_top", "at_bottom"})
@@ -265,6 +344,41 @@ class ClosedLoopScanTests(unittest.TestCase):
         self.assertTrue(all(s["score"] == 0.0 for t in tabs.values() for s in t["shifts"]))
         self.assertEqual({t["order"]["key"] for t in tabs.values()}, {"デフォルト"})
 
+    def test_a_refused_wheel_is_reobserved_not_lost(self):
+        """Live 2026-11-27: the host refused the 72nd wheel (frame changed after the audit, nothing sent). Unmoved: the
+        same step again; sent after all (moved one step): counted as that step. Both complete with every card."""
+        from agent.core import card_inventory as ci
+        from agent.core import owned_levels as ol
+
+        index, ocr = ci.CardIndex.from_assets(), ol.maa_ocr(MODEL)
+        read_tiles = lambda frame, name: ol.read_frame(frame, index, ocr, frame_name=name)   # noqa: E731
+        for moved_anyway in (False, True):
+            lists = {"support": F.VirtualList(F.S_TOP, F.S_ROWS)}
+            device = F.FakeList(lists, "support")
+            session, refused = cs.ScanSession(cs.ScanOptions(tabs=("support",)), read_tiles, ocr_reader()), False
+            for _ in range(60):
+                decision = session.observe(device.frame())
+                if decision.kind in ("stop", "leave"):
+                    break
+                if decision.kind == "scroll" and not refused and len(device.inputs) == 2:
+                    refused = True
+                    if moved_anyway:
+                        device.apply(decision)
+                    self.assertTrue(session.input_refused())
+                    continue
+                device.apply(decision)
+            result = session.result()
+            self.assertTrue(refused)
+            self.assertEqual(decision.reason, "all_tabs_scanned", moved_anyway)
+            self.assertTrue(result["complete"], moved_anyway)
+            self.assertEqual(result["tabs"][0]["slots"], 7 * lists["support"].rows, moved_anyway)
+
+    def test_input_refusals_are_bounded(self):
+        session = cs.ScanSession(cs.ScanOptions(tabs=("support",)), lambda frame, name: [], lambda rgb, roi: None)
+        self.assertTrue(all(session.input_refused() for _ in range(cs.MAX_INPUT_REFUSALS)))
+        self.assertFalse(session.input_refused())
+        self.assertEqual((session.final.kind, session.final.reason), ("stop", "input_refused"))
+
     def test_cards_are_deduplicated_and_shaped_for_the_reviewed_import(self):
         cards, details = self.result["cards"], self.result["details"]
         self.assertGreaterEqual(len(cards), 100)
@@ -277,7 +391,11 @@ class ClosedLoopScanTests(unittest.TestCase):
         payloads = cs.import_payloads(self.result, "2026-10-07T00:00:00+00:00")
         self.assertEqual(payloads["owned_levels"]["details"], details)
         self.assertTrue(payloads["inventory"]["complete"])
-        self.assertEqual(len(payloads["inventory"]["cards"]), len(cards))
+        clean = [c for c in payloads["inventory"]["cards"] if not c.get("unconfirmed")]
+        self.assertEqual(len(clean), len(cards))
+        for c in payloads["inventory"]["cards"]:
+            if c.get("unconfirmed"):                       # 待确认: below the UI's auto-apply confidence
+                self.assertLess(c["confidence"], 0.7)
 
 
 def _test_table():
@@ -328,6 +446,14 @@ class PipelineReplayTests(unittest.TestCase):
                 self.assertFalse(self.probe.hits(bad, node))
 
     def test_full_chain_with_proposed_actions(self):
+        self._full_chain(refuse_wheel=None)
+
+    def test_full_chain_survives_a_refused_wheel(self):
+        """Live 2026-11-27: one wheel refused by the host (not sent). The Pipeline's on_error re-observes and the scan
+        takes the same step again, then completes with the same inputs plus nothing skipped."""
+        self._full_chain(refuse_wheel=2)
+
+    def _full_chain(self, refuse_wheel):
         from maa.tasker import Tasker
         from PIL import Image
 
@@ -356,6 +482,20 @@ class PipelineReplayTests(unittest.TestCase):
             del steps
             scenario = launcher.ReplayScenario(images, ["click"] * len(images), allow_input=True, table=_test_table(),
                                                actions=set(PROPOSED) | set(EXISTING))
+            if refuse_wheel is not None:
+                real, wheels = scenario._input, []
+
+                def refusing(x, y, drag=None):
+                    hits = [h.id for h in scenario.table.actions if h.contains((int(x), int(y)))]
+                    if "idol-list-scroll-down" in hits:
+                        wheels.append(1)
+                        if len(wheels) == refuse_wheel:
+                            if scenario.frame_binding is not None:
+                                scenario.frame_permits.take()     # the host consumed the permit, sent nothing
+                            scenario.refused.append((int(x), int(y)))
+                            return False
+                    return real(x, y, drag)
+                scenario._input = refusing
             controller = launcher.create_replay_controller(scenario)
             self.assertTrue(controller.set_screenshot_use_raw_size(True) and controller.post_connection().wait().succeeded)
             tasker = Tasker()
@@ -366,11 +506,13 @@ class PipelineReplayTests(unittest.TestCase):
             scroll_steps = len(images) - 5
             self.assertEqual(scenario.actions, ["home-idol", "idol-portal-list"] + ["idol-list-scroll-down"] * scroll_steps
                              + ["nav-back", "nav-back"])
-            self.assertEqual(scenario.refused, [])
+            self.assertEqual(len(scenario.refused), 0 if refuse_wheel is None else 1)
             self.assertEqual(runtime.outcome, "scanned")
             session = runtime.session
-            self.assertEqual(session.frames, 2 * scroll_steps + 1)   # each wheel: one settle capture, then the read
-            self.assertEqual(session.settle["still"], scroll_steps)
+            self.assertEqual(session.input_refusals, 0 if refuse_wheel is None else 1)
+            if refuse_wheel is None:
+                self.assertEqual(session.frames, 2 * scroll_steps + 1)   # each wheel: one settle capture, then the read
+                self.assertEqual(session.settle["still"], scroll_steps)
             self.assertEqual(session.holds, 0)
             self.assertTrue(runtime.result["complete"])
             self.assertEqual(len(list(Path(tmp).glob("card-scan-*.json"))), 1)
@@ -432,7 +574,9 @@ class PipelineContractTests(unittest.TestCase):
         self.assertEqual({n: bound[n] for n in clicks}, wanted)
         for name, node in clicks.items():
             self.assertEqual(node["target"], list(table.get(bound[name]).rect))
-            self.assertEqual(node["on_error"], ["SC.CardScan.Abort"])
+            # 2026-11-27: a refused list input is re-observed (bounded) instead of ending the scan
+            self.assertEqual(node["on_error"], ["SC.CardScan.List.InputRefused"] if name in REFUSABLE
+                             else ["SC.CardScan.Abort"], name)
             self.assertEqual(len(node["next"]), 1)
             successor = self.nodes[node["next"][0]]
             self.assertIn(successor["recognition"], ("And", "Or"))

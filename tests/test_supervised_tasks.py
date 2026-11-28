@@ -501,10 +501,10 @@ class CardScanLivePathTests(unittest.TestCase):
             scan_reports = [r for r in task["reports"] if r["kind"] == "card_scan"]
             report = scan_reports[0]
             self.assertEqual(report["outcome"], "partial:scroll_budget_exhausted")
-            self.assertEqual(scan_reports[-1]["outcome"], "stopped:abort")   # the stop is always reported
-            self.assertEqual(scan_reports[-1]["session_outcome"], "scroll_budget_exhausted")
-            self.assertIn("card_scan_stopped:abort:scroll_budget_exhausted", task["fail_reasons"])
-            self.assertEqual(task["status"], "failed")          # partial scans never count as a completed scan
+            # 2026-11-28 fallback: a partial scan keeps what it read and ends the task normally (no extra stop)
+            self.assertEqual(len(scan_reports), 1)
+            self.assertEqual(task["fail_reasons"], [])
+            self.assertEqual(task["status"], "succeeded")       # 2026-11-28: ends normally; the report stays partial
             shift, = report["tabs"][0]["shifts"]
             self.assertEqual((shift["dy"], shift["overlap_px"], shift["at_bottom"]), (308, 202, False))
             self.assertEqual(report["written"], [])

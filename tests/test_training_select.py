@@ -19,6 +19,14 @@ from agent.core import training_select as ts
 from agent.core import training_task as tt
 from tests import training_list_frames as F
 
+
+def setUpModule():
+    """These tests cover the sort / scroll search; the 絞り込み step that now comes first for an explicit card
+    (2026-11-28, agent/core/training_filter.py) has its own tests in test_training_filter."""
+    patcher = mock.patch.object(ts, "filter_wired", return_value=False)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
 ROOT = Path(__file__).resolve().parent.parent
 PRIVATE = ROOT / "dev_assets" / "private"
 TABLE = pa.default_table()
@@ -109,26 +117,42 @@ class SearchTests(unittest.TestCase):
         decision = ts.ListSearch(4).observe(LEVEL_DESC, view(), can_scroll=False)
         self.assertIn("scroll_unavailable", decision.notes)
 
+    def test_a_refused_wheel_is_taken_again_not_read_as_the_list_end(self):
+        # 2026-11-27: the host may refuse a wheel (nothing sent). Unmoved list -> the same step again, not counted.
+        search = ts.ListSearch(10)
+        self.assertEqual(search.observe(LEVEL_DESC, view(digest="a"), True).kind, "scroll")
+        self.assertTrue(search.input_refused())
+        again = search.observe(LEVEL_DESC, view(digest="a"), True)
+        self.assertEqual((again.kind, again.direction, search.steps), ("scroll", "down", 1))
+        self.assertEqual(search.observe(LEVEL_DESC, view(digest="b"), True).kind, "scroll")   # moved: normal step
+        for _ in range(ts.MAX_INPUT_REFUSALS - 1):
+            self.assertTrue(search.input_refused())
+        self.assertFalse(search.input_refused())
+
     def test_scrolls_down_to_the_end_then_up_to_the_top_then_stops(self):
         # unknown start offset: down to the end, then up to the start (the older plan)
         search = ts.ListSearch(10)
-        steps = [search.observe(LEVEL_DESC, view(digest=d, offset=None), True) for d in ("a", "b", "b", "a", "a")]
+        # 2026-11-28: a wheel that did not move is sent again STALL_RESENDS times before the list counts as ended
+        steps = [search.observe(LEVEL_DESC, view(digest=d, offset=None), True)
+                 for d in ("a", "b", "b", "b", "b", "a", "a", "a", "a")]
         self.assertEqual([(s.kind, s.direction or s.reason) for s in steps],
-                         [("scroll", "down"), ("scroll", "down"), ("scroll", "up"), ("scroll", "up"),
+                         [("scroll", "down"), ("scroll", "down"), ("scroll", "down"), ("scroll", "down"),
+                          ("scroll", "up"), ("scroll", "up"), ("scroll", "up"), ("scroll", "up"),
                           ("stop", "target_absent")])
         self.assertEqual(ts.STOP_OUTCOMES["target_absent"], "target_not_visible")
         # proven top: one downward pass; mid-list start: up to the proven top first, then down
         search = ts.ListSearch(10)
-        steps = [search.observe(LEVEL_DESC, view(digest=d), True) for d in ("a", "b", "b")]
+        steps = [search.observe(LEVEL_DESC, view(digest=d), True) for d in ("a", "b", "b", "b", "b")]
         self.assertEqual([(s.kind, s.direction or s.reason) for s in steps],
-                         [("scroll", "down"), ("scroll", "down"), ("stop", "target_absent")])
+                         [("scroll", "down")] * (2 + ts.STALL_RESENDS) + [("stop", "target_absent")])
         search = ts.ListSearch(10)
         steps = [search.observe(LEVEL_DESC, view(digest=d, offset=o), True)
-                 for d, o in (("m", 298), ("t", 184), ("u", 184), ("u", 184))]
+                 for d, o in (("m", 298), ("t", 184), ("u", 184), ("u", 184), ("u", 184), ("u", 184))]
         self.assertEqual([(s.kind, s.direction) for s in steps],
-                         [("scroll", "up"), ("scroll", "down"), ("scroll", "down"), ("stop", None)])
+                         [("scroll", "up"), ("scroll", "down")] + [("scroll", "down")] * (1 + ts.STALL_RESENDS)
+                         + [("stop", None)])
         self.assertEqual(steps[1].notes, ("list_top_reached",))
-        self.assertEqual(search.offsets, [298, 184, 184, 184])
+        self.assertEqual(search.offsets, [298] + [184] * (3 + ts.STALL_RESENDS))
 
     def test_budget_is_bounded(self):
         search = ts.ListSearch(2)
@@ -234,8 +258,13 @@ class RuntimeTests(unittest.TestCase):
             def __init__(self, context):
                 pass
 
+            def hit(self, node, image):
+                return True     # template anchors (e.g. the confirm ticket icon) are not under test here
+
             def text(self, image, roi, threshold=None):
                 marker = int(image[0, 0, 0])
+                if list(roi) == tt.CONFIRM_QUANTITY_BOX:
+                    return "x1"
                 if list(roi) == tt.CARD_NAME_BOX:
                     return test.NAMES.get(marker)
                 sort, direction, flt = test.TEXTS[marker]
@@ -569,6 +598,8 @@ class LocateTests(unittest.TestCase):
         # A top that never shows (wheel without effect) stops; it is never taken for the top.
         stuck = ts.ListSearch(6)
         stuck.observe(LEVEL_DESC, view_mid, True)
+        for n in range(1, ts.STALL_RESENDS + 1):                           # 2026-11-28: the wheel is sent again first
+            self.assertEqual(stuck.observe(LEVEL_DESC, view_mid, True).notes, (f"scroll_resend_{n}",))
         self.assertEqual(stuck.observe(LEVEL_DESC, view_mid, True).notes, ("list_top_unverified:298",))
 
     def test_default_mode_follows_the_game_dimming_on_native_lists(self):
@@ -604,9 +635,9 @@ class LocateTests(unittest.TestCase):
         self.assertEqual((decision.kind, decision.slot), ("open", "r3c7"))
         # From the proven top, the end of the list (no movement after a wheel step) exhausts the search at once.
         search = ts.ListSearch(6)
-        kinds = [search.observe(LEVEL_DESC, page1, True) for _ in range(2)]
+        kinds = [search.observe(LEVEL_DESC, page1, True) for _ in range(2 + ts.STALL_RESENDS)]
         self.assertEqual([(d.kind, d.direction or d.reason) for d in kinds],
-                         [("scroll", "down"), ("stop", "target_absent")])
+                         [("scroll", "down")] * (1 + ts.STALL_RESENDS) + [("stop", "target_absent")])
 
 
 # ======================================================================== whole-task replays (MaaFramework)

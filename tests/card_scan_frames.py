@@ -115,8 +115,9 @@ class ScriptedList:
 class FakeList:
     """Closed-loop list: applies the driver's decisions (scroll step ``step`` px, tab taps) and renders frames."""
 
-    def __init__(self, lists, start_tab, step=2 * PITCH, start_scroll=0, tap_works=True):
+    def __init__(self, lists, start_tab, step=2 * PITCH, start_scroll=0, tap_works=True, script=None):
         self.lists, self.tab, self.step, self.tap_works = lists, start_tab, step, tap_works
+        self.script = dict(script or {})      # input number (0-based) -> step px of that wheel (0 = did not take)
         self.scroll = {name: 0 for name in lists}
         self.scroll[start_tab] = start_scroll
         self.inputs = []
@@ -126,7 +127,8 @@ class FakeList:
 
     def apply(self, decision):
         if decision.kind == "scroll":
-            delta = self.step if decision.direction == "down" else -self.step
+            step = self.script.get(len(self.inputs), self.step)
+            delta = step if decision.direction == "down" else -step
             lst = self.lists[self.tab]
             self.scroll[self.tab] = max(0, min(self.scroll[self.tab] + delta, lst.max_scroll))
             self.inputs.append(("scroll", decision.direction))

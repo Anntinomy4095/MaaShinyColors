@@ -90,8 +90,8 @@ class WingRunConfigTests(unittest.TestCase):
         self.assertEqual((option["halo_route"], option["halo_book"]), ("dig", "auto"))
         self.assertNotIn("halo_goals", option)                       # no Halo items: the default goals
         self.assertNotIn("halo_goals", config["tasks"][0]["option"])
-        with self.assertRaises(ValueError):
-            self.build(profile(**halo), wanted=[W("Vocal適正◎", purpose="halo")])   # nothing for the dig route
+        config, _ = self.build(profile(**halo), wanted=[W("Vocal適正◎", purpose="halo")])   # nothing for the dig route
+        self.assertNotIn("halo_goals", config["tasks"][0]["option"])  # runs with the default goals
         config, info = self.build(profile())
         self.assertNotIn("halo_route", config["tasks"][0]["option"])
         self.assertEqual(info["scenario"], "wing")

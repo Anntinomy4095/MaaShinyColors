@@ -313,6 +313,13 @@ internal sealed partial class UiSupport
             ? new DirectoryInfo(runs).EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0)
                 .OrderByDescending(d => d.LastWriteTimeUtc).Take(3).SelectMany(d => d.EnumerateFiles().Select(f => f.FullName))
             : Array.Empty<string>();
+        // Issue #1: a card scan that stopped before any click left no reason in the report; the scan runs
+        // keep their own summary / events (newest two of each).
+        IEnumerable<string> ScanRuns(string folder) => Directory.Exists(Path.Combine(_private, folder))
+            ? new DirectoryInfo(Path.Combine(_private, folder)).EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0)
+                .OrderByDescending(d => d.LastWriteTimeUtc).Take(2).SelectMany(d => d.EnumerateFiles().Select(f => f.FullName))
+            : Array.Empty<string>();
+        runFiles = runFiles.Concat(ScanRuns("card-scan-ui")).Concat(ScanRuns("knowhow-scan-ui"));
         var singles = new[] { Path.Combine("ui", "profile.json"), Path.Combine("ui", "host-window.json"), Path.Combine("live-status", "current.json"),
             "launcher-check.json", "decision-live.jsonl" }.Select(p => Path.Combine(_private, p)).Where(File.Exists);
         return runFiles.Concat(Newest("run_logs", "*.jsonl", 4)).Concat(Newest(Path.Combine("wing-ui", "decision-log"), "*.jsonl", 3)).Concat(singles)

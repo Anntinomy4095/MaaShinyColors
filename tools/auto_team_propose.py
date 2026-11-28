@@ -130,9 +130,13 @@ def propose(owned: dict, features: dict, primary: str, recommender: dict | None 
             "owned_source": str(owned.get("source") or "profile")[:120]}
 
 
-def print_progress(done: int, total: int) -> None:
-    """One stdout line per recommender step; UiTeamPropose reads it into status.update.team_propose.progress."""
-    print(json.dumps({"progress": [done, total]}), flush=True)
+def print_progress(done: int, total: int, stage: str | None = None) -> None:
+    """One stdout line per recommender step; UiTeamPropose reads it into status.update.team_propose.progress. ``stage``:
+    the compared P card's wiki id or "hints" (练级提示); anything else is left out."""
+    line = {"progress": [done, total]}
+    if isinstance(stage, str) and (stage == "hints" or (len(stage) == 10 and stage.isdigit() and stage[0] == "1")):
+        line["stage"] = stage
+    print(json.dumps(line), flush=True)
 
 
 def main(argv=None) -> int:

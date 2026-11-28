@@ -33,6 +33,14 @@ LIST_DEFAULT_1007 = "dev_assets/private/fes-match-reader-20261007/training_list_
 SLOT_NODES = {a: n for a, n in ts.SELECT_NODES.items() if a != "training-select-card"}
 
 
+def setUpModule():
+    """These tests cover the sort / scroll search; the 絞り込み step that now comes first for an explicit card
+    (2026-11-28, agent/core/training_filter.py) has its own tests in test_training_filter."""
+    patcher = mock.patch.object(ts, "filter_wired", return_value=False)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 def nodes():
     return json.loads(PIPELINE.read_text(encoding="utf-8"))
 
@@ -59,7 +67,7 @@ class PipelineBindingTests(unittest.TestCase):
                 if action in ts.SCROLL_ACTIONS.values():
                     self.assertEqual((param["want"], ts.SCROLL_ACTIONS[param["direction"]]), ("scroll", action))
                     self.assertEqual((spec["next"], spec["on_error"]),
-                                     (["SC.Training.List.Scrolled"], ["SC.Training.List.ScrollFailed"]))
+                                     (["SC.Training.List.Scrolled"], ["SC.Training.List.InputRefused"]))   # 2026-11-27: refused wheel re-observed
                     self.assertLessEqual(spec["max_hit"], tt.MAX_SCROLL_STEPS)
                 else:
                     self.assertEqual((param["want"], param["action"]), ("open", action))
@@ -82,7 +90,7 @@ class PipelineBindingTests(unittest.TestCase):
                        "[JumpBack]SC.Training.List.Hold"])
         self.assertEqual(main[start:start + len(expected)], expected)
         # The detail/confirm stages stay before the list; nothing new runs ahead of the stop/result nodes.
-        self.assertLess(main.index("[JumpBack]SC.Training.Detail.Plus"), start)
+        self.assertLess(main.index("[JumpBack]SC.Training.Detail.Plus.Lv50.Row2"), start)
         self.assertEqual(data["SC.Training.List.Scrolled"]["all_of"], ["SC.Training.List.Guard"])
         for name, reason in (("SC.Training.List.TapFailed", "tile_tap_unverified"),
                              ("SC.Training.List.ScrollFailed", "scroll_unverified")):
@@ -224,8 +232,10 @@ class GridRuntimeTests(unittest.TestCase):
         run = self.start(max_scroll_steps=3)
         self.views = {1: view("absent", "a")}
         self.assertEqual(self.main_round(1), "training-list-scroll-down")
+        for _ in range(ts.STALL_RESENDS):         # 2026-11-28: the unmoved wheel is sent again first
+            self.assertEqual(self.main_round(1), "training-list-scroll-down")
         self.assertIsNone(self.main_round(1))     # from the proven top (offset 184) the end exhausts the search
-        self.assertEqual((run.outcome, self.locates), ("target_not_visible", [1, 1]))
+        self.assertEqual((run.outcome, self.locates), ("target_not_visible", [1] * (2 + ts.STALL_RESENDS)))
         self.assertIn("target_absent", run.notes)
         self.assertIn("list_exhausted", run.notes)
         self.assertEqual(run.list_search.steps, 1)
@@ -366,16 +376,17 @@ class GridReplayTests(unittest.TestCase):
 
     def test_list_end_turns_once_then_stops(self):
         # 2026-10-11: the list is at its proven top (offset 184), so its end exhausts the search (no upward pass)
-        frames = [b5.HOME, b5.IDOL, F.LIST_LV_DESC, F.LIST_LV_DESC, b5.IDOL, b5.HOME]
+        frames = [b5.HOME, b5.IDOL] + [F.LIST_LV_DESC] * (2 + ts.STALL_RESENDS) + [b5.IDOL, b5.HOME]
         task, report = self.run_training(frames, steps=3)
         self.assertEqual((task["status"], report["outcome"]), ("failed", "target_not_visible"), report)
-        self.assertEqual(task["simulated_actions"], TO_LIST + [DOWN, "nav-back", "nav-back"])
+        self.assertEqual(task["simulated_actions"], TO_LIST + [DOWN] * (1 + ts.STALL_RESENDS) + ["nav-back", "nav-back"])
         self.assertIn("list_exhausted", report["notes"])
 
     def test_budget_setting_bounds_the_wheel(self):
-        task, report = self.run_training([b5.HOME, b5.IDOL, F.LIST_LV_DESC, F.LIST_LV_DESC, b5.IDOL, b5.HOME], steps=1)
+        task, report = self.run_training([b5.HOME, b5.IDOL] + [F.LIST_LV_DESC] * (2 + ts.STALL_RESENDS)
+                                         + [b5.IDOL, b5.HOME], steps=1)
         self.assertEqual(report["outcome"], "target_not_visible", report)
-        self.assertEqual(task["simulated_actions"], TO_LIST + [DOWN, "nav-back", "nav-back"])
+        self.assertEqual(task["simulated_actions"], TO_LIST + [DOWN] * (1 + ts.STALL_RESENDS) + ["nav-back", "nav-back"])
         self.assertIn("list_exhausted", report["notes"])     # the stall is seen before the budget
         task, report = self.run_training([b5.HOME, b5.IDOL, F.LIST_LV_DESC, b5.IDOL, b5.HOME], steps=0)
         self.assertEqual(task["simulated_actions"], TO_LIST + ["nav-back", "nav-back"])

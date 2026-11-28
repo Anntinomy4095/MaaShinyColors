@@ -9,6 +9,8 @@
 // - libraryRows / reviewFacts / pendingNotes / coverageMap / scanStatus: 书库, 整理复核 facts (never sale advice),
 //   new produce-end books compared with the library, the wanted × idol coverage map and partial-scan honesty.
 import { analyze, cleanWanted, isRosterIdol, nameMatches, normalizeName, GENERIC_CATALOG, IDOL_UNITS } from "./knowhow-data.js";
+import { parseEntry } from "./knowhow-rules.js";
+import SOURCES from "./knowhow-sources.js";
 
 export { IDOL_UNITS };
 
@@ -312,7 +314,10 @@ function termMatches(book, term) {
     || normalizeName(book.title).toLowerCase().includes(term.text);
 }
 
-/** 书库 rows: filtered by query, sorted by "wanted" (hits; default), "eval" (official 評価値) or "idol". */
+/**
+ * 书库 rows: filtered by query, sorted by "wanted" (hits; default), "eval" (official 評価値), "idol" or "new" (most recently
+ * read by Maa first: first_seen is when a scan or a W.I.N.G. ingest first recorded the book, not when the game gave it).
+ */
 export function libraryRows(books, wanted, { query = "", sort = "wanted" } = {}) {
   const items = cleanWanted(wanted);
   const terms = parseQuery(query);
@@ -323,6 +328,7 @@ export function libraryRows(books, wanted, { query = "", sort = "wanted" } = {})
     wanted: (a, b) => b.hits.length - a.hits.length || ev(b.book) - ev(a.book) || a.order - b.order,
     eval: (a, b) => ev(b.book) - ev(a.book) || a.order - b.order,
     idol: (a, b) => (a.book.idol || "￿").localeCompare(b.book.idol || "￿", "ja") || ev(b.book) - ev(a.book) || a.order - b.order,
+    new: (a, b) => String(b.book.seen || "").localeCompare(String(a.book.seen || "")) || ev(b.book) - ev(a.book) || a.order - b.order,
   }[sort] || ((a, b) => a.order - b.order);
   return rows.sort(cmp);
 }
@@ -341,12 +347,16 @@ export function libraryFacets(books) {
 }
 
 export const GENERAL_IDOL = "283プロ（通用）";
-export const LIBRARY_STATUS = [["all", "全部"], ["wanted", "含目标条目"], ["protected", "保護"], ["unprotected", "未保護"], ["incomplete", "未读完"]];
+// 2026-11-28 (user): no 来源 filter — the scan never records which scenario produced a book (an entry tag such as
+// 「(W.I.N.G.)」 only says where that entry came from, and inherited entries travel between scenarios).
+export const LIBRARY_STATUS = [["all", "全部"], ["wanted", "含目标条目"], ["sell", "推荐卖出"], ["dupes", "条目相同"], ["protected", "保護"],
+  ["unprotected", "未保護"], ["incomplete", "未读完"]];
 
-/** 书库 filters on libraryRows output: status chip, idol, and one ノウハウ at ≥ min Lv. */
-export function filterLibrary(rows, { status = "all", idol = "", entry = "", minLevel = 1 } = {}) {
+/** 书库 filters on libraryRows output: status chip, idol, and one ノウハウ at ≥ min Lv. 「重复」 is applied by libraryList. */
+export function filterLibrary(rows, { status = "all", idol = "", entry = "", minLevel = 1, sell = null } = {}) {
   return rows.filter(({ book, hits }) => {
     if (status === "wanted" && !hits.length) return false;
+    if (status === "sell" && !sell?.has(book.fingerprint)) return false;   // knowhow-sell.js sellAdvice().books
     if (status === "protected" && book.protected !== true) return false;
     if (status === "unprotected" && book.protected !== false) return false;
     if (status === "incomplete" && book.complete) return false;
@@ -507,6 +517,129 @@ export function collapseIdentical(rows) {
     if (prev) { prev.copies += row.book.count || 1; prev.same.push(row.book); } else out.set(k, { ...row, copies: row.book.count || 1, same: [] });
   }
   return [...out.values()];
+}
+
+/** Filtered 书库 rows with identical content collapsed; status "dupes" keeps the rows that stand for ≥ 2 physical books. */
+export function libraryList(rows, opts = {}) {
+  const list = collapseIdentical(filterLibrary(rows, opts));
+  return opts.status === "dupes" ? list.filter((r) => r.copies > 1) : list;
+}
+
+/** Physical books per status chip over the whole library (`sell` = sellAdvice().books: copies recommended for sale). */
+export function statusCounts(rows, sell = null) {
+  const out = {};
+  for (const [key] of LIBRARY_STATUS) {
+    out[key] = key === "sell" ? [...(sell?.values() || [])].reduce((n, a) => n + a.copies, 0)
+      : libraryList(rows, { status: key, sell }).reduce((n, r) => n + r.copies, 0);
+  }
+  return out;
+}
+
+/**
+ * The records behind one collapsed row (the row's book and `same`), with what the data has to tell them apart: 評価値,
+ * Vo/Da/Vi/Me, 保護, マーク, 读到时间, source and count. `differs` names the fields whose values are not all equal.
+ */
+export function copyRecords(row) {
+  const books = [row.book, ...(row.same || [])];
+  const records = books.map((b) => ({ book: b, count: b.count || 1, eval_value: b.eval_value, stats: STATS.map((k) => b.stats?.[k] ?? null).join("/"),
+    protected: b.protected, marked: b.marked, seen: b.seen || null, source: b.source }));
+  const fields = ["eval_value", "stats", "protected", "marked"];
+  const differs = fields.filter((f) => new Set(records.map((r) => String(r[f]))).size > 1);
+  const kept = records.reduce((n, r) => n + (r.protected === true ? r.count : 0), 0);
+  return { records, differs, copies: records.reduce((n, r) => n + r.count, 0), protected: kept };
+}
+
+const STATS = ["vo", "da", "vi", "me"];
+
+/**
+ * 书本对比 / 条目相同 (2026-11-28, user: side by side like a phone spec sheet): one column per book; stat rows and one row
+ * per ノウハウ name (head rows first, then in first-seen order), Lv per book or null when the book lacks it. `best` = the
+ * highest value in the row (highlighted when the row is not all equal); `same` = every book has the same value.
+ */
+export function compareModel(books) {
+  const list = (books || []).filter(Boolean);
+  const row = (key, label, values) => {
+    const known = values.filter((v) => Number.isInteger(v));
+    return { key, label, values, best: known.length ? Math.max(...known) : null, same: new Set(values.map(String)).size <= 1 };
+  };
+  const stats = [row("eval", "評価値", list.map((b) => b.eval_value ?? null)),
+    ...STATS.map((k) => row(k, k[0].toUpperCase() + k[1], list.map((b) => b.stats?.[k] ?? null)))];
+  const names = [];
+  for (const b of list) for (const r of b.rows || []) if (!names.includes(r.name)) names.push(r.name);
+  names.sort((a, b) => Number(HEAD.test(b)) - Number(HEAD.test(a)));
+  const lv = (b, name) => {
+    const levels = (b.rows || []).filter((r) => r.name === name).map((r) => r.level ?? 0);
+    return levels.length ? Math.max(...levels) || null : undefined;
+  };
+  const entries = names.map((name) => {
+    const values = list.map((b) => lv(b, name));
+    const r = row(name, name, values.map((v) => (v === undefined ? null : v)));
+    return { ...r, has: values.map((v) => v !== undefined), shared: values.every((v) => v !== undefined) };
+  });
+  return { books: list, stats, entries, sameEntries: entries.every((e) => e.same && e.shared) };
+}
+
+// 词条 filter groups: the scenario that gives an entry (knowhow-sources.js, else the tag in its name via parseEntry);
+// entries from several scenarios and untagged ones are 通用.
+export const ENTRY_GROUPS = [["common", "通用"], ["head", "首条"], ["WING", "W.I.N.G."], ["FANS", "感謝祭"], ["GRAD", "G.R.A.D."],
+  ["LP", "LP"], ["STEP", "S.T.E.P."], ["HALO", "Halo"], ["other", "其他"]];
+const PARSED_GROUP = { "W.I.N.G.": "WING", "G.R.A.D.": "GRAD", "Landing Point": "LP", "ファン感謝祭": "FANS", "S.T.E.P.": "STEP",
+  "say \"Halo\"": "HALO", "任意剧本（头）": "head", "トワコレ": "other" };
+
+export function entryGroup(name) {
+  const src = SOURCES.find(([n, match]) => nameMatches({ name: n, match }, name));
+  if (src) return src[2].length === 1 ? src[2][0] : "common";
+  const parsed = parseEntry(name).source;
+  return PARSED_GROUP[parsed] || "common";
+}
+
+/**
+ * Every entry the 词条 filter offers: names read in the library (with the number of books holding them) plus the exact
+ * names of the source table and the generic catalogue (count 0 until a book has them), grouped by ENTRY_GROUPS.
+ */
+export function entryCatalog(books) {
+  const counts = new Map();
+  for (const book of books || []) {
+    for (const name of new Set((book.rows || []).map((r) => r.name).filter(Boolean))) counts.set(name, (counts.get(name) || 0) + (book.count || 1));
+  }
+  for (const [name, match] of SOURCES) if (match === "exact") { const n = normalizeName(name); if (!counts.has(n)) counts.set(n, 0); }
+  for (const e of GENERIC_CATALOG) if (e.match === "exact") { const n = normalizeName(e.name); if (!counts.has(n)) counts.set(n, 0); }
+  const groups = new Map(ENTRY_GROUPS.map(([key, label]) => [key, { key, label, entries: [] }]));
+  for (const [name, count] of counts) groups.get(entryGroup(name)).entries.push({ name, count });
+  for (const g of groups.values()) g.entries.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "ja"));
+  return [...groups.values()].filter((g) => g.entries.length);
+}
+
+/** 手动编辑 check: every row needs a catalogue entry (`names`) and a Lv 1–6; at most 21 rows; empty rows are dropped. */
+export function checkEdit(draft, names) {
+  const rows = (draft?.rows || []).filter((r) => r.name || r.level);
+  const errors = [];
+  if (!rows.length) errors.push("至少一条");
+  if (rows.some((r) => !r.name)) errors.push("有一行没有选条目");
+  else if (rows.some((r) => !names.has(r.name))) errors.push("有条目不在词条列表里");
+  if (rows.some((r) => !Number.isInteger(r.level) || r.level < 1 || r.level > 6)) errors.push("有一行没有选 Lv");
+  if (rows.length > 21) errors.push("最多 21 条");
+  return { rows: rows.map((r) => ({ name: r.name, level: r.level })), errors };
+}
+
+/**
+ * 词条 filter on libraryRows output: books holding the picked names at ≥ minLevel; mode "all" = every pick, "any" = at
+ * least one. The matched entries go first in `hits` (so the row shows them) and `picked` counts them.
+ */
+export function entryFilter(rows, picks, { mode = "all", minLevel = 1 } = {}) {
+  const wanted = [...new Set((picks || []).map(normalizeName).filter(Boolean))];
+  if (!wanted.length) return rows;
+  const out = [];
+  for (const row of rows) {
+    const found = wanted.map((name) => {
+      const lvs = row.book.rows.filter((r) => r.name === name && (r.level ?? 0) >= minLevel).map((r) => r.level);
+      return lvs.length ? { name, level: Math.max(...lvs) } : null;
+    }).filter(Boolean);
+    if (mode === "all" ? found.length < wanted.length : !found.length) continue;
+    const names = new Set(found.map((f) => f.name));
+    out.push({ ...row, hits: [...found, ...(row.hits || []).filter((x) => !names.has(x.name))], picked: found.length });
+  }
+  return out;
 }
 
 const ATTR_SHORT = { Vocal: "Vo", Dance: "Da", Visual: "Vi", メンタル: "Me" };

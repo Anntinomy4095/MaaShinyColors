@@ -423,8 +423,8 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
             from agent.core import halo_policy, knowhow_books
 
             goals = halo_policy.goals_from_wanted(knowhow_books.load_wanted_from_profile() if wanted is None else wanted)
-            _require(goals is None or goals.any(),
-                     "say \"Halo\" 需要想要列表里有 施設効率相談、パッシブスキル延長 或 昂揚")
+            # 2026-11-29 user「照常跑」: a wanted list without 施設効率相談/パッシブスキル延長/昂揚 runs like an empty one
+            goals = goals if goals is not None and goals.any() else None
             if goals is not None:
                 option["halo_goals"] = goals.as_dict()
     run = {"preset": None, "input_enabled": True, "tasks": [{"name": run_tasks.WING_TASK, "option": option}],

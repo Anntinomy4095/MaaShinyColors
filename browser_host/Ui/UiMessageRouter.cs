@@ -392,6 +392,8 @@ internal sealed class UiMessageRouter
         if (session is null) { return Reply(source, id, command, null, "游戏画面尚未就绪，请稍后再试。"); }
         if (LastRun!.IgnoredPageFlags.Count > 0)
         { return Reply(source, id, command, null, "页面请求的消耗与已保存的设置不一致，请稍候再开始。"); }
+        // Issue #1: the confirmed spend options (page ⊆ host-derived) go into the run's rows; UI-only options are not sent.
+        _schema.ApplySpendConsent(clean, LastRun.PageFlags.Intersect(LastRun.DerivedFlags, StringComparer.Ordinal).ToList());
         // 2026-10-30 Auto 自动编队: the engine picks the WeeklyProduce team from the saved ownership snapshot.
         var runId = _engine!.Start(UiEngineSupervisor.DailyMode, clean, timeout, session, null,
             ownedCards: _profiles.Load()["prefs"]?["owned_cards"] as JsonObject);

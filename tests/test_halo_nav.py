@@ -232,6 +232,57 @@ class SetupTests(unittest.TestCase):
         filled = {**EMPTY, "slot1": "filled", "stats": {"vo": 1, "da": 1, "vi": 1, "me": 1}}
         self.assertEqual(self.target_fresh().decide("BookSelect", {"book": filled}).reason, "book_slot_prefilled")
 
+    def test_book_off_the_first_screen_is_found_through_the_idol_filter(self):
+        # 2026-11-28 user 「第一屏外」: filter the picker to the book's idol, pick, then リセット + 決定 before 決定
+        plan = {**self.PLAN, "title": "【10個、光】浅倉透"}
+        rt = nav.WingNavRuntime(options=nav.RunOptions(input_enabled=True, mode="start", halo_route="dig",
+                                                       halo_book="target", halo_book_plan=plan))
+        rt.decide("BookSelect", {"book": EMPTY})
+        page = self.picker({(1, 0): 640})
+        page["picker"]["filter"] = "絞り込み"
+        d = rt.decide("BookPicker", page)
+        self.assertEqual((d.intent, d.detail.get("given")), ("halo_book_filter_open", "透"))
+
+        def popup(count, names=(), tick=0.0):
+            items = [{"text": "アイドル", "box": [196, 210, 90, 30]}]
+            for i, (name, y) in enumerate(names):
+                x = 337 + 169 * i
+                items.append({"text": name, "box": [x, y, 40, 30], "check": [x - 65 - 20, y + 15 - 20, 40, 40],
+                              "tick": tick if name == "透" else 0.0})
+            return {"book_filter": {"count": count, "items": items}}
+
+        self.assertEqual(rt.decide("BookFilter", popup(509)).intent, "halo_book_filter_scroll_down")
+        found = popup(509, [("透", 300), ("円香", 300)])
+        d = rt.decide("BookFilter", found)
+        self.assertEqual(d.intent, "halo_book_filter_idol")
+        x, y, w, h = d.target
+        self.assertTrue(252 <= x and x + w <= 292 and 295 <= y and y + h <= 335)   # inside the checkbox
+        rt.begin()
+        self.assertEqual(rt.act("BookFilter", d), (True, "sent"))
+        self.assertEqual(rt.decide("BookFilter", popup(12, [("透", 300), ("円香", 300)], tick=0.13)).intent,
+                         "halo_book_filter_apply")
+        short = self.picker({(0, 0): 700, (0, 1): 650, **{(r, c): None for r in range(3) for c in range(5)
+                                                          if (r, c) not in ((0, 0), (0, 1))}})
+        short["picker"]["filter"] = "絞り込みON"
+        self.assertEqual(rt.decide("BookPicker", short).intent, "halo_picker_tile_0_1")
+        chosen = {**short, "picker": {**short["picker"], "tiles": [dict(t, selected=(t["r"], t["c"]) == (0, 1))
+                                                                   for t in short["picker"]["tiles"]]},
+                  "picker_detail": self.detail("【10個、光】浅倉透")}
+        self.assertEqual(rt.decide("BookPicker", chosen).intent, "halo_book_filter_open")      # restore
+        self.assertEqual(rt.decide("BookFilter", popup(12, [("透", 300)], tick=0.13)).intent, "halo_book_filter_reset")
+        self.assertEqual(rt.decide("BookFilter", popup(509)).intent, "halo_book_filter_apply")
+        back = self.picker({(1, 0): 640})
+        back["picker"].update(filter="絞り込み", chosen=[1, 1])
+        self.assertEqual(rt.decide("BookPicker", back).intent, "halo_picker_decide")
+
+    def test_book_filter_refusals(self):
+        rt = self.target_fresh()
+        d0 = rt.decide("BookFilter", {"book_filter": {"count": 509, "items": []}})
+        self.assertEqual((d0.action, d0.reason), ("stop", "book_filter_not_ours"))   # a popup Maa did not open
+        d = nav.NavDecision("click", "halo_book_filter_idol", (1200, 650, 16, 16), "x")
+        rt.begin()
+        self.assertEqual(rt.act("BookFilter", d), (False, "dynamic_target_outside_rect"))
+
     def target_fresh(self):
         return nav.WingNavRuntime(options=nav.RunOptions(input_enabled=True, mode="start", halo_route="dig",
                                                          halo_book="target", halo_book_plan=dict(self.PLAN)))

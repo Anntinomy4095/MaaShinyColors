@@ -10,7 +10,8 @@ tier order of 2026-10-05:
   1. ``p_card``: the P card's primary Live skills and the P card's primary cap raises;
   2. ``main_skill``: Live skills of the two main S cards (``source="s_main"``) and Live skills of unknown source
      (legacy behaviour: every Live skill was ranked before caps);
-  3. ``cap``: other primary cap raises, valued by projected overflow ``min(amount, projected − cap_now)``. The
+  3. ``cap``: other primary cap raises, valued by their whole path raise while the projection overflows (2026-11-28:
+     finish a line to its +100; before, ``min(amount, projected − cap_now)``). The
      projection is the primary stat at the end of the run's growth (``final_stat``, a 40 SP
      Vocal7%UP was bought over a 40 SP Vo cap before an S3 audition because only the audition's zero growth was
      looked at); else the next action's preview; without either the legacy gate applies (``cap − stat <= cap_margin``).
@@ -39,6 +40,9 @@ tier order of 2026-10-05:
 * Lookahead (``future_sp``, 2026-10-10): Live skills follow a run plan over whole
   paths (deep nodes included) within SP now + safe future income; SP beyond what that income covers is kept for
   the plan's targets; nothing is kept at the last chance (W.I.N.G. stage).
+* Whole-run plan (2026-11-28, ``params["whole_run_plan"]``, default on): with future income the whole plan (all tiers,
+  over SP now + safe income) is made once per session in learning order and only its affordable prefix is bought;
+  ``SPPlan.schedule`` holds the full order.
 
 Values (skill multiplier, cap amount, passive score) are inputs read from the panel; nothing here is a verified game
 formula.
@@ -85,6 +89,25 @@ DEFAULT_SP_PARAMS = {
     # passives of any attribute whose condition is not known to fail. The subset that spends the most SP wins.
     "spend_down_last_chance": False,
     "spend_down_candidates": 14,
+    # Cap jump (「当前技能够强 优先上限」; goal: pass W.I.N.G. with the least loss, neither overflow nor
+    # an audition lost to weak skills). Estimated Live gain: a cap keeps min(raise, overflow) more primary stat for every
+    # held skill (raise × Σ held skill strength); a Live skill adds its strength gain × the primary stat (× its tier
+    # weight). A cap whose gain per SP is at least this ratio of the best Live option's goes first and may use SP kept
+    # for a Live target. The ratio leaves room for the unverified coefficients; None turns the jump off.
+    "cap_jump_ratio": 1.5,
+    # SP redesign (community guides: P skill > support 2.5x/gold Live skills (1, at most 2) > caps >
+    # gold buffs > white buffs; take a cap before the stat reaches it):
+    # passives below this value (buff × probability × activations, e.g. Vocal60%UP 20% ×2 = 0.12... per activation)
+    # are left out of every plan except the last chance (spend-down);
+    "passive_min_value": 0.3,
+    # the final-stat projection is raised by the W.I.N.G. semifinal/final rewards (+20/+30) and a margin before caps
+    # are valued, so a low growth estimate does not drop caps;
+    "cap_projection_margin": 100,
+    # at most this many support (non-P) Live skills when a new one takes a free slot (a replacement is always allowed);
+    # names of the
+    # support cards' Live skills (set by the caller) identify the held ones.
+    "support_live_max": 2,
+    "support_skill_names": (),
 }
 # Weight of a Live-skill gain by tier in the run plan (P card skills first, user order 2026-10-05).
 LIVE_TIER_WEIGHT = {"p_card": 2.0, "main_skill": 1.0, "other_skill": 0.6}
@@ -149,6 +172,7 @@ class SPPlan:
     reasons: tuple
     target: tuple = ()                  # lookahead: Live-skill node ids the SP is kept for (not affordable yet)
     reserve: int = 0                    # SP kept back for ``target`` (beyond the expected future income)
+    schedule: tuple = ()                # whole-run plan (SPStep, in learning order); ``steps`` is its affordable prefix
 
     @property
     def spent(self) -> int:
@@ -157,7 +181,8 @@ class SPPlan:
     def to_dict(self) -> dict:
         return {"steps": [dataclasses.asdict(s) for s in self.steps], "sp_before": self.sp_before,
                 "sp_left": self.sp_left, "skills_after": [dataclasses.asdict(s) for s in self.skills_after],
-                "reasons": list(self.reasons), "target": list(self.target), "reserve": self.reserve}
+                "reasons": list(self.reasons), "target": list(self.target), "reserve": self.reserve,
+                "schedule": [dataclasses.asdict(s) for s in self.schedule]}
 
 
 def _strength(multiplier: float, attributes, primary: str, stats, params) -> float:
@@ -239,6 +264,48 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
     future_safe = int(math.floor((future_sp or 0) * float(params["income_safety"])))
     reserve, target, pending_cost = 0, (), 0
 
+    if lookahead and future_safe > 0 and not last_chance and params.get("whole_run_plan", True):
+        # Whole-run plan (2026-11-28, user): one plan over SP now + safe future income, learnt in its own order;
+        # this session buys the prefix it can afford and keeps the rest, so later sessions continue the same line
+        # instead of re-deciding (the cap line that stopped at 40 SP).
+        full = plan_sp(nodes, sp=sp + future_safe, primary=primary, stat=stat, cap=cap, skills=skills,
+                       params={**params, "whole_run_plan": False, "_run_plan_inner": True},
+                       projected_stat=projected_stat, stats=stats,
+                       future_sp=0, final_stat=final_stat, mastered_skills=mastered_skills)
+        # Bought whole: a target with its path (SP is kept for a target rather than spent on half of its path).
+        groups, cur = [], []
+        for st in full.steps:
+            cur.append(st)
+            if st.category != "path":
+                groups.append(cur)
+                cur = []
+        now, spent = [], 0
+        for group in groups:
+            cost = sum(st.cost for st in group)
+            if spent + cost > budget:
+                break
+            now.extend(group)
+            spent += cost
+        held, known_ids = list(skills), set(mastered)
+        for st in now:
+            node = by_id[st.node_id]
+            if st.forget:
+                held = [x for x in held if x.id != st.forget]
+            if node.kind == "live_skill" and not (node.skill_identity and node.skill_identity in known_ids):
+                held.append(LiveSkill(node.id, node.attributes[0] if len(node.attributes) == 1 else None, node.value,
+                                      node.skill_identity))
+                if node.skill_identity:
+                    known_ids.add(node.skill_identity)
+        # The SP left after the affordable prefix is kept for the plan's next items (SP spent on
+        # cheap filler never reaches the 50 SP caps and gold skills). Only the last chance spends without a plan.
+        bought = {st.node_id for st in now}
+        rest = [st for st in full.steps if st.node_id not in bought]
+        target = tuple(sorted(st.node_id for st in rest if st.category == "live_skill"))
+        left = budget - spent
+        reasons = ["whole_run_plan"] + (["reserve_for_plan"] if rest else []) + ([] if now else ["nothing_affordable"])
+        return SPPlan(tuple(now), sp, left + params["reserve_sp"], tuple(held), tuple(reasons), target,
+                      left if rest else 0, tuple(full.steps))
+
     def path_of(node: SPNode) -> list[SPNode] | None:
         out = []
         seen, visiting = set(learned), {node.id}
@@ -314,6 +381,33 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
             return False
         return projected_stat > cap_now if projected_stat is not None else cap_now - stat <= params["cap_margin"]
 
+    def horizon_stat() -> int | None:
+        """Primary stat the caps are valued against: the run's final projection plus cap_projection_margin, else the
+        next action's projection."""
+        if final_stat is not None:
+            return final_stat + int(params.get("cap_projection_margin") or 0)
+        return projected_stat
+
+    support_names = set()
+    for name in params.get("support_skill_names") or ():
+        from agent.core.wing_skill_panel import normalise
+        support_names.add(normalise(str(name)))
+
+    def is_support(held_skill) -> bool:
+        node = by_id.get(held_skill.id)
+        if node is not None and node.kind == "live_skill":
+            return node.source != "p_card"
+        if not support_names:
+            return False
+        from agent.core.wing_skill_panel import normalise
+        return normalise(str(held_skill.id)) in support_names
+
+    support_limit = max(int(params.get("support_live_max") or LIVE_SKILL_SLOTS),
+                        sum(1 for x in skills if is_support(x)))
+
+    def over_support(held) -> bool:
+        return sum(1 for x in held if is_support(x)) > support_limit
+
     def path_cap_value(node: SPNode) -> float:
         """Cap raise of the whole path (2026-10-14 user: finish a line to its +100 instead of picking +20 nodes; a
         path's own primary caps count too, so a deep +100 is not out-ranked by a lone +25 next to the centre)."""
@@ -321,9 +415,11 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
             return 0.0
         total = sum(float(p.value) for p in [*(path_of(node) or ()), node]
                     if p.kind == "cap_up" and primary in (p.attributes or ()))
-        horizon = final_stat if final_stat is not None else projected_stat
+        horizon = horizon_stat()
         if horizon is not None:
-            return float(min(total, max(0, horizon - cap_now)))
+            # 2026-11-28 user: follow a cap line to its +100 end. While the projection still overflows, a path counts
+            # with its whole raise (not clamped to the overflow), so the deep +100 out-ranks a few lone +20 nodes per SP.
+            return float(total) if horizon > cap_now else 0.0
         return total if near_cap() else 0.0
 
     def value_of(node: SPNode) -> tuple[float, str | None] | None:
@@ -351,6 +447,11 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
             if not ok:
                 blocked_live.add(node.id)
                 return None
+            # The limit stops a support skill taking a free slot; a replacement (4 held, the weakest forgotten) is
+            # always allowed (2026-11-28 live: にゃん 3.5x would forget ボーカルアピール 1.0x and was refused).
+            if forget is None and over_support(held + [as_skill(node)]):
+                blocked_live.add(node.id)
+                return None
             return gain, forget
         if node.kind == "cap_up":
             return path_cap_value(node), None
@@ -376,6 +477,8 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
                     continue
                 ok, forget, gain = _forget_choice(held, node, primary, stats, params)
                 if not ok:
+                    return None
+                if forget is None and over_support(held + [as_skill(node)]):
                     return None
                 if forget:
                     held = [s for s in held if s.id != forget]
@@ -421,6 +524,48 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
                     best, best_key = list(subset), key
         return best
 
+    def cap_gain(node: SPNode) -> float:
+        """Estimated Live gain of a primary cap path: the stat it keeps from overflowing × the held skills' strength."""
+        if last_chance or stat is None or cap_now is None:
+            return 0.0
+        horizon = horizon_stat()
+        if horizon is None:
+            return 0.0
+        raise_ = sum(float(p.value) for p in [*(path_of(node) or ()), node]
+                     if p.kind == "cap_up" and primary in (p.attributes or ()))
+        held = sum(_strength(x.multiplier, (x.attribute,) if x.attribute else (), primary, stats, params) for x in skills)
+        return min(raise_, max(0, horizon - cap_now)) * max(held, 1.0)
+
+    def best_live_per_sp(limit: int) -> float:
+        """Best estimated Live gain per SP among learnable Live skills within ``limit`` (tier-weighted)."""
+        if stat is None:
+            return 0.0
+        horizon = final_stat if final_stat is not None else (projected_stat if projected_stat is not None else stat)
+        level = min(horizon, cap_now) if cap_now is not None else horizon
+        best = 0.0
+        for node in by_id.values():
+            if node.kind != "live_skill" or node.id in learned or not node.available:
+                continue
+            tier, cost = tier_of(node), total_cost(node)
+            if tier not in LIVE_TIER_WEIGHT or cost is None or cost > limit or cost <= 0:
+                continue
+            valued = value_of(node)
+            if valued is not None and valued[0] > 0:
+                best = max(best, valued[0] * level * LIVE_TIER_WEIGHT[tier] / cost)
+        return best
+
+    def cap_jumps(node: SPNode) -> bool:
+        ratio = params.get("cap_jump_ratio")
+        if ratio is None or node.kind != "cap_up" or tier_of(node) not in ("p_card", "cap"):
+            return False
+        cost = total_cost(node)
+        gain = cap_gain(node)
+        if not cost or gain <= 0:
+            return False
+        return gain / cost >= float(ratio) * live_bar
+
+    live_bar = 0.0
+
     def candidates(tier: str, planned: set) -> list[tuple]:
         out = []
         for node in by_id.values():
@@ -433,13 +578,16 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
                 if node.kind == "live_skill" and node.id not in planned:
                     continue
                 # Ordinary caps/passives respect the Live reserve; imminent overflow may use it.
-                urgent = node.kind == "cap_up" and params.get("caps_first_near_cap", True) and near_cap()
+                urgent = (node.kind == "cap_up" and params.get("caps_first_near_cap", True) and near_cap())                     or cap_jumps(node)
                 if node.kind != "live_skill" and cost > budget - reserve and not urgent:
                     continue
                 # A cap needed only by later growth waits for a pending Live target (user order: skills > caps).
                 if node.kind == "cap_up" and not urgent and cost > budget - pending_cost:
                     continue
             if node.kind == "passive" and caps_needed():
+                continue
+            if (node.kind == "passive" and not last_chance and (future_sp or params.get("_run_plan_inner"))
+                    and float(node.value) < float(params.get("passive_min_value") or 0)):
                 continue
             valued = value_of(node)
             if valued is None or valued[0] <= 0:
@@ -536,6 +684,7 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
 
     while True:
         planned: set = set()
+        live_bar = best_live_per_sp(budget + future_safe)
         if lookahead:
             plan_set = live_plan(budget + future_safe)
             planned = {n.id for n in plan_set}
@@ -549,6 +698,9 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
         for tier in tier_order:
             for per_sp, cost, nid, node, forget in candidates(tier, planned):
                 urgent = node.kind == "cap_up" and params.get("caps_first_near_cap", True) and near_cap()
+                if cap_jumps(node):
+                    options.append(((0, -1, per_sp, cost, nid), node, tier))
+                    continue
                 within = -node.value if lookahead and node.kind == "live_skill" else per_sp
                 options.append(((0 if urgent else 1, 0 if urgent else tier_order.index(tier), within, cost, nid), node, tier))
         if not options:

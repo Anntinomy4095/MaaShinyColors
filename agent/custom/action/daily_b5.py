@@ -49,6 +49,22 @@ class TrainingAbort(_action(training_custom.RUNTIME, "abort")):
     """Unknown screen / timeout: report and fail (no input)."""
 
 
+@AgentServer.custom_action("SC.Training.ListRefused")
+class TrainingListRefused(_action(training_custom.RUNTIME, "list_refused")):
+    """A list wheel the host refused: re-read a fresh frame (bounded), never a blind retry."""
+
+
+@AgentServer.custom_action("SC.Training.FilterError")
+class TrainingFilterError(_action(training_custom.RUNTIME, "filter_error")):
+    """A 絞り込み input without its next screen: stop before training; after it, leave the list filtered."""
+
+
+@AgentServer.custom_recognition("SC.Training.FilterTick")
+class TrainingFilterTick(training_custom.FilterTickRecognition):
+    def __init__(self):
+        super().__init__(training_custom.RUNTIME, "list_step")
+
+
 @AgentServer.custom_action("SC.Training.SpendError")
 class TrainingSpendError(_action(training_custom.RUNTIME, "spend_error")):
     """トレーニング開始 without an observed result: log uncertain (or refused), never retry."""

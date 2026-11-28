@@ -67,7 +67,9 @@ SAVED_TEXT = re.compile(r"設定を保存しました")
 READ_INTENTS = {"open": "hub_options", "scroll": "options_scroll_down", "back": "options_back"}
 OPTIONS_SCROLL_RECT = (500, 330, 300, 60)   # list centre, labels column (no toggle, no button under it)
 OPTIONS_SCROLL_WHEEL = -60                  # one read-only wheel step down (same delta as the picker wheel)
-OPTIONS_MAX_SCROLLS = 6                     # recording: the list moved 140 + 188 px from top to bottom
+OPTIONS_MAX_SCROLLS = 12                    # recording: the list moved 140 + 188 px from top to bottom; 2026-11-28: room
+                                            # for a smaller wheel step on other machines
+OPTIONS_STALL_RESENDS = 2                   # a wheel that did not move: sent again before the list counts as ended
 OPTIONS_SETTLE_WAITS = 4                    # frames until two consecutive readings agree
 WARNING_POPUP_SCREEN = "WingWarningPopup"   # classifier placeholder until the popup is sampled
 
@@ -275,6 +277,12 @@ def read_step(state: dict, reading: Mapping[str, Any]) -> dict:
     if state["pending"] == "down":
         at_end = sig[0] == state["before"]
         state["pending"] = None
+        if at_end and state.get("stalls", 0) < OPTIONS_STALL_RESENDS:
+            state["stalls"] = state.get("stalls", 0) + 1     # 2026-11-28 fallback: the wheel may not have taken
+            state["pending"], state["last"] = "down", None
+            return {"action": "scroll", "reason": f"options_scroll_resend_{state['stalls']}", "observe": None}
+        if not at_end:
+            state["stalls"] = 0
     known = state.setdefault("values", {})
     changed = sorted(k for k, v in values.items() if known.get(k) not in (None, v))
     toggled, state["toggle"] = state.get("toggle"), None

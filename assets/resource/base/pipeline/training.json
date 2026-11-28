@@ -392,18 +392,6 @@
             "SC.Training.One.Top.Guard"
         ]
     },
-    "SC.Training.Confirm.Guard": {
-        "recognition": "And",
-        "all_of": [
-            "SC.Training.Anchor.Confirm.Title",
-            "SC.Training.Anchor.Confirm.CardName",
-            "SC.Training.Anchor.Confirm.Prompt",
-            "SC.Training.Anchor.Confirm.OnlyBronzeOne",
-            "SC.Training.Anchor.Confirm.BronzeTicket",
-            "SC.Training.Anchor.Confirm.QuantityOne",
-            "SC.Training.Anchor.Confirm.Start"
-        ]
-    },
     "SC.Training.Result.Guard": {
         "recognition": "And",
         "all_of": [
@@ -482,13 +470,6 @@
         "custom_recognition": "SC.Training.State",
         "custom_recognition_param": {
             "is": "closing"
-        }
-    },
-    "SC.Training.Plan.Plus": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Training.Plan",
-        "custom_recognition_param": {
-            "step": "plus"
         }
     },
     "SC.Training.Plan.Submit": {
@@ -595,7 +576,7 @@
             "SC.Training.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "训练：固定基础铜券×1，按所选S卡身份定位；留空时从列表顶部按当前排序寻找第一张未满级S卡。"
+            "Node.Action.Starting": "训练：用所选训练券（铜/银/金）×设定张数，按所选S卡身份定位；留空时从列表顶部按当前排序寻找第一张未满级S卡。"
         }
     },
     "SC.Training.Main": {
@@ -608,6 +589,14 @@
             "[JumpBack]SC.Training.Result.Close",
             "[JumpBack]SC.Training.Result.Wait",
             "[JumpBack]SC.Training.Resolve.Elsewhere",
+            "[JumpBack]SC.Training.Filter.Reset",
+            "[JumpBack]SC.Training.Filter.ScrollDown",
+            "[JumpBack]SC.Training.Filter.ScrollUp",
+            "[JumpBack]SC.Training.Filter.Tick",
+            "[JumpBack]SC.Training.Filter.Apply",
+            "[JumpBack]SC.Training.Filter.Cancel",
+            "[JumpBack]SC.Training.Filter.Hold",
+            "[JumpBack]SC.Training.Filter.Open",
             "[JumpBack]SC.Training.SortPopup.Unexpected",
             "[JumpBack]SC.Training.SortPopup.Pick.R1C1",
             "[JumpBack]SC.Training.SortPopup.Pick.R1C2",
@@ -624,8 +613,17 @@
             "[JumpBack]SC.Training.Detail.Hold",
             "[JumpBack]SC.Training.Detail.Identity",
             "[JumpBack]SC.Training.Detail.Submit",
-            "[JumpBack]SC.Training.Detail.Plus.Top",
-            "[JumpBack]SC.Training.Detail.Plus",
+            "[JumpBack]SC.Training.Detail.More.Lv50.Row2",
+            "[JumpBack]SC.Training.Detail.Plus.Lv50.Row2",
+            "[JumpBack]SC.Training.Detail.More.Lv50.Row3",
+            "[JumpBack]SC.Training.Detail.Plus.Lv50.Row3",
+            "[JumpBack]SC.Training.Detail.More.Top.Row1",
+            "[JumpBack]SC.Training.Detail.Plus.Top.Row1",
+            "[JumpBack]SC.Training.Detail.More.Top.Row2",
+            "[JumpBack]SC.Training.Detail.Plus.Top.Row2",
+            "[JumpBack]SC.Training.Detail.More.Top.Row3",
+            "[JumpBack]SC.Training.Detail.Plus.Top.Row3",
+            "[JumpBack]SC.Training.Detail.Preview.Hold",
             "[JumpBack]SC.Training.List.Select",
             "[JumpBack]SC.Training.List.Select.R1C1",
             "[JumpBack]SC.Training.List.Select.R1C3",
@@ -3025,7 +3023,7 @@
             "SC.Training.List.Scrolled"
         ],
         "on_error": [
-            "SC.Training.List.ScrollFailed"
+            "SC.Training.List.InputRefused"
         ],
         "focus": {
             "Node.Action.Starting": "训练列表：目标卡不在本屏，有界搜索规划向下滚动一格（滚轮，无按键；总步数受「列表最多滚动」设置限制）。"
@@ -3063,7 +3061,7 @@
             "SC.Training.List.Scrolled"
         ],
         "on_error": [
-            "SC.Training.List.ScrollFailed"
+            "SC.Training.List.InputRefused"
         ],
         "focus": {
             "Node.Action.Starting": "训练列表：目标卡不在本屏，有界搜索规划向上滚动一格（滚轮，无按键；总步数受「列表最多滚动」设置限制）。"
@@ -3117,38 +3115,10 @@
         "pre_delay": 0,
         "post_delay": 0
     },
-    "SC.Training.Detail.Plus": {
-        "enabled": false,
-        "recognition": "And",
-        "all_of": [
-            "SC.Training.Detail.Lv50.Guard",
-            "SC.Training.Plan.Plus"
-        ],
-        "action": "Click",
-        "target": [
-            1058,
-            320,
-            58,
-            52
-        ],
-        "pre_delay": 0,
-        "post_delay": 500,
-        "max_hit": 1,
-        "timeout": 10000,
-        "next": [
-            "SC.Training.Detail.Plused"
-        ],
-        "on_error": [
-            "SC.Training.Abort"
-        ],
-        "focus": {
-            "Node.Action.Starting": "训练详情：库存/等级/剩余经验已读，点击铜券「+」一次（非消费，只是预览）。"
-        }
-    },
     "SC.Training.Detail.Plused": {
         "recognition": "Or",
         "any_of": [
-            "SC.Training.One.Guard"
+            "SC.Training.Selected.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -3157,7 +3127,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Training.One.Guard",
+            "SC.Training.Selected.Guard",
             "SC.Training.Plan.Submit"
         ],
         "action": "Click",
@@ -3178,7 +3148,7 @@
             "SC.Training.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "铜券×1 预览（EXP50、银券0）已核对：点击「トレーニング」打开确认（非消费）。"
+            "Node.Action.Starting": "预览已核对：所选券行=设定张数、其余行 0、獲得Exp=单张经验×张数、库存与等级未变：点击「トレーニング」打开确认（非消费）。"
         }
     },
     "SC.Training.Detail.Submitted": {
@@ -3194,7 +3164,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Training.Confirm.Guard",
+            "SC.Training.ConfirmShell.Guard",
             "SC.Training.Check.Confirm"
         ],
         "action": "Click",
@@ -3215,7 +3185,7 @@
             "SC.Training.SpendError"
         ],
         "focus": {
-            "Node.Action.Starting": "トレーニング確認：唯一材料=基础铜券×1、等级与基线一致，凭一次性授权点击「トレーニング開始」（消耗1张）。"
+            "Node.Action.Starting": "トレーニング確認：唯一材料=所选训练券、数量=设定张数、等级与基线一致，凭一次性授权点击「トレーニング開始」。"
         }
     },
     "SC.Training.Confirm.Sent": {
@@ -3251,13 +3221,13 @@
             "SC.Training.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "トレーニング確認（标题/卡名/提示/开始按钮）但材料不是唯一基础铜券×1、核对不通过或无消费授权：点击「キャンセル」，本任务失败。"
+            "Node.Action.Starting": "トレーニング確認，但材料不是唯一的所选训练券×设定张数、核对不通过或无消费授权：点击「キャンセル」，本任务失败。"
         }
     },
     "SC.Training.Confirm.Cancelled": {
         "recognition": "Or",
         "any_of": [
-            "SC.Training.One.Guard",
+            "SC.Training.Selected.Guard",
             "SC.Training.Detail.Guard",
             "SC.Loading.Present"
         ],
@@ -4223,20 +4193,213 @@
             "SC.Common.Color.BackUndimmed"
         ]
     },
-    "SC.Training.Plan.Plus.Top": {
+    "SC.Training.Anchor.Confirm.SilverTicket": {
+        "recognition": "TemplateMatch",
+        "template": "native/training_confirm/silver_ticket.png",
+        "roi": [
+            592,
+            327,
+            105,
+            83
+        ],
+        "threshold": 0.95,
+        "method": 5
+    },
+    "SC.Training.Anchor.Confirm.GoldTicket": {
+        "recognition": "TemplateMatch",
+        "template": "native/training_confirm/gold_ticket.png",
+        "roi": [
+            592,
+            327,
+            105,
+            83
+        ],
+        "threshold": 0.95,
+        "method": 5
+    },
+    "SC.Training.Selected.Guard": {
+        "doc": "训练详情，已加入训练券（任意券种与张数）：标题、卡名、トレーニング按钮可按、铜券标签所在版式、背景未变暗。券种/张数/经验由 Agent 读数核对。",
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Anchor.One.Title",
+            "SC.Training.Anchor.One.CardName",
+            "SC.Training.Detail.AnyBronzeLabel",
+            "SC.Training.Anchor.One.Submit",
+            "SC.Common.Color.BackUndimmed"
+        ]
+    },
+    "SC.Training.Plan.Plus.Lv50.Row2": {
         "recognition": "Custom",
         "custom_recognition": "SC.Training.Plan",
         "custom_recognition_param": {
             "step": "plus",
-            "layout": "top"
+            "layout": "lv50",
+            "row": 1
         }
     },
-    "SC.Training.Detail.Plus.Top": {
+    "SC.Training.Plan.More.Lv50.Row2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "more",
+            "layout": "lv50",
+            "row": 1
+        }
+    },
+    "SC.Training.Detail.Plus.Lv50.Row2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Detail.Lv50.Guard",
+            "SC.Training.Plan.Plus.Lv50.Row2"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            320,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：所选训练券在第 2 行，库存/等级/剩余经验已读，点「+」一次（非消费，只是预览）。"
+        }
+    },
+    "SC.Training.Detail.More.Lv50.Row2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Selected.Guard",
+            "SC.Training.Plan.More.Lv50.Row2"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            320,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 9,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：第 2 行已显示之前每次「+」，未到设定张数，再点「+」一次（非消费）。"
+        }
+    },
+    "SC.Training.Plan.Plus.Lv50.Row3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "plus",
+            "layout": "lv50",
+            "row": 2
+        }
+    },
+    "SC.Training.Plan.More.Lv50.Row3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "more",
+            "layout": "lv50",
+            "row": 2
+        }
+    },
+    "SC.Training.Detail.Plus.Lv50.Row3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Detail.Lv50.Guard",
+            "SC.Training.Plan.Plus.Lv50.Row3"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            454,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：所选训练券在第 3 行，库存/等级/剩余经验已读，点「+」一次（非消费，只是预览）。"
+        }
+    },
+    "SC.Training.Detail.More.Lv50.Row3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Selected.Guard",
+            "SC.Training.Plan.More.Lv50.Row3"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            454,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 9,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：第 3 行已显示之前每次「+」，未到设定张数，再点「+」一次（非消费）。"
+        }
+    },
+    "SC.Training.Plan.Plus.Top.Row1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "plus",
+            "layout": "top",
+            "row": 0
+        }
+    },
+    "SC.Training.Plan.More.Top.Row1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "more",
+            "layout": "top",
+            "row": 0
+        }
+    },
+    "SC.Training.Detail.Plus.Top.Row1": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
             "SC.Training.Detail.Top.Guard",
-            "SC.Training.Plan.Plus.Top"
+            "SC.Training.Plan.Plus.Top.Row1"
         ],
         "action": "Click",
         "target": [
@@ -4256,7 +4419,566 @@
             "SC.Training.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "训练详情：库存/等级/剩余经验已读，点击铜券「+」一次（非消费，只是预览）。"
+            "Node.Action.Starting": "训练详情：所选训练券在第 1 行，库存/等级/剩余经验已读，点「+」一次（非消费，只是预览）。"
         }
+    },
+    "SC.Training.Detail.More.Top.Row1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Selected.Guard",
+            "SC.Training.Plan.More.Top.Row1"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            184,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 9,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：第 1 行已显示之前每次「+」，未到设定张数，再点「+」一次（非消费）。"
+        }
+    },
+    "SC.Training.Plan.Plus.Top.Row2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "plus",
+            "layout": "top",
+            "row": 1
+        }
+    },
+    "SC.Training.Plan.More.Top.Row2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "more",
+            "layout": "top",
+            "row": 1
+        }
+    },
+    "SC.Training.Detail.Plus.Top.Row2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Detail.Top.Guard",
+            "SC.Training.Plan.Plus.Top.Row2"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            320,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：所选训练券在第 2 行，库存/等级/剩余经验已读，点「+」一次（非消费，只是预览）。"
+        }
+    },
+    "SC.Training.Detail.More.Top.Row2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Selected.Guard",
+            "SC.Training.Plan.More.Top.Row2"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            320,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 9,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：第 2 行已显示之前每次「+」，未到设定张数，再点「+」一次（非消费）。"
+        }
+    },
+    "SC.Training.Plan.Plus.Top.Row3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "plus",
+            "layout": "top",
+            "row": 2
+        }
+    },
+    "SC.Training.Plan.More.Top.Row3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.Plan",
+        "custom_recognition_param": {
+            "step": "more",
+            "layout": "top",
+            "row": 2
+        }
+    },
+    "SC.Training.Detail.Plus.Top.Row3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Detail.Top.Guard",
+            "SC.Training.Plan.Plus.Top.Row3"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            454,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：所选训练券在第 3 行，库存/等级/剩余经验已读，点「+」一次（非消费，只是预览）。"
+        }
+    },
+    "SC.Training.Detail.More.Top.Row3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Selected.Guard",
+            "SC.Training.Plan.More.Top.Row3"
+        ],
+        "action": "Click",
+        "target": [
+            1058,
+            454,
+            58,
+            52
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 9,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Detail.Plused"
+        ],
+        "on_error": [
+            "SC.Training.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练详情：第 3 行已显示之前每次「+」，未到设定张数，再点「+」一次（非消费）。"
+        }
+    },
+    "SC.Training.State.Previewing": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.State",
+        "custom_recognition_param": {
+            "is": "previewing"
+        }
+    },
+    "SC.Training.Detail.Preview.Hold": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Selected.Guard",
+            "SC.Training.State.Previewing"
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 12,
+        "focus": {
+            "Node.Recognition.Succeeded": "训练预览：张数或经验尚未显示为设定值，再截一帧（有界，超出即停止，不点击）。"
+        }
+    },
+    "SC.Training.List.InputRefused": {
+        "doc": "2026-11-27：宿主拒绝列表滚轮（未发送或结果不明）时不直接失败：清除本帧判断，下一张新帧由 Agent 判断列表是否移动（没动就同一步再滚）。每次运行最多 3 次。",
+        "recognition": "DirectHit",
+        "action": "Custom",
+        "custom_action": "SC.Training.ListRefused",
+        "pre_delay": 0,
+        "post_delay": 500,
+        "next": [
+            "SC.Training.List.Scrolled"
+        ],
+        "on_error": [
+            "SC.Training.List.ScrollFailed"
+        ]
+    },
+    "SC.Training.Filter.Title": {
+        "recognition": "OCR",
+        "roi": [
+            190,
+            40,
+            140,
+            44
+        ],
+        "expected": [
+            "絞り込み"
+        ],
+        "threshold": 0.3
+    },
+    "SC.Training.Filter.CountLabel": {
+        "recognition": "OCR",
+        "roi": [
+            826,
+            44,
+            176,
+            36
+        ],
+        "expected": [
+            "該当するアイドル"
+        ],
+        "threshold": 0.3
+    },
+    "SC.Training.Filter.Guard": {
+        "doc": "2026-11-28 训练列表「絞り込み」弹窗（list-filter-popup.png / filter-idol-section.png）：标题与「該当するアイドル」。",
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Title",
+            "SC.Training.Filter.CountLabel"
+        ]
+    },
+    "SC.Training.Filter.OCR": {
+        "recognition": "OCR",
+        "roi": [
+            160,
+            100,
+            950,
+            472
+        ],
+        "threshold": 0.3
+    },
+    "SC.Training.Filter.Plan.Open": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_open",
+            "node": "SC.Training.Filter.Open"
+        }
+    },
+    "SC.Training.Filter.Open": {
+        "doc": "2026-11-28：指定卡不在首屏（或列表已有筛选）时点「絞り込み」按偶像筛选；任务结束后再点一次用于 リセット 恢复。",
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.List.Guard",
+            "SC.Training.Filter.Plan.Open"
+        ],
+        "action": "Click",
+        "target": [
+            826,
+            110,
+            86,
+            26
+        ],
+        "pre_delay": 0,
+        "post_delay": 1000,
+        "max_hit": 4,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.Opened"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "训练列表：打开「絞り込み」。"
+        }
+    },
+    "SC.Training.Filter.Opened": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_open_sent"
+        },
+        "next": [
+            "SC.Training.Filter.After"
+        ]
+    },
+    "SC.Training.Filter.Plan.Reset": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "reset",
+            "node": "SC.Training.Filter.Reset"
+        }
+    },
+    "SC.Training.Filter.Reset": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.Reset"
+        ],
+        "action": "Click",
+        "target": [
+            586,
+            606,
+            110,
+            36
+        ],
+        "pre_delay": 0,
+        "post_delay": 800,
+        "max_hit": 4,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.After"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：リセット。"
+        }
+    },
+    "SC.Training.Filter.Plan.ScrollDown": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "scroll",
+            "node": "SC.Training.Filter.ScrollDown",
+            "direction": "down"
+        }
+    },
+    "SC.Training.Filter.ScrollDown": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.ScrollDown"
+        ],
+        "action": "Click",
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 45,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.After"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：滚动寻找偶像名。"
+        }
+    },
+    "SC.Training.Filter.Plan.ScrollUp": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "scroll",
+            "node": "SC.Training.Filter.ScrollUp",
+            "direction": "up"
+        }
+    },
+    "SC.Training.Filter.ScrollUp": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.ScrollUp"
+        ],
+        "action": "Click",
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 45,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.After"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：滚动寻找偶像名。"
+        }
+    },
+    "SC.Training.Filter.Plan.Tick": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.FilterTick",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "tick",
+            "node": "SC.Training.Filter.Tick"
+        }
+    },
+    "SC.Training.Filter.Tick": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.Tick"
+        ],
+        "box_index": 1,
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 800,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.After"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：勾选目标偶像。"
+        }
+    },
+    "SC.Training.Filter.Plan.Apply": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "apply",
+            "node": "SC.Training.Filter.Apply"
+        }
+    },
+    "SC.Training.Filter.Apply": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.Apply"
+        ],
+        "action": "Click",
+        "target": [
+            770,
+            604,
+            96,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 1200,
+        "max_hit": 4,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.After"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：決定。"
+        }
+    },
+    "SC.Training.Filter.Plan.Cancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "cancel",
+            "node": "SC.Training.Filter.Cancel"
+        }
+    },
+    "SC.Training.Filter.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.Cancel"
+        ],
+        "action": "Click",
+        "target": [
+            404,
+            606,
+            115,
+            36
+        ],
+        "pre_delay": 0,
+        "post_delay": 800,
+        "max_hit": 4,
+        "timeout": 10000,
+        "next": [
+            "SC.Training.Filter.After"
+        ],
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：キャンセル。"
+        }
+    },
+    "SC.Training.Filter.Plan.Hold": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.List",
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "hold"
+        }
+    },
+    "SC.Training.Filter.Hold": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.Filter.Plan.Hold"
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 40
+    },
+    "SC.Training.Filter.Error": {
+        "recognition": "DirectHit",
+        "action": "Custom",
+        "custom_action": "SC.Training.FilterError",
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Training.Filter.After": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Training.Filter.Guard",
+            "SC.Training.List.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 10000,
+        "on_error": [
+            "SC.Training.Filter.Error"
+        ]
     }
 }

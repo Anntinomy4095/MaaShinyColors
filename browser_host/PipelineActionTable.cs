@@ -28,7 +28,8 @@ internal sealed class PipelineActionTable
     private static readonly string[] TopKeys = { "actions", "canvas", "families", "margin_percent", "min_inner_px", "version" };
     private static readonly string[] ActionKeys = { "consuming", "family", "id", "nodes", "rect", "source" };
     private static readonly string[] WheelActionKeys = { "consuming", "family", "id", "nodes", "rect", "source", "wheel" };
-    private static readonly int[] WheelDeltas = { -240, -120, -60, 60, 120, 240 };
+    // 2026-11-28: a multiple of 10 with 20 <= |delta| <= 240 (was ±60/±120/±240; knowhow detail scroll sizes).
+    private static readonly int[] WheelDeltas = Enumerable.Range(2, 23).SelectMany(m => new[] { -10 * m, 10 * m }).ToArray();
     private static readonly object CurrentSync = new();
     private static PipelineActionTable? _current;
 

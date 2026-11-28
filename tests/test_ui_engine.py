@@ -112,7 +112,7 @@ class UiEngineDailyTests(unittest.TestCase):
         profile = self.write_profile([
             {"name": "Startup", "enabled": True},
             {"name": "Shop", "enabled": True},
-            {"name": "Training", "enabled": True, "option": {"训练使用铜券": "No"}},
+            {"name": "Training", "enabled": True},
             {"name": "GradeFes", "enabled": False, "option": {"Grade使用参加权": "Yes"}},
             {"name": "MissionStatus", "enabled": True}])
         with mock.patch("tools.run_tasks.main", return_value=0) as run_main, mock.patch("sys.stderr"):
@@ -124,7 +124,7 @@ class UiEngineDailyTests(unittest.TestCase):
         self.assertFalse([a for a in argv if a.startswith("--allow") or a == "--simulate-input"])
         config = json.loads((self.folder / "run-config.json").read_text(encoding="utf-8"))
         self.assertEqual([t["name"] for t in config["tasks"]], ["Startup", "Shop", "Training", "MissionStatus"])
-        self.assertEqual(config["allow_spend"], ["shop-exchange-confirm"])   # Training off, Grade not ticked
+        self.assertEqual(config["allow_spend"], ["shop-exchange-confirm", "training-start"])   # Grade not ticked
         self.assertNotIn("task_max_clicks", config)   # no click caps
         self.assertNotIn("max_clicks", config)
         self.assertIsNone(config["preset"])

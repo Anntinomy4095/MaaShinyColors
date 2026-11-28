@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -46,6 +47,7 @@ ROLE_LABELS = ("active", "guest", "p")
 DEFAULT_SETTINGS = PRIVATE / "true_end" / "ui-recommender.json"
 SETTINGS_KEYS = {"growth", "search", "battle_scenarios"}
 STRATEGY = {"Vo": "VO", "Da": "DA", "Vi": "VI"}
+PARALLEL_P_CARDS = 6           # worker processes for 推荐编队 (one P card each, _search_p_cards)
 # Smaller than the CLI defaults so a UI proposal stays quick; a settings file may raise them within the bounds.
 UI_SEARCH = {"candidate_per_role": 10, "beam_width": 60, "projection_budget": 3000, "evaluate_top": 3,
              "screening_trials": 16, "confirmation_trials": 128}
@@ -578,7 +580,8 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
     ``primary == "auto"`` each P card is searched with its own specialty (``specialty``, default :func:`p_specialty`;
     unknown -> all three). The team with the highest ProxyTERating wins; its 主属性 is returned as ``primary``.
 
-    ``progress(done, total)`` (推荐进度条): one step per searched P card plus the 练级提示 step."""
+    ``progress(done, total, stage=None)`` (推荐进度条): one step per searched P card plus the 练级提示
+    step; ``stage`` (2026-11-28「推荐中最好简洁显示目前在做什么」) = the wiki id of the P card just compared, or "hints"."""
     from agent.core.true_end.growth import GrowthConfig
     from agent.core.true_end.models import CardData, load_inventory
     from agent.core.true_end.skill_identity import with_live_skill_names
@@ -657,11 +660,11 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
                 "notes": [f"可计算的持有 S 卡只有 {len(supports)} 张（{len({c.idol for c in supports})} 名偶像），至少需要 5 名不同偶像"]}
     best, best_stat, best_cfg, blocked, rejected, tried = None, None, cfg, [], {}, []
     specialty = specialty or p_specialty
-    report = progress or (lambda done, total: None)
+    report = progress or (lambda done, total, stage=None: None)
     steps = len(p_cards) + 1
     team_stats = support_attributes(parsed, owned_true_end) if per_p_cfg else []
-    for index, p_card in enumerate(p_cards):
-        report(index, steps)
+    jobs = []
+    for p_card in p_cards:
         stat = primary if primary in STRATEGY else None
         p_cfg = cfg
         if team_stats:
@@ -670,9 +673,12 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
         elif per_p_cfg:
             stat = specialty(inventory[p_card]["wiki_id"]) if p_card in inventory else None
             p_cfg = per_p_cfg.get(stat, cfg)
-        try:
-            result = find_best_teams(parsed, owned_true_end, p_card, growth=growth, config=p_cfg, scenarios=scenarios)
-        except ValueError as error:
+        jobs.append((p_card, stat, p_cfg))
+    report(0, steps)
+    outcomes = _search_p_cards(jobs, parsed, owned_true_end, growth, scenarios,
+                               lambda done, p_card: report(done, steps, inventory[p_card]["wiki_id"] if p_card in inventory else None))
+    for (p_card, stat, p_cfg), (result, error) in zip(jobs, outcomes):
+        if error is not None:
             blocked.append(f"{p_card}: {error}")
             continue
         for key, why in (result.get("rejected_cards") or {}).items():
@@ -697,7 +703,7 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
     rec = best["recommendation"]
     to_wiki = {key: o["wiki_id"] for key, o in inventory.items()}
     # 练级提示: which owned S cards, levelled to their current 凸's cap, would raise this team most.
-    report(steps - 1, steps)
+    report(steps - 1, steps, "hints")
     try:
         hints = training_hints(parsed, owned_true_end, rec, _level_upgrades(cards, inventory, raw_cards),
                                growth=growth, config=best_cfg, scenarios=scenarios)
@@ -739,6 +745,40 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
             "guest": to_wiki[rec["guest"]], "summary": summary, "notes": blocked[:6],
             "candidates": candidates, "training_hints": hints,
             "primary": best_stat if best_stat else (primary if primary in STRATEGY else None)}
+
+
+def _search_one(parsed, owned_true_end, p_card, growth, config, scenarios):
+    """(result, None) or (None, error text) for one P card (worker-process entry: module level, picklable)."""
+    from agent.core.true_end.optimizer import find_best_teams
+    try:
+        return find_best_teams(parsed, owned_true_end, p_card, growth=growth, config=config, scenarios=scenarios), None
+    except ValueError as error:
+        return None, str(error)
+
+
+def _search_p_cards(jobs, parsed, owned_true_end, growth, scenarios, finished) -> list:
+    """find_best_teams for every (p_card, stat, config) job, in job order. 2026-11-28 (new machine: 9 P cards × ~36 s
+    exceeded the host's 推荐编队 timeout): several P cards run in worker processes; any pool failure falls back to the
+    serial loop for the cards still missing. ``finished(done, p_card)`` after each card."""
+    out: list = [None] * len(jobs)
+    workers = min(len(jobs), max(1, (os.cpu_count() or 1) - 1), PARALLEL_P_CARDS)
+    if workers > 1:
+        try:
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(_search_one, parsed, owned_true_end, p_card, growth, p_cfg, scenarios): i
+                           for i, (p_card, _stat, p_cfg) in enumerate(jobs)}
+                for future in as_completed(futures):
+                    i = futures[future]
+                    out[i] = future.result()
+                    finished(sum(1 for o in out if o is not None), jobs[i][0])
+        except Exception:                      # pickling / spawn / broken pool: finish the rest in this process
+            pass
+    for i, (p_card, _stat, p_cfg) in enumerate(jobs):
+        if out[i] is None:
+            out[i] = _search_one(parsed, owned_true_end, p_card, growth, p_cfg, scenarios)
+            finished(sum(1 for o in out if o is not None), p_card)
+    return out
 
 
 def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mapping[str, Mapping[str, Any]] | None = None,

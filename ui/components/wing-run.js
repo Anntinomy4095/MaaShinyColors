@@ -71,15 +71,24 @@ export function haloGoals(wanted) {
 }
 
 /**
- * One line for the 带书 field: what the dig route works toward this run, or why 开始 is refused. No Halo item in the
- * wanted list = the default goals (halo_policy.Goals(): both 施設効率相談, 完成度 100 %, no fan cap); Halo items none of
- * which the dig route can work toward = refused (tools/ui_wing).
+ * A wanted list without a supported Halo goal runs with the scenario defaults.
  */
+function wantedHaloGoals(wanted) {
+  const goals = haloGoals(wanted);
+  return goals?.facility || goals?.facilityPlus || goals?.completion ? goals : null;
+}
+
+export function haloStartNotice(state, entry) {
+  return wingScenario(state, entry) === "halo" && !wantedHaloGoals(state.prefs?.knowhow_wanted)
+    ? "当前无 Halo 专属目标词条" : "";
+}
+
+/** One line for the 带书 field showing the goals used for this run. */
 export function haloGoalsLine(wanted) {
-  const g = haloGoals(wanted) || { facility: true, facilityPlus: true, completion: 100, fansCap: false, preset: true };
+  const preset = { facility: true, facilityPlus: true, completion: 100, fansCap: false, preset: true };
+  const g = wantedHaloGoals(wanted) || preset;
   const parts = [g.facility ? "施設効率相談" : "", g.facilityPlus ? "施設効率相談+" : "",
     g.completion ? `チーム完成度 ${g.completion}%` : ""].filter(Boolean);
-  if (!parts.length) return { text: "目标：想要列表里的 Halo 条目没有 施設効率相談、パッシブスキル延長 或 昂揚，无法开始", warn: true };
   return { text: `目标${g.preset ? "（默认）" : ""}：${parts.join(" · ")}${g.fansCap ? " · 粉丝不超 10 万" : ""}`, warn: false };
 }
 

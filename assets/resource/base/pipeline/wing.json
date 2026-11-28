@@ -1457,6 +1457,34 @@
         "threshold": 0.5,
         "enabled": false
     },
+    "SC.Wing.Anchor.BookFilter.Title": {
+        "recognition": "OCR",
+        "roi": [
+            190,
+            40,
+            140,
+            44
+        ],
+        "expected": [
+            "^絞り込み$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.BookFilter.Label": {
+        "recognition": "OCR",
+        "roi": [
+            826,
+            44,
+            176,
+            36
+        ],
+        "expected": [
+            "該当するノウハウ"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
     "SC.Wing.Anchor.BookHistory.Title": {
         "recognition": "OCR",
         "roi": [
@@ -2117,6 +2145,50 @@
             88,
             320,
             120
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.Halo.PickerFilter": {
+        "recognition": "OCR",
+        "roi": [
+            790,
+            105,
+            160,
+            40
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.Halo.PickerChosen": {
+        "recognition": "OCR",
+        "roi": [
+            640,
+            100,
+            120,
+            50
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.Halo.FilterCount": {
+        "recognition": "OCR",
+        "roi": [
+            1000,
+            40,
+            130,
+            44
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.Halo.FilterContent": {
+        "recognition": "OCR",
+        "roi": [
+            160,
+            100,
+            950,
+            472
         ],
         "threshold": 0.3,
         "enabled": false
@@ -3258,6 +3330,14 @@
         ],
         "enabled": false
     },
+    "SC.Wing.Screen.BookFilter": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.BookFilter.Title",
+            "SC.Wing.Anchor.BookFilter.Label"
+        ],
+        "enabled": false
+    },
     "SC.Wing.Screen.BookSelect": {
         "recognition": "And",
         "all_of": [
@@ -3542,6 +3622,7 @@
             "SC.Wing.On.UnitSelect",
             "SC.Wing.On.BookPreset",
             "SC.Wing.On.BookHistory",
+            "SC.Wing.On.BookFilter",
             "SC.Wing.On.BookPicker",
             "SC.Wing.On.BookSelect",
             "SC.Wing.On.ItemSelect",
@@ -3674,6 +3755,7 @@
             "SC.Wing.On.UnitSelect",
             "SC.Wing.On.BookPreset",
             "SC.Wing.On.BookHistory",
+            "SC.Wing.On.BookFilter",
             "SC.Wing.On.BookPicker",
             "SC.Wing.On.BookSelect",
             "SC.Wing.On.ItemSelect",
@@ -3854,13 +3936,13 @@
             "SC.Wing.Screen.MinigameGameEnd",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             935,
             655,
             250,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -3981,13 +4063,13 @@
             "SC.Wing.Screen.MinigameResult",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             580,
             598,
             120,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4016,13 +4098,13 @@
             "SC.Wing.Screen.MinigameResult",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             575,
             555,
             125,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4051,13 +4133,13 @@
             "SC.Wing.Screen.MinigameResult",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             575,
             610,
             125,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4182,13 +4264,13 @@
             "SC.Wing.Screen.MinigameRules",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             800,
             568,
             66,
             66
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4217,13 +4299,13 @@
             "SC.Wing.Screen.MinigameRules",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4344,13 +4426,13 @@
             "SC.Wing.Screen.MinigameGame",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             485,
             435,
             75,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4472,13 +4554,13 @@
             "SC.Wing.Screen.MinigameTop",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             300,
             250,
             420,
             110
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4599,13 +4681,13 @@
             "SC.Wing.Screen.MinigameCourse",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             205,
             450,
             135,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4726,13 +4808,13 @@
             "SC.Wing.Screen.HomeMinigamePopup",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             705,
             540,
             110,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -4852,13 +4934,13 @@
             "SC.Wing.Screen.AbandonDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             760,
             452,
             115,
             52
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5050,13 +5132,13 @@
             "SC.Wing.Screen.BookmarkDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             476,
             616,
             124,
             54
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5177,13 +5259,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             393,
             232,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5212,13 +5294,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             577,
             232,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5247,13 +5329,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             761,
             232,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5282,13 +5364,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             393,
             327,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5317,13 +5399,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             577,
             327,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5352,13 +5434,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             761,
             327,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5387,13 +5469,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             393,
             421,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5422,13 +5504,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             577,
             421,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5457,13 +5539,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             761,
             421,
             125,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5492,13 +5574,13 @@
             "SC.Wing.Screen.PickerSort",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             578,
             515,
             124,
             56
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5628,13 +5710,13 @@
             "SC.Wing.Screen.HaloRecruitConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             670,
             405,
             140,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5775,13 +5857,13 @@
             "SC.Wing.Screen.HaloTeamFull",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             580,
             450,
             120,
             58
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -5906,13 +5988,13 @@
             "SC.Wing.Screen.HaloGrowthConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             668,
             605,
             145,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6032,13 +6114,13 @@
             "SC.Wing.Screen.HaloLiveConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             672,
             608,
             130,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6176,13 +6258,13 @@
             "SC.Wing.Screen.HaloLiveSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             440,
             170,
             180,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6211,13 +6293,13 @@
             "SC.Wing.Screen.HaloLiveSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             440,
             345,
             180,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6246,13 +6328,13 @@
             "SC.Wing.Screen.HaloLiveSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             440,
             520,
             180,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6281,13 +6363,13 @@
             "SC.Wing.Screen.HaloLiveSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             672,
             608,
             130,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6410,13 +6492,13 @@
             "SC.Wing.Screen.HaloGoals",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             575,
             605,
             130,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6539,13 +6621,13 @@
             "SC.Wing.Screen.HaloAudition",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             594,
             305,
             26,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6574,13 +6656,13 @@
             "SC.Wing.Screen.HaloAudition",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             916,
             305,
             28,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6609,13 +6691,13 @@
             "SC.Wing.Screen.HaloAudition",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             628,
             155,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6644,13 +6726,13 @@
             "SC.Wing.Screen.HaloAudition",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             40,
             140,
             175,
             85
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6679,13 +6761,13 @@
             "SC.Wing.Screen.HaloAudition",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             70,
             475,
             150,
             80
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6838,13 +6920,13 @@
             "SC.Wing.Screen.HaloPractice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             594,
             305,
             26,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6873,13 +6955,13 @@
             "SC.Wing.Screen.HaloPractice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             916,
             305,
             28,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6908,13 +6990,13 @@
             "SC.Wing.Screen.HaloPractice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             628,
             155,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6943,13 +7025,13 @@
             "SC.Wing.Screen.HaloPractice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             40,
             140,
             175,
             85
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -6978,13 +7060,13 @@
             "SC.Wing.Screen.HaloPractice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             60,
             305,
             165,
             85
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7137,13 +7219,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             275,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7172,13 +7254,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             441,
             422,
             161,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7207,13 +7289,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             608,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7242,13 +7324,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             768,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7277,13 +7359,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             934,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7312,13 +7394,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1098,
             422,
             163,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7347,13 +7429,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             628,
             155,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7382,13 +7464,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             70,
             475,
             150,
             80
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7417,13 +7499,13 @@
             "SC.Wing.Screen.HaloLesson",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             60,
             305,
             165,
             85
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7580,13 +7662,13 @@
             "SC.Wing.Screen.HaloRecruit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             865,
             474,
             205,
             52
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7615,13 +7697,13 @@
             "SC.Wing.Screen.HaloRecruit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             475,
             560,
             90,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7650,13 +7732,13 @@
             "SC.Wing.Screen.HaloRecruit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             625,
             560,
             90,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7685,13 +7767,13 @@
             "SC.Wing.Screen.HaloRecruit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             775,
             560,
             90,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7720,13 +7802,13 @@
             "SC.Wing.Screen.HaloRecruit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             925,
             560,
             90,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7755,13 +7837,13 @@
             "SC.Wing.Screen.HaloRecruit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1075,
             560,
             90,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7885,13 +7967,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             560,
             196,
             38,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7920,13 +8002,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             560,
             323,
             38,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7955,13 +8037,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             560,
             450,
             38,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -7990,13 +8072,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1098,
             196,
             34,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8025,13 +8107,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1098,
             323,
             34,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8060,13 +8142,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1098,
             450,
             34,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8095,13 +8177,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             655,
             112,
             90,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8130,13 +8212,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1140,
             198,
             36,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8165,13 +8247,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             635,
             140,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8200,13 +8282,13 @@
             "SC.Wing.Screen.HaloGrowth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8338,13 +8420,13 @@
             "SC.Wing.Screen.HaloReport",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1105,
             630,
             145,
             58
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8487,13 +8569,13 @@
             "SC.Wing.Screen.HaloSeasonEnd",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1117,
             630,
             70,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8633,13 +8715,13 @@
             "SC.Wing.Screen.HaloLeaveConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             684,
             478,
             112,
             27
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8759,13 +8841,13 @@
             "SC.Wing.Screen.HaloTeamEdit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8794,13 +8876,13 @@
             "SC.Wing.Screen.HaloTeamEdit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             354,
             532,
             94,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8829,13 +8911,13 @@
             "SC.Wing.Screen.HaloTeamEdit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             599,
             532,
             94,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8864,13 +8946,13 @@
             "SC.Wing.Screen.HaloTeamEdit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             844,
             532,
             94,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -8899,13 +8981,13 @@
             "SC.Wing.Screen.HaloTeamEdit",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1089,
             532,
             94,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9031,13 +9113,13 @@
             "SC.Wing.Screen.HaloTeamInfo",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9066,13 +9148,13 @@
             "SC.Wing.Screen.HaloTeamInfo",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             645,
             123,
             26
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9194,13 +9276,13 @@
             "SC.Wing.Screen.HaloInheritance",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             180,
             115,
             90,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9340,13 +9422,13 @@
             "SC.Wing.Screen.SkillBulkChange",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             470,
             615,
             140,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9466,13 +9548,13 @@
             "SC.Wing.Screen.StartConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             668,
             468,
             144,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 1,
@@ -9612,13 +9694,13 @@
             "SC.Wing.Screen.IdolPickerConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             690,
             420,
             100,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9739,13 +9821,13 @@
             "SC.Wing.Screen.RestConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             695,
             400,
             100,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9774,13 +9856,13 @@
             "SC.Wing.Screen.RestConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             466,
             402,
             140,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -9920,13 +10002,13 @@
             "SC.Wing.Screen.LiveConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             695,
             400,
             100,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10066,13 +10148,13 @@
             "SC.Wing.Screen.LearnConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             670,
             498,
             140,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10101,13 +10183,13 @@
             "SC.Wing.Screen.LearnConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             468,
             505,
             138,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10233,13 +10315,13 @@
             "SC.Wing.Screen.ReplaceConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             710,
             620,
             58,
             35
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10268,13 +10350,13 @@
             "SC.Wing.Screen.ReplaceConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             470,
             620,
             136,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10400,13 +10482,13 @@
             "SC.Wing.Screen.ReplaceDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             662,
             532,
             92,
             38
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10435,13 +10517,13 @@
             "SC.Wing.Screen.ReplaceDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             525,
             532,
             95,
             38
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10567,13 +10649,13 @@
             "SC.Wing.Screen.ForgetSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             805,
             108,
             130,
             44
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10602,13 +10684,13 @@
             "SC.Wing.Screen.ForgetSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             805,
             246,
             130,
             44
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10637,13 +10719,13 @@
             "SC.Wing.Screen.ForgetSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             805,
             383,
             130,
             44
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10672,13 +10754,13 @@
             "SC.Wing.Screen.ForgetSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             805,
             520,
             130,
             44
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10707,13 +10789,13 @@
             "SC.Wing.Screen.ForgetSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             570,
             641,
             138,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -10842,13 +10924,13 @@
             "SC.Wing.Screen.FesBirthConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             655,
             465,
             160,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 1,
@@ -10981,13 +11063,13 @@
             "SC.Wing.Screen.FesBirthSkillDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             655,
             465,
             160,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 1,
@@ -11108,13 +11190,13 @@
             "SC.Wing.Screen.ItemUseConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             472,
             550,
             140,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11261,13 +11343,13 @@
             "SC.Wing.Screen.ItemPopup",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             560,
             555,
             160,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11389,13 +11471,13 @@
             "SC.Wing.Screen.Options",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             500,
             330,
             300,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11424,13 +11506,13 @@
             "SC.Wing.Screen.Options",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             32,
             638,
             52,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11459,13 +11541,13 @@
             "SC.Wing.Screen.Options",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1055,
             290,
             115,
             36
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11494,13 +11576,13 @@
             "SC.Wing.Screen.Options",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1055,
             502,
             115,
             36
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11529,13 +11611,13 @@
             "SC.Wing.Screen.Options",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             642,
             115,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11564,13 +11646,13 @@
             "SC.Wing.Screen.Options",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             418,
             110,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11697,13 +11779,13 @@
             "SC.Wing.Screen.WingReviewWarning",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             590,
             535,
             100,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11823,13 +11905,13 @@
             "SC.Wing.Screen.WingWarningPopup",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             590,
             535,
             100,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -11952,13 +12034,13 @@
             "SC.Wing.Screen.CheerHelp",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             560,
             560,
             160,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12080,13 +12162,13 @@
             "SC.Wing.Screen.ActiveSkills",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             580,
             570,
             120,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12206,13 +12288,13 @@
             "SC.Wing.Screen.Tutorial",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             800,
             568,
             66,
             66
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12241,13 +12323,13 @@
             "SC.Wing.Screen.Tutorial",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12372,13 +12454,13 @@
             "SC.Wing.Screen.ModeHelp",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12500,13 +12582,13 @@
             "SC.Wing.Screen.ItemHelp",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12626,13 +12708,13 @@
             "SC.Wing.Screen.AuditionHelp",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12753,13 +12835,13 @@
             "SC.Wing.Screen.BonusList",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -12880,13 +12962,13 @@
             "SC.Wing.Screen.HelpList",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -13013,13 +13095,13 @@
             "SC.Wing.Screen.Trend",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             585,
             570,
             120,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -13142,13 +13224,13 @@
             "SC.Wing.Screen.MissionPopup",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             475,
             558,
             120,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -13268,13 +13350,13 @@
             "SC.Wing.Screen.RewardRerollConfirm",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             655,
             465,
             160,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 1,
@@ -13431,13 +13513,13 @@
             "SC.Wing.Screen.Evaluation",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1135,
             630,
             85,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -13571,13 +13653,13 @@
             "SC.Wing.Screen.FesBirth",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             620,
             160,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 1,
@@ -13710,13 +13792,13 @@
             "SC.Wing.Screen.TotalEval",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1060,
             610,
             140,
             80
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -13850,13 +13932,13 @@
             "SC.Wing.Screen.ClearReward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             590,
             585,
             100,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -13990,13 +14072,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1094,
             624,
             167,
             77
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14025,13 +14107,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             35,
             100,
             135,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14060,13 +14142,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             35,
             187,
             135,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14095,13 +14177,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             750,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14130,13 +14212,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             868,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14165,13 +14247,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             986,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14200,13 +14282,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1104,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14235,13 +14317,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             285,
             650,
             135,
             36
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14270,13 +14352,13 @@
             "SC.Wing.Screen.Reward",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             930,
             632,
             130,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14418,13 +14500,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1094,
             624,
             167,
             77
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14453,13 +14535,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             35,
             100,
             135,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14488,13 +14570,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             35,
             187,
             135,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14523,13 +14605,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             750,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14558,13 +14640,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             868,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14593,13 +14675,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             986,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14628,13 +14710,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1104,
             209,
             82,
             82
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14663,13 +14745,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             285,
             650,
             135,
             36
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14698,13 +14780,13 @@
             "SC.Wing.Screen.RewardDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             930,
             632,
             130,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14846,13 +14928,13 @@
             "SC.Wing.Screen.FesDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             630,
             150,
             65
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -14986,13 +15068,13 @@
             "SC.Wing.Screen.ProduceEndCommu",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             224,
             532,
             813,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15126,13 +15208,13 @@
             "SC.Wing.Screen.AuditionLocked",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1133,
             294,
             64,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15161,13 +15243,13 @@
             "SC.Wing.Screen.AuditionLocked",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             13,
             160,
             217,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15386,13 +15468,13 @@
             "SC.Wing.Screen.Choice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             64,
             157,
             352,
             180
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15421,13 +15503,13 @@
             "SC.Wing.Screen.Choice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             461,
             44,
             348,
             181
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15456,13 +15538,13 @@
             "SC.Wing.Screen.Choice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             851,
             157,
             352,
             183
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15670,13 +15752,13 @@
             "SC.Wing.Screen.RankUpCommu",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1117,
             630,
             70,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15825,13 +15907,13 @@
             "SC.Wing.Screen.SeasonEndCommu",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1117,
             630,
             70,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -15980,13 +16062,13 @@
             "SC.Wing.Screen.CommuSkip",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1175,
             35,
             85,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -16154,13 +16236,13 @@
             "SC.Wing.Screen.CommuFastForwardOff",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1075,
             624,
             77,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -16327,13 +16409,13 @@
             "SC.Wing.Screen.ReporterChoice",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             950,
             225,
             150,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -16539,13 +16621,13 @@
             "SC.Wing.Screen.ResultList",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             540,
             560,
             200,
             80
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -16686,13 +16768,13 @@
             "SC.Wing.Screen.PassCommu",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1117,
             630,
             70,
             45
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -16856,13 +16938,13 @@
             "SC.Wing.Screen.ResultJudge",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             224,
             532,
             813,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17003,13 +17085,13 @@
             "SC.Wing.Screen.WingQualified",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             224,
             532,
             813,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17222,13 +17304,13 @@
             "SC.Wing.Screen.RankPyramid",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1105,
             635,
             110,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17392,13 +17474,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1011,
             12,
             64,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17427,13 +17509,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             314,
             600,
             211,
             108
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17462,13 +17544,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             538,
             600,
             217,
             108
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17497,13 +17579,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             768,
             600,
             211,
             108
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17532,13 +17614,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1152,
             586,
             122,
             122
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17567,13 +17649,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             13,
             80,
             125,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17602,13 +17684,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             13,
             242,
             125,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17637,13 +17719,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             13,
             404,
             125,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17672,13 +17754,13 @@
             "SC.Wing.Screen.Live",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             440,
             300,
             400,
             160
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17808,13 +17890,13 @@
             "SC.Wing.Screen.HubSemiFinal",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             700,
             615,
             325,
             90
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17843,13 +17925,13 @@
             "SC.Wing.Screen.HubSemiFinal",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             0,
             600,
             345,
             110
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -17971,13 +18053,13 @@
             "SC.Wing.Screen.HubFinal",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             700,
             615,
             325,
             90
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18006,13 +18088,13 @@
             "SC.Wing.Screen.HubFinal",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             0,
             600,
             345,
             110
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18166,13 +18248,13 @@
             "SC.Wing.Screen.HaloHub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             40,
             615,
             240,
             75
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18201,13 +18283,13 @@
             "SC.Wing.Screen.HaloHub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             370,
             635,
             105,
             65
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18236,13 +18318,13 @@
             "SC.Wing.Screen.HaloHub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             520,
             588,
             170,
             55
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18271,13 +18353,13 @@
             "SC.Wing.Screen.HaloHub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1170,
             105,
             80,
             80
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18306,13 +18388,13 @@
             "SC.Wing.Screen.HaloHub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1015,
             612,
             150,
             66
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18341,13 +18423,13 @@
             "SC.Wing.Screen.HaloHub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             20,
             138,
             90,
             21
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18497,13 +18579,13 @@
             "SC.Wing.Screen.Hub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             15,
             450,
             285,
             240
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18532,13 +18614,13 @@
             "SC.Wing.Screen.Hub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             335,
             540,
             165,
             160
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18567,13 +18649,13 @@
             "SC.Wing.Screen.Hub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             700,
             615,
             325,
             90
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18602,13 +18684,13 @@
             "SC.Wing.Screen.Hub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             40,
             95,
             80,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18637,13 +18719,13 @@
             "SC.Wing.Screen.Hub",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1180,
             215,
             55,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18772,13 +18854,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             275,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18807,13 +18889,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             441,
             422,
             161,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18842,13 +18924,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             608,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18877,13 +18959,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             768,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18912,13 +18994,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             934,
             422,
             160,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18947,13 +19029,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1098,
             422,
             163,
             148
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -18982,13 +19064,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1094,
             625,
             167,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19017,13 +19099,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             13,
             435,
             217,
             64
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19052,13 +19134,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19087,13 +19169,13 @@
             "SC.Wing.Screen.Schedule",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             910,
             630,
             150,
             62
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19244,13 +19326,13 @@
             "SC.Wing.Screen.AuditionTab",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1094,
             625,
             167,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19279,13 +19361,13 @@
             "SC.Wing.Screen.AuditionTab",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1133,
             294,
             64,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19314,13 +19396,13 @@
             "SC.Wing.Screen.AuditionTab",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             335,
             294,
             62,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19349,13 +19431,13 @@
             "SC.Wing.Screen.AuditionTab",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             13,
             160,
             217,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19531,13 +19613,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19566,13 +19648,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             145,
             163,
             150,
             36
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19601,13 +19683,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1092,
             620,
             145,
             58
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19636,13 +19718,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1199,
             434,
             55,
             54
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19671,13 +19753,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1085,
             125,
             30,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19706,13 +19788,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             535,
             10,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19741,13 +19823,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             863,
             10,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19776,13 +19858,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             453,
             58,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19811,13 +19893,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             781,
             58,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19846,13 +19928,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             945,
             58,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19881,13 +19963,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             371,
             105,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19916,13 +19998,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             535,
             105,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19951,13 +20033,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             699,
             105,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -19986,13 +20068,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             863,
             105,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20021,13 +20103,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             453,
             152,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20056,13 +20138,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             781,
             152,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20091,13 +20173,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             535,
             200,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20126,13 +20208,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             699,
             200,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20161,13 +20243,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1026,
             200,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20196,13 +20278,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             945,
             247,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20231,13 +20313,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             208,
             294,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20266,13 +20348,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             371,
             294,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20301,13 +20383,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             863,
             294,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20336,13 +20418,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1026,
             294,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20371,13 +20453,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             289,
             341,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20406,13 +20488,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             453,
             341,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20441,13 +20523,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             781,
             341,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20476,13 +20558,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             945,
             341,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20511,13 +20593,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             208,
             388,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20546,13 +20628,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             371,
             388,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20581,13 +20663,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             863,
             388,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20616,13 +20698,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1026,
             388,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20651,13 +20733,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             289,
             436,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20686,13 +20768,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             945,
             436,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20721,13 +20803,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             208,
             483,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20756,13 +20838,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             535,
             483,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20791,13 +20873,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             699,
             483,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20826,13 +20908,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1026,
             483,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20861,13 +20943,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             453,
             530,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20896,13 +20978,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             371,
             578,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20931,13 +21013,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             289,
             625,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -20966,13 +21048,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             453,
             625,
             44,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21001,13 +21083,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             330,
             245,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21036,13 +21118,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             330,
             313,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21071,13 +21153,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             330,
             380,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21106,13 +21188,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             330,
             448,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21141,13 +21223,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             389,
             144,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21176,13 +21258,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             389,
             279,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21211,13 +21293,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             389,
             346,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21246,13 +21328,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             389,
             414,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21281,13 +21363,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             389,
             549,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21316,13 +21398,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             448,
             110,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21351,13 +21433,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             448,
             178,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21386,13 +21468,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             448,
             313,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21421,13 +21503,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             448,
             380,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21456,13 +21538,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             448,
             515,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21491,13 +21573,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             448,
             583,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21526,13 +21608,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             76,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21561,13 +21643,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             144,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21596,13 +21678,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             212,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21631,13 +21713,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             346,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21666,13 +21748,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             482,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21701,13 +21783,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             549,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21736,13 +21818,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             506,
             616,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21771,13 +21853,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             43,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21806,13 +21888,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             110,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21841,13 +21923,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             178,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21876,13 +21958,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             245,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21911,13 +21993,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             448,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21946,13 +22028,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             515,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -21981,13 +22063,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             583,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22016,13 +22098,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             564,
             650,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22051,13 +22133,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             43,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22086,13 +22168,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             110,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22121,13 +22203,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             178,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22156,13 +22238,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             245,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22191,13 +22273,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             448,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22226,13 +22308,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             515,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22261,13 +22343,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             583,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22296,13 +22378,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             682,
             650,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22331,13 +22413,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             76,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22366,13 +22448,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             144,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22401,13 +22483,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             212,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22436,13 +22518,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             346,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22471,13 +22553,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             482,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22506,13 +22588,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             549,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22541,13 +22623,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             740,
             616,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22576,13 +22658,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             798,
             110,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22611,13 +22693,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             798,
             178,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22646,13 +22728,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             798,
             313,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22681,13 +22763,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             798,
             380,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22716,13 +22798,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             798,
             515,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22751,13 +22833,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             798,
             583,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22786,13 +22868,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             144,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22821,13 +22903,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             279,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22856,13 +22938,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             346,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22891,13 +22973,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             414,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22926,13 +23008,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             549,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22961,13 +23043,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             916,
             245,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -22996,13 +23078,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             916,
             313,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23031,13 +23113,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             916,
             380,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23066,13 +23148,13 @@
             "SC.Wing.Screen.Review",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             916,
             448,
             32,
             22
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23306,13 +23388,13 @@
             "SC.Wing.Screen.Owned",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23440,13 +23522,13 @@
             "SC.Wing.Screen.SkillPanelReadOnly",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23565,13 +23647,13 @@
             "SC.Wing.Screen.UnitCheck",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23698,13 +23780,13 @@
             "SC.Wing.Screen.IdolDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23824,13 +23906,13 @@
             "SC.Wing.Screen.SupportDetail",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             19,
             625,
             77,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23951,13 +24033,13 @@
             "SC.Wing.Screen.ProduceSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             615,
             352,
             140,
             48
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -23986,13 +24068,13 @@
             "SC.Wing.Screen.ProduceSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             800,
             350,
             140,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24021,13 +24103,13 @@
             "SC.Wing.Screen.ProduceSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             980,
             352,
             140,
             48
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24056,13 +24138,13 @@
             "SC.Wing.Screen.ProduceSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             632,
             135,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24091,13 +24173,13 @@
             "SC.Wing.Screen.ProduceSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1015,
             85,
             155,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24223,13 +24305,13 @@
             "SC.Wing.Screen.ProduceSelectOther",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             845,
             85,
             150,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24258,13 +24340,13 @@
             "SC.Wing.Screen.ProduceSelectOther",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1015,
             85,
             155,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24293,13 +24375,13 @@
             "SC.Wing.Screen.ProduceSelectOther",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             760,
             490,
             300,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24328,13 +24410,13 @@
             "SC.Wing.Screen.ProduceSelectOther",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             632,
             135,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24459,13 +24541,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             283,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24494,13 +24576,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             421,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24529,13 +24611,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             559,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24564,13 +24646,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             697,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24599,13 +24681,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             835,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24634,13 +24716,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             973,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24669,13 +24751,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1111,
             200,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24704,13 +24786,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             283,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24739,13 +24821,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             421,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24774,13 +24856,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             559,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24809,13 +24891,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             697,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24844,13 +24926,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             835,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24879,13 +24961,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             973,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24914,13 +24996,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1111,
             354,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24949,13 +25031,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             283,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -24984,13 +25066,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             421,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25019,13 +25101,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             559,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25054,13 +25136,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             697,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25089,13 +25171,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             835,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25124,13 +25206,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             973,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25159,13 +25241,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1111,
             508,
             76,
             76
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25194,13 +25276,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             301,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25229,13 +25311,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             439,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25264,13 +25346,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             577,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25299,13 +25381,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             715,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25334,13 +25416,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             853,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25369,13 +25451,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             991,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25404,13 +25486,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1129,
             266,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25439,13 +25521,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             301,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25474,13 +25556,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             439,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25509,13 +25591,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             577,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25544,13 +25626,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             715,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25579,13 +25661,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             853,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25614,13 +25696,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             991,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25649,13 +25731,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1129,
             420,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25684,13 +25766,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             301,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25719,13 +25801,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             439,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25754,13 +25836,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             577,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25789,13 +25871,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             715,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25824,13 +25906,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             853,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25859,13 +25941,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             991,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25894,13 +25976,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1129,
             574,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25929,13 +26011,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             305,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25964,13 +26046,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             443,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -25999,13 +26081,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             581,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26034,13 +26116,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             719,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26069,13 +26151,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26104,13 +26186,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             995,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26139,13 +26221,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1133,
             324,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26174,13 +26256,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             305,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26209,13 +26291,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             443,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26244,13 +26326,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             581,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26279,13 +26361,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             719,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26314,13 +26396,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             857,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26349,13 +26431,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             995,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26384,13 +26466,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1133,
             478,
             32,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26419,13 +26501,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             270,
             430,
             130,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26454,13 +26536,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             270,
             430,
             130,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26489,13 +26571,13 @@
             "SC.Wing.Screen.IdolPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             976,
             114,
             150,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26675,13 +26757,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1178,
             85,
             36,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26710,13 +26792,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1218,
             85,
             40,
             40
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26745,13 +26827,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             28,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26780,13 +26862,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             140,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26815,13 +26897,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             252,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26850,13 +26932,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             364,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26885,13 +26967,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             476,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26920,13 +27002,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             588,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26955,13 +27037,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             700,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -26990,13 +27072,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             812,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27025,13 +27107,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             924,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27060,13 +27142,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1036,
             85,
             95,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27095,13 +27177,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             632,
             135,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27130,13 +27212,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             32,
             638,
             52,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27165,13 +27247,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             414,
             260,
             84,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27200,13 +27282,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             548,
             260,
             84,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27235,13 +27317,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             696,
             260,
             84,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27270,13 +27352,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             844,
             260,
             84,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27305,13 +27387,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             992,
             260,
             84,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27340,13 +27422,13 @@
             "SC.Wing.Screen.UnitSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1142,
             260,
             84,
             84
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27490,13 +27572,13 @@
             "SC.Wing.Screen.BookPreset",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             770,
             155,
             95,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27525,13 +27607,13 @@
             "SC.Wing.Screen.BookPreset",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             770,
             340,
             95,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27653,13 +27735,13 @@
             "SC.Wing.Screen.BookHistory",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1010,
             157,
             116,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27755,6 +27837,309 @@
         ],
         "enabled": false
     },
+    "SC.Wing.State.Round.BookFilter": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "BookFilter"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookFilter.halo_book_filter_reset": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookFilter",
+            "intent": "halo_book_filter_reset"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookFilter.halo_book_filter_reset": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookFilter.halo_book_filter_reset",
+            "SC.Wing.Screen.BookFilter",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            586,
+            606,
+            110,
+            36
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookFilter"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookFilter.halo_book_filter_idol": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookFilter",
+            "intent": "halo_book_filter_idol"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookFilter.halo_book_filter_idol": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookFilter.halo_book_filter_idol",
+            "SC.Wing.Screen.BookFilter",
+            "SC.Wing.State.Settled"
+        ],
+        "box_index": 0,
+        "target": true,
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookFilter"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookFilter.halo_book_filter_apply": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookFilter",
+            "intent": "halo_book_filter_apply"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookFilter.halo_book_filter_apply": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookFilter.halo_book_filter_apply",
+            "SC.Wing.Screen.BookFilter",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            770,
+            604,
+            96,
+            40
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookFilter"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookFilter.halo_book_filter_cancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookFilter",
+            "intent": "halo_book_filter_cancel"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookFilter.halo_book_filter_cancel": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookFilter.halo_book_filter_cancel",
+            "SC.Wing.Screen.BookFilter",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            404,
+            606,
+            115,
+            36
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookFilter"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookFilter.halo_book_filter_scroll_down": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookFilter",
+            "intent": "halo_book_filter_scroll_down"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookFilter.halo_book_filter_scroll_down": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookFilter.halo_book_filter_scroll_down",
+            "SC.Wing.Screen.BookFilter",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookFilter"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookFilter.halo_book_filter_scroll_up": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookFilter",
+            "intent": "halo_book_filter_scroll_up"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookFilter.halo_book_filter_scroll_up": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookFilter.halo_book_filter_scroll_up",
+            "SC.Wing.Screen.BookFilter",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookFilter"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.BookFilter": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "BookFilter",
+                "BookPicker",
+                "Loading"
+            ]
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.BookFilter": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Expect.BookFilter",
+            "SC.Wing.State.Progress"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Wait.BookFilter": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "active",
+            "screen": "BookFilter",
+            "wait": true
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.BookFilter": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.BookFilter",
+            "SC.Wing.State.Wait.BookFilter"
+        ],
+        "action": "DoNothing",
+        "post_delay": 500,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Is.BookFilter": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "BookFilter"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.BookFilter": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.BookFilter",
+            "SC.Wing.State.Round.BookFilter"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.BookFilter.halo_book_filter_reset",
+            "SC.Wing.Click.BookFilter.halo_book_filter_idol",
+            "SC.Wing.Click.BookFilter.halo_book_filter_apply",
+            "SC.Wing.Click.BookFilter.halo_book_filter_cancel",
+            "SC.Wing.Click.BookFilter.halo_book_filter_scroll_down",
+            "SC.Wing.Click.BookFilter.halo_book_filter_scroll_up",
+            "SC.Wing.Hold.BookFilter",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
     "SC.Wing.State.Round.BookPicker": {
         "recognition": "Custom",
         "custom_recognition": "SC.Wing.State",
@@ -27780,13 +28165,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             550,
             215,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27815,13 +28200,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             688,
             215,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27850,13 +28235,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             826,
             215,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27885,13 +28270,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             964,
             215,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27920,13 +28305,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1102,
             215,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27955,13 +28340,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             550,
             353,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -27990,13 +28375,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             688,
             353,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28025,13 +28410,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             826,
             353,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28060,13 +28445,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             964,
             353,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28095,13 +28480,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1102,
             353,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28130,13 +28515,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             550,
             491,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28165,13 +28550,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             688,
             491,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28200,13 +28585,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             826,
             491,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28235,13 +28620,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             964,
             491,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28270,13 +28655,13 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1102,
             491,
             70,
             50
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28305,13 +28690,48 @@
             "SC.Wing.Screen.BookPicker",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1100,
             615,
             120,
             50
         ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookPicker"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookPicker.halo_book_filter_open": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookPicker",
+            "intent": "halo_book_filter_open"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookPicker.halo_book_filter_open": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookPicker.halo_book_filter_open",
+            "SC.Wing.Screen.BookPicker",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            826,
+            110,
+            86,
+            26
+        ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28331,6 +28751,7 @@
             "want": "expect",
             "screens": [
                 "BookPicker",
+                "BookFilter",
                 "BookSelect",
                 "Loading"
             ]
@@ -28413,6 +28834,7 @@
             "SC.Wing.Click.BookPicker.halo_picker_tile_2_3",
             "SC.Wing.Click.BookPicker.halo_picker_tile_2_4",
             "SC.Wing.Click.BookPicker.halo_picker_decide",
+            "SC.Wing.Click.BookPicker.halo_book_filter_open",
             "SC.Wing.Hold.BookPicker",
             "SC.Wing.Requeue",
             "SC.Wing.Halted"
@@ -28447,13 +28869,13 @@
             "SC.Wing.Screen.BookSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             553,
             640,
             140,
             32
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28482,13 +28904,13 @@
             "SC.Wing.Screen.BookSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             718,
             636,
             162,
             42
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28517,13 +28939,13 @@
             "SC.Wing.Screen.BookSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             30,
             162,
             145,
             30
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28552,13 +28974,13 @@
             "SC.Wing.Screen.BookSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             632,
             135,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28587,13 +29009,13 @@
             "SC.Wing.Screen.BookSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             590,
             300,
             110,
             100
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28721,13 +29143,13 @@
             "SC.Wing.Screen.ItemSelect",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1110,
             632,
             135,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28847,13 +29269,13 @@
             "SC.Wing.Screen.ResumeDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             750,
             602,
             138,
             58
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -28882,13 +29304,13 @@
             "SC.Wing.Screen.ResumeDialog",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             400,
             602,
             130,
             58
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -29123,13 +29545,13 @@
             "SC.Wing.Screen.Home",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1005,
             615,
             105,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -29158,13 +29580,13 @@
             "SC.Wing.Screen.Home",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             640,
             615,
             95,
             75
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -29193,13 +29615,13 @@
             "SC.Wing.Screen.Home",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1005,
             615,
             105,
             70
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -29356,13 +29778,13 @@
             "SC.Wing.Screen.NoticeNext",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             1105,
             635,
             110,
             60
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,
@@ -29511,13 +29933,13 @@
             "SC.Wing.Screen.ReporterCommu",
             "SC.Wing.State.Settled"
         ],
-        "action": "Click",
         "target": [
             224,
             532,
             813,
             162
         ],
+        "action": "Click",
         "pre_delay": 0,
         "post_delay": 200,
         "max_hit": 999,

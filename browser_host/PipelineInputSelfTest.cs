@@ -247,6 +247,8 @@ internal static class PipelineInputSelfTest
             (Id: "knowhow-grid-scroll-down", Node: "SC.KnowhowScan.Grid.ScrollDown"),
             (Id: "knowhow-grid-scroll-up", Node: "SC.KnowhowScan.Grid.ScrollUp"),
             (Id: "knowhow-detail-scroll-down", Node: "SC.KnowhowScan.Detail.ScrollDown") }
+            // 2026-11-28 variable detail wheel: -70/-80/-90, same rect.
+            .Concat(new[] { 70, 80, 90 }.Select(k => (Id: $"knowhow-detail-scroll-down-{k}", Node: $"SC.KnowhowScan.Detail.ScrollDown{k}")))
             .Concat(from row in Enumerable.Range(0, 3) from column in Enumerable.Range(0, 5)
                 select (Id: $"knowhow-tile-r{row}c{column}", Node: $"SC.KnowhowScan.Grid.OpenTile.R{row}C{column}"))
             .Concat(from row in Enumerable.Range(0, 6) from column in Enumerable.Range(0, 5)
@@ -263,7 +265,7 @@ internal static class PipelineInputSelfTest
                 (Id: "knowhow-grid-track-lower", Node: "SC.KnowhowScan.Grid.TrackLower"),
                 // Keep step: the detail panel's 保護, admitted only for a run with locking on.
                 (Id: "knowhow-detail-protect", Node: "SC.KnowhowScan.Keep.Protect") }).ToArray();
-        check(knowhow.Length == 63 && knowhow.Select(action => action.Id).SequenceEqual(knowhowExpected.Select(action => action.Id)));
+        check(knowhow.Length == 66 && knowhow.Select(action => action.Id).SequenceEqual(knowhowExpected.Select(action => action.Id)));
         foreach (var expected in knowhowExpected)
         {
             var action = table.Get(expected.Id);
@@ -275,11 +277,14 @@ internal static class PipelineInputSelfTest
             .Select(action => action.Id).SequenceEqual(new[] { "game-start", "startup-collabo-report-ok", "popup-reward-ok", "popup-event-fan-reward-ok", "popup-event-fan-receipt-ok", "popup-fes-period-reward-ok", "popup-mission-completed-ok", "popup-help-close",
             "popup-pickup-close", "popup-story-skip", "popup-new-gacha-skip", "popup-gacha-announcement-close", "popup-match-season-close", "popup-scenario-play-cancel", "nav-back", "home-mission", "home-shop", "shop-money-tab",
             "shop-offer-open-1", "shop-offer-open-2", "shop-offer-open-3", "shop-exchange-cancel", "shop-exchange-confirm",
-            "shop-result-close", "home-idol", "idol-training", "training-select-card", "training-bronze-plus", "training-bronze-plus-top", "training-submit",
+            "shop-result-close", "home-idol", "idol-training", "training-select-card", "training-bronze-plus", "training-bronze-plus-top", "training-ticket-plus-row3", "training-submit",
             "training-confirm-cancel", "training-start", "training-result-close", "home-fes", "fes-match-entry", "fes-grade-entry",
             "grade-join-open", "grade-mode-grade", "grade-mode-rehearsal", "grade-rehearsal-easy",
             "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-difficulty-easy", "grade-difficulty-normal", "grade-difficulty-hard",
-            "grade-tension-confirm", "grade-fes-resume", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open", "match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2",
+            "grade-tension-confirm", "grade-fes-resume", "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
+            "grade-unit-edit-tab-1", "grade-unit-edit-tab-2", "grade-unit-edit-tab-3",
+            "grade-unit-edit-tab-4", "grade-unit-edit-tab-5", "grade-unit-edit-tab-6", "grade-unit-edit-tab-7", "grade-unit-edit-tab-8", "grade-unit-edit-tab-9",
+            "grade-unit-edit-tab-10", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open", "match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2",
             "match-skip-plus-3", "match-skip-plus-4", "match-skip-plus-5", "match-skip-plus-6", "match-skip-clear",
             "match-skip-confirm", "match-skip-review", "match-skip-review-cancel", "match-skip-result-close", "match-skip-scroll-down", "match-skip-scroll-up",
             // 2026-10-31 Match 推进 (match_play): node-bound; ライブ開始 consumes one フェス参加権.
@@ -303,7 +308,8 @@ internal static class PipelineInputSelfTest
             .Concat(new[] { "training-list-scroll-down", "training-list-scroll-up", "training-list-direction-toggle", "training-list-sort-open" })
             .Concat(from row in Enumerable.Range(1, 3) from column in Enumerable.Range(1, 3)
                 select $"training-sort-key-r{row}c{column}")
-            .Concat(new[] { "training-sort-apply", "idol-portal-list",
+            .Concat(new[] { "training-sort-apply", "training-filter-open", "training-filter-scroll-down", "training-filter-scroll-up",
+                "training-filter-idol", "training-filter-apply", "training-filter-reset", "training-filter-cancel", "idol-portal-list",
                 "idol-list-tab-produce", "idol-list-tab-support", "idol-list-scroll-down", "idol-list-scroll-up" })
             // Present claim catalog: non-consuming; list scrolling remains disabled.
             .Concat(new[] { "home-present", "present-unclaimed-tab", "present-bulk-receive", "present-confirm", "present-result-close", "present-list-scroll-down" })
@@ -442,13 +448,15 @@ internal static class PipelineInputSelfTest
         // 2026-11-04 H2c batch 2: +10 say "Halo" start taps (特化 tab, scenario list, book page); batch 3: +11 成長; batch 4: +1 継承一覧 -> 45.
         // 2026-11-05 H2d: +5 勧誘 candidate tiles -> 50; 2026-11-07: 目標ライブ cards 1/2 enabled + halo-unit-check -> 53, + wing-fes-skill-bulk-cancel.
         // 2026-11-15: 带书「ノウハウ页指定」 (slot 1 + 15 picker tiles + 決定) and the S2 disband (チーム編集, 4 x 離脱させる, confirm) -> 76.
-        check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 76);
-        check(wing.Length == 373 && table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
+        // 2026-11-28: + 7 picker 絞り込み (open, 2 wheels, dynamic idol tick, 決定, リセット, キャンセル) -> 83.
+        check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 83);
+        check(wing.Length == 380 && table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
             action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Nodes?.Count > 0 &&
             action.Nodes.All(node => node.StartsWith("SC.Wing.Click.", StringComparison.Ordinal))));
         check(wing.Where(action => !action.Enabled).Select(action => action.Id).SequenceEqual(wingDisabled));
         check(wing.Where(action => action.Wheel is not null).Select(action => (action.Id, action.Wheel))
-            .SequenceEqual(new (string, int?)[] { ("wing-picker-scroll-down", -60), ("wing-picker-scroll-up", 60),
+            .SequenceEqual(new (string, int?)[] { ("wing-halo-book-filter-scroll-down", -120),
+                ("wing-halo-book-filter-scroll-up", 120), ("wing-picker-scroll-down", -60), ("wing-picker-scroll-up", 60),
                 ("wing-options-scroll-down", -60) }));
         check(wing.Where(action => action.Consuming).Select(action => action.Id)
             .SequenceEqual(new[] { "wing-reward-reroll-confirm", "wing-produce-start" }) &&
@@ -489,8 +497,8 @@ internal static class PipelineInputSelfTest
             table.Get("training-list-scroll-down").Wheel == -120 && table.Get("training-list-scroll-up").Wheel == 120);
         check(table.ConsumingIds.SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
             "grade-rehearsal-hard", "grade-tension-confirm",
-            "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start", "wing-reward-reroll-confirm", "wing-produce-start",
-            "collabo-tension-decide" }) &&
+            "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
+            "wing-reward-reroll-confirm", "wing-produce-start" }) &&
             table.MarginPercent >= 20 && table.MinInnerPx == 4);
         check(table.Actions.All(a => a.Family is "startup" or "popup" or "nav" or "mission" or "shop-money" or "training-bronze"
             or "fes-menu" or "grade-fes" or "match-fes" or "grade-live" or "business" or "card-scan" or "knowhow-scan" or "present" or "mission-claim"
@@ -555,8 +563,9 @@ internal static class PipelineInputSelfTest
         check(!table.IsConsuming("grade-difficulty-normal") && !table.IsConsuming("match-skip-open") && !table.IsConsuming("training-bronze-plus"));
         // B5b wheel actions: fixed deltas from the table, never consuming; every other action is a button click.
         check(table.WheelOf("match-skip-scroll-down") == -60 && table.WheelOf("match-skip-scroll-up") == 60 &&
-            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 16 &&   // + knowhow jump probe ±240
-            table.Actions.Count(a => a.Wheel is not null) == 17 && table.WheelOf("match-skip-plus-6") is null);
+            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 23 &&   // + training filter ±120, knowhow detail -70..-90, picker 絞り込み ±120
+              // + knowhow jump probe ±240
+            table.Actions.Count(a => a.Wheel is not null) == 24 && table.WheelOf("match-skip-plus-6") is null);
         var scanIds = new[] { "idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support",
             "idol-list-scroll-down", "idol-list-scroll-up" };
         // 2026-10-08: enabled for the one-shot supervised CardScan launcher entry only (the launcher
@@ -607,7 +616,9 @@ internal static class PipelineInputSelfTest
             Mutate("\"consuming\": false", "\"consuming\": 0"),
             Mutate("\"SC.MissionStatus.OpenMission\"", "\"SC.Startup.TouchToStart\""),
             Mutate("\"version\": 2", "\"version\": 3"),
-            Mutate("\"wheel\": -120", "\"wheel\": -100"),                     // not a fixed wheel delta
+            Mutate("\"wheel\": -120", "\"wheel\": -105"),                     // not a multiple of 10
+            Mutate("\"wheel\": -120", "\"wheel\": -250"),                     // beyond ±240
+            Mutate("\"wheel\": -120", "\"wheel\": -10"),                      // below 20
             Mutate("\"wheel\": 120", "\"wheel\": \"120\""),
             Mutate("\"id\": \"match-skip-scroll-up\",\n            \"family\": \"match-fes\",\n            \"consuming\": false",
                    "\"id\": \"match-skip-scroll-up\",\n            \"family\": \"match-fes\",\n            \"consuming\": true") })
@@ -1069,7 +1080,7 @@ internal static class PipelineInputSelfTest
             check(data.GetProperty("consuming_actions").EnumerateArray().Select(item => item.GetString())
                 .SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
                     "grade-rehearsal-hard", "grade-tension-confirm", "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
-                    "wing-reward-reroll-confirm", "wing-produce-start", "collabo-tension-decide" }) &&
+                    "collabo-tension-decide", "wing-reward-reroll-confirm", "wing-produce-start" }) &&
                 data.GetProperty("action_table_sha256").GetString() == table.Sha256);
             var limits = data.GetProperty("limits");
             check(limits.GetProperty("min_interval_ms").GetInt32() == 800 && limits.GetProperty("interval_jitter_max_ms").GetInt32() == 200 &&

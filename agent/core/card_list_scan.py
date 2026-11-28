@@ -208,6 +208,15 @@ def read_scrollbar(image_rgb) -> Scrollbar:
     return Scrollbar("ok", thumb_top, thumb_bottom)
 
 
+MAX_INPUT_REFUSALS = 3     # host refusals of a non-consuming wheel/tab per scan before it stops
+# Fallbacks instead of a stop (「许多任务仅仅不确定就中断而且无法继续…需要兜底」):
+STILL_RETRIES = 2          # a down wheel that did not move the list (not at the end): the same wheel again, then the tab
+                           # ends as content_stuck (incomplete), never as a complete list (before: content_stopped)
+RECOVER_UP_STEPS = 2       # overlap lost: up wheels that try to find a remembered position again
+MAX_RECOVERIES = 4         # overlap losses per tab that are recovered; the next one ends the tab incomplete
+HISTORY = 6                # remembered (offset, strip) positions per tab for the recovery
+
+
 def content_strip(image_rgb):
     """Grey viewport strip used for the shift measurement (columns subsampled)."""
     import numpy as np
@@ -336,6 +345,11 @@ class TabState:
     end_reason: str | None = None
     slots: dict = dataclasses.field(default_factory=dict)   # (abs_row, col) -> best record status
     shifts: list = dataclasses.field(default_factory=list)
+    history: list = dataclasses.field(default_factory=list) # (offset, strip) of the last read positions (recovery)
+    still_retries: int = 0
+    recoveries: int = 0
+    recover_steps: int = 0
+    reseeked: bool = False
 
     def summary(self):
         accepted = sum(1 for s in self.slots.values() if s == "accepted")
@@ -343,7 +357,7 @@ class TabState:
                 "order": None if self.order is None else self.order.to_dict(), "frames": self.frames,
                 "scrolls": self.scrolls, "content_px": self.offset, "slots": len(self.slots),
                 "slots_accepted": accepted, "slots_unresolved": len(self.slots) - accepted,
-                "shifts": list(self.shifts)}
+                "recoveries": self.recoveries, "reseeked": self.reseeked, "shifts": list(self.shifts)}
 
 
 TileReader = Callable[[Any, str], list]     # (pil_frame, frame_name) -> owned_levels.read_frame records
@@ -373,6 +387,24 @@ class ScanSession:
         self.settle = {"still": 0, "holds": 0, "pace_holds": 0}
         self.wheels: collections.deque = collections.deque()   # clock() of each wheel (PACE)
         self.clock: Callable[[], float] = time.monotonic
+        self.unsure_scroll = False              # the last wheel was refused by the host: it may not have moved
+        self.input_refusals = 0
+
+    def input_refused(self) -> bool:
+        """The host refused the last wheel/tab input (live 2026-11-27: ``frame_changed_after_audit_no_retry`` after 71
+        good wheels). The next fresh frame decides: unmoved -> the same step again; moved one normal step -> counted as
+        that step (its overlap is checked as usual). Bounded; False = stop."""
+        self.input_refusals += 1
+        if self.input_refusals > MAX_INPUT_REFUSALS:
+            self._decide(Decision("stop", "input_refused", notes=(f"refusals={self.input_refusals}",)))
+            return False
+        if self.pending is not None and self.pending[0] == "scroll":
+            self.unsure_scroll = True
+        elif self.pending is not None and self.pending[0] == "tap_tab" and self.tab is not None:
+            self.tab.tapped = False             # not sent (or not shown): the tab may be tapped again
+            self.pending = None
+        self.log.append({"frame": self.frames, "input_refused": self.input_refusals})
+        return True
 
     # -- helpers
     @property
@@ -399,7 +431,10 @@ class ScanSession:
             self.settle_frames += 1
             if prev is None or prev.shape != strip.shape or not list_still(prev, strip):
                 if self.settle_frames > SETTLE_FRAMES_MAX:
-                    return self._decide(Decision("stop", "scroll_not_settled"))
+                    # still moving (animated tiles): read it anyway; the overlap check decides whether it fits
+                    self.settled, self.settle_prev = True, None
+                    self.log.append({"frame": self.frames, "settle": "not_still_read_anyway"})
+                    return None
                 self.settle["holds"] += 1
                 return self._decide(Decision("settle", "list_moving"))
             self.settled, self.settle_prev = True, None
@@ -482,6 +517,8 @@ class ScanSession:
         self.holds = 0
         tab.frames += 1
         strip = content_strip(rgb)
+        if tab.phase == "recover":
+            return self._on_recover(frame, tab, strip, bar)
         moved = None
         if pending is not None and pending[0] == "scroll" and self.prev_strip is not None:
             dy, score = content_shift(self.prev_strip, strip, pending[1])
@@ -490,21 +527,25 @@ class ScanSession:
                                "thumb_top": bar.thumb_top, "thumb_bottom": bar.thumb_bottom,
                                "at_top": bar.at_top, "at_bottom": bar.at_bottom})
             if dy is None and tab.phase == "scan":
-                # A step without one full row of overlap could have skipped cards: the tab is not complete.
+                # A step without one full row of overlap could have skipped cards: find the position again.
                 self.prev_strip = strip
-                tab.end_reason = "overlap_lost"
-                return self._decide(Decision("stop", "overlap_lost", notes=(f"score={score}",)))
+                return self._lost(frame, tab, strip, bar, f"score={score}")
             if (tab.phase == "scan" and pending[1] == "down" and SHIFT_STILL_MAX < dy < STEP_MIN_PX
                     and not bar.at_bottom):
-                # Shorter than one row without reaching the end: the notch is not what was calibrated; do not guess.
-                self.prev_strip = strip
-                tab.end_reason = "overlap_lost"
-                return self._decide(Decision("stop", "overlap_lost", notes=(f"step_below_min:{dy}<{STEP_MIN_PX}",
-                                                                            f"score={score}")))
+                # Shorter than one row (another machine's wheel notch, 2026-11-28): the overlap was measured, so the
+                # step counts; the list just needs more wheels.
+                self.log.append({"frame": self.frames, "tab": tab.name, "short_step": dy})
             moved = dy
         self.prev_strip = strip
         if tab.phase == "enter":
             tab.phase = "seek_top" if not bar.at_top else "scan"
+        unsure, self.unsure_scroll = self.unsure_scroll, False
+        if unsure and moved is not None and abs(moved) <= SHIFT_STILL_MAX:
+            # the refused wheel did not move the list: take the same step again (it was never counted as a move)
+            tab.scrolls -= 1
+            if tab.phase == "seek_top" and not bar.at_top:
+                return self._scroll(tab, "up")
+            moved = None
         if tab.phase == "seek_top":
             if bar.at_top or (moved is not None and abs(moved) <= SHIFT_STILL_MAX):
                 tab.phase, tab.offset = "scan", 0
@@ -513,14 +554,74 @@ class ScanSession:
         # scan phase: account the step, read the tiles, decide the next step
         if moved is not None and pending[1] == "down":
             if abs(moved) <= SHIFT_STILL_MAX:
-                decision = self._next_tab("content_stopped")
+                if not bar.at_bottom and tab.still_retries < STILL_RETRIES:
+                    tab.still_retries += 1           # the wheel did not take: the same step again (no re-read)
+                    self.log.append({"frame": self.frames, "tab": tab.name, "still_retry": tab.still_retries})
+                    return self._scroll(tab, "down")
+                decision = self._next_tab("content_stopped" if bar.at_bottom else "content_stuck")
                 return decision or self._continue_next_tab()
             tab.offset += moved
+            tab.still_retries = 0
         self._read(frame, tab)
+        self._remember(tab, strip)
         if bar.at_bottom:
             decision = self._next_tab("scrollbar_at_end")
             return decision or self._continue_next_tab()
         return self._scroll(tab, "down")
+
+    # -- fallbacks
+    def _remember(self, tab, strip):
+        tab.history.append((tab.offset, strip))
+        del tab.history[:-HISTORY]
+
+    def _lost(self, frame, tab, strip, bar, note):
+        """Overlap lost: wheel up to a remembered position (its offset is known again), else re-read from the top once,
+        else end this tab incomplete and go on with the next tab (never a stop of the whole scan)."""
+        tab.recoveries += 1
+        self.log.append({"frame": self.frames, "tab": tab.name, "overlap_lost": note, "recovery": tab.recoveries})
+        if tab.recoveries > MAX_RECOVERIES:
+            decision = self._next_tab("overlap_lost")
+            return decision or self._continue_next_tab()
+        tab.phase, tab.recover_steps = "recover", 0
+        return self._on_recover(frame, tab, strip, bar)
+
+    def _relocate(self, tab, strip):
+        best = None
+        for offset, old in reversed(tab.history):
+            for direction in ("down", "up"):
+                dy, score = content_shift(old, strip, direction)
+                if dy is not None and (best is None or score < best[1]):
+                    best = (offset + dy, score)
+        return None if best is None else best[0]
+
+    def _on_recover(self, frame, tab, strip, bar, fresh=True):
+        self.prev_strip = strip
+        found = self._relocate(tab, strip) if fresh else None
+        if found is not None:
+            tab.offset, tab.phase, tab.still_retries = found, "scan", 0
+            self.log.append({"frame": self.frames, "tab": tab.name, "relocated": found})
+            self._read(frame, tab)
+            self._remember(tab, strip)
+            if bar.at_bottom:
+                decision = self._next_tab("scrollbar_at_end")
+                return decision or self._continue_next_tab()
+            return self._scroll(tab, "down")
+        if tab.recover_steps < RECOVER_UP_STEPS and not bar.at_top:
+            tab.recover_steps += 1
+            return self._scroll(tab, "up")
+        if not tab.reseeked:
+            # rows read so far keep their keys: from the top the offsets start at 0 again
+            tab.reseeked, tab.history = True, []
+            self.log.append({"frame": self.frames, "tab": tab.name, "reseek_top": True})
+            if bar.at_top:
+                tab.phase, tab.offset = "scan", 0
+                self._read(frame, tab)
+                self._remember(tab, strip)
+                return self._scroll(tab, "down")
+            tab.phase = "seek_top"
+            return self._scroll(tab, "up")
+        decision = self._next_tab("overlap_lost")
+        return decision or self._continue_next_tab()
 
     def _continue_next_tab(self):
         # The new tab is not selected on this frame (the scanned tab still is): tap it now.
@@ -552,12 +653,62 @@ class ScanSession:
         from agent.core import owned_levels as ol
 
         merged = ol.merge_readings(self.records)
+        candidates, unread = unresolved_candidates(self.records, merged)
         complete = all(t.complete for t in self.tabs)
         return {"version": 1, "complete": complete,
                 "outcome": None if self.final is None else self.final.reason,
                 "tabs": [t.summary() for t in self.tabs], "frames": self.frames, "settle": dict(self.settle),
-                "cards": merged["cards"], "conflicts": merged["conflicts"], "rejected_tiles": merged["rejected"],
+                "cards": merged["cards"], "conflicts": merged["conflicts"], "rejected_tiles": unread,
+                "candidates": candidates, "rejected_reads": merged["rejected"],
                 "details": ol.details_for_import(merged), "log": list(self.log)}
+
+
+# 待确认 candidates (「reject了也不会显示未确认…没过再提示」: 353 P / 523 S owned, 336 / 454 read): a list
+# slot that no frame read cleanly (pale / dark SSR art fails the thumbnail verify; a Lv or star read failure drops a card
+# whose art matched) still names its best thumbnail match. Below the UI's auto-apply confidence (0.70), so the resource
+# page lists it under 待确认 instead of dropping it; nothing confirmed is changed.
+CANDIDATE_MATCHED = 0.5       # the art matched; only the Lv / star read failed (or two frames read different values)
+CANDIDATE_GUESS = 0.3         # the art match itself was below the thresholds: best guess
+TAB_KIND = {"support": "2", "produce": "1"}
+
+
+def unresolved_candidates(records: Iterable[Mapping[str, Any]], merged: Mapping[str, Any]) -> tuple[dict, int]:
+    """({card_id: {confidence, frames, frame, slot, reason}}, list slots left without any card). One candidate per slot
+    that never had an accepted reading: its best tile (matched art first, then the highest match score). A candidate
+    already read elsewhere in the scan, or named by two slots, is not offered (one of the guesses is wrong)."""
+    records = list(records)
+    accepted = {(r.get("tab"), tuple(r["abs_slot"])) for r in records if r.get("status") == "accepted" and r.get("abs_slot")}
+    best: dict = {}
+    for r in records:
+        if not r.get("abs_slot"):
+            continue
+        key = (r.get("tab"), tuple(r["abs_slot"]))
+        if key in accepted:
+            continue
+        cid = r.get("card_id") or r.get("candidate")
+        if not (isinstance(cid, str) and len(cid) == 10 and cid[0] == TAB_KIND.get(r.get("tab"), cid[0])):
+            best.setdefault(key, None)
+            continue
+        rank = (r.get("match") == "accepted", float((r.get("match_signals") or {}).get("score") or 0.0))
+        if best.get(key) is None or rank > best[key][0]:
+            best[key] = (rank, r, cid)
+    taken = set(merged.get("cards") or {})
+    named = collections.Counter(v[2] for v in best.values() if v is not None)
+    out, unread = {}, 0
+    conflicted = set(merged.get("conflicts") or {})
+    for cid in conflicted - taken:       # same art in several frames, values differ: the card is there, values unknown
+        out[cid] = {"confidence": CANDIDATE_MATCHED, "frames": 0, "frame": None, "slot": None, "reason": "values_differ"}
+    for key, value in best.items():
+        if value is None or value[2] in taken or named[value[2]] > 1:
+            unread += 1
+            continue
+        (matched, _score), r, cid = value
+        if cid in out:
+            continue
+        frames = sum(1 for x in records if x.get("abs_slot") and (x.get("tab"), tuple(x["abs_slot"])) == key)
+        out[cid] = {"confidence": CANDIDATE_MATCHED if matched else CANDIDATE_GUESS, "frames": frames,
+                    "frame": r.get("frame"), "slot": list(key[1]), "reason": ";".join(r.get("reasons") or ())[:120]}
+    return dict(sorted(out.items())), unread
 
 
 def import_payloads(result: Mapping[str, Any], generated_at: str) -> dict:
@@ -574,7 +725,11 @@ def import_payloads(result: Mapping[str, Any], generated_at: str) -> dict:
                  "layout": "idol_list", "complete": result["complete"], "frames": [],
                  "cards": [{"id": cid, "score": None, "verify": card.get("confidence"), "confidence": card.get("confidence"),
                             "frames": card.get("frames", 1)}
-                           for cid, card in sorted(cards.items())],
+                           for cid, card in sorted(cards.items())]
+                 # 待确认: tiles never read cleanly, offered with low confidence for the user to confirm
+                 + [{"id": cid, "score": None, "verify": c["confidence"], "confidence": c["confidence"], "frames": c["frames"],
+                     "unconfirmed": True, "reason": c["reason"]}
+                    for cid, c in sorted((result.get("candidates") or {}).items()) if cid not in cards],
                  "rejected_tiles": result["rejected_tiles"]}
     return {"owned_levels": owned, "inventory": inventory}
 

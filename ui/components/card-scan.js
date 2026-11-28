@@ -28,6 +28,7 @@ export const REASON_TEXT = {
   list_order_changed: "扫描中列表排序变了",
   tab_switch_failed: "切换 S/P 标签失败",
   overlap_lost: "滚动后与上一页对不上（页面可能还在加载或有弹窗）",
+  content_stuck: "列表滚不动了（没到底）",
   abort: "中途离开了列表页面",
   card_library_missing: "本机还没有卡资料：先在设置里「下载卡资料」",
   user_stop: "你停止了扫描",
@@ -153,8 +154,8 @@ export function cardScanResultNote(scan) {
   if (scan.outcome === "scanned" && scan.imported === true) { text = `上次扫描完成${cards ? `，${cards}` : ""}，清晰的结果已确认；其余请在「需要你确认」中核对。`; tone = "success"; }
   else if (scan.outcome === "scanned") text = `上次扫描已读完，但未导入：${reason || "导入文件不可用"}。`;
   else if (scan.outcome === "uncertain") text = `上次扫描结果不确定：${reason || "进程被终止"}。请在游戏中核对；结果未导入。`;
-  else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。已读部分未导入。`;
-  else if (scan.outcome === "partial") text = `上次扫描未读完：${reason || "原因未知"}。已读部分未导入，可再扫一次。`;
+  else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。${scan.imported === true ? `已读部分已导入${cards ? `（${cards}）` : ""}` : "已读部分未导入"}。`;
+  else if (scan.outcome === "partial") text = `上次扫描未读完：${reason || "原因未知"}。${scan.imported === true ? `已读部分已导入${cards ? `（${cards}）` : ""}，可再扫一次补全` : "已读部分未导入，可再扫一次"}。`;
   else text = `上次扫描失败：${reason || "原因未知"}。结果未导入。`;
   const tabs = Array.isArray(scan.tabs) && scan.outcome !== "scanned"
     ? scan.tabs.filter((t) => TAB_TEXT[t?.tab]).map((t) => `${TAB_TEXT[t.tab]}${t.complete ? "已读完" : `读到 ${Number.isInteger(t.accepted) ? t.accepted : 0} 格`}`).join("，") : "";

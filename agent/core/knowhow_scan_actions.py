@@ -187,16 +187,20 @@ class KnowhowScanRuntime:
         return True
 
     def latest_partial(self, scan_id=None):
-        """Newest partial belonging to this automatic scan; old user scans are never positional caches."""
-        records = sorted(self.run_dir.glob("knowhow-scan-*-partial.json"))
+        """Newest unfinished full scan newer than the last complete one (2026-11-28: any scan id; the session reuses a
+        saved book only where 所持数 and the grid tiles still match, knowhow_scan._resumed_book)."""
         if not scan_id:
             return None
-        for path in reversed(records):
+        complete = [p.name for p in self.run_dir.glob("knowhow-scan-*.json") if not p.name.endswith("-partial.json")]
+        newest_complete = max(complete, default="")
+        for path in sorted(self.run_dir.glob("knowhow-scan-*-partial.json"), reverse=True):
+            if path.name[:len("knowhow-scan-YYYYMMDDTHHMMSSZ")] < newest_complete[:len("knowhow-scan-YYYYMMDDTHHMMSSZ")]:
+                return None
             try:
                 record = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if isinstance(record, dict) and record.get("scan_id") == scan_id:
+            if isinstance(record, dict) and record.get("scan_id") and record.get("mode", "full") == "full":
                 return path
         return None
 

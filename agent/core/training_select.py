@@ -81,13 +81,16 @@ def _clean(text):
     return re.sub(r"(?i)^lv", "Lv", text) or None
 
 
-def parse_order(sort_text, direction_text, filter_text):
-    """(ListOrder | None, reasons). ``reasons`` empty only when sort, direction and filter are all known."""
+def parse_order(sort_text, direction_text, filter_text, allow_filter=False):
+    """(ListOrder | None, reasons). ``reasons`` empty only when sort, direction and filter are all known.
+
+    ``allow_filter`` (explicit card with the 絞り込み actions wired, 2026-11-28): an active filter is not a reason; the
+    run resets it or applies its own idol filter (``agent/core/training_filter.py``)."""
     reasons = []
     sort, direction, flt = _clean(sort_text), _clean(direction_text), _clean(filter_text)
     if flt is None:
         reasons.append("filter_unreadable")
-    elif flt != FILTER_OFF:
+    elif flt != FILTER_OFF and not allow_filter:
         reasons.append("filter_active:" + flt)
     if sort is None:
         reasons.append("sort_unreadable")
@@ -259,14 +262,63 @@ class ListView:
                 "targets": [t.to_dict() for t in self.targets], "lookalikes": [t.to_dict() for t in self.lookalikes]}
 
 
+MAX_INPUT_REFUSALS = 3     # host refusals of a list wheel per run before the search stops
+
+
 def grid_digest(frame):
-    """Short digest of the list viewport (coarse grey, quantised): equal when the list did not move."""
+    """Grey thumbnail of the list viewport (hex, 96x48): compare with ``same_grid``, never by equality.
+
+    2026-11-27 live: a still list differs by a few grey levels between frames (tile sparkle), which flipped a quantised
+    hash on every frame, so every list reading waited out all settle holds (~4 s each, ~80 s per Training run)."""
     import numpy as np
 
     top, bottom = ci.LAYOUTS["idol_list"]["viewport"]
     region = frame.convert("L").crop((260, top, 1215, bottom)).resize((96, 48))
-    data = (np.asarray(region, dtype=np.uint8) // 32).tobytes()
-    return hashlib.sha256(data).hexdigest()[:16]
+    return np.asarray(region, dtype=np.uint8).tobytes().hex()
+
+
+GRID_SAME_MAX_DIFF = 1.0   # mean |grey|: live still-list noise 0.05-0.07; a 1 px list shift 3.0
+
+
+def same_grid(a, b):
+    """True when two ``grid_digest`` values show the same list content (not moved, not changed)."""
+    if a is None or b is None or len(a) != len(b):
+        return a == b
+    import numpy as np
+
+    try:
+        x = np.frombuffer(bytes.fromhex(a), dtype=np.uint8).astype(np.int16)
+        y = np.frombuffer(bytes.fromhex(b), dtype=np.uint8).astype(np.int16)
+    except (TypeError, ValueError):
+        return a == b       # not a thumbnail (e.g. a replay fixture's label)
+    return float(np.abs(x - y).mean()) <= GRID_SAME_MAX_DIFF
+
+
+# Scroll fallbacks (「仅仅不确定就中断…需要兜底」; the wheel moves a different distance on other machines):
+STALL_RESENDS = 2          # a wheel that did not move the list: the same wheel again before the list counts as ended
+DIGEST_ROWS, DIGEST_COLS = 48, 96
+DIGEST_MIN_OVERLAP = 14    # thumbnail rows (~1 tile row of 154 px in the 510 px viewport)
+DIGEST_MATCH_MAX = 8.0     # mean |grey| of the overlapping thumbnail rows
+
+
+def digest_overlap(a, b, direction):
+    """True when ``b`` (after a wheel) shares at least one tile row with ``a`` in the wheel direction; None when either
+    is not a thumbnail. A step that skipped rows (False) may have hidden the target."""
+    import numpy as np
+
+    try:
+        x = np.frombuffer(bytes.fromhex(a), dtype=np.uint8).astype(np.int16).reshape(DIGEST_ROWS, DIGEST_COLS)
+        y = np.frombuffer(bytes.fromhex(b), dtype=np.uint8).astype(np.int16).reshape(DIGEST_ROWS, DIGEST_COLS)
+    except (TypeError, ValueError):
+        return None
+    for shift in range(1, DIGEST_ROWS - DIGEST_MIN_OVERLAP + 1):
+        if direction == "down":
+            diff = np.abs(x[shift:] - y[:DIGEST_ROWS - shift]).mean()
+        else:
+            diff = np.abs(x[:DIGEST_ROWS - shift] - y[shift:]).mean()
+        if float(diff) <= DIGEST_MATCH_MAX:
+            return True
+    return False
 
 
 def check_tile(frame_rgb, frame, tile, spec, reference, db_idol):
@@ -461,6 +513,15 @@ def click_action(box, table):
         return (x + w / 2 - cx) ** 2 + (y + h / 2 - cy) ** 2, action_id
 
     return min(hits, key=distance)
+
+
+def filter_wired(table):
+    """The reviewed 絞り込み actions are enabled and node-bound (training_filter.ACTIONS)."""
+    from agent.core import training_filter as tf
+    try:
+        return all(table.get(a).enabled for a in tf.ACTIONS)
+    except Exception:  # noqa: BLE001 - a table without them
+        return False
 
 
 def binding_refusal(table, node, action):
@@ -668,6 +729,18 @@ class ListSearch:
         self.reset()
         self.invalidations = 0
         self.stopped = None      # a stop is final for the run (the task concludes on it)
+        self.unsure = False      # the last wheel was refused by the host: it may not have moved
+        self.refusals = 0
+        self.second_pass = False # 2026-11-28: one reverse pass when a step of the first pass skipped rows
+
+    def input_refused(self):
+        """The host refused the last wheel. The next fresh frame decides: unmoved -> the same step again (not counted);
+        moved -> a normal step. Bounded; False = stop."""
+        self.refusals += 1
+        if self.refusals > MAX_INPUT_REFUSALS or self.pending is None:
+            return False
+        self.unsure = True
+        return True
 
     def reset(self):
         self.order = None
@@ -679,6 +752,8 @@ class ListSearch:
         self.start = None        # top | mid | unknown (offset of the first frame of this search)
         self.seeking = False     # scrolling up to the proven top before the downward search
         self.offsets = []        # grid offsets of the observed frames (report)
+        self.stall_resends = 0   # resends of the current stalled wheel (STALL_RESENDS)
+        self.gaps = 0            # steps of this pass without a shared tile row (digest_overlap False)
 
     def observe(self, order, view, can_scroll=False):
         if self.stopped is not None:
@@ -700,13 +775,27 @@ class ListSearch:
         notes = []
         if self.order is not None and order != self.order:
             notes.append("list_order_changed")
-        elif self.pending is None and self.digest is not None and view.digest != self.digest:
+        elif self.pending is None and self.digest is not None and not same_grid(view.digest, self.digest):
             notes.append("list_content_changed")
         if notes:
             self.invalidations += 1
             self.reset()
-        moved = self.pending is not None and view.digest != self.digest
+        moved = self.pending is not None and not same_grid(view.digest, self.digest)
         stalled = self.pending if self.pending is not None and not moved else None
+        retry = self.unsure and stalled is not None
+        self.unsure = False
+        if retry:
+            self.steps -= 1        # the refused wheel never moved the list: take the same step again
+            stalled = None
+        resend = None
+        if stalled is not None and self.stall_resends < STALL_RESENDS:
+            self.stall_resends += 1                  # the wheel did not take: the same wheel again (not counted)
+            self.steps -= 1
+            resend, stalled = f"scroll_resend_{self.stall_resends}", None
+        elif moved:
+            self.stall_resends = 0
+            if digest_overlap(self.digest, view.digest, self.pending) is False:
+                self.gaps += 1
         self.order, self.digest, self.pending = order, view.digest, None
         self.offsets = (self.offsets + [view.offset])[-40:]
         at_top = view.offset is not None and abs(view.offset - FIRST_ROW_Y) <= FIRST_ROW_TOLERANCE
@@ -716,7 +805,7 @@ class ListSearch:
                 self.seeking, self.direction = True, "up"
             elif self.start == "top":
                 self.turned = True            # a search from the proven top needs one downward pass only
-        notes = tuple(notes)
+        notes = tuple(notes) + ((resend,) if resend else ())
         if self.seeking and at_top:
             self.seeking, self.direction, self.turned = False, "down", True   # top proven: one downward pass
             notes += ("list_top_reached",)
@@ -737,6 +826,11 @@ class ListSearch:
                 return Decision("stop", "target_not_visible", notes=notes + (f"list_top_unverified:{view.offset}",))
             if stalled == "down" and not self.turned:
                 self.direction, self.turned = "up", True     # unknown start: the start may have been mid-list
+            elif self.gaps and not self.second_pass:
+                # a step skipped rows: search back the other way once (the other end aligns the rows differently)
+                self.second_pass, self.gaps, self.steps = True, 0, 0
+                self.direction = "up" if stalled == "down" else "down"
+                notes += ("second_pass_after_skipped_rows",)
             else:
                 return Decision("stop", "target_absent", notes=notes + ("list_exhausted",))
         if self.top_only and not self.seeking:

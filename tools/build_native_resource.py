@@ -239,6 +239,12 @@ CROPPED = {
     # Training result of any kind (B6c): the title stem 「トレーニング」 (x 408..567; 成功/大成功/超成功 start at x>=573 and
     # are read by OCR) and the card-name prefix left of the 大成功 banner glow (x 159..348; 1.0 on both dialogs and >=0.9998
     # on the detail/confirm pages, so it is an identity anchor, not a stage anchor).
+    # 2026-11-27 user: choose the training ticket. Live トレーニング確認 with one material (鈴木羽那 Lv1, cancelled): the
+    # icon in the same centred slot as the Bronze anchor; NCC to the other tickets <= 0.92.
+    "training_confirm/silver_ticket.png": ("dev_assets/private/training-tickets-20261127/confirm-silver1.png",
+                                           [592, 327, 105, 83]),
+    "training_confirm/gold_ticket.png": ("dev_assets/private/training-tickets-20261127/confirm-gold1.png",
+                                         [592, 327, 105, 83]),
     "training_result/title_stem.png": (TRAINING_GREAT, [408, 190, 160, 35]),
     "training_result/card_name_short.png": (TRAINING_GREAT, [159, 96, 190, 31]),
     # Training detail of a card without the Lv.50 ticket row (2026-10-11 live, 【アイドルのたまご】大崎甜花): the Bronze label

@@ -120,7 +120,7 @@ export function taskPlacement(annotations, schema) {
 const TASK_BLURBS = {
   Startup: "从标题画面回到首页",
   Shop: "兑换当天「本日限定」里勾选的商品",
-  Training: "用 1 张铜券训练所选 S 卡",
+  Training: "用所选训练券训练 S 卡",
   MatchSkip: "跳过所选 Match Live 关卡",
   CollaboFes: "用所选编队打 Collabo Fes 会场",
   GradeFes: "按每日局数打 Grade Fes 或彩排",

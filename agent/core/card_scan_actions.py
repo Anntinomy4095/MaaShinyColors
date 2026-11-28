@@ -158,6 +158,15 @@ class CardScanRuntime:
         self.cache = None
         return True
 
+    def refused(self, context, p):
+        """on_error of a wheel/tab click: the host refused it (or its result is unknown). Re-observe a fresh frame
+        (the scan decides whether the list moved); a few per scan, then stop."""
+        del context, p
+        if self.session is None:
+            return False
+        self.cache = None
+        return self.session.input_refused()
+
     def want(self, context, image, p):
         """Match the fixed step decision; the Pipeline's Advance action, never a candidate match, clears it."""
         state = p.get("is")
@@ -194,7 +203,9 @@ class CardScanRuntime:
         return ok
 
     def finish(self, context, p):
-        """At home after the list was left: store the run record and, for a complete scan, the import files."""
+        """At home after the list was left: store the run record and the import files. 2026-11-28 (user: an uncertain
+        step must not throw the run away): a partial scan imports what it read too, flagged complete=false; the resource
+        page only adds suggestions from it, nothing is removed."""
         del context, p
         if self.session is None:
             self.report("not_started")
@@ -209,7 +220,7 @@ class CardScanRuntime:
         record = self.run_dir / f"{name}{'' if result['complete'] else '-partial'}.json"
         record.write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         written = []
-        if result["complete"] and self.write_import:
+        if (result["cards"] or result.get("candidates")) and self.write_import:
             from tools import card_inventory_scan, owned_levels_scan
 
             payloads = cs.import_payloads(result, self.clock().isoformat(timespec="seconds"))
@@ -217,9 +228,10 @@ class CardScanRuntime:
             card_inventory_scan.write_module(payloads["inventory"])
             written = ["ui/game-assets/owned-levels.js", "ui/game-assets/inventory-scan.js"]
         self.report("scanned" if result["complete"] else f"partial:{result['outcome']}", record=str(record),
-                    frames_dir=result.get("frames_dir"), written=written, cards=len(result["cards"]),
+                    frames_dir=result.get("frames_dir"), written=written, cards=len(result["cards"]) + len(set(result.get("candidates") or ()) - set(result["cards"])),
+                    unconfirmed=len(set(result.get("candidates") or ()) - set(result["cards"])),
                     tabs=result["tabs"])
-        return result["complete"]
+        return True                     # left the list normally; complete or partial is in the report
 
     def stop(self, context, p):
         """Terminal node of every failure path: keep what was read (private record only) and report once."""
@@ -287,6 +299,10 @@ class CardScanAdvance(_Action):
     METHOD = "advance"
 
 
+class CardScanRefused(_Action):
+    METHOD = "refused"
+
+
 class CardScanFinish(_Action):
     METHOD = "finish"
 
@@ -300,5 +316,5 @@ def card_scan_registrations(runtime=None):
     runtime = runtime or CardScanRuntime()
     return ({"SC.CardScan.Want": CardScanWant(runtime)},
             {"SC.CardScan.Begin": CardScanBegin(runtime), "SC.CardScan.Advance": CardScanAdvance(runtime),
-             "SC.CardScan.Finish": CardScanFinish(runtime),
+             "SC.CardScan.Refused": CardScanRefused(runtime), "SC.CardScan.Finish": CardScanFinish(runtime),
              "SC.CardScan.Stop": CardScanStop(runtime)})

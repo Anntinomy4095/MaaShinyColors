@@ -318,6 +318,8 @@ class ParserTests(unittest.TestCase):
         self.assertFalse(kb.same_book_title("【x】月岡恋鐘", "【x】月岡"))             # 2-glyph reading
         self.assertTrue(kb.same_book_title("【starringF]黛冬優子", "【starringF]黛冬偃優子"))   # 2026-10-23 seg10: one inserted glyph
         self.assertFalse(kb.same_book_title("【x】黛冬優子", "【x】黛冬偃偃優子"))
+        self.assertTrue(kb.same_book_title("【10個、光】浅倉透", "【10個、光】浅膚透"))   # 2026-11-28: 3-glyph idol, card name agrees
+        self.assertFalse(kb.same_book_title("【10個、光】浅倉透", "【10個、影】浅膚透"))
         self.assertTrue(kb._same_idol("1樋口円香", "樋口円香"))                     # 2026-10-23 seg20: stray 「1」
         self.assertFalse(kb._same_idol("大崎甘奈", "大崎甜花"))
         page = {"title": "【x】幽谷霧子", "idol": "幽谷霧子", "knowhow_count": 1, "stats": {}, "rows": [

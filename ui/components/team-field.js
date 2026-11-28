@@ -232,8 +232,13 @@ const valueText = (text, cls = "") => h("span", { class: `team-line-text${cls ? 
 
 // 推荐进度条: while the host's recommender runs it reports one step per compared P card plus 练级提示.
 // The bar reuses common.js's .meter styles (common.js itself registers custom elements, so it is not imported here).
+// 2026-11-28「推荐中最好简洁显示目前在做什么」: step.stage names the P card just compared (wiki id; P cards run in
+// parallel) or "hints" (练级提示).
 export function proposeProgress(teamPropose, text) {
   const step = teamPropose?.state === "running" ? teamPropose.progress : null;
+  const stage = typeof step?.stage === "string" ? step.stage : "";
+  if (stage === "hints") text = "计算练级提示";
+  else if (/^1\d{9}$/.test(stage)) text = `已比较 ${cardName(stage)}`;
   const total = Number.isInteger(step?.total) && step.total > 0 ? step.total : 0;
   const done = total && Number.isInteger(step.done) ? Math.max(0, Math.min(step.done, total)) : 0;
   const bar = total ? h("span", { class: "meter", "aria-hidden": "true" }, h("span", { class: "meter-fill" })) : null;

@@ -169,3 +169,45 @@ class GrowthBottomTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PICKER_LIVE = hs.PRIVATE / "live-20261128-picker"
+
+
+@unittest.skipUnless((PICKER_LIVE / "picker-filter-popup.png").is_file(), "private 2026-11-28 picker frames not present")
+class BookFilterNativeTests(unittest.TestCase):
+    """带书「第一屏外」 (2026-11-28 live): the picker's 絞り込み popup is its own screen; the picker header reads the
+    filter button text and 選択数."""
+    @classmethod
+    def setUpClass(cls):
+        from tools.wing_demo_replay import load_rgb
+        from tools.wing_sample_ocr import WingRecognizer
+        cls.nodes = json.loads((hs.ROOT / "assets/resource/base/pipeline/wing.json").read_text(encoding="utf-8"))
+        cls.rec = WingRecognizer()
+        cls.images = {name: load_rgb(PICKER_LIVE / f"{name}.png")[:, :, ::-1].copy()
+                      for name in ("picker-filter-popup", "picker-first-screen")}
+
+    def run_node(self, image, name):
+        node = self.nodes[name]
+        return self.rec.run(self.images[image], {k: node[k] for k in ("recognition", "roi", "expected", "threshold")
+                                                 if k in node})
+
+    def screen_hits(self, image, screen):
+        return all(self.run_node(image, n)["hit"] for n in self.nodes["SC.Wing.Screen." + screen]["all_of"])
+
+    def test_popup_and_picker_are_told_apart(self):
+        self.assertTrue(self.screen_hits("picker-filter-popup", "BookFilter"))
+        self.assertFalse(self.screen_hits("picker-filter-popup", "BookPicker"))
+        self.assertTrue(self.screen_hits("picker-first-screen", "BookPicker"))
+        self.assertFalse(self.screen_hits("picker-first-screen", "BookFilter"))
+
+    def test_readers(self):
+        from agent.core import halo_screen
+        from agent.core import training_filter as tf
+        texts = lambda image, name: [(t["text"], t["box"]) for t in self.run_node(image, name)["texts"]]  # noqa: E731
+        filt = "".join(t for t, _ in texts("picker-first-screen", "SC.Wing.Read.Halo.PickerFilter"))
+        self.assertIs(tf.filter_active(filt), False)
+        self.assertEqual(halo_screen.parse_chosen(texts("picker-first-screen", "SC.Wing.Read.Halo.PickerChosen")), [0, 1])
+        view = halo_screen.parse_book_filter(texts("picker-filter-popup", "SC.Wing.Read.Halo.FilterCount"),
+                                             texts("picker-filter-popup", "SC.Wing.Read.Halo.FilterContent"))
+        self.assertEqual(view["count"], 509)

@@ -8,7 +8,7 @@ from typing import Any, Mapping
 
 from agent.core.true_end.models import CardData
 from agent.core.true_end.skill_identity import strict_live_identity
-from agent.core.wing_skill_panel import SLOT_INTENTS, classify_skill, normalise, petal_of, same_skill
+from agent.core.wing_skill_panel import PETALS, SLOT_INTENTS, classify_skill, slot_position, normalise, petal_of, same_skill
 
 
 def _team_ids(team: Mapping) -> list[tuple[str, str]]:
@@ -200,9 +200,17 @@ def _matches(observed: Mapping, node: Mapping, slot: Mapping) -> bool:
     return compared and bool(observed.get("name") or value is not None)
 
 
+def team_petals(team: Mapping) -> dict:
+    """Petal of each team card (the petals follow the unit order): P top_right, then S1-S4 clockwise,
+    the guest top_left. {} when the team is incomplete."""
+    ids = [team.get("P"), *(team.get("S") or ()), team.get("guest")]
+    return dict(zip(PETALS, ids)) if len(ids) == len(PETALS) and all(ids) else {}
+
+
 def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
-                    petal_cards: Mapping | None = None, learned=(), mastered_skills=()) -> dict:
-    """绑定已有信息栏读数并计算完整未学习路线；不按槽位顺序推测花瓣。
+                    petal_cards: Mapping | None = None, learned=(), mastered_skills=(), assumed=()) -> dict:
+    """绑定已有信息栏读数并计算完整未学习路线；不按槽位顺序推测花瓣（同一花瓣的多次读数取交集，
+    已绑定到其他花瓣的卡排除，只剩一个花瓣和一张卡时直接对应）。
 
     返回 graph/details 可接现有规划器。ID 默认 catalog:<card>:<panel>；
     只有唯一信息栏匹配才能改用已观察的屏幕 intent。screen_map 与
@@ -211,6 +219,7 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
     """
     cards = catalog.get("cards") or {}
     bindings = {p: cid for p, cid in (petal_cards or {}).items() if cid in cards}
+    team_ids = list(cards)
     matches = {}
     # 2026-10-14 live: a learned node whose label this frame did not read (c08_r04, P-card 「Vocal上限UP」) still
     # identifies its node; without it the planner kept routing to the already-learned node. Binding only.
@@ -220,28 +229,89 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
             if intent not in slots and intent in SLOT_INTENTS
             and (intent in learned_ids or observation.get("state") == "learned")}
     seen.update(slots)
-    for _ in range(2):
+    conflict = []
+
+    def node_candidates(intent, observation, slot, petal):
+        found = [(cid, pid) for cid, c in cards.items()
+                 if cid == bindings.get(petal, cid)
+                 and (petal in bindings or cid not in bindings.values())
+                 for pid, n in c["nodes"].items() if _matches(observation, n, slot)]
+        # Cost may distinguish otherwise identical generic labels. A unique
+        # name/semantic match uses the game's current cost even if the local cost differs.
+        actual = slot.get("cost") or observation.get("cost")
+        exact_cost = [(cid, pid) for cid, pid in found if cards[cid]["nodes"][pid]["cost"] == actual]
+        return exact_cost if len(found) > 1 and exact_cost else found
+
+    # ``assumed`` petals come from the unit order (team_petals). A read on such a petal that its card cannot show but
+    # another team card can drops every assumed binding: the petals are then read like before (never a wrong card).
+    assumed = {p for p in assumed if p in bindings}
+    for intent, observation in known.items():
+        slot = seen.get(intent) or {}
+        petal = slot.get("petal")
+        if petal in assumed and not node_candidates(intent, observation, slot, petal):
+            others = [cid for cid, c in cards.items() if any(_matches(observation, n, slot) for n in c["nodes"].values())]
+            if others:
+                conflict.append({"intent": intent, "petal": petal, "card": bindings[petal], "matches": sorted(others)})
+    if conflict:
+        for p in assumed:
+            bindings.pop(p, None)
+    # 2026-11-28 live: 15 inspect taps for 5 petals, because each read had to name one card on its own and cards
+    # bound elsewhere stayed candidates. Now every read of a petal narrows that petal's card set (intersection, cards
+    # bound to other petals excluded), and the last unbound petal takes the last unbound card (one card per petal).
+    petal_sets: dict = {}
+    for _ in range(4):
+        petal_sets = {}
         for intent, observation in known.items():
             slot = seen.get(intent) or {}
             petal = slot.get("petal")
-            if not petal:
+            if not petal or petal in bindings:
                 continue
-            candidates = [(cid, pid) for cid, c in cards.items()
-                          if cid == bindings.get(petal, cid)
-                          for pid, n in c["nodes"].items() if _matches(observation, n, slot)]
-            # Cost may distinguish otherwise identical generic labels. A unique
-            # name/semantic match uses the game's current cost even if the local cost differs.
-            actual = slot.get("cost") or observation.get("cost")
-            exact_cost = [(cid, pid) for cid, pid in candidates if cards[cid]["nodes"][pid]["cost"] == actual]
-            if len(candidates) > 1 and exact_cost:
-                candidates = exact_cost
-            owners = {cid for cid, _ in candidates}
-            if len(owners) == 1:
-                cid = next(iter(owners))
-                if cid not in bindings.values() or bindings.get(petal) == cid:
-                    bindings[petal] = cid
-            if len(candidates) == 1 and bindings.get(petal) == candidates[0][0]:
-                matches[intent] = candidates[0]
+            owners = {cid for cid, _ in node_candidates(intent, observation, slot, petal)}
+            if owners:
+                petal_sets[petal] = petal_sets.get(petal, owners) & owners
+        changed = False
+        for petal, owners in petal_sets.items():
+            if len(owners) == 1 and next(iter(owners)) not in bindings.values():
+                bindings[petal] = next(iter(owners))
+                changed = True
+        free_cards = [cid for cid in team_ids if cid in cards and cid not in bindings.values()]
+        free_petals = [p for p in PETALS if p not in bindings]
+        if len(free_cards) == 1 and len(free_petals) == 1 and len(bindings) == len(PETALS) - 1:
+            bindings[free_petals[0]] = free_cards[0]
+            changed = True
+        if not changed:
+            break
+    for intent, observation in known.items():
+        slot = seen.get(intent) or {}
+        petal = slot.get("petal")
+        if not petal or petal not in bindings:
+            continue
+        candidates = node_candidates(intent, observation, slot, petal)
+        if len(candidates) == 1 and bindings.get(petal) == candidates[0][0]:
+            matches[intent] = candidates[0]
+    # 2026-11-28 live (new machine, 403/490 SP left unspent, sp_route_not_visible): with the petals bound by unit order
+    # nothing was inspected, so no screen slot was tied to its panel and every route step stayed catalog-only. A slot
+    # of a bound petal is its card's panel at the same (row, column) (wing_skill_panel.slot_position); a name read on
+    # the slot that contradicts that panel leaves it unmatched.
+    taken = set(matches.values())
+    for intent, slot in seen.items():
+        petal, here = slot.get("petal"), slot.get("slot")
+        cid = bindings.get(petal)
+        if intent in matches or not cid or not here:
+            continue
+        position = slot_position(here)
+        if position is None:
+            continue
+        pids = [pid for pid, n in cards[cid]["nodes"].items()
+                if (n.get("position") or {}).get("row") == position[0]
+                and (n.get("position") or {}).get("column") == position[1] and not pid.endswith("-mb")]
+        if len(pids) != 1 or (cid, pids[0]) in taken:
+            continue
+        observation = known.get(intent) or {}
+        if (observation.get("name") or observation.get("kind")) and not _matches(observation, cards[cid]["nodes"][pids[0]], slot):
+            continue
+        matches[intent] = (cid, pids[0])
+        taken.add((cid, pids[0]))
     # A repeated ambiguous label must never alias two real slots to one local node.
     counts = {}
     for pair in matches.values():
@@ -277,7 +347,10 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
             is_done = (state in ("learned", "delete") or key in learned
                        or f"catalog:{cid}:{pid}" in learned or f"{cid}:{pid}" in learned
                        or (slot.get("cost") == 0 and state not in ("open", "learnable")))
-            if not n["unlocked_lb"] or (n.get("event") and state not in ("open", "learnable", "learned", "delete")):
+            # A node the screen shows open/learnable/learned is unlocked whatever the owned-card data says (2026-11-28:
+            # a run without owned-card data took every limit-break node for locked and planned only weak skills).
+            seen_open = state in ("open", "learnable", "learned", "delete")
+            if (not n["unlocked_lb"] and not seen_open) or (n.get("event") and not seen_open):
                 continue
             if state == "locked":  # 「event」 (deep gold) is a not-yet-reachable gold node, planned like unreachable
                 continue
@@ -341,7 +414,23 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
                                "petal": petal, "topology_confidence": topology.get("confidence"),
                                "planning_only": details[key]["planning_only"]})
     return {"bindings": bindings, "details": details, "screen_nodes": screen_nodes,
+            "petal_candidates": {p: sorted(c) for p, c in petal_sets.items() if p not in bindings},
+            "petal_conflict": conflict,
             "screen_map": screen_map, "graph": graph,
             "mastered_skills": sorted(mastered),
             "routes": sorted(routes, key=lambda r: (-(r.get("multiplier") or 0), r["cost"], r["node_id"])),
             "unknowns": list(catalog.get("unknowns") or ())}
+
+
+def inspect_score(catalog: Mapping, candidates, ring: int) -> float:
+    """How well reading one unknown node at hex ``ring`` (2..5) tells ``candidates`` apart: the expected number of
+    candidate cards still left after the read (each node of the ring equally likely; lower is better)."""
+    cards = catalog.get("cards") or {}
+    names = [(cid, normalise(n.get("name") or "")) for cid in candidates
+             for n in (cards.get(cid) or {}).get("nodes", {}).values() if (n.get("position") or {}).get("row") == ring - 1]
+    if not names:
+        return float(len(candidates))
+    groups: dict = {}
+    for cid, name in names:
+        groups.setdefault(name, set()).add(cid)
+    return sum(len(groups[name]) for _, name in names) / len(names)

@@ -37,10 +37,12 @@ class ActionTableTests(unittest.TestCase):
                "popup-scenario-play-cancel", "nav-back", "home-mission", "home-shop", "shop-money-tab", "shop-offer-open-1",
                "shop-offer-open-2", "shop-offer-open-3", "shop-exchange-cancel", "shop-exchange-confirm",
                "shop-result-close", "home-idol", "idol-training", "training-select-card", "training-bronze-plus", "training-bronze-plus-top",
-               "training-submit", "training-confirm-cancel", "training-start", "training-result-close", "home-fes",
+               "training-ticket-plus-row3", "training-submit", "training-confirm-cancel", "training-start", "training-result-close", "home-fes",
                "fes-match-entry", "fes-grade-entry", "grade-join-open", "grade-mode-grade", "grade-mode-rehearsal",
                "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-difficulty-easy",
-               "grade-difficulty-normal", "grade-difficulty-hard", "grade-tension-confirm", "grade-fes-resume", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open",
+               "grade-difficulty-normal", "grade-difficulty-hard", "grade-tension-confirm", "grade-fes-resume",
+               "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
+               *(f"grade-unit-edit-tab-{n}" for n in range(1, 11)), "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open",
                "match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2", "match-skip-plus-3", "match-skip-plus-4",
                "match-skip-plus-5", "match-skip-plus-6", "match-skip-clear", "match-skip-confirm", "match-skip-review", "match-skip-review-cancel",
                "match-skip-result-close", "match-skip-scroll-down",
@@ -60,11 +62,16 @@ class ActionTableTests(unittest.TestCase):
                                            "training-list-sort-open",
                                            *[f"training-sort-key-r{r}c{c}" for r in range(1, 4) for c in range(1, 4)],
                                            "training-sort-apply",
+                                           # 2026-11-28 絞り込み by idol (training_filter), node-bound
+                                           "training-filter-open", "training-filter-scroll-down", "training-filter-scroll-up",
+                                           "training-filter-idol", "training-filter-apply", "training-filter-reset",
+                                           "training-filter-cancel",
                                            "idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support",
                                            "idol-list-scroll-down", "idol-list-scroll-up"]
         knowhow = ["idol-list-tab-knowhow", "knowhow-sort-open", "knowhow-sort-key-default", "knowhow-sort-key-eval",
                    "knowhow-sort-key-date",
                    "knowhow-sort-apply", "knowhow-grid-scroll-down", "knowhow-grid-scroll-up", "knowhow-detail-scroll-down",
+                   "knowhow-detail-scroll-down-70", "knowhow-detail-scroll-down-80", "knowhow-detail-scroll-down-90",
                    *[f"knowhow-tile-r{r}c{c}" for r in range(3) for c in range(5)],   # 2026-10-12 KnowhowScan (supervised-only)
                    *[f"knowhow-slot-y{k}c{c}" for k in range(6) for c in range(5)],   # drifting-grid slot taps
                    "knowhow-filter-open", "knowhow-filter-scroll-down", "knowhow-filter-scroll-up",
@@ -155,7 +162,9 @@ class ActionTableTests(unittest.TestCase):
         training_list = ["training-list-scroll-down", "training-list-scroll-up", "training-list-direction-toggle",
                          # 2026-10-11: sort key popup calibrated on native sample-live-20261011/15-20
                          "training-list-sort-open", *[f"training-sort-key-r{r}c{c}" for r in range(1, 4) for c in range(1, 4)],
-                         "training-sort-apply"]
+                         "training-sort-apply", "training-filter-open", "training-filter-scroll-down",
+                         "training-filter-scroll-up", "training-filter-idol", "training-filter-apply",
+                         "training-filter-reset", "training-filter-cancel"]
         self.assertTrue(all(self.table.get(i).enabled and not self.table.get(i).consuming for i in training_list))
         self.assertEqual(self.table.get("training-list-direction-toggle").nodes, ("SC.Training.List.SortToggle",))
         training_grid = [i for i in reserved if i.startswith("training-list-slot-")]

@@ -37,6 +37,35 @@ MAX_SCROLL_STEPS = 12
 DEFAULT_SCROLL_STEPS = 10   # Search longer for the chosen card (±120 wheel steps)
 TICKET = "basic_bronze"
 QUANTITY = 1
+# 2026-11-27 user: choose the ticket and the count (default Bronze x1); never the Lv.50 ticket, nothing paid. Live
+# samples wing_samples/2026-11-27 (top layout, 鈴木羽那 Lv1): rows Bronze/Silver/Gold/Platinum 133 px apart, the preview
+# 獲得Exp = per-ticket EXP x count (Silver 250, x2 500; Gold 1000; Silver x2 + Gold x1 1500). Platinum is the 4th row
+# and needs a scroll of the material panel (not wired): not offered.
+TICKETS = {
+    "basic_bronze": {"label": "ブロンズトレーニングチケット", "exp": 50, "row": {"top": 0, "lv50": 1}},
+    "silver": {"label": "シルバートレーニングチケット", "exp": 250, "row": {"top": 1, "lv50": 2}},
+    "gold": {"label": "ゴールドトレーニングチケット", "exp": 1000, "row": {"top": 2, "lv50": 3}},
+}
+MAX_QUANTITY = 10
+VISIBLE_ROWS = 3            # material rows fully shown without scrolling the panel (row 3 shows its label only)
+# Per material row: label OCR, inventory crop (light text), selected-count box (OCR), plus button (actions table).
+ROW_LABEL_BOXES = ([810, 137, 325, 36], [810, 268, 325, 36], [810, 402, 325, 36])
+ROW_INVENTORY_BOXES = ([739, 226, 59, 21], [739, 357, 59, 21], [739, 491, 59, 21])
+ROW_COUNT_BOXES = ([900, 192, 132, 46], [900, 324, 132, 46], [900, 458, 132, 46])
+PLUS_ACTIONS = {("top", 0): "training-bronze-plus-top", ("lv50", 1): "training-bronze-plus",
+                ("top", 1): "training-bronze-plus", ("lv50", 2): "training-ticket-plus-row3",
+                ("top", 2): "training-ticket-plus-row3"}
+EXP_GAIN_BOX = [262, 166, 110, 34]   # 獲得Exp value of the preview (pink digits)
+# トレーニング確認 (live 2026-11-27): one material = its icon centred at [592,327,105,83] (template per ticket, NCC 1.0
+# vs <= 0.92 for the other tickets), the dialog plain on both sides (std 0.0; two materials: 42-57) and 「xN」 under it.
+CONFIRM_TICKET_NODES = {"basic_bronze": "SC.Training.Anchor.Confirm.BronzeTicket",
+                        "silver": "SC.Training.Anchor.Confirm.SilverTicket",
+                        "gold": "SC.Training.Anchor.Confirm.GoldTicket"}
+CONFIRM_FLANKS = ([470, 327, 110, 83], [709, 327, 110, 83])
+CONFIRM_FLANK_MAX_STD = 8.0
+CONFIRM_QUANTITY_BOX = [640, 405, 70, 30]
+# 2026-11-28 live: Silver 「x1」 read exactly but at 0.928 (Bronze/Gold 0.996, x2 1.0); the text must still equal 「x<count>」.
+CONFIRM_QUANTITY_THRESHOLD = 0.8
 SPEND_ACTION = "training-start"
 APPROVER = "SC.Training.Check.Confirm"
 MAX_UNREADABLE_FRAMES = 3
@@ -49,6 +78,12 @@ RESULT_TITLE_BOX = [404, 186, 300, 44]
 RESULT_TITLE_PATTERN = r"トレーニング(大|超)?成功"
 RESULT_KINDS = {"": "success", "大": "great_success", "超": "super_success"}
 INTENT_FIELDS = ("card", "card_id", "ticket", "quantity", "inventory", "level", "remaining_exp", "ticket_layout")
+
+
+def ticket_row(ticket, layout):
+    """Material row (0-based) of ``ticket`` in the detail layout, or None when it is not fully visible."""
+    row = TICKETS[ticket]["row"].get(layout)
+    return row if row is not None and row < VISIBLE_ROWS else None
 
 # name -> (crop, preprocessing kind, threshold cutoff, full-match pattern, unanimous level variants)
 NUMERIC_FIELDS = {
@@ -70,7 +105,8 @@ LIST_OUTCOMES = frozenset({"card_not_selected", "list_sort_unknown", "list_filte
                            "target_uncalibrated", "default_card_not_trainable"})
 FAILURE_OUTCOMES = LIST_OUTCOMES | frozenset({"config_invalid", "insufficient_tickets", "ocr_unreadable", "baseline_mismatch",
                               "confirm_mismatch", "spend_not_enabled", "unexpected_confirm", "unexpected_result_dialog",
-                              "result_unverified", "spend_uncertain", "spend_refused", "log_write_failed", "timeout"})
+                              "result_unverified", "spend_uncertain", "spend_refused", "log_write_failed", "timeout",
+                              "ticket_row_hidden"})
 
 
 def card_name(meta):
@@ -107,12 +143,13 @@ class TrainingConfig:
         tc.require(not card or card_id == CARD_IDS[card], "card_id 与训练卡不一致")
         steps = params.get("max_scroll_steps", DEFAULT_SCROLL_STEPS)
         tc.require(type(steps) is int and 0 <= steps <= MAX_SCROLL_STEPS, f"max_scroll_steps 须为 0–{MAX_SCROLL_STEPS}")
-        tc.require(params.get("ticket", TICKET) == TICKET, "只允许基础铜券（basic_bronze）")
-        tc.require(params.get("quantity", QUANTITY) == QUANTITY and type(params.get("quantity", QUANTITY)) is int,
-                   "每次只用 1 张")
+        ticket = params.get("ticket", TICKET)
+        tc.require(ticket in TICKETS, "训练券只能是铜/银/金训练券：" + ",".join(TICKETS))
+        quantity = params.get("quantity", QUANTITY)
+        tc.require(type(quantity) is int and 1 <= quantity <= MAX_QUANTITY, f"数量须为 1–{MAX_QUANTITY}")
         skip = params.get("skip_if_done_today", False)
         tc.require(type(skip) is bool, "skip_if_done_today 必须为布尔值")
-        return cls(card, TICKET, QUANTITY, skip, steps, card_id)
+        return cls(card, ticket, quantity, skip, steps, card_id)
 
     def to_dict(self):
         return dataclasses.asdict(self)
@@ -132,17 +169,37 @@ def parse_fields(texts):
     return {name: tc.to_int(texts.get(name)) for name in texts}
 
 
-def baseline_reasons(fields):
+def baseline_reasons(fields, quantity=QUANTITY):
     """Reasons the Zero detail page cannot start a training (empty list = ok)."""
     reasons = []
     if any(fields.get(n) is None for n in STAGE_FIELDS["Zero"]):
         return ["ocr_unreadable"]
-    if fields["inventory"] < QUANTITY:
+    if fields["inventory"] < quantity:
         reasons.append("insufficient_tickets")
     if fields["level"] <= 0:
         reasons.append("level_unknown")
     if fields["remaining_exp"] <= 0:
         reasons.append("no_remaining_exp")  # max level or unknown: nothing to train
+    return reasons
+
+
+def preview_reasons(config, baseline, fields, counts):
+    """Preview after the plus taps: the chosen row shows the configured count, every other visible row 0, the 獲得Exp
+    equals per-ticket EXP x count, and inventory/level are those of the baseline. ``counts`` = {row: int | None}."""
+    if any(fields.get(n) is None for n in ("inventory", "level", "exp_gain")) or None in counts.values():
+        return ["ocr_unreadable"]
+    reasons = []
+    row = ticket_row(config.ticket, fields.get("layout"))
+    if counts.get(row) != config.quantity:
+        reasons.append(f"count_{counts.get(row)}_not_{config.quantity}")
+    if any(n for r, n in counts.items() if r != row):
+        reasons.append("other_ticket_selected")
+    if fields["exp_gain"] != TICKETS[config.ticket]["exp"] * config.quantity:
+        reasons.append(f"exp_gain_{fields['exp_gain']}")
+    if fields["inventory"] != baseline["inventory"]:
+        reasons.append("inventory_changed")
+    if fields["level"] != baseline["level"]:
+        reasons.append("level_changed")
     return reasons
 
 
@@ -164,24 +221,24 @@ def confirm_reasons(config, baseline, fields):
     if baseline is None:
         return ["no_baseline"]
     reasons = []
-    if config.ticket != TICKET or config.quantity != QUANTITY:
-        reasons.append("config_not_one_bronze")
+    if config.ticket not in TICKETS or not 1 <= config.quantity <= MAX_QUANTITY:
+        reasons.append("config_invalid")
     if fields.get("level") is None:
         reasons.append("level_unreadable")
     elif fields["level"] != baseline["level"]:
         reasons.append("level_changed")
-    if baseline["inventory"] < QUANTITY:
+    if baseline["inventory"] < config.quantity:
         reasons.append("insufficient_tickets")
     return reasons
 
 
-def after_reasons(baseline, fields):
-    """Reasons the detail page after the result does not prove exactly one Bronze was used (empty = verified)."""
+def after_reasons(baseline, fields, quantity=QUANTITY):
+    """Reasons the detail page after the result does not prove exactly ``quantity`` tickets were used (empty = ok)."""
     if any(fields.get(n) is None for n in STAGE_FIELDS["After"]):
         return ["ocr_unreadable"]
     reasons = []
-    if baseline["inventory"] - fields["inventory"] != QUANTITY:
-        reasons.append("inventory_not_minus_1")
+    if baseline["inventory"] - fields["inventory"] != quantity:
+        reasons.append(f"inventory_not_minus_{quantity}")
     gained = fields["level"] > baseline["level"] or (
         fields["level"] == baseline["level"] and 0 < fields["remaining_exp"] < baseline["remaining_exp"])
     if not gained:

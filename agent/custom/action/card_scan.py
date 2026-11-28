@@ -25,6 +25,11 @@ class CardScanAdvance(csa.CardScanAdvance):
     """Permit the next observation only after the guarded step or hold has completed."""
 
 
+@AgentServer.custom_action("SC.CardScan.Refused")
+class CardScanRefused(csa.CardScanRefused):
+    """A wheel/tab click the host refused: re-observe a fresh frame (bounded), never a blind retry."""
+
+
 @AgentServer.custom_action("SC.CardScan.Finish")
 class CardScanFinish(csa.CardScanFinish):
     """At home: private run record; complete scans also refresh the reviewed-import files."""

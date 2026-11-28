@@ -234,6 +234,9 @@ class ReadPath(unittest.TestCase):
         self.assertEqual(rt.decide("Options", self.page(tops, values)).action, "wait")
         self.assertEqual(rt.decide("Options", self.page(tops, values)).intent, "options_scroll_down")
         self.assertEqual(rt.decide("Options", self.page(tops, values)).action, "wait")
+        for _ in range(wo.OPTIONS_STALL_RESENDS):                    # 2026-11-28: the wheel is sent again first
+            self.assertEqual(rt.decide("Options", self.page(tops, values)).intent, "options_scroll_down")
+            self.assertEqual(rt.decide("Options", self.page(tops, values)).action, "wait")
         d = rt.decide("Options", self.page(tops, values))           # the wheel did not move the list
         self.assertEqual((d.action, d.reason), ("stop", "options_rows_unread"))
 

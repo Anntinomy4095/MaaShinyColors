@@ -59,7 +59,7 @@ export function targetBar(ws, api, { compact = false } = {}) {
   const view = api.view;
   if (!target) {
     return compact
-      ? h("div", { class: "kh-target-bar is-empty" }, h("span", { class: "kh-tb-label", text: "目标" }), h("span", { class: "muted small", text: "还没有" }),
+      ? h("div", { class: "kh-target-bar is-empty is-compact" }, h("span", { class: "kh-tb-label", text: "目标" }), h("span", { class: "muted small", text: "暂无" }),
         h("button", { class: "btn btn-small btn-primary", type: "button", dataset: { focusKey: "kh-tb-goals" }, onclick: () => api.go({ sub: "goals" }) }, "＋ 新建目标"))
       : h("div", { class: "kh-target-bar is-empty" }, h("div", { class: "kh-tb-row" }, h("span", { class: "kh-tb-label", text: "目标" }),
         h("span", { class: "muted small", text: "选一个" })), targetPicker(ws, api));
@@ -72,9 +72,9 @@ export function targetBar(ws, api, { compact = false } = {}) {
         h("span", { class: "kh-tb-name", text: target.name }),
         h("span", { class: "kh-pill is-warn", title: "还没有保存的目标：这里先用「通用底本」演示推荐", text: "预览·未保存" }),
         h("button", { class: "btn btn-small btn-primary", type: "button", dataset: { focusKey: "kh-tb-adopt" },
-          onclick: () => adoptTemplate(ws, api, (target.source || "").replace(/^template:/, "") || "base") }, "用这个目标"),
+          onclick: () => adoptTemplate(ws, api, (target.source || "").replace(/^template:/, "") || "base") }, "确认"),
         h("button", { class: `btn btn-small btn-text${view.addTarget ? " is-on" : ""}`, type: "button", "aria-expanded": String(Boolean(view.addTarget)),
-          dataset: { focusKey: "kh-tb-other" }, onclick: () => api.go({ addTarget: !view.addTarget }) }, "换一个")),
+          dataset: { focusKey: "kh-tb-other" }, onclick: () => api.go({ addTarget: !view.addTarget }) }, "更换")),
       view.addTarget ? targetPicker(ws, api, { current: target.source, onDone: () => { view.addTarget = false; } }) : null);
   }
   const prog = stage?.main?.progress || { done: 0, total: targetUnits(target).filter((u) => u.role !== "excluded").length };
@@ -259,7 +259,7 @@ const LETTERS = "ABCDEFGHIJKL";
 const SOURCE_SHORT = { "普通条目": "普通", "任意剧本（头）": "任意剧本" };
 
 /**
- * S.T.E.P. 路线 (2026-10-24, user: 整条浓缩路线 / 路线要直观): numbered steps on a line, each saying what it makes
+ * S.T.E.P. 推荐路线 (2026-10-24, user: 整条浓缩路线 / 路线要直观): numbered steps on a line, each saying what it makes
  * (中间书 A / 成品) from which 3 books; the next step is open with its books, 「登记结果」 and the search recipe.
  * Re-planned on every render, so a registered result shortens it. Advice only; no success rate.
  */
@@ -268,7 +268,7 @@ function routeSection(ws, route, api) {
   const inv = analyzeInventory(ws.books, ws.target, ws.team);
   const byKey = new Map(inv.map((a) => [a.unit.key, a]));
   const head = h("div", { class: "kh-sec-head", title: "从现有书库到成品的 S.T.E.P. 次数，登记结果后重新安排。继承随机：次数是估计，不是成功率。" },
-    h("span", { class: "kh-sec-title", text: "S.T.E.P. 路线" }),
+    h("span", { class: "kh-sec-title", text: "S.T.E.P. 推荐路线" }),
     route.runs.length ? h("span", { class: "muted small kh-sec-right", text: `共 ${route.runs.length} 次` }) : null);
   // 需采集, grouped by where the entry comes from; a chip with a Lv = owned, but below the Target's minimum
   const groups = new Map();
@@ -708,7 +708,7 @@ export function bookInsights(book, ws, api) {
   }
   const conflicts = libraryConflicts(book, ws.books);
   const facts = [];
-  if (conflicts.duplicateCopies) facts.push(`相同内容另有 ${conflicts.duplicateCopies} 本`);
+  if (conflicts.duplicateCopies) facts.push(`条目完全一致的另有 ${conflicts.duplicateCopies} 本`);
   if (conflicts.sameNameLevels.length) facts.push(`同名不同 Lv：${conflicts.sameNameLevels.map((x) => `${x.name} ${x.levels.join("/")}`).join("、")}`);
   if (conflicts.lowerThan.length) facts.push(`${conflicts.lowerThan.length} 条在别的书里有更高 Lv${conflicts.redundant ? "（全部条目都有更高 Lv 的）" : ""}`);
   if (facts.length) parts.push(h("p", { class: "muted small" }, jaText(facts.join("；"))));
@@ -722,7 +722,7 @@ export function bookInsights(book, ws, api) {
     parts.push(h("div", { class: "kh-row-actions" },
       isMain ? pill("当前主书", "done") : h("button", { class: "btn btn-small", type: "button", dataset: { focusKey: `kh-set-main-${book.fingerprint}` },
         onclick: () => api.save(setMain(ws.plan, ws.target.id, book.fingerprint)) }, "设为主书"),
-      book.source === "user" ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: `kh-del-user-${book.fingerprint}` },
+      book.source === "user" && !book.replaces ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: `kh-del-user-${book.fingerprint}` },
         onclick: () => api.save(removeUserBook(ws.plan, book.fingerprint)) }, "删除这本登记") : null));
   }
   return parts;

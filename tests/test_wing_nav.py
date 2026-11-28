@@ -54,7 +54,11 @@ class PipelineContract(unittest.TestCase):
                 self.assertTrue(name.startswith("SC.Wing.Click."), name)
                 intent = name.rsplit(".", 1)[1]
                 self.assertEqual(bound[name], nav.action_id(intent), name)
-                self.assertEqual(node["target"], list(table.get(bound[name]).rect), name)
+                if intent in nav.DYNAMIC_INTENTS:      # the decision's box inside the rect (pipeline_actions.DYNAMIC_TARGETS)
+                    self.assertTrue(node["target"] is True and node["box_index"] == 0, name)
+                    self.assertTrue(pa.is_match_row_target(name, node, bound[name]), name)
+                else:
+                    self.assertEqual(node["target"], list(table.get(bound[name]).rect), name)
                 # 2026-10-11 review P1-5: the table enables exactly the live-verified targets (user W.I.N.G. approval).
                 self.assertEqual(table.get(bound[name]).enabled, nav.TARGETS[intent][1], name)
 

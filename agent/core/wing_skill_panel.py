@@ -135,6 +135,37 @@ def neighbours(slot: Sequence[int]) -> list[tuple[int, int]]:
     return [(slot[0] + a, slot[1] + b) for a, b in NEIGHBOUR_STEPS]
 
 
+_PETAL_CENTRE_DEG = {"top_right": -60.0, "right": 0.0, "bottom_right": 60.0, "bottom_left": 120.0, "left": 180.0,
+                     "top_left": -120.0}
+_SLOT_POSITIONS: dict | None = None
+
+
+def slot_position(slot: Sequence[int]) -> tuple[int, int] | None:
+    """(row, column) of a slot in its petal's card panel (ShinyColorsDB panelSlot = row * 10 + column): row = hex distance
+    − 1, column = clockwise order within that ring of the petal. 2026-11-28: matches all 26 slot/panel pairs read from
+    the info bar in the 10-25..11-28 runs (every petal); None outside the petals."""
+    global _SLOT_POSITIONS
+    if _SLOT_POSITIONS is None:
+        cells, frontier = {tuple(PANEL_ORIGIN)}, {tuple(PANEL_ORIGIN)}
+        for _ in range(6):
+            frontier = {tuple(n) for c in frontier for n in neighbours(c)} - cells
+            cells |= frontier
+        groups: dict = {}
+        for cell in cells:
+            distance, petal = hex_distance(cell), petal_of(cell)
+            if 2 <= distance <= 5 and petal:
+                groups.setdefault((petal, distance), []).append(cell)
+
+        def offset(cell, petal):
+            x, y = slot_label(cell)
+            angle = math.degrees(math.atan2(y - CENTER[1], x - CENTER[0]))
+            return (angle - _PETAL_CENTRE_DEG[petal] + 540.0) % 360.0 - 180.0
+
+        _SLOT_POSITIONS = {cell: (distance - 1, index + 1) for (petal, distance), group in groups.items()
+                           for index, cell in enumerate(sorted(group, key=lambda c: offset(c, petal)))}
+    return _SLOT_POSITIONS.get(tuple(slot))
+
+
 def ring_cost(slot: Sequence[int]) -> int:
     return RING_COST * hex_distance(slot)
 

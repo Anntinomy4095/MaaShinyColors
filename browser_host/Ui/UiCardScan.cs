@@ -403,6 +403,8 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
             {
                 result["outcome"] = run.StopReason is not null || stopped.Length > 0 ? "stopped" : "partial";
                 result["reason"] = run.StopReason ?? ReasonOf(outcome["partial:".Length..], "partial");
+                // 2026-11-28: the cards a partial scan read are imported too (flagged complete=false; suggestions only).
+                if (ImportModules.All(name => written.Contains("ui/game-assets/" + name))) { result["imported"] = PublishImports(run); }
             }
             else { result["reason"] = ReasonOf(stopped.Length > 0 ? stopped : outcome, "failed"); }
         }

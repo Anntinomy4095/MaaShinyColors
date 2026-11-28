@@ -223,8 +223,16 @@ class LivePlayIntentTests(unittest.TestCase):
         for _ in range(nav.LIVE_UNREAD_LIMIT + 1):
             last = rt.decide("Live", {**focus(None), "auto": None})
         self.assertEqual((last.action, last.reason), ("stop", "live_phase_unread"))
+        # 2026-11-28 fallback: trends still unread after the re-reads -> the turn is played (primary / first judge)
+        rt = runtime(live=play_hook())
+        unread = {**focus("select_card", trend=(None, None, None)), "auto": None}
+        for _ in range(nav.LIVE_SELECTED_WAITS):
+            self.assertEqual(rt.decide("Live", unread).reason, "live:turn_reread")
+        played = rt.decide("Live", unread)
+        self.assertEqual(played.action, "click")
+        self.assertTrue(played.intent.startswith("live_card_"))
+        self.assertTrue(rt.memory.live_fallback)
         cases = [
-            (play_hook(), focus("select_card", trend=(None, None, None)), "live_trend_unread"),
             # selected card unread: no resume adoption (live seg22 adopts a read selection and continues)
             (play_hook(), focus("select_judge", selected=None, tooltip=tip(3.5)), "live_selected_card_unread"),
             (lambda r, m: {"action": "stop", "reason": "live_state_unread"}, {}, "live:live_state_unread"),
@@ -235,7 +243,7 @@ class LivePlayIntentTests(unittest.TestCase):
                 rt = runtime(live=hook)
                 if readings:
                     readings = {**readings, "auto": None}     # Auto toggle unread: no handover, the reason stops
-                if reason in ("live_selected_card_unread", "live_trend_unread"):   # bounded re-reads first
+                if reason == "live_selected_card_unread":   # bounded re-reads first
                     want = "live:selected_card_settling" if reason == "live_selected_card_unread" else "live:turn_reread"
                     for _ in range(nav.LIVE_SELECTED_WAITS):
                         self.assertEqual(rt.decide("Live", readings).reason, want)
@@ -247,6 +255,11 @@ class LivePlayIntentTests(unittest.TestCase):
         again.decide("Live", focus("select_card"))
         # 2026-10-12: one re-tap after a deselect (tap on another card while one was selected), then a stop.
         self.assertEqual(again.decide("Live", focus("select_card")).reason, "live_reselect_after_deselect")
+        # 2026-11-28: the turn is re-read from the screen (bounded) before that stop
+        for _ in range(nav.LIVE_STEP_RESETS):
+            self.assertEqual(again.decide("Live", focus("select_card")).reason, "live:step_reset")
+            self.assertEqual(again.decide("Live", focus("select_card")).action, "click")     # the card again
+            self.assertEqual(again.decide("Live", focus("select_card")).reason, "live_reselect_after_deselect")
         self.assertEqual(again.decide("Live", focus("select_card")).reason, "live_step_not_confirmed")
         # 2026-10-14 live a7: the game never fires a bar by itself; a resumed timing phase is pressed
         resumed_bar = runtime(live=play_hook()).decide("Live", focus("timing"))

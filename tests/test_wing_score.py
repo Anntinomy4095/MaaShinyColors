@@ -347,6 +347,17 @@ class ScoreTests(unittest.TestCase):
         r = score(aud, floor_ratio=10.0)
         self.assertEqual((r.rule, r.choice.kind), ("best", "audition"))
 
+    def test_trouble_above_the_stamina_formula_is_priced_not_capped(self) -> None:
+        """2026-11-28 live: under low テンション the shown rate stayed 10 at stamina 94; lessons stay candidates (rest would
+        not lower it) and are weighted by the success chance; a stamina-driven 10 is still capped."""
+        rich = Opt("lesson_vo_rich", "lesson", "Vo", "", True, {"Vo": 30}, 15, 3, sp_gain=40)
+        high = run_state(2, 5, 12_000, 220, trend_vo=3, options=rooms(rich), stamina=94, trouble_rate=10, auditions=())
+        r = score(high)
+        self.assertNotIn("lesson_vo_rich", {c.id for c in r.excluded if "trouble_hard_cap" in c.notes})
+        self.assertEqual(r.choice.id, "lesson_vo_rich")
+        low = run_state(2, 5, 12_000, 220, trend_vo=3, options=rooms(rich), stamina=49, trouble_rate=10, auditions=())
+        self.assertIn("lesson_vo_rich", {c.id for c in score(low).excluded if "trouble_hard_cap" in c.notes})
+
     def test_trouble_hard_cap_excludes_stamina_actions(self) -> None:
         rich = Opt("lesson_vo_rich", "lesson", "Vo", "", True, {"Vo": 30}, 15, 3, sp_gain=40)
         for stamina, excluded in ((44, False), (43, True), (41, True)):      # 18 % / 20 % / 25 %

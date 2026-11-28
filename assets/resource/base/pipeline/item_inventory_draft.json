@@ -36,7 +36,7 @@
             52
         ],
         "expected": [
-            "プロデュース"
+            "プロデュ[ーｰ\\-－‐—―]ス"
         ],
         "threshold": 0.5,
         "enabled": false

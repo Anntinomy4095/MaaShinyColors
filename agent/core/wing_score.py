@@ -931,7 +931,15 @@ def _score_week(state: ws.WingState, primary: str, *, goal: str = "true_end",
                                       ("trouble_unknown",), o.supports))
             continue
         hard_cap = min(p.trouble_hard_cap, p.trouble_rest_rate)
-        if pt >= hard_cap:          # every lesson / work room consumes stamina (magazine: B = 20)
+        # 2026-11-28 live (S2 W5 on): the shown rate stayed 10 at stamina 94/68/58 under low テンション, so every lesson
+        # and work was excluded for ten weeks (auditions only, Vo +5..10 a week). Only the part of the rate that rest
+        # lowers (the stamina formula) is a hard cap; a rate above it is priced by the success chance below.
+        stamina_pt = pt
+        if stamina is not None:
+            stamina_pt = min(pt, trouble_rate(stamina, TROUBLE_BASE.get("lesson" if o.kind == "lesson" else typ, 70)))
+            if stamina_pt < pt:
+                notes.append(f"trouble_not_stamina_{pt - stamina_pt:g}")
+        if stamina_pt >= hard_cap or pt >= 100:  # every lesson / work room consumes stamina (magazine: B = 20); 100 % = certain failure
             excluded.append(Candidate(o.id, o.kind, o.attribute, None, terms, tuple(unknown),
                                       tuple(notes) + ("trouble_hard_cap", f"trouble_{pt:g}_ge_{hard_cap:g}"),
                                       o.supports, round(float(pt), 3)))

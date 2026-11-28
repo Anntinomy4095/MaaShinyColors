@@ -401,13 +401,27 @@ def _target(panel: Panel, stage: frozenset[str]) -> bool:
     return _modeled(panel) or stage_passive(panel, stage) is not None
 
 
+_CLOSURE_CACHE: dict = {}
+
+
 def panel_closure(card: CardFeatures, panel_id: str, completed_events: tuple[str, ...] = (),
                   purchased: tuple[str, ...] = (), mastered_skills=(),
                   stage: frozenset[str] = frozenset()) -> tuple[Panel, ...] | None:
     """Use verified adjacency when present; legacy explicit AND witnesses remain valid. ``stage`` (the team's performing
     idols) lets an idol-in-the-Live passive be a target; callers without a team keep the old rule."""
     if card.card.panel_topology is not None:
-        return _adjacent_panel_path(card, panel_id, completed_events, purchased, mastered_skills, stage)
+        # 2026-11-28: the beam search asks the same (card, target, purchased, mastered) route ~1.1M times per 推荐编队
+        # run (110 s for one P card); the route is a pure function of these inputs, so it is cached per card object.
+        key = (id(card), panel_id, tuple(completed_events), tuple(purchased), frozenset(mastered_skills or ()),
+               frozenset(stage or ()))
+        hit = _CLOSURE_CACHE.get(key)
+        if hit is not None and hit[0] is card:
+            return hit[1]
+        value = _adjacent_panel_path(card, panel_id, completed_events, purchased, mastered_skills, stage)
+        if len(_CLOSURE_CACHE) > 300_000:
+            _CLOSURE_CACHE.clear()
+        _CLOSURE_CACHE[key] = (card, value)
+        return value
     panels = {panel.id: panel for panel in card.panels}
     done: set[str] = set()
     visiting: set[str] = set()

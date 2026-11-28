@@ -278,7 +278,7 @@ class OutcomeTextTests(unittest.TestCase):
     def test_every_mapped_code_is_a_real_outcome_or_note(self):
         known = (st.SUCCESS_OUTCOMES | st.FAILURE_OUTCOMES | gt.SUCCESS_OUTCOMES | gt.FAILURE_OUTCOMES | gt.HALT_OUTCOMES
                  | bt.SUCCESS_OUTCOMES | bt.HALT_OUTCOMES | bt.RETURN_FAILURE_OUTCOMES | mt.SUCCESS_OUTCOMES | mt.FAILURE_OUTCOMES
-                 | {"config_invalid", "unit_score_mismatch", "unit_score_unreadable"} | WING_STOPS | resource_read_reasons()
+                 | {"config_invalid"} | WING_STOPS | resource_read_reasons()
                  | common_stop_reasons() | pipeline_stop_reasons())
         codes = mapped_codes()
         self.assertEqual(len(codes), len(set(codes)))
@@ -304,7 +304,7 @@ class OutcomeTextTests(unittest.TestCase):
         codes = set(mapped_codes())
         for code in ("collected_dispatch_disabled", "team_not_configured", "dispatch_confirm_not_enabled",
                      "dispatch_binding_mismatch", "dispatched_binding_unverified", "unit_mismatch",
-                     "unit_score_mismatch", "rehearsal_not_sampled", "spend_not_enabled"):
+                     "unit_choice_failed", "rehearsal_not_sampled", "spend_not_enabled"):
             self.assertIn(code, codes)
 
     def test_panels_use_the_map(self):
