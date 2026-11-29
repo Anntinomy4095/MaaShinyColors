@@ -406,6 +406,97 @@ class StopTests(unittest.TestCase):
 
 
 
+class DetailTitleRecoveryTests(unittest.TestCase):
+    TITLE = "【10個、光】浅倉透"
+    UNMATCHED = "【10個、影】浅膚透"
+
+    def scan(self, variants, *, newest=0):
+        tile_index = newest - 1 if newest else 0
+
+        class MovingFooter(kf.Game):
+            def render(self):
+                frame = super().render()
+                # A changed footer forces full panel OCR, even with the same grid and selected tile.
+                if self.detail_offset:
+                    frame[611:631, 48:78] = 0 if self.detail_offset % 2 else 240
+                cover = kb._off(kb.list_tile_box(0, tile_index), kb.LIST_NAME_ROI)
+                frame.texts.append(("透", cover, 0.95))
+                return frame
+
+        game = MovingFooter(dated(3) if newest else kf.library(3), sort=kb.SORT_DATE if newest else kb.SORT_EVAL)
+        target = game.order[tile_index]
+        game.books[target].title = self.TITLE
+        s = session(newest=newest, scan_id="title-review", **BIG)
+        variants = iter(variants)
+
+        def read(image):
+            tokens = kf.read_texts(image)
+            if image.shape[:2] == (720, ks.LEFT_PANEL_W) and game.selected == target and game.detail_offset:
+                title = next(variants, self.TITLE)
+                return [(title if text == self.TITLE else text, box, score) for text, box, score in tokens]
+            return tokens
+
+        s.read_texts = read
+        return kf.run(s, game), s.result()
+
+    def test_scan_merges_the_two_recorded_short_idol_misreads(self):
+        decisions, result = self.scan(["【10個、光】浅膚透", "【10個、光】浅眉透"])
+        self.assertEqual(decisions[-1].kind, "leave")
+        self.assertTrue(result["details_complete"])
+        self.assertEqual(result["books"][0]["title"], self.TITLE)
+
+    def test_second_capture_can_restore_a_matching_title(self):
+        decisions, result = self.scan([self.UNMATCHED])
+        self.assertEqual([d.reason for d in decisions].count("detail_title_reread"), 1)
+        self.assertTrue(result["details_complete"])
+        self.assertFalse(result["skipped"])
+
+    def test_rereads_a_missing_title_instead_of_using_the_cached_header(self):
+        decisions, result = self.scan([""])
+        self.assertEqual([d.reason for d in decisions].count("detail_not_loaded"), 1)
+        self.assertTrue(result["details_complete"])
+
+    def test_persistent_title_conflict_skips_only_that_book(self):
+        for newest, opened in ((0, [0, 1, 2]), (2, [1, 0])):
+            with self.subTest(newest=newest):
+                decisions, result = self.scan([self.UNMATCHED] * 3, newest=newest)
+                self.assertEqual([d.reason for d in decisions].count("detail_title_reread"), ks.DETAIL_TITLE_REREADS)
+                self.assertEqual([d.notes[0] for d in decisions if d.kind == "open_tile"], [f"index={i}" for i in opened])
+                self.assertEqual(result["skipped"], {str(opened[0]): "detail_title_unstable"})
+                self.assertEqual([b["grid_index"] for b in result["books"]], opened[1:])
+                self.assertEqual(decisions[-1].kind, "leave")
+                self.assertTrue(result["partial"])
+                self.assertEqual(result["soft_reason"], "books_unread")
+                [review] = result["review"]
+                self.assertEqual((review["grid_index"], review["title"], review["reason"], review["knowhow_count"]),
+                                 (opened[0], self.TITLE, "detail_title_unstable", 5))
+                self.assertEqual(review["cover_name"], "透")
+                inv = kb.KnowhowInventory()
+                ks.apply_to_inventory(result, inv, scanned_at="first scan")
+                restored = kb.KnowhowInventory.from_dict(inv.to_dict())
+                self.assertEqual(kb.ui_payload(restored)["scan"]["review"], [review])
+                self.assertEqual(len(restored.books), len(opened) - 1)
+                if newest:
+                    self.assertIsNone(result["keep"])
+
+    def test_pending_review_survives_a_short_continuation_and_clears_after_reread(self):
+        _, first = self.scan([self.UNMATCHED] * 3)
+        books = kf.library(3)
+        books[0].title = self.TITLE
+        short = session(resume=first, scan_id="title-review", **{**BIG, "max_inputs": 1})
+        kf.run(short, kf.Game(books, sort=kb.SORT_EVAL))
+        self.assertEqual(short.result()["review"], first["review"])
+
+        continued = session(resume=short.result(), scan_id="title-review", **BIG)
+        kf.run(continued, kf.Game(books, sort=kb.SORT_EVAL))
+        result = continued.result()
+        self.assertTrue(result["details_complete"])
+        self.assertEqual(result["review"], [])
+        inv = kb.KnowhowInventory(scan_review=first["review"])
+        ks.apply_to_inventory(result, inv, scanned_at="completed scan")
+        self.assertEqual(inv.scan_review, [])
+
+
 class RecoverHomeTests(unittest.TestCase):
     """recover_home (default): a reading/binding problem on the plain 一覧 backs out home once instead of halting."""
 

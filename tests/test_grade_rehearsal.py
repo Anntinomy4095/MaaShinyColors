@@ -36,7 +36,33 @@ class GradeRehearsalTests(unittest.TestCase):
             self.assertFalse(runtime.plan(None, None, {"step": "mode", "mode": other}))
             self.assertEqual(runtime.run.phase, "joined")
             self.assertTrue(runtime.plan(None, None, {"step": "mode", "mode": mode}))
+            self.assertEqual(runtime.run.phase, "mode_pending")
+            self.assertFalse(runtime.plan(None, None, {"step": "mode", "mode": mode}))
+            self.assertTrue(runtime.plan(None, None, {"step": "mode_opened"}))
             self.assertEqual(runtime.run.phase, "mode_tapped")
+
+    def test_join_only_advances_after_observing_the_mode_menu(self):
+        runtime = self.runtime("rehearsal")
+        runtime.rights = Mock(return_value=("11/20", (11, 20)))
+        runtime.authority = Mock(can_spend=Mock(return_value=True))
+        runtime.vision = Mock(return_value=Mock(hit=Mock(side_effect=[True, False])))
+        image = object()
+        self.assertFalse(runtime.plan(None, image, {"step": "join"}))
+        runtime.rights.assert_not_called()
+        self.assertTrue(runtime.plan(None, image, {"step": "join"}))
+        self.assertEqual(runtime.run.phase, "join_pending")
+        self.assertFalse(runtime.plan(None, None, {"step": "join"}))
+        self.assertFalse(runtime.plan(None, None, {"step": "mode", "mode": "rehearsal"}))
+        self.assertTrue(runtime.plan(None, None, {"step": "joined"}))
+        self.assertEqual(runtime.run.phase, "joined")
+        runtime.rights.assert_called_once()
+
+    def test_an_already_open_mode_menu_still_requires_rights_and_permission(self):
+        runtime = self.runtime("rehearsal")
+        runtime.rights = Mock(return_value=("11/20", (11, 20)))
+        self.assertFalse(runtime.plan(None, None, {"step": "joined"}))
+        self.assertEqual(runtime.run.outcome, "spend_not_enabled")
+        self.assertEqual(runtime.run.decisions[-1]["stage"], "ModeSelect")
 
     def test_formal_open_attempt_does_not_become_a_rehearsal_attempt(self):
         runtime = self.runtime("rehearsal")
@@ -99,6 +125,29 @@ class GradeRehearsalTests(unittest.TestCase):
         self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Normal"}))
         self.assertEqual(runtime.run.outcome, "spend_not_enabled")
         self.assertEqual(list(runtime.log.events()), [])
+
+    def test_rehearsal_waits_for_a_correct_cost_read_before_authorizing(self):
+        for recovered in (True, False):
+            with self.subTest(recovered=recovered):
+                runtime = self.runtime("rehearsal")
+                runtime.run.phase = "mode_tapped"
+                runtime.run.rights = (20, 20)
+                bad_prompt = "フェス参加権を2消費します"
+                prompts = [bad_prompt] * gt.MAX_UNREADABLE_FRAMES + [gt.ONE_RIGHT if recovered else bad_prompt]
+                texts = [text for prompt in prompts for text in (gt.REHEARSAL_DIFFICULTY_TITLE, prompt)]
+                runtime.vision = Mock(return_value=Mock(text=Mock(side_effect=texts)))
+                runtime.rights = Mock(return_value=("20/20", (20, 20)))
+                runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
+                for _ in range(gt.MAX_UNREADABLE_FRAMES):
+                    self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Normal"}))
+                    self.assertFalse(runtime.run.finished)
+                    runtime.authority.authorize.assert_not_called()
+                self.assertEqual(runtime.check_rehearsal(None, None, {"difficulty": "Normal"}), recovered)
+                if recovered:
+                    runtime.authority.authorize.assert_called_once()
+                else:
+                    self.assertEqual(runtime.run.outcome, "difficulty_mismatch")
+                    runtime.authority.authorize.assert_not_called()
 
     def test_formal_difficulty_plan_never_starts_a_rehearsal(self):
         runtime = self.runtime("rehearsal")

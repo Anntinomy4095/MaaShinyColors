@@ -21,7 +21,7 @@ import { loadLocal, saveLocal } from "./bridge.js";
 import { anyCardArt } from "./game-assets.js";
 import { S_SLOTS, expectedTeam, teamGroup, teamRoles } from "./team-rules.js";
 import protocol from "../protocol.js";
-import { knowhowScanGate, knowhowScanProgress, knowhowScanResultNote, openKnowhowScanConfirm, gateTitle } from "./knowhow-scan.js";
+import { knowhowScanGate, knowhowScanProgress, knowhowScanResultNote, openKnowhowScanConfirm, gateTitle, reasonText as scanReasonText } from "./knowhow-scan.js";
 import { SELL_STRATEGIES, SELL_STRATEGY_LABEL, libraryCountsOk, sellAdvice } from "./knowhow-sell.js";
 import {
   MATCH_LABEL, POSITIONS, POSITION_LABEL, buildCatalog, cleanName,
@@ -62,6 +62,7 @@ const VERDICT_LABEL = { main: "优于主书", fills: "补足缺项", higher: "Lv
 const VERDICT_TIP = { higher: "有目标条目的 Lv 高于书库中所有书", same: "目标条目都有其他书以相同或更高 Lv 持有", none: "没有目标条目" };
 const sourceOf = (name) => entrySource(name, (n) => parseEntry(n).source);
 const STATUS_TIP = {};
+const SCAN_REVIEW_FILTER = ["review", "需核对"];
 // 2026-11-28 书库 tools: the list and 书本对比 are two views of the same library (one toolbar). 书本对比 is a view of 书库,
 // not part of 整理复核 (a log) and not a fourth sub-page: books are picked from the list it sits next to.
 const LIB_MODES = [["list", "全部书"], ["compare", "书本对比"]];
@@ -253,19 +254,40 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
       far.length ? pill("第一屏外", "warn", `${far.map((b) => b.title || b.idol).join("、")}：評価値排在选书第一屏（前 ${PER_PAGE} 本）之后，Auto 会停下`) : null);
   }
 
-  /** 「设为 Halo 带书」: saves one book to prefs.halo_book (say "Halo" 带书「ノウハウ页指定」); a pill once saved. */
-  haloBookButton(book, loc) {
+  canSetHaloBook() {
     const { state, actions } = this._data;
     const supported = state?.bridgeKind === "mock" || Boolean(protocol?.definitions?.profile?.properties?.prefs?.properties?.halo_book);
-    if (!supported || typeof actions?.setPref !== "function") return null;
-    const entry = autoStepBook(book);
-    if (entry && JSON.stringify(state?.prefs?.halo_book ?? null) === JSON.stringify([entry])) {
-      return pill("Halo 带书", "done", "say \"Halo\" 带书「ノウハウ页指定」带这本");
+    return supported && typeof actions?.setPref === "function";
+  }
+
+  isHaloBook(book) {
+    const saved = this._data.state?.prefs?.halo_book?.[0];
+    const entry = saved && autoStepBook(book);
+    return Boolean(entry && Object.keys(entry).every((key) => entry[key] === saved[key]));
+  }
+
+  haloBookButton(book) {
+    if (!this.canSetHaloBook()) return null;
+    const { actions } = this._data;
+    if (this.isHaloBook(book)) {
+      return pill("已设为 Halo 带书", "done");
     }
-    // off the picker's first screen is fine: Maa filters the picker to the book's idol (絞り込み)
+    const entry = autoStepBook(book);
+    const help = !Number.isInteger(book.eval_value) ? "读取书库以补齐評価値" : "读取书库以补齐书名和四项能力";
     return h("button", { class: "btn btn-small", type: "button", disabled: !entry, dataset: { focusKey: `kh-halo-book-${book.fingerprint}` },
-      title: !entry ? "书名、属性或評価値未读取" : "say \"Halo\" 带书「ノウハウ页指定」带这本",
-      onclick: () => actions.setPref("halo_book", [entry]) }, "设为 Halo 带书");
+      title: !entry ? help : "Produce 的带书来源选择「ノウハウ页指定」时使用这本",
+      onclick: entry ? () => actions.setPref("halo_book", [entry]) : null }, "设为 Halo 带书");
+  }
+
+  haloBookSelection() {
+    if (!this.canSetHaloBook()) return null;
+    const book = this._data.state?.prefs?.halo_book?.[0];
+    return h("div", { class: "kh-block kh-team-line" },
+      h("span", { class: "kh-inline-label", text: "Halo 带书" }),
+      book ? h("span", { class: "kh-team-names small", lang: "ja", title: book.title, text: `${book.title} · 評価値 ${book.eval}` })
+        : h("span", { class: "muted small", text: "未指定" }),
+      h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "kh-halo-library" },
+        onclick: () => this.go({ sub: "library", libMode: "list" }) }, "从书库选书"));
   }
 
   go(patch) {
@@ -340,8 +362,9 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
   statusStrip({ data, scanned, wanted }) {
     const status = scanStatus(scanned, data.scan, data.pending.length);
     const sum = knowhowSummary(data, wanted);
-    const summary = view.loading ? "正在读取本地记录…" : data.books.length || data.pending.length ? status.text : "尚无本地记录";
-    const empty = !data.books.length && !data.pending.length;
+    const noBooks = !data.books.length && !data.pending.length;
+    const empty = noBooks && !data.scan?.review?.length;
+    const summary = view.loading ? "正在读取本地记录…" : empty ? "尚无本地记录" : status.text;
     const facts = [summary, ...status.extra, data.demo ? "预览示例数据（合成）" : null].filter(Boolean);
     return h("div", { class: "kh-status", role: "status" },
       factLine([
@@ -354,7 +377,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
           onclick: () => { saveLocal(PENDING_HIDDEN_KEY, []); this.go({ sub: "library", libMode: "list" }); }, focusKey: "kh-goto-new" } : null,
       ], { label: "ノウハウ 概况" }),
       // The 带书 intro of an empty library carries its own 读取书库 button; do not show two.
-      empty && view.sub === "bring" && !view.loading ? null : this.scanControl());
+      noBooks && view.sub === "bring" && !view.loading ? null : this.scanControl());
   }
 
   /** 「扫描ノウハウ」: button (or progress while the host runs it) and the last result, same gate as 「扫描持有卡」. */
@@ -384,7 +407,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
           h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "kh-bring-goals" }, onclick: () => this.go({ sub: "goals" }) }, "设置目标")) }));
     }
     // without a saved Target the page previews 通用底本 (render), so there is always something to bring
-    const body = this.scenario(ctx) === "step" ? stepWorkflow(ctx.ws, ctx.api) : this.haloSection(ctx);
+    const body = this.scenario(ctx) === "step" ? stepWorkflow(ctx.ws, ctx.api) : [this.haloBookSelection(), this.haloSection(ctx)];
     return h("div", {}, this.teamSection(ctx), body);
   }
 
@@ -461,13 +484,14 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
       chips: hits.map((m) => miniChip(m.name, m.level, { cls: "is-hit" })),
       // 「?」 only when the team is known but the book's idol is not (an unverified team is said once on the 编队 line)
       tags: [ctx.ws.mainFp === book.fingerprint ? microTag("主书", "当前主书", "is-main") : null,
+        halo && this.isHaloBook(book) ? microTag("Halo 带书", "当前指定的 Halo 带书", "is-main") : null,
         usability === "unknown" && ctx.team.verified ? microTag("未读", "名义未读，带入前确认", "is-unsure") : null,
         book.complete ? null : microTag("未读完", "详情未读完，可能还有其他目标条目", "is-unsure")].filter(Boolean),
       right: right ?? String(hits.length), sub,
       body: h("div", { class: "small" },
         h("div", { class: "kh-where", title: loc.notes?.join("\n") || null },
           h("span", { class: "kh-where-text" }, h("span", { class: "muted", text: loc.approx ? "一覧 约 " : "一覧 " }), jaText(loc.text)),
-          copyButton("复制查找方式", recipe, `kh-copy-${key}`), halo ? this.haloBookButton(book, loc) : null),
+          copyButton("复制查找方式", recipe, `kh-copy-${key}`), halo ? this.haloBookButton(book) : null),
         h("div", { class: "kh-chips" }, hits.map((m) => chip(m.name, m.level, { cls: "is-hit", suffix: off(m),
           title: `${ROLE_LABEL[m.role] || "目标"} ≥Lv${m.item.min_level}${off(m) ? `；習得 ${off(m)}` : ""}` }))),
         gaps.length ? h("div", { class: "kh-book-gaps" }, jaText(`缺少：${gaps.map((g) => g.name).join("、")}`)) : null,
@@ -512,8 +536,11 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
     const { data } = ctx;
     if (view.loading && !data.loaded) return this.loadingBlock();
     const pending = this.pendingVisible(data) ? this.pendingSection(ctx) : null;
+    const review = data.scan?.review || [];
     if (!data.books.length) {
-      return h("div", {}, pending, h("div", { class: "kh-block" }, emptyState({ title: "还没有读取书库" })));
+      return h("div", {}, pending, h("div", { class: "kh-block" }, review.length
+        ? [subhead(`需核对 ${review.length}`), this.scanReviewList(review)]
+        : emptyState({ title: "还没有读取书库" })));
     }
     const picked = this.compareBooks(ctx).length;
     const tools = segmented("书库视图", LIB_MODES.map(([k, label]) => [k, label, k === "compare" && picked ? String(picked) : null]),
@@ -521,11 +548,12 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
     this.sheet = h("div", { class: "kh-sheet-wrap" });
     const body = view.libMode === "compare" ? this.compareTool(ctx) : h("div", {}, this.libraryFilters(ctx), this.sheet);
     if (view.libMode !== "compare") this.fillSheet(ctx);
+    const libraryListVisible = view.libMode === "list" && view.status !== "review";
     return h("div", {},
       pending,
       h("div", { class: "kh-block kh-lib" }, h("div", { class: "kh-lib-tools" }, tools), body),
-      view.libMode === "list" ? missingSection(ctx.ws, ctx.api) : null,
-      view.libMode === "list" ? this.reviewSection(ctx) : null);
+      libraryListVisible ? missingSection(ctx.ws, ctx.api) : null,
+      libraryListVisible ? this.reviewSection(ctx) : null);
   }
 
   /**
@@ -535,19 +563,23 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
    */
   libraryFilters(ctx) {
     const { data } = ctx;
-    const facets = libraryFacets(data.books);
-    const search = h("input", { class: "input", type: "search", placeholder: "偶像、卡名或条目（如 Lv5 思い出）", "aria-label": "搜索书库",
-      value: view.query, dataset: { focusKey: "kh-lib-search" }, oninput: (e) => { view.query = e.target.value; view.shownBy = {}; this.refreshSheet(ctx); } });
     const pick = (patch) => { Object.assign(view, patch, { shownBy: {} }); this.render(); };
     const targeted = ctx.wanted.length > 0;
     const counts = statusCounts(libraryRows(data.books, ctx.wanted), ctx.sell?.books);
-    const sorts = [targeted ? ["wanted", "目标优先"] : null, ["eval", "評価値"], ["idol", "偶像"],
-      data.books.some((b) => b.seen) ? ["new", "最近读到"] : null].filter(Boolean);
-    const statusChips = LIBRARY_STATUS
+    counts.review = data.scan?.review?.length || 0;
+    const statusChips = [...LIBRARY_STATUS, SCAN_REVIEW_FILTER]
       .filter(([key]) => (targeted || key !== "wanted") && (ctx.sellWanted || key !== "sell") && (key === "all" || key === "sell" || counts[key] || view.status === key))
       .map(([key, text]) => h("button", { type: "button", role: "radio", "aria-checked": String(view.status === key), class: `kh-filter-chip${view.status === key ? " is-on" : ""}`,
         title: STATUS_TIP[key] || null, dataset: { focusKey: `kh-st-${key}` }, onclick: () => pick({ status: key }) },
       text, h("span", { class: "kh-chip-count num", text: String(counts[key]) })));
+    const statuses = h("div", { class: "kh-chip-filter", role: "radiogroup", "aria-label": "筛选" }, statusChips);
+    const statusRow = h("div", { class: "kh-form-row" }, h("span", { class: "kh-form-label", text: "筛选" }), statuses);
+    if (view.status === "review") return h("div", { class: "kh-filters" }, h("div", { class: "kh-form kh-lib-controls" }, statusRow));
+    const facets = libraryFacets(data.books);
+    const search = h("input", { class: "input", type: "search", placeholder: "偶像、卡名或条目（如 Lv5 思い出）", "aria-label": "搜索书库",
+      value: view.query, dataset: { focusKey: "kh-lib-search" }, oninput: (e) => { view.query = e.target.value; view.shownBy = {}; this.refreshSheet(ctx); } });
+    const sorts = [targeted ? ["wanted", "目标优先"] : null, ["eval", "評価値"], ["idol", "偶像"],
+      data.books.some((b) => b.seen) ? ["new", "最近读到"] : null].filter(Boolean);
     const idolChip = h("button", { type: "button", class: `kh-filter-chip kh-idol-chip${view.idol ? " is-on" : ""}`, "aria-expanded": String(view.idolOpen),
       dataset: { focusKey: "kh-lib-idol-open" }, onclick: () => pick({ idolOpen: !view.idolOpen }) },
     h("span", { lang: "ja", text: view.idol ? `偶像：${view.idol}` : "偶像" }), icon("chevron", { size: 16, cls: `kh-idol-chev${view.idolOpen ? " is-open" : ""}` }));
@@ -555,6 +587,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
     const entryChip = h("button", { type: "button", class: `kh-filter-chip kh-idol-chip${picks ? " is-on" : ""}`, "aria-expanded": String(view.entryOpen),
       dataset: { focusKey: "kh-lib-entry-open" }, onclick: () => pick({ entryOpen: !view.entryOpen }) },
     h("span", { text: picks ? `词条 ${picks}` : "词条" }), icon("chevron", { size: 16, cls: `kh-idol-chev${view.entryOpen ? " is-open" : ""}` }));
+    statuses.append(idolChip, entryChip);
     // ticking updates the chips, this label and the list in place (a full render would reset the picker's scroll)
     const onPicks = () => {
       const n = view.entryPicks.length;
@@ -566,8 +599,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
     return h("div", { class: "kh-filters" },
       h("div", { class: "search-wrap" }, icon("search", { size: 16 }), search),
       h("div", { class: "kh-form kh-lib-controls" },
-        h("div", { class: "kh-form-row" }, h("span", { class: "kh-form-label", text: "筛选" }),
-          h("div", { class: "kh-chip-filter", role: "radiogroup", "aria-label": "筛选" }, statusChips, idolChip, entryChip)),
+        statusRow,
         view.entryOpen ? this.entryPicker(ctx, pick, onPicks) : null,
         view.idolOpen ? h("div", { class: "kh-form-row" }, h("span", { class: "kh-form-label", text: "偶像" }),
           choiceChips("偶像", [["", "全部"], ...facets.idols.map(([n, c]) => [n, `${n} ${c}`])], view.idol, (v) => pick({ idol: v, idolOpen: false }), "kh-lib-idol", { cls: "is-ja" })) : null,
@@ -669,7 +701,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
    * Side-by-side table: one column per book (head: idol, card, ×N; remove), rows = 位置, 評価値, Vo/Da/Vi/Me and every
    * ノウハウ aligned by name (「—」 = the book lacks it; the highest value of a row that differs is marked).
    */
-  compareTable(books, ctx, { removable = false, onlyDiff = false, counts = null, facts = null, factsDiffer = false } = {}) {
+  compareTable(books, ctx, { removable = false, onlyDiff = false, counts = null, facts = null, factsDiffer = false, selectHalo = false } = {}) {
     const model = compareModel(books);
     const cell = (row, i, text) => h("td", { class: [row.values[i] === null ? "is-missing" : "", !row.same && row.values[i] !== null && row.values[i] === row.best ? "is-best" : ""].join(" ").trim() || null,
       text: row.values[i] === null ? "—" : text ?? String(row.values[i]) });
@@ -679,7 +711,8 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
         counts && counts[i] > 1 ? microTag(`×${counts[i]}`, `同一记录 ${counts[i]} 本`, "is-dup") : null,
         removable ? h("button", { class: "kh-cmp-x", type: "button", "aria-label": `移出 ${bookLabel(b)}`, dataset: { focusKey: `kh-cmp-x-${b.fingerprint}` },
           onclick: () => this.setCompare(this.compareList().filter((fp) => fp !== b.fingerprint)) }, "×") : null),
-      h("div", { class: "kh-cmp-title muted small", lang: "ja", text: b.title || "" }))));
+       h("div", { class: "kh-cmp-title muted small", lang: "ja", text: b.title || "" }),
+       selectHalo ? this.haloBookButton(b) : null)));
     const where = h("tr", { class: "kh-cmp-where" }, h("th", { scope: "row", text: "位置" }), model.books.map((b) => {
       const loc = this.locate(b, ctx);
       return h("td", {}, h("div", { class: "small", lang: "ja", text: `${loc.approx ? "约 " : ""}${loc.text}` }),
@@ -712,6 +745,10 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
   fillSheet(ctx) {
     const { data, wanted } = ctx;
     clear(this.sheet);
+    if (view.status === "review") {
+      this.sheet.append(this.scanReviewList(data.scan?.review || []));
+      return;
+    }
     const rows = libraryList(entryFilter(libraryRows(data.books, wanted, { query: view.query, sort: this.librarySort(ctx) }), view.entryPicks,
       { mode: view.entryMatch, minLevel: view.entryMin }),
       { status: wanted.length || view.status !== "wanted" ? view.status : "all", idol: view.idol, entry: view.entry, minLevel: view.minLevel,
@@ -752,6 +789,21 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
     }
   }
 
+  scanReviewList(entries) {
+    if (!entries.length) return h("p", { class: "muted small", text: "没有需要核对的记录。" });
+    return h("ul", { class: "kh-review", "aria-label": "需核对" }, entries.map((entry) => {
+      const reason = scanReasonText(entry.reason);
+      const position = `扫描时第 ${entry.grid_index + 1} 格${entry.sort ? `（${entry.sort}）` : ""}`;
+      const facts = [position, entry.cover_name ? `封面读到「${entry.cover_name}」` : null,
+        entry.eval_value === null ? null : `評価値 ${entry.eval_value}`,
+        entry.knowhow_count === null ? null : `${entry.knowhow_count} 条词条`,
+        typeof reason === "string" && reason && reason !== entry.reason ? reason : "详情未读完"];
+      return h("li", {},
+        h("span", { lang: entry.title ? "ja" : null, text: entry.title || "书名未读到" }),
+        h("span", { class: "muted small" }, jaText(facts.filter(Boolean).join(" · "))));
+    }));
+  }
+
   sheetList(rows, ctx, key) {
     const shown = view.shownBy[key] || LIBRARY_PAGE;
     const wrap = h("div", {});
@@ -784,6 +836,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
       copies > 1 ? microTag(`×${copies}`, `条目完全一致 ${copies} 本`, "is-dup") : null,
       view.status === "sell" && sold ? this.sellTag(sold, copies) : null,
       ctx.ws.mainFp === book.fingerprint ? microTag("主书", "当前主书", "is-main") : null,
+      group.records.some((r) => this.isHaloBook(r.book)) ? microTag("Halo 带书", "当前指定的 Halo 带书", "is-main") : null,
       group.protected ? microTag(copies > 1 && group.protected < copies ? `保護 ${group.protected}/${copies}` : "保護", "已保護", "is-kept") : null,
       this.compareList().includes(book.fingerprint) ? microTag("对比", "已加入书本对比", "is-cmp") : null,
       book.replaces ? microTag("已编辑", "手动编辑", "is-edit") : book.source === "user" ? microTag("登记", "手动登记") : null,
@@ -823,7 +876,8 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
         h("span", { class: "muted", lang: "ja", text: book.title || "（卡名未读）" }),
         h("span", { class: "num", text: statText(book), title: "Vo/Da/Vi/Me" }),
         usableTag(bookUsability(book, ctx.team)),
-        book.marked ? h("span", { class: "muted", text: "マーク" }) : null),
+        book.marked ? h("span", { class: "muted", text: "マーク" }) : null,
+        group.records.length === 1 ? this.haloBookButton(book) : null),
       sold && ctx.sellWanted ? h("p", { class: "kh-sell-why small" }, microTag(sold.copies > 1 ? `可售出 ${sold.copies}` : "可售出", `规则：${SELL_STRATEGY_LABEL[view.sellStrategy]}`, "is-sell"),
         h("span", { text: sold.text })) : null,
       group.copies > 1 ? this.copyList(group, ctx) : null,   // which copies share this content: right under the head
@@ -934,7 +988,8 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
       r.seen ? `读到 ${formatTime(r.seen).slice(0, 5)}` : null].filter(Boolean).join(" · "));
     return h("div", { class: "kh-copies" },
       h("div", { class: "kh-copies-head small" }, h("span", { text: `条目完全一致 ${group.copies} 本` })),
-      this.compareTable(books, ctx, { counts: group.records.map((r) => r.count), facts, factsDiffer: group.differs.includes("protected") || group.differs.includes("marked") }));
+      this.compareTable(books, ctx, { counts: group.records.map((r) => r.count), facts,
+        factsDiffer: group.differs.includes("protected") || group.differs.includes("marked"), selectHalo: group.records.length > 1 }));
   }
 
   pendingVisible(data) {

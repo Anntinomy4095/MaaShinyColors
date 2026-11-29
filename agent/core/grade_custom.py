@@ -128,6 +128,13 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             return True
         return False
 
+    def _retry_difficulty(self, run, reasons, title, prompt, rights):
+        # A recognized dialog can still yield a nonempty OCR error on its first frame.
+        text_mismatch = {"title_not_rehearsal", "title_not_grade_fes", "prompt_not_one_right"}
+        if set(reasons) <= text_mismatch:
+            return self._retry(run, None)
+        return self._retry(run, title, prompt, rights)
+
     def _start_watch(self, run, name, limit):
         run.watch_started = run.last_change = self.clock()
         run.saver = tc.FrameSaver(name, self.sample_root, self.now, limit)
@@ -305,12 +312,18 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         self._remember(image)
         if run is None or run.finished:
             return False
-        if step == "join" and run.phase == "active":
+        if step == "joined" and run.phase == "join_pending":
+            run.phase = "joined"
+            return True
+        if step in ("join", "joined") and run.phase == "active":
+            if step == "join" and image is not None and self.vision(context).hit("SC.Grade.Mode.Visible", image):
+                return False  # Even one mode button rules out a fresh click on the entry.
             text, rights = self.rights(context, image, "fes_main")
             reasons = gt.rights_reasons(run.config, self.state_now(), rights)
-            run.note({"stage": "FesMain", "rights": text, "reasons": reasons})
+            stage = "ModeSelect" if step == "joined" else "FesMain"
+            run.note({"stage": stage, "rights": text, "reasons": reasons})
             if reasons == ["rights_unreadable"]:
-                return self._unreadable(run, "fes_main")
+                return self._unreadable(run, "mode_select" if step == "joined" else "fes_main")
             if reasons:
                 outcome = {"runs_done_today": "nothing_to_do", "samples_cap_reached": "nothing_to_do",
                            "attempt_unresolved": "attempt_unresolved"}
@@ -319,11 +332,15 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             if not self.can_spend():
                 run.finish("spend_not_enabled", f"rights {text}")
                 return False
-            run.rights, run.unreadable, run.phase = rights, 0, "joined"
+            run.rights, run.unreadable = rights, 0
+            run.phase = "join_pending" if step == "join" else "joined"
             return True
         if step == "mode" and run.phase == "joined":
             if p.get("mode", "grade") != run.config.mode:
                 return False
+            run.phase = "mode_pending"
+            return True
+        if step == "mode_opened" and run.phase == "mode_pending":
             run.phase = "mode_tapped"
             return True
         if step == "difficulty" and run.phase == "mode_tapped" and run.config.mode == "grade":
@@ -336,7 +353,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             text, rights = self.rights(context, image, "difficulty")
             reasons = gt.difficulty_reasons(run.config, wanted, title, prompt, rights, run.rights)
             run.note({"stage": "Difficulty", "title": title, "prompt": prompt, "rights": text, "reasons": reasons})
-            if reasons and self._retry(run, title, prompt, rights):
+            if reasons and self._retry_difficulty(run, reasons, title, prompt, rights):
                 return False
             if reasons:
                 run.finish("difficulty_mismatch", *reasons)
@@ -388,7 +405,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             reasons.append("spend_not_enabled")
         run.note({"stage": "RehearsalDifficulty", "title": title, "prompt": prompt, "rights": text,
                   "reasons": reasons})
-        if reasons and self._retry(run, title, prompt, rights):
+        if reasons and self._retry_difficulty(run, reasons, title, prompt, rights):
             return False
         if reasons:
             run.finish("spend_not_enabled" if reasons == ["spend_not_enabled"] else "difficulty_mismatch", *reasons)
@@ -853,7 +870,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         if run is not None and not run.finished:
             if self.awaiting_spend():
                 return self.spend_error(context, p)
-            run.finish("timeout", "unknown_or_unhandled_screen")
+            reason = {"join_pending": "mode_menu_unconfirmed", "mode_pending": "difficulty_dialog_unconfirmed"}
+            run.finish("timeout", reason.get(run.phase, "unknown_or_unhandled_screen"))
         self.report()
         return bool(run is not None and run.succeeded)  # halted but played (played_reported): the task succeeded
 

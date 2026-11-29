@@ -404,8 +404,18 @@ export function cleanScan(scan) {
     grid = { complete: raw.complete === true && owned !== null && values.length === owned && ordered,
       basis: typeof raw.basis === "string" ? raw.basis.slice(0, 200) : "", values, owned_total: owned };
   }
+  const review = [];
+  for (const entry of Array.isArray(scan.review) ? scan.review : []) {
+    const index = int(entry?.grid_index, 0, 599);
+    if (index === null || typeof entry.reason !== "string" || !entry.reason) continue;
+    review.push({ grid_index: index, sort: typeof entry.sort === "string" ? entry.sort.trim().slice(0, 80) : "",
+      reason: entry.reason.slice(0, 80), title: typeof entry.title === "string" ? entry.title.trim().slice(0, 160) || null : null,
+      cover_name: typeof entry.cover_name === "string" ? entry.cover_name.trim().slice(0, 40) || null : null,
+      eval_value: int(entry.eval_value, 0, 99999), knowhow_count: int(entry.knowhow_count, 0, 21) });
+    if (review.length === 600) break;
+  }
   return { calibrated: scan.calibrated === true, scanned_at: typeof scan.scanned_at === "string" ? scan.scanned_at : null,
-    owned_total: int(scan.owned_total, 0, 600), pending: int(scan.pending, 0, 999) ?? 0, grid, sync: cleanSync(scan.sync) };
+    owned_total: int(scan.owned_total, 0, 600), pending: int(scan.pending, 0, 999) ?? 0, grid, sync: cleanSync(scan.sync), review };
 }
 
 export const SYNC_STATES = ["up_to_date", "new_books", "too_many", "fewer_owned", "needs_full_scan", "no_baseline", "unknown"];

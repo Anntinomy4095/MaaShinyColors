@@ -329,6 +329,21 @@ class ParserTests(unittest.TestCase):
         other = {**page, "title": "【y】大崎甘奈", "idol": "大崎甘奈"}
         self.assertIn("merge.book_conflict", kb.merge_detail_pages([page, other])["unknowns"])
 
+    def test_merge_uses_the_title_check_for_its_derived_idol(self):
+        title = "【10個、光】浅倉透"
+        page = {"title": title, "idol": "浅倉透", "knowhow_count": 1, "stats": {"vo": 100},
+                "rows": [{"name": "A", "level": 5}]}
+        misreads = [{**page, "title": title.replace("浅倉透", idol), "idol": idol} for idol in ("浅膚透", "浅眉透")]
+        merged = kb.merge_detail_pages([page, *misreads])
+        self.assertTrue(merged["complete"])
+        self.assertEqual((merged["title"], merged["idol"]), (title, "浅倉透"))
+        self.assertTrue(kb.merge_detail_pages(misreads)["complete"])
+        self.assertTrue(kb.merge_detail_pages([page, *misreads, {**page, "title": None}])["complete"])
+
+        for conflicting in ({**misreads[0], "title": "【10個、影】浅膚透"},
+                            {**page, "title": None, "idol": "樋口円香"}):
+            self.assertIn("merge.book_conflict", kb.merge_detail_pages([page, conflicting])["unknowns"])
+
     def test_same_book_title_tolerates_a_kana_slip_only_for_the_same_idol(self):
         self.assertTrue(kb.same_book_title("[<5<5】三峰結華", "[<5<ら】三峰結華"))      # live 2026-10-12
         self.assertTrue(kb.same_book_title("【ひとつ、はばたく】櫻木真乃", "【ひとつ、はばたく】櫻木真乃"))

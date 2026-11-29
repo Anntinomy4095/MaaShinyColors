@@ -107,6 +107,7 @@ GRID_STALL_RESENDS = 2     # a grid wheel that did not move the list (not at its
 BOOK_SKIP_STOPS = frozenset({"detail_title_unstable", "detail_mismatch", "detail_not_at_top", "detail_stalled", "detail_overlap_lost",
                              "detail_rows_missing", "detail_scroll_budget_exhausted", "hold_budget_exhausted"})
 MAX_SKIPPED_BOOKS = 25
+DETAIL_TITLE_REREADS = 2
 COLS, ROWS = kb.LIST_GRID["cols"], kb.LIST_GRID["rows"]
 # drifting grid (2026-10-12 live: a wheel notch moves 159-160 px, rows are 157.5 px apart)
 GRID_VIEW_PX = kg.VIEW_BOTTOM - kg.VIEW_TOP     # 481: a larger step cannot share a row with the previous screen
@@ -555,6 +556,7 @@ class ScanSession:
         self.soft_reason: str | None = None
         self.recovered_from: dict | None = None   # recoverable stop turned into a wind-down (RECOVERABLE_STOPS)
         self.skipped: dict[int, str] = {}         # grid index -> reason: book left unread this run (BOOK_SKIP_STOPS)
+        self.skip_review: dict[int, dict] = {}    # scan-time clues for the unread slots
         self.verify_pending: dict[int, dict] = {}  # grid index -> saved book to check on its first page (foreign resume)
         self.verified: list[int] = []             # books reused after the first-page check
         self.log: list[dict] = []
@@ -599,7 +601,8 @@ class ScanSession:
         books = {b["grid_index"]: dict(b) for b in resume.get("books") or ()
                  if isinstance(b, Mapping) and isinstance(b.get("grid_index"), int)}
         orig = resume.get("orig_sort") if resume.get("orig_sort") in RESTORABLE_SORTS else None
-        return {"tiles": tiles, "books": books, "orig_sort": orig, "owned_total": resume.get("owned_total"),
+        return {"tiles": tiles, "books": books, "review": kb.clean_scan_review(resume.get("review")),
+                "orig_sort": orig, "owned_total": resume.get("owned_total"),
                 "scan_id": resume.get("scan_id"),
                 # Another scan's record: a tile signature alone cannot tell two books apart, so each saved book is
                 # reused only after its opened first page matches it (``_first_page_matches``), never blindly.
@@ -631,6 +634,22 @@ class ScanSession:
         books = {i: b for i, b in self.resume["books"].items() if len(seen) <= i < upto}
         return list(saved[len(seen):upto]), books
 
+    def _scan_review(self, tiles, books) -> list[dict]:
+        review = dict(self.skip_review)
+        saved = self.resume
+        if (not self.newest and saved and not saved["verify"] and saved["owned_total"] == self.owned
+                and sorted(self.grid) == list(range(len(self.grid)))):
+            common = min(len(tiles), self.resume_valid_upto)
+            for index in range(common):
+                if (tuple(tiles[index]) if tiles[index] is not None else None) != saved["tiles"][index]:
+                    common = index
+                    break
+            for entry in saved["review"]:
+                index = entry["grid_index"]
+                if index < common and not books.get(index, {}).get("complete"):
+                    review.setdefault(index, entry)
+        return kb.clean_scan_review([review[i] for i in sorted(review)])
+
     # -- decisions
     def _decide(self, decision: Decision, **note) -> Decision:
         self.log.append({"frame": self.frames, "phase": self.phase, **decision.to_dict(), **note})
@@ -652,8 +671,13 @@ class ScanSession:
     def _stop(self, reason, *notes) -> Decision:
         if (reason in BOOK_SKIP_STOPS and self.phase == "detail" and self.detail is not None
                 and len(self.skipped) < MAX_SKIPPED_BOOKS):
-            index = self.detail["index"]
+            detail = self.detail
+            index, tile = detail["index"], detail["tile"]
+            first = detail["pages"][0] if detail["pages"] else {}
             self.skipped[index] = reason
+            self.skip_review[index] = {"grid_index": index, "sort": self.target_sort, "reason": reason,
+                                       "title": first.get("title"), "eval_value": tile.get("value"),
+                                       "knowhow_count": tile.get("knowhow_count"), "cover_name": tile.get("name")}
             self.log.append({"frame": self.frames, "phase": self.phase, "kind": "skip_book", "reason": reason,
                              "index": index, "notes": [str(n) for n in notes]})
             self.detail = None
@@ -1249,7 +1273,7 @@ class ScanSession:
                                "verify": self.verify_pending.pop(index, None)}
             return decision
         if self.grid_end:
-            return self._wind_down(self.soft_reason or "grid_done")
+            return self._wind_down(self.soft_reason or ("books_unread" if self.skipped else "grid_done"))
         if self.grid_scrolls >= self.options.max_grid_scrolls:
             return self._wind_down("grid_scroll_budget_exhausted")
         paced = self._grid_pace_hold("down")
@@ -1274,7 +1298,7 @@ class ScanSession:
                                  "tile": list(sig), "anchor": list(anchor)})
                 return self._wind_down("topup_misaligned")
         for index in reversed(range(self.newest)):
-            if index in self.books:
+            if index in self.books or index in self.skipped:
                 continue
             if index in self.grid and self.grid[index] is None:
                 continue
@@ -1291,6 +1315,8 @@ class ScanSession:
                 self.detail = {"index": index, "row": tile["grid_row"], "col": tile["col"], "slot": tile["slot"],
                                "tile": tile, "pages": [], "scrolls": 0, "thumb": None}
             return decision
+        if self.skipped:
+            return self._wind_down("books_unread")
         return self._start_keep()
 
     # -- keep (lock / sell the newest books)
@@ -1459,6 +1485,7 @@ class ScanSession:
         page = self._detail_page(texts, image)
         tile = d["tile"]
         if page["empty"] or not page["title"]:
+            self.left_ref = None  # Do not reuse a header whose title was missing.
             return self._hold("detail_not_loaded")
         if page["knowhow_count"] is None:
             return self._hold("detail_count_unreadable")   # unread, not different: re-capture (max_holds bounds it)
@@ -1472,13 +1499,13 @@ class ScanSession:
                 return self._stop("detail_not_at_top", thumb["top"])
         else:
             first = d["pages"][0]
-            if not kb.same_book_title(first["title"], page["title"]):
-                if all(first["stats"].get(k) == v for k, v in page["stats"].items() if k in first["stats"]):
-                    # 2026-11-28: only the title OCR differs (stats agree): leave this one book unread, go on
-                    return self._stop("detail_title_unstable", first["title"], page["title"])
-                return self._stop("detail_binding_lost", "title", first["title"], page["title"])
             if any(first["stats"].get(k) != v for k, v in page["stats"].items() if k in first["stats"]):
                 return self._stop("detail_binding_lost", "stats", first["stats"], page["stats"])
+            if not kb.same_book_title(first["title"], page["title"]):
+                if self.holds < min(self.options.max_holds, DETAIL_TITLE_REREADS):
+                    self.left_ref = None  # Force a fresh title read even if this panel has stopped moving.
+                    return self._hold("detail_title_reread")
+                return self._stop("detail_title_unstable", first["title"], page["title"])
             key = lambda p: [(r["name"], r["level"]) for r in p["rows"]]  # noqa: E731
             if key(page) == key(d["pages"][-1]) and (thumb or {}).get("top") == (d["thumb"] or {}).get("top"):
                 return self._stop("detail_stalled", f"index={d['index']}")
@@ -1591,6 +1618,7 @@ class ScanSession:
             "settle": dict(self.settle),
             "resumed": list(self.resumed), "carried": len(carried_books),
             "skipped": {str(i): r for i, r in sorted(self.skipped.items())},
+            "review": self._scan_review(tiles, books),
             "verified": list(self.verified),
             "resume_source": None if self.resume is None else self.resume.get("scan_id"),
             "keep": copy.deepcopy(self.keep),
@@ -1640,6 +1668,8 @@ def apply_to_inventory(result: Mapping[str, Any], inv: kb.KnowhowInventory, *, s
     full = not newest and (covered or (result.get("details_complete") is True and not result.get("partial")))
     if owned is not None:
         inv.owned_seen = {"owned": owned, "capacity": result.get("capacity"), "at": scanned_at}
+    if "review" in result and (result["review"] or result.get("books_opened") or result.get("details_complete")):
+        inv.scan_review = kb.clean_scan_review(result["review"])
     if newest and topup.get("reason") == "topup":
         return _apply_topup(result, inv, scanned_at=scanned_at)
     previous = inv.books

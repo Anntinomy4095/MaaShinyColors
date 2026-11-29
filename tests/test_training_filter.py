@@ -10,6 +10,7 @@ from unittest import mock
 from agent.core import training_filter as tf
 from agent.core import training_select as ts
 from tests import maa_probe
+from tests.training_list_frames import FILTER_ON
 from tools import run_tasks as launcher
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,6 +179,43 @@ class NativeFilterTests(unittest.TestCase):
         result, = summary['tasks']
         self.assertEqual(result['simulated_actions'][:3],
                          ['training-filter-open', 'training-filter-scroll-down', 'training-filter-idol'], result)
+
+    def test_finished_training_leaves_the_list_after_filter_restore(self):
+        from agent.core.training_custom import TrainingRuntime
+        from tests.test_daily_b5_tasks import HOME, IDOL
+
+        if not maa_probe.maa_ready(FILTER_ON, HOME, IDOL):
+            self.skipTest('需要筛选开启、アイドル和首页的回放帧')
+
+        # Four captures include task entry. The filter-on frame must still be observed by the main loop.
+        cases = (
+            ('restoring', [(FILTER_ON, 4), (LIST, 'click')], 'restored', range(1, 5)),
+            ('restore_failed', [(FILTER_ON, 'click')], 'restore_failed', (0,)),
+        )
+        for phase, list_frames, expected, allowed_holds in cases:
+            with self.subTest(phase=phase):
+                filter_plan = tf.FilterPlan('結華')
+                filter_plan.phase = phase
+
+                def started(_runtime, run):
+                    run.filter_plan = filter_plan
+                    run.finish('trained')
+
+                frames = list_frames + [(IDOL, 'click'), (HOME, 'click')]
+                with mock.patch.object(TrainingRuntime, 'started', started):
+                    summary = launcher.run({'preset': None, 'tasks': [{'name': 'Training'}], 'task_timeout_s': 30},
+                        offline_steps=[(ROOT / frame, advance) for frame, advance in frames], simulate_input=True,
+                        policy={'live_input_enabled': False}, summary_path=False, save_diagnostics=False)
+
+                result, = summary['tasks']
+                self.assertEqual(result['status'], 'succeeded', result)
+                self.assertEqual(result['simulated_actions'], ['nav-back', 'nav-back'])
+                self.assertEqual(result['simulated_spends'], [])
+                self.assertEqual(filter_plan.phase, expected)
+                trace = result['node_trace']
+                self.assertIn('SC.Training.Leave', trace)
+                self.assertEqual(trace[-1], 'SC.Training.FinishClean')
+                self.assertIn(trace.count('SC.Training.List.Hold'), allowed_holds, trace)
 
 
 if __name__ == '__main__':

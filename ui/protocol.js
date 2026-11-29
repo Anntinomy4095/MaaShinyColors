@@ -1472,7 +1472,7 @@ export default {
             },
             "halo_book": {
               "type": "array",
-              "description": "ノウハウ 页「设为 Halo 带书」保存的一本书（书名与 Vo/Da/Vi/Me、評価値）；say \"Halo\" 带书选「ノウハウ页指定」时，Maa 在选书第一屏按評価値找书并核对书名与属性。",
+              "description": "ノウハウ书库或 Halo 推荐列表指定的一本书，保存书名、Vo/Da/Vi/Me 和評価値。选「ノウハウ页指定」时，Maa 可按偶像筛选并核对这本书。",
               "minItems": 1,
               "maxItems": 1,
               "items": {

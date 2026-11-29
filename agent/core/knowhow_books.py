@@ -464,6 +464,7 @@ class KnowhowInventory:
     recent: list[dict] = dataclasses.field(default_factory=list)
     owned_seen: dict | None = None          # last 所持数 any scan read: {owned, capacity, at}
     sync: dict | None = None                # last top-up check: {state, owned_now, known, new, reason, at}
+    scan_review: list[dict] = dataclasses.field(default_factory=list)  # skipped slots, not known holdings
 
     def upsert(self, book: KnowhowBookRecord, *, duplicate: bool = False) -> str:
         """Add or merge one observation. ``duplicate=True`` = a second, separately observed identical book."""
@@ -505,7 +506,8 @@ class KnowhowInventory:
     def to_dict(self) -> dict:
         return {"version": 1, "scanned_at": self.scanned_at, "owned_total": self.owned_total, "grid": self.grid,
                 "books": [b.to_dict() for b in self.books.values()], "pending": [b.to_dict() for b in self.pending],
-                "recent": list(self.recent), "owned_seen": self.owned_seen, "sync": self.sync}
+                "recent": list(self.recent), "owned_seen": self.owned_seen, "sync": self.sync,
+                "scan_review": clean_scan_review(self.scan_review)}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "KnowhowInventory":
@@ -525,6 +527,7 @@ class KnowhowInventory:
         inv.recent = [dict(e, fp=renamed.get(e["fp"], e["fp"])) for e in clean_recent(data.get("recent"))]
         inv.owned_seen = _clean_owned_seen(data.get("owned_seen"))
         inv.sync = clean_sync(data.get("sync"))
+        inv.scan_review = clean_scan_review(data.get("scan_review"))
         return inv
 
 
@@ -540,6 +543,28 @@ def clean_grid(value: Any) -> dict | None:
             "sort": SORT_EVAL if value.get("sort") == SORT_EVAL else None,
             "direction": "desc" if value.get("direction") == "desc" else None,
             "scanned_at": value.get("scanned_at") if isinstance(value.get("scanned_at"), str) else None}
+
+
+def clean_scan_review(value: Any) -> list[dict]:
+    """Skipped grid positions and observed clues, with no book fingerprint or ownership count."""
+    if not isinstance(value, list):
+        return []
+    entries = {}
+    for raw in value[:600]:
+        if not isinstance(raw, Mapping):
+            continue
+        index = _int_in(raw.get("grid_index"), 0, 599)
+        sort, reason, title = raw.get("sort"), raw.get("reason"), raw.get("title")
+        if (index is None or sort not in (SORT_EVAL, SORT_DATE)
+                or not isinstance(reason, str) or not re.fullmatch(r"[a-z_]{1,80}", reason)):
+            continue
+        cover = raw.get("cover_name")
+        entries[(sort, index)] = {"grid_index": index, "sort": sort, "reason": reason,
+                                  "title": (repair_reading(title)[:100] or None) if isinstance(title, str) else None,
+                                  "cover_name": cover if isinstance(cover, str) and re.fullmatch(r"[぀-ヿ一-鿿]{1,4}", cover) else None,
+                                  "eval_value": _int_in(raw.get("eval_value"), 0, 99999),
+                                  "knowhow_count": _int_in(raw.get("knowhow_count"), 0, MAX_ROWS)}
+    return list(entries.values())
 
 
 def clean_recent(value: Any) -> list[dict]:
@@ -1679,8 +1704,15 @@ def merge_detail_pages(pages: Sequence[Mapping[str, Any]], shifts: Sequence[int 
     merged: list[dict] = []
     unknowns = list(dict.fromkeys(str(u) for p in pages for u in p.get("unknowns") or ()))
     titles = [p["title"] for p in pages if p.get("title")]
-    idols = [normalize_name(p["idol"]) for p in pages if p.get("idol")]
-    if any(not same_book_title(titles[0], t) for t in titles[1:]) or any(not _same_idol(idols[0], i) for i in idols[1:]):
+    idol_reads = [(normalize_name(p["idol"]), idol_from_title(p.get("title"))) for p in pages if p.get("idol")]
+    # The normal detail parser derives the idol from its title token. Compare that token once, while still
+    # checking separately supplied idol readings (for example when a title is missing).
+    idol_conflict = False
+    if idol_reads:
+        first_idol, from_title = idol_reads[0]
+        idol_conflict = any((first_idol != from_title or idol != derived) and not _same_idol(first_idol, idol)
+                            for idol, derived in idol_reads[1:])
+    if idol_conflict or any(not same_book_title(titles[0], t) for t in titles[1:]):
         unknowns.append("merge.book_conflict")
     counts = {p["knowhow_count"] for p in pages if p.get("knowhow_count") is not None}
     if len(counts) > 1:
@@ -1851,7 +1883,7 @@ def ui_payload(inv: KnowhowInventory, catalog: Sequence[CatalogEntry] | None = N
             "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
             "scan": {"calibrated": CALIBRATED, "scanned_at": inv.scanned_at, "owned_total": inv.owned_total,
                      "pending": len(inv.pending), "grid_complete": bool(grid and grid["complete"]), "grid": grid,
-                     "sync": ks.library_sync(inv)},
+                      "sync": ks.library_sync(inv), "review": clean_scan_review(inv.scan_review)},
             "catalog": [e.to_dict() for e in cat if normalize_name(e.name) not in generic],
             "books": shown, "pending_books": pending}
 

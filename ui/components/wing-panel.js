@@ -191,8 +191,13 @@ export function decorateWing(root, state, entry, actions = null, running = false
   }
   // say "Halo": the goals come from the ノウハウ wanted list (no option of their own); shown under 带书
   if (wingScenario(state, entry) === "halo") {
+    const bookField = fieldOf(root, "Halo带书");
+    if (opt(state, entry, "Halo带书") === "ノウハウ页指定") {
+      const book = state.prefs?.halo_book?.[0];
+      addHint(bookField, book ? `${book.title} · 評価値 ${book.eval}` : "在ノウハウ书库展开一本书并设为 Halo 带书");
+    }
     const goals = haloGoalsLine(state.prefs?.knowhow_wanted);
-    addHint(fieldOf(root, "Halo带书"), goals.text, goals.warn ? "is-warn" : "");
+    addHint(bookField, goals.text, goals.warn ? "is-warn" : "");
   }
   // 开局前大富豪: what 自动 decides for the next new Produce; developers also see that the home entry is unverified.
   const gameField = fieldOf(root, "Produce大富豪");

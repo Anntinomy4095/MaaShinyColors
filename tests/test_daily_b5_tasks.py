@@ -585,15 +585,17 @@ class TaskFilesTests(unittest.TestCase):
         self.assertEqual(popup, ["[JumpBack]SC.Training.SortPopup.Unexpected",
                                  *[f"[JumpBack]SC.Training.SortPopup.Pick.R{r}C{c}" for r in range(1, 4) for c in range(1, 4)],
                                  "[JumpBack]SC.Training.SortPopup.Apply"])
-        # 2026-10-24: the non-consuming detail/list/idol-page nodes (each page guard needs an undimmed back button) run
-        # before the shared popup close (~0.5 s per round); the ticket-consuming 開始 stays after it.
+        # The non-consuming detail/list/idol-page actions run before the shared popup close (~0.5 s per round).
+        # The ticket-consuming 開始 stays after it, and Leave takes priority over list waiting.
         close = main.index("[JumpBack]SC.Popup.CloseKnown")
         for name in ("SC.Training.Detail.Identity", "SC.Training.Detail.Submit", "SC.Training.Detail.Plus.Top.Row1",
                      "SC.Training.Detail.Plus.Lv50.Row2", "SC.Training.Detail.More.Top.Row2",
-                     "SC.Training.Detail.Preview.Hold", "SC.Training.List.Select", "SC.Training.List.Hold",
+                     "SC.Training.Detail.Preview.Hold", "SC.Training.List.Select",
                      "SC.Training.Idol.Open"):
             self.assertLess(main.index(f"[JumpBack]{name}"), close, name)
             self.assertIn("SC.Common.Color.BackUndimmed", self._parts(nodes, nodes[name]["all_of"][0]), name)
+        self.assertIn("SC.Common.Color.BackUndimmed",
+                      self._parts(nodes, nodes["SC.Training.List.Hold"]["all_of"][0]))
         self.assertGreater(main.index("[JumpBack]SC.Training.Confirm.Start"), close)
         self.assertGreater(main.index("[JumpBack]SC.Training.Leave"), main.index("SC.Training.Finish"))
         self.assertNotIn("action", nodes["SC.Training.Result.Wait"])

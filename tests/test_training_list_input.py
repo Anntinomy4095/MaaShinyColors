@@ -86,11 +86,16 @@ class PipelineBindingTests(unittest.TestCase):
         start = main.index("[JumpBack]SC.Training.List.Select")
         expected = (["[JumpBack]" + ts.LEGACY_SELECT_NODE] + ["[JumpBack]" + n for n in SLOT_NODES.values()]
                     + ["[JumpBack]SC.Training.List.SortOpen", "[JumpBack]SC.Training.List.SortToggle",
-                       "[JumpBack]SC.Training.List.ScrollDown", "[JumpBack]SC.Training.List.ScrollUp",
-                       "[JumpBack]SC.Training.List.Hold"])
+                       "[JumpBack]SC.Training.List.ScrollDown", "[JumpBack]SC.Training.List.ScrollUp"])
         self.assertEqual(main[start:start + len(expected)], expected)
         # The detail/confirm stages stay before the list; nothing new runs ahead of the stop/result nodes.
         self.assertLess(main.index("[JumpBack]SC.Training.Detail.Plus.Lv50.Row2"), start)
+        leave = main.index("[JumpBack]SC.Training.Leave")
+        hold = main.index("[JumpBack]SC.Training.List.Hold")
+        self.assertLess(main.index("[JumpBack]SC.Training.Filter.Open"), leave)
+        self.assertLess(main.index("SC.Training.Finish"), leave)
+        self.assertLess(leave, hold)
+        self.assertLess(hold, main.index("[JumpBack]SC.Nav.BackOne"))
         self.assertEqual(data["SC.Training.List.Scrolled"]["all_of"], ["SC.Training.List.Guard"])
         for name, reason in (("SC.Training.List.TapFailed", "tile_tap_unverified"),
                              ("SC.Training.List.ScrollFailed", "scroll_unverified")):

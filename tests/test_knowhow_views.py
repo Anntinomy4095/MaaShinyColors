@@ -143,6 +143,21 @@ class KnowhowViewTests(unittest.TestCase):
         self.assertEqual(out, {"pending": 2, "grid": True, "n": 39, "team": True, "pendingInExtras": False,
                                "real": {"demoTeam": None}})
 
+    def test_scan_review_data_is_optional_and_only_keeps_observed_fields(self):
+        rows = [
+            {"grid_index": 179, "sort": "ノウハウ評価値順", "reason": "detail_title_unstable", "title": "【10個、光】浅倉透",
+             "cover_name": "透", "eval_value": 880, "knowhow_count": 7, "fingerprint": "ignore", "rows": [{"name": "ignore", "level": 5}]},
+            {"grid_index": 0, "sort": None, "reason": "detail_rows_missing", "title": " ", "eval_value": "999", "knowhow_count": 30},
+            {"grid_index": -1, "sort": "獲得順", "reason": "detail_title_unstable"},
+            {"grid_index": 2, "sort": "獲得順", "reason": 42},
+        ]
+        result = run_node("console.log(JSON.stringify([d.cleanScan({}).review, d.cleanScan({ review: data }).review]));", rows)
+        self.assertEqual(result, [[], [
+            {k: v for k, v in rows[0].items() if k not in ("fingerprint", "rows")},
+            {"grid_index": 0, "sort": "", "reason": "detail_rows_missing", "title": None, "cover_name": None,
+             "eval_value": None, "knowhow_count": None},
+        ]])
+
     def test_search_recipe_does_not_claim_name_search(self):
         out = run_node(
             "const b = books.find((x) => x.title === '【示例7】樋口円香'); const loc = v.gridLocation(b, books, fx.scan, 0);\n"
@@ -423,3 +438,110 @@ class KnowhowCompactViewTests(unittest.TestCase):
         self.assertIn('actions.setPref("auto_step_books", entries)', panel)
         self.assertIn('"设为 Auto 带书"', panel)
         self.assertIn("loc.position > PER_PAGE", panel)   # Auto only looks at the picker's first screen
+
+    def test_library_can_set_halo_book_without_a_target_and_distinguish_copies(self):
+        first = bk("【A】福丸小糸", "福丸小糸", [("Dance上限UP", 5)], ev=880)
+        second = {**first, "fingerprint": "b-copy", "stats": {**first["stats"], "da": 2}}
+        out = run_node("""
+await import('./tests/fixtures/ui/fake_dom.mjs');
+const createElement = document.createElement;
+document.createElement = (tag) => Object.assign(createElement(tag), { style: {} });
+globalThis.HTMLElement = class {};
+const registry = new Map();
+globalThis.customElements = { define: (key, cls) => registry.set(key, cls) };
+await import('./ui/components/knowhow-panel.js');
+const panel = new (registry.get('sc-knowhow-panel'))();
+const chosen = [];
+const state = { prefs: {} };
+panel._data = { state, actions: { setPref(key, value) {
+  chosen.push([key, value]);
+  const { title, ...fields } = value[0];
+  state.prefs[key] = [{ ...fields, title }];
+} } };
+panel.compareList = () => [];
+panel.locate = () => ({ approx: true, text: '評価値 880' });
+panel.go = (patch) => { panel.nextView = patch; };
+const entries = d.cleanBooks({ books: data });
+const [one, two] = entries;
+const ctx = { team: {}, wanted: [], ws: { books: entries, plan: { runs: [] } } };
+const nodes = (root) => [root, ...root.childNodes.flatMap(nodes)];
+const button = (root, key) => nodes(root).find((n) => n.dataset?.focusKey === key);
+const click = (node) => (node.listeners.click || []).forEach((fn) => fn());
+const single = panel.sheetRow({ book: one, hits: [] }, ctx);
+const available = button(panel.bookDetail(one, [], ctx), `kh-halo-book-${one.fingerprint}`);
+click(available);
+const pair = v.copyRecords({ book: one, same: [two] });
+const picker = button(panel.bookDetail(one, [], ctx, pair), `kh-halo-book-${two.fingerprint}`);
+click(picker);
+const summary = panel.haloBookSelection();
+click(button(summary, 'kh-halo-library'));
+const missing = panel.haloBookButton({ ...one, eval_value: null });
+click(missing);
+console.log(JSON.stringify({ chosen, selected: [panel.isHaloBook(one), panel.isHaloBook(two)],
+  idleTag: single.textContent.includes('Halo 带书'),
+  activeTag: panel.sheetRow({ book: one, same: [two], hits: [] }, ctx).textContent.includes('Halo 带书'),
+  summary: summary.textContent, nextView: panel.nextView,
+  disabled: missing.getAttribute('disabled'), reason: missing.getAttribute('title') }));
+""", [first, second])
+        self.assertEqual([key for key, _ in out["chosen"]], ["halo_book", "halo_book"])
+        self.assertEqual([value[0]["da"] for _, value in out["chosen"]], [1, 2])
+        self.assertEqual(out["selected"], [False, True])
+        self.assertFalse(out["idleTag"])
+        self.assertTrue(out["activeTag"])
+        self.assertIn("【A】福丸小糸 · 評価値 880", out["summary"])
+        self.assertEqual(out["nextView"], {"sub": "library", "libMode": "list"})
+        self.assertEqual(out["disabled"], "")
+        self.assertIn("評価値", out["reason"])
+
+    def test_library_review_filter_lists_scan_hints_without_creating_trusted_books(self):
+        book = bk("【A】福丸小糸", "福丸小糸", [("Dance上限UP", 5)], ev=900, total=3)
+        review = [
+            {"grid_index": 179, "sort": "ノウハウ評価値順", "reason": "detail_title_unstable", "title": "【10個、光】浅倉透",
+             "cover_name": "透", "eval_value": 880, "knowhow_count": 7},
+            {"grid_index": 0, "sort": "獲得順", "reason": "unknown_reason", "title": None, "cover_name": "透",
+             "eval_value": None, "knowhow_count": None},
+        ]
+        out = run_node("""
+await import('./tests/fixtures/ui/fake_dom.mjs');
+const createElement = document.createElement;
+document.createElement = (tag) => Object.assign(createElement(tag), { style: {} });
+globalThis.HTMLElement = class {};
+const registry = new Map();
+globalThis.customElements = { define: (key, cls) => registry.set(key, cls) };
+await import('./ui/components/knowhow-panel.js');
+const panel = new (registry.get('sc-knowhow-panel'))();
+panel._data = { state: { prefs: {} } };
+panel.compareList = () => [];
+panel.reviewSection = () => null;
+const library = { books: d.cleanBooks({ books: [data.book] }), pending: [], scan: d.cleanScan({ review: data.review }), loaded: true };
+const ctx = { data: library, wanted: [], ws: {} };
+let page;
+panel.render = () => { page = panel.libraryPage(ctx); };
+const nodes = (root) => [root, ...root.childNodes.flatMap(nodes)];
+const button = (key) => nodes(page).find((n) => n.dataset?.focusKey === key);
+const list = () => nodes(page).find((n) => n.tagName === 'UL' && n.getAttribute('aria-label') === '需核对');
+const click = (key) => (button(key).listeners.click || []).forEach((fn) => fn());
+const hasPartialBook = () => Boolean(button('kh-row-' + data.book.fingerprint));
+panel.render();
+const before = { review: button('kh-st-review').textContent, incomplete: button('kh-st-incomplete').textContent, all: button('kh-st-all').textContent,
+  hidesRecords: !list() };
+click('kh-st-review');
+const reviewView = { rows: list().childNodes.map((row) => row.textContent), containsButton: nodes(list()).some((n) => n.tagName === 'BUTTON'),
+  hidesBook: !hasPartialBook(), hidesBookSearch: !button('kh-lib-search') };
+click('kh-st-incomplete');
+const incompleteView = { holdsBook: hasPartialBook(), hidesRecords: !list(), hasBookSearch: Boolean(button('kh-lib-search')) };
+const reviewOnly = panel.libraryPage({ ...ctx, data: { ...library, books: [] } });
+library.scan = d.cleanScan({});
+panel.render();
+console.log(JSON.stringify({ before, reviewView, incompleteView, reviewOnly: reviewOnly.textContent, supportsOldExport: !button('kh-st-review') }));
+""", {"book": book, "review": review})
+        self.assertEqual(out["before"], {"review": "需核对2", "incomplete": "未读完1", "all": "全部1", "hidesRecords": True})
+        reviews = out["reviewView"].pop("rows")
+        self.assertEqual(out["reviewView"], {"containsButton": False, "hidesBook": True, "hidesBookSearch": True})
+        for text in ("【10個、光】浅倉透", "扫描时第 180 格（ノウハウ評価値順）", "封面读到「透」", "評価値 880", "7 条词条", "书名识别不稳定"):
+            self.assertIn(text, reviews[0])
+        self.assertEqual(reviews[1], "书名未读到扫描时第 1 格（獲得順） · 封面读到「透」 · 详情未读完")
+        self.assertEqual(out["incompleteView"], {"holdsBook": True, "hidesRecords": True, "hasBookSearch": True})
+        self.assertIn("需核对 2", out["reviewOnly"])
+        self.assertIn("【10個、光】浅倉透", out["reviewOnly"])
+        self.assertTrue(out["supportsOldExport"])

@@ -684,7 +684,6 @@
             "[JumpBack]SC.Training.List.SortToggle",
             "[JumpBack]SC.Training.List.ScrollDown",
             "[JumpBack]SC.Training.List.ScrollUp",
-            "[JumpBack]SC.Training.List.Hold",
             "[JumpBack]SC.Training.Idol.Open",
             "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait",
@@ -692,6 +691,7 @@
             "[JumpBack]SC.Training.Confirm.Cancel",
             "SC.Training.Finish",
             "[JumpBack]SC.Training.Leave",
+            "[JumpBack]SC.Training.List.Hold",
             "SC.Resource.Observe.Home",
             "[JumpBack]SC.Training.AtHome",
             "[JumpBack]SC.Nav.BackOne"
@@ -702,7 +702,7 @@
         "focus": {
             "Node.Recognition.Succeeded": "训练：按当前画面判断下一步（停止→结果→排序弹窗→详情→列表→アイドル→其他弹窗→确认→首页）。"
         },
-        "doc": "2026-10-24 提速：详情、列表、アイドル页的不消耗节点排在共享弹窗关闭 SC.Popup.CloseKnown（每轮约 0.5 s）之前；它们的页面守卫都要求背景未遮暗，弹窗或加载时不会命中。消耗训练券的「開始」（Confirm.Start）仍在弹窗关闭之后。被动观测 Observe.TrainingList 自带列表守卫与教程弹窗排除，随列表节点前移。"
+        "doc": "2026-10-24 提速：详情、列表点击、アイドル页的不消耗操作排在共享弹窗关闭 SC.Popup.CloseKnown（每轮约 0.5 s）之前。它们的页面守卫都要求背景未遮暗，弹窗或加载时不会命中。消耗训练券的「開始」（Confirm.Start）仍在弹窗关闭之后。被动观测 Observe.TrainingList 自带列表守卫与教程弹窗排除，随列表节点前移。列表等待排在 Leave 后，筛选恢复结束即可返回首页。"
     },
     "SC.Training.AtHome": {
         "recognition": "And",

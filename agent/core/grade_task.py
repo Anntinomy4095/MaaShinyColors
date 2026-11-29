@@ -39,7 +39,7 @@ MAX_UNREADABLE_FRAMES = 3
 # 2026-10-12 (grade-auto2): after 「フェスに参加する」 and before テンション決定 the run is inside Grade's own dialogs. A frame
 # no Grade node accepts there (pop-in, an OCR retry) must wait here, not reach the shared SC.Nav.BackOne, whose Grade
 # difficulty / 参加ユニット back keys would otherwise leave the flow. Bounded; then the run stops (no click).
-FLOW_PHASES = ("joined", "mode_tapped", "difficulty_tapped")
+FLOW_PHASES = ("join_pending", "joined", "mode_pending", "mode_tapped", "difficulty_tapped")
 FLOW_HOLD_FRAMES = 8
 FLOW_HOLD_SAMPLE_LIMIT = FLOW_HOLD_FRAMES + 1
 STOP_SAMPLE_FRAMES = 4       # recent distinct frames kept in memory and saved when a run ends without success
@@ -76,7 +76,7 @@ NOT_SPENT_TENSION_DECIDED = "not_spent_tension_decided"
 # an action. The resumed live is played by the same live loop; it must show a live screen within RESUME_WATCH_SECONDS.
 RESUME_STAGE = "FesResume"
 RESUME_WATCH_SECONDS = 15
-RESUME_PHASES = ("active", "joined", "mode_tapped", "difficulty_tapped")  # no テンション決定 sent by this run
+RESUME_PHASES = ("active", *FLOW_PHASES)  # no テンション決定 sent by this run
 # B5i: GradeFes started while a live turn screen is already shown (e.g. a previous run stopped mid-live): with no click
 # the run takes the live over (log ``live_takeover``, like ``resume``: its right was spent before) and plays it on.
 TAKEOVER_STAGE = "LiveTurn"
@@ -488,7 +488,8 @@ def unit_reasons(config, title, notice, rights, previous):
 
 
 class GradeRun(tc.TaskRun):
-    """Phases: active -> joined -> mode_tapped -> difficulty_tapped -> tension_tapped -> tension_decided ->
+    """Phases: active -> join_pending -> joined -> mode_pending -> mode_tapped -> difficulty_tapped ->
+    tension_tapped -> tension_decided ->
     awaiting_result -> active (another remaining live) or finished. A resumed run goes active -> tension_decided
     (read-only observation first). Only a verified return from one live resets the per-live state."""
     SUCCESS = SUCCESS_OUTCOMES

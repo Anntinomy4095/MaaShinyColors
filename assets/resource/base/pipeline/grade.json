@@ -661,7 +661,16 @@
     "SC.Grade.Mode.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Nav.FesMain.Guard",
+            "SC.Common.Anchor.FesMain.Title",
+            "SC.Common.Color.FesMainUndimmed",
+            "SC.Common.Color.BackUndimmed",
+            "SC.Grade.Anchor.Mode.Rehearsal",
+            "SC.Grade.Anchor.Mode.Grade"
+        ]
+    },
+    "SC.Grade.Mode.Visible": {
+        "recognition": "Or",
+        "any_of": [
             "SC.Grade.Anchor.Mode.Rehearsal",
             "SC.Grade.Anchor.Mode.Grade"
         ]
@@ -1299,6 +1308,7 @@
             "[JumpBack]SC.Grade.Difficulty.Hard",
             "[JumpBack]SC.Grade.Mode.Rehearsal",
             "[JumpBack]SC.Grade.Mode.Grade",
+            "[JumpBack]SC.Grade.Main.Joined",
             "[JumpBack]SC.Grade.Main.Join",
             "[JumpBack]SC.Grade.Menu.Grade",
             "[JumpBack]SC.Grade.Leave",
@@ -1486,7 +1496,8 @@
         "max_hit": 2,
         "timeout": 10000,
         "next": [
-            "SC.Grade.Main.Joined"
+            "SC.Grade.Main.Joined",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Grade.Abort"
@@ -1496,13 +1507,20 @@
         }
     },
     "SC.Grade.Main.Joined": {
-        "recognition": "Or",
-        "any_of": [
+        "recognition": "And",
+        "all_of": [
             "SC.Grade.Mode.Guard",
-            "SC.Loading.Present"
+            "SC.Grade.Plan.Joined"
         ],
         "pre_delay": 0,
         "post_delay": 0
+    },
+    "SC.Grade.Plan.Joined": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Plan",
+        "custom_recognition_param": {
+            "step": "joined"
+        }
     },
     "SC.Grade.Mode.Grade": {
         "enabled": false,
@@ -1523,7 +1541,8 @@
         "max_hit": 2,
         "timeout": 10000,
         "next": [
-            "SC.Grade.Mode.Tapped"
+            "SC.Grade.Mode.Grade.Opened",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Grade.Abort"
@@ -1532,14 +1551,21 @@
             "Node.Action.Starting": "模式选择：点击「グレードフェス」（不点フェスリハーサル）。"
         }
     },
-    "SC.Grade.Mode.Tapped": {
-        "recognition": "Or",
-        "any_of": [
-            "SC.Grade.Difficulty.AnyGuard",
-            "SC.Loading.Present"
+    "SC.Grade.Mode.Grade.Opened": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Difficulty.Guard",
+            "SC.Grade.Plan.ModeOpened"
         ],
         "pre_delay": 0,
         "post_delay": 0
+    },
+    "SC.Grade.Plan.ModeOpened": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Plan",
+        "custom_recognition_param": {
+            "step": "mode_opened"
+        }
     },
     "SC.Grade.Difficulty.Easy": {
         "enabled": false,
@@ -3083,7 +3109,8 @@
         "max_hit": 2,
         "timeout": 10000,
         "next": [
-            "SC.Grade.Mode.Tapped"
+            "SC.Grade.Mode.Rehearsal.Opened",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Grade.Abort"
@@ -3091,6 +3118,15 @@
         "focus": {
             "Node.Action.Starting": "模式选择：按已选择的彩排模式点击「フェスリハーサル」。"
         }
+    },
+    "SC.Grade.Mode.Rehearsal.Opened": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Rehearsal.Difficulty.Guard",
+            "SC.Grade.Plan.ModeOpened"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
     },
     "SC.Grade.Difficulty.AnyGuard": {
         "recognition": "Or",

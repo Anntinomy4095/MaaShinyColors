@@ -384,7 +384,8 @@ class KnowhowScanRuntime:
         self.report(status, mode="scan", newest=result.get("newest"), topup=result.get("topup"),
                     record=str(record), frames_dir=frames, inventory=summary, unconfirmed_inputs=self.unconfirmed, books=len(result["books"]),
                     grid_count=result["grid"]["count"], grid_complete=result["grid_complete"],
-                    sort_restore_needed=result["sort_restore_needed"], review=review_summary(result),
+                     sort_restore_needed=result["sort_restore_needed"], skipped=result["skipped"],
+                     skipped_details=result["review"], review=review_summary(result),
                     keep=keep_summary(result.get("keep")))
         return done
 

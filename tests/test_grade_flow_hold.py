@@ -166,15 +166,48 @@ class FlowHoldReplayTests(unittest.TestCase):
         self.unit_blank = self.root / "unit-rights-blank.png"
         Image.fromarray(image).save(self.unit_blank)
 
-    def run_grade(self, steps):
+    def run_grade(self, steps, *, rehearsal=False, log_root=None):
         from tools import run_tasks as launcher
         config = {"preset": None, "tasks": [{"name": "GradeFes", "option": {}}], "allow_spend": ["grade-tension-confirm"]}
-        options = {"grade": {"log_root": self.root, "now": lambda: NOW, "sample_root": self.root / "samples"}}
+        if rehearsal:
+            config["tasks"][0]["option"]["Grade模式"] = "フェスリハーサル"
+            config["allow_spend"] = ["grade-rehearsal-normal"]
+        log_root = log_root or self.root
+        options = {"grade": {"log_root": log_root, "now": lambda: NOW, "sample_root": log_root / "samples"}}
         summary = launcher.run(config, offline_steps=steps, simulate_input=True, policy={"live_input_enabled": False},
                                summary_path=False, save_diagnostics=False, task_options=options)
         task, = summary["tasks"]
         report, = [r for r in task["reports"] if r["kind"] == "grade"]
         return task, report
+
+    def test_rehearsal_mode_menu_does_not_need_the_old_join_label(self):
+        from PIL import Image
+
+        captures = PRIVATE / "manual-capture-kept-20261002/shop-grade"
+        mode = np.array(Image.open(captures / "064.png").convert("RGB"))
+        mode[595:645, 1130:1235] = 0     # The entry label is absent, while both mode buttons and rights are visible.
+        mode_variant = self.root / "mode-without-join-label.png"
+        Image.fromarray(mode).save(mode_variant)
+        after = self.root / "after-difficulty.png"
+        Image.new("RGB", (1280, 720)).save(after)
+        loading = PRIVATE / "in_app_browser/20261001-daily-research/startup-popup-loading-source.png"
+        prefix = [(captures / "031.png", "click"), (loading, 2)]
+        steps = [(mode_variant, "click"), (captures / "060.png", "click"), (after, 1)]
+        for already_open in (False, True):
+            with self.subTest(already_open=already_open):
+                log_root = self.root / ("mode" if already_open else "fes_main")
+                log_root.mkdir()
+                task, report = self.run_grade(steps if already_open else prefix + steps, rehearsal=True, log_root=log_root)
+                expected = ["grade-mode-rehearsal", "grade-rehearsal-normal"]
+                if not already_open:
+                    expected.insert(0, "grade-join-open")
+                    self.assertLess(task["node_trace"].index("SC.Loading.Gone"),
+                                    task["node_trace"].index("SC.Grade.Main.Joined"))
+                self.assertEqual(task["simulated_actions"], expected, (task["node_trace"], report["notes"]))
+                self.assertIn("SC.Grade.Main.Joined", task["node_trace"])
+                self.assertIn("SC.Grade.Mode.Rehearsal.Opened", task["node_trace"])
+                self.assertNotIn("nav-back", task["simulated_actions"])
+                self.assertNotIn("mode_menu_unconfirmed", report["notes"])
 
     def test_unreadable_unit_rights_wait_on_the_page_instead_of_backone(self):
         chain = [(ROOT / f, "click") for f in (HOME, FESMENU, FESMAIN, MODE, DIFF)]
