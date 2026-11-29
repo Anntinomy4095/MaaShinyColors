@@ -66,7 +66,8 @@ def ratio(text):
     """'20/20' -> (20, 20); None when malformed or current > maximum."""
     if not isinstance(text, str):
         return None
-    match = re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})", text)
+    cleaned = re.sub(r"\s+", "", text).replace("O", "0").replace("o", "0").replace("／", "/").replace("|", "/")
+    match = re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})", cleaned)
     if not match:
         return None
     current, maximum = int(match.group(1)), int(match.group(2))

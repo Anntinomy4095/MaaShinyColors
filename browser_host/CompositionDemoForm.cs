@@ -70,6 +70,7 @@ internal sealed class CompositionDemoForm : Form
     private int _manualClickSeq;
     private readonly FrameChangeTracker _frameChanges = new();
     private BackgroundKeeper? _keeper;
+    private System.Windows.Forms.Timer? _afterRunTimer;
     private Ui.UiGameDock? _uiDock;
     private Ui.UiGameData? _gameData;
     private string? _bridgeSessionPath;
@@ -192,6 +193,16 @@ internal sealed class CompositionDemoForm : Form
                 _activityTimer.Tick += (_, _) => KeepAwakeTick(EngineActive || ExternalPipelineRecent);
                 _activityTimer.Start();
                 _uiDock.Router.BackgroundRun = (op, enabled) => op == "hide" ? (HideToBackground() is { } mode && mode != BackgroundKeeper.None ? true : null) : SetBackgroundRun(enabled);
+                _uiDock.Router.WindowBackgroundOptions = SetBackgroundOptions;
+                _uiDock.Engine.Output += (name, data) =>
+                {
+                    if (name == "run.update" && (string?)data["state"] == "finished" && IsHandleCreated && !IsDisposed)
+                    {
+                        var outcome = (string?)data["outcome"];
+                        try { BeginInvoke(() => ScheduleAfterRun(outcome)); }
+                        catch (InvalidOperationException) when (IsDisposed) { }
+                    }
+                };
                 _chromeHeader.RefreshVisible = true;
                 _chromeHeader.RefreshRequested += RequestManualReload;
             }
@@ -261,7 +272,7 @@ internal sealed class CompositionDemoForm : Form
         _viewport.MouseUp += (_, mouse) => ForwardManualMouse(CoreWebView2MouseEventKind.LeftButtonUp, mouse, false);
         _viewport.MouseLeave += (_, _) => { if (_ready) { _webView.SendMouseInput(CoreWebView2MouseEventKind.Leave, CoreWebView2MouseEventVirtualKeys.None, 0, Point.Empty); } };
         Shown += Initialize;
-        FormClosed += (_, _) => { _activityTimer.Stop(); Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch; _uiDock?.Dispose(); _keeper?.Dispose(); _pipelineBridge?.Dispose(); _repeatableBridge?.Dispose(); _selectionLoopBridge?.Dispose(); _dailyBridge?.Dispose(); _gradeBridge?.Dispose(); _navigationBridge?.Dispose(); _inputBridge?.Dispose(); _captureBridge?.Dispose(); if (_webView is not null) { _webView.Close(); } _visual?.Dispose(); };
+        FormClosed += (_, _) => { _afterRunTimer?.Stop(); _afterRunTimer?.Dispose(); _activityTimer.Stop(); Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch; _uiDock?.Dispose(); _keeper?.Dispose(); _pipelineBridge?.Dispose(); _repeatableBridge?.Dispose(); _selectionLoopBridge?.Dispose(); _dailyBridge?.Dispose(); _gradeBridge?.Dispose(); _navigationBridge?.Dispose(); _inputBridge?.Dispose(); _captureBridge?.Dispose(); if (_webView is not null) { _webView.Close(); } _visual?.Dispose(); };
     }
 
     private async void Initialize(object? sender, EventArgs args)
@@ -419,6 +430,10 @@ internal sealed class CompositionDemoForm : Form
                 // the panel page never zooms with the window (text follows the DPI and 外观 → 字号 only).
                 _uiDock.Panel.SetZoom(1, force: true);
                 UiPanelReady.TrySetResult(true);
+                if (_prefs.BackgroundRun && _prefs.StartHidden && _options.CompositionGame && _keeper is not null)
+                {
+                    HideToBackground();
+                }
             }
             catch (Exception exception)
             {
@@ -595,6 +610,57 @@ internal sealed class CompositionDemoForm : Form
         return _keeper.Enabled;
     }
 
+    private System.Text.Json.Nodes.JsonObject SetBackgroundOptions(bool? startHidden, string? afterRun)
+    {
+        RequireUiThread();
+        if (_uiDock is not null)
+        {
+            var nextHidden = startHidden ?? _prefs.StartHidden;
+            var nextAfter = afterRun is "none" or "exit" or "sleep" ? afterRun : _prefs.AfterRun;
+            if (_prefs.StartHidden != nextHidden || _prefs.AfterRun != nextAfter)
+            {
+                _prefs = _prefs with { StartHidden = nextHidden, AfterRun = nextAfter };
+                _prefs.Save(_uiDock.HostPrefsPath);
+            }
+            if (nextAfter == "none")
+            {
+                _afterRunTimer?.Stop();
+                _afterRunTimer?.Dispose();
+                _afterRunTimer = null;
+            }
+        }
+        return WindowBackgroundStatus();
+    }
+
+    private void ScheduleAfterRun(string? outcome)
+    {
+        if (IsDisposed || _uiDock is null) { return; }
+        var action = _prefs.AfterRun;
+        if (action is not ("exit" or "sleep")) { return; }
+        var last = _uiDock.Engine.History.FirstOrDefault();
+        var mode = (string?)last?["mode"];
+        if (mode is "read_only" or "offline_replay" || outcome is "stopped" or "refused") { return; }
+        _prefs = _prefs with { AfterRun = "none" };
+        _prefs.Save(_uiDock.HostPrefsPath);
+        if (_uiDock.Router.StatusSubscribed) { _uiDock.Router.EmitStatus(); }
+        _keeper?.ShowNotification("MaaShinyColors · 运行结束",
+            action == "exit" ? "10 秒后将自动退出程序" : "10 秒后将进入系统睡眠", ToolTipIcon.Info);
+        _afterRunTimer?.Stop();
+        _afterRunTimer?.Dispose();
+        var timer = new System.Windows.Forms.Timer { Interval = 10_000 };
+        _afterRunTimer = timer;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            timer.Dispose();
+            if (ReferenceEquals(_afterRunTimer, timer)) { _afterRunTimer = null; }
+            if (IsDisposed || EngineActive) { return; }
+            if (action == "exit") { Close(); }
+            else if (action == "sleep") { Application.SetSuspendState(PowerState.Suspend, false, false); }
+        };
+        timer.Start();
+    }
+
     /// <summary>设置 → 外观 → 面板位置 (window.layout): which side of the game the panel sits on; display only.</summary>
     internal bool PanelLeft => _uiDock is not null && _prefs.PanelLeft && !_prefs.PanelDetached;
     /// <summary>面板位置「独立窗口」: the panel is in its own window and this window shows only the game column.</summary>
@@ -727,6 +793,8 @@ internal sealed class CompositionDemoForm : Form
         ["forced"] = _options.BackgroundKeepalive,
         ["args_active"] = _keepaliveArguments,
         ["hide_mode"] = _keeper?.HideMode ?? BackgroundKeeper.None,
+        ["start_hidden"] = _prefs.StartHidden,
+        ["after_run"] = _prefs.AfterRun,
     };
 
     /// <summary>

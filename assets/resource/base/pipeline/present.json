@@ -60,9 +60,11 @@
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
-            "SC.Present.HomeClean"
+            "SC.Present.HomeClean",
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Present.Stop.Home"
@@ -116,7 +118,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Present.OpenIntent"
         ],
@@ -212,8 +214,8 @@
             62
         ],
         "expected": [
-            "期限が切れたプレゼントは自動的に削除",
-            "受け取れるプレゼントは100件まで"
+            "期限が切れたプレゼント",
+            "プレゼントは100件"
         ],
         "threshold": 0.3
     },
@@ -392,11 +394,11 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Present.Ready.close",
             "SC.Present.Guard.Title",
             "SC.Present.Guard.ResultBody",
             "SC.Present.Guard.ResultOK",
-            "SC.Present.Color.ResultOK",
-            "SC.Present.Ready.close"
+            "SC.Present.Color.ResultOK"
         ],
         "action": "Click",
         "target": [
@@ -651,12 +653,12 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Present.Ready.bulk",
             "SC.Present.Guard.Title",
             "SC.Present.Color.UnclaimedTab",
             "SC.Present.Guard.Footer",
             "SC.Common.Color.BackUndimmed",
-            "SC.Present.Guard.Bulk",
-            "SC.Present.Ready.bulk"
+            "SC.Present.Guard.Bulk"
         ],
         "action": "Click",
         "target": [
@@ -698,7 +700,7 @@
             56
         ],
         "expected": [
-            "プレゼントを新しいものから"
+            "新しいものから"
         ],
         "threshold": 0.3
     },
@@ -724,7 +726,7 @@
             72
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "threshold": 0.3
     },
@@ -754,13 +756,13 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Present.Ready.confirmation",
             "SC.Present.Guard.Title",
             "SC.Present.Guard.ConfirmTitle",
             "SC.Present.Guard.ConfirmBody",
             "SC.Present.Guard.ConfirmQuestion",
             "SC.Present.Guard.ConfirmOK",
-            "SC.Present.Color.ConfirmOK",
-            "SC.Present.Ready.confirmation"
+            "SC.Present.Color.ConfirmOK"
         ],
         "action": "Click",
         "target": [
@@ -789,7 +791,7 @@
             60
         ],
         "expected": [
-            "以下のプレゼントを受け取りました"
+            "プレゼントを受け取り"
         ],
         "threshold": 0.3
     },
@@ -802,7 +804,7 @@
             72
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "threshold": 0.3
     },

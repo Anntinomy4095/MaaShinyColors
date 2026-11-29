@@ -18,7 +18,7 @@ IMAGE = np.zeros((720, 1280, 3), np.uint8)
 
 class MatchMainReaderTests(unittest.TestCase):
     def vision(self, rights="20/20", page=True, ranking="10/30 13:59まで", bad_row=None):
-        def text(image, box):
+        def text(image, box, threshold=None):
             if box == reader.DEADLINE_BOX:
                 return ranking
             row = (box[1] - (reader.AREA_HEADER[1] if box[0] == reader.AREA_HEADER[0]

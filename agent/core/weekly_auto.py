@@ -355,7 +355,8 @@ def parse_ratio(text):
     """「300/300」/「5/25」 -> (a, b); None when malformed."""
     if not isinstance(text, str):
         return None
-    match = re.fullmatch(r"([0-9]{1,4})/([0-9]{1,4})", text)
+    cleaned = re.sub(r"\s+", "", text).replace("O", "0").replace("o", "0").replace("／", "/").replace("|", "/")
+    match = re.fullmatch(r"([0-9]{1,4})/([0-9]{1,4})", cleaned)
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
@@ -363,7 +364,8 @@ def parse_skip_left(text):
     """「残り5回/日」 -> 5."""
     if not isinstance(text, str):
         return None
-    match = re.fullmatch(r"残り([0-9])回/日", text)
+    cleaned = re.sub(r"\s+", "", text).replace("O", "0").replace("o", "0")
+    match = re.fullmatch(r"残り([0-9])回[/／1l|]日", cleaned)
     return int(match.group(1)) if match else None
 
 
@@ -602,7 +604,7 @@ class Reader:
     def __init__(self, vision):
         self.vision = vision
 
-    def text(self, image, box, threshold=0.8):
+    def text(self, image, box, threshold=0.70):
         try:
             return self.vision.text(image, box, threshold)
         except Exception:  # unreadable box -> None
@@ -767,7 +769,7 @@ class Reader:
                 "call": self.text(image, HISTORY_CALL) == "呼び出し"}
 
     def items(self, image):
-        return sum(self.text(image, box) == "アイテムを選択していません" for box in ITEM_SLOTS)
+        return sum("選択していません" in (self.text(image, box) or "") for box in ITEM_SLOTS)
 
     def dialog(self, image, use_skip):
         before = parse_int(self.text(image, DIALOG_BEFORE))

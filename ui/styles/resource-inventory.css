@@ -125,6 +125,15 @@
 .rc-mark.is-conflict { background: var(--sc-warning); }
 .rc-mark.is-unknown { background: var(--sc-muted); }
 .rc-mark.is-auto { width: 12px; height: 12px; font-size: 8px; background: var(--sc-surface); color: var(--sc-success); border-color: var(--sc-success); border-width: 1px; }
+.rc-mark.is-picked { background: var(--sc-primary); }
+.rc-tile.is-batch-picked .rc-frame { border-color: var(--sc-primary); outline: 2px solid var(--sc-primary); outline-offset: 1px; }
+.rc-batch { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.rc-batch.is-open { padding: var(--sp-2); border: 1px solid var(--sc-border); border-radius: var(--r-m); background: var(--sc-surface-2); }
+.rc-batch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rc-batch-row .grow { flex: 1; }
+.rc-batch-label { flex: none; min-width: 2.2em; }
+.rc-batch-apply { margin-left: auto; }
+.rc-batch-lv { width: 58px; height: 28px; padding: 0 6px; }
 .rc-name { font-size: var(--fs-11); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-more { align-self: center; min-width: 60%; }
 

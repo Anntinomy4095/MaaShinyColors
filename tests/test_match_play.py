@@ -503,7 +503,7 @@ class StaticContractTests(unittest.TestCase):
         for kind, name in mpl.CLICK_NODES.items():
             node = self.nodes[name]
             self.assertFalse(node["enabled"], name)
-            self.assertEqual(node["all_of"][-1], mpl.want_node(kind))
+            self.assertEqual(node["all_of"][0], mpl.want_node(kind))
             self.assertGreaterEqual(len(node["all_of"]), 2, name)
             self.assertEqual(node["target"], actions[name]["rect"], name)
             self.assertEqual(node["next"], ["SC.Match.Play.Sent"])

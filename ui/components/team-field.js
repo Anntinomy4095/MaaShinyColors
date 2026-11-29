@@ -11,14 +11,14 @@
 //   S/Guest registration (the old six-slot keys, kept for developers and migrated profiles) appear only with 开发者选项.
 // 持有卡牌 counts / Lv imports live on the 资源 page. Nothing here authorises a run.
 import { h, icon, jaText } from "./dom.js";
-import { choiceChips } from "./choice.js";
+import { choiceChips, unitPicker } from "./choice.js";
 import { groupNote, optionNote, devMode, caseLabel } from "./display.js";
 import { anyCardArt } from "./game-assets.js";
 import { ownedCards } from "./team-store.js";
 import { teamCheck, teamRoles, S_SLOTS, unitNumber } from "./team-rules.js";
 import { openTeamCardPicker, openOwnedPicker, specialtyShort, attrBadge } from "./team-picker.js";
 import { autoProposal, autoProposalStale, requestMatches, chosenCandidate, confirmHint, engineLabel, estimateTag, fallbackLabel, gapSummary, loadTeamProposal,
-  noProposalNeedsScan, noProposalText, ownedFingerprint, proposalCandidates, proposalOutdated, proposalBasis, proposalWhy, TIE_MARGIN, tiedWithBest,
+  noProposalNeedsScan, noProposalText, ownedFingerprint, proposalCandidates, proposalMetrics, proposalOutdated, proposalBasis, proposalWhy, TIE_MARGIN, tiedWithBest,
   recommendReadiness, recordProposalBasis, RECOMMEND_HELP, selectedCandidateId, setSelectedCandidateId, teamProposal } from "./team-proposal.js";
 import { resolvedPrimary } from "./wing-run.js";
 import { ensureStyles as ensureDetailStyles } from "./team-details.js";
@@ -183,11 +183,11 @@ const ALTS_OPEN = new Set();   // focus keys whose 「其他推荐」 list is op
 
 const CONFIDENCE = (c) => (c == null ? "—" : c >= 0.7 ? "高" : c >= 0.4 ? "中" : "低");
 
-/** ユニット1–20 (both pages verified 2026-10-13) as a grid of numbered pills (2026-10-24: no dropdown); the full name is the tooltip. */
+/** ユニット1–20 (both pages verified 2026-10-13): compact stepper + click-to-open grid. */
 function unitChips(state, key, value, { disabled, focusKey, label, onPick }) {
   const cases = state.schema.options[key]?.cases || [];
-  return choiceChips({ options: cases.map((c) => [c.name, String(unitNumber(c.name) ?? caseLabel(state, key, c.name)), caseLabel(state, key, c.name)]),
-    value: value ?? state.schema.options[key]?.default_case, onPick, focusKey, label, disabled, cls: "is-grid team-unit-chips" });
+  return unitPicker({ options: cases.map((c) => [c.name, String(unitNumber(c.name) ?? caseLabel(state, key, c.name)), caseLabel(state, key, c.name)]),
+    value: value ?? state.schema.options[key]?.default_case, onPick, focusKey, label, disabled });
 }
 
 export const TEAM_MODES = [["unit", "指定ユニット"], ["recommend", "推荐编队"]];
@@ -304,8 +304,19 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     // 推荐编队 (2026-10-14 user): the player picks the P card as the target; Maa recommends S/Guest for it
     const p = values[roles.P] || "";
     const pArt = anyCardArt(p);
+    const ready = recommendReadiness(owned, p);
+    const busy = regenerating || state.host?.team_propose?.state === "running";
+    const autoPickPButton = () => {
+      const can = recommendReadiness(owned, "").ok;
+      return actions?.teamPropose ? h("button", {
+        class: "btn btn-small", type: "button",
+        disabled: disabled || busy || !can, dataset: { focusKey: `${focusKey}:p-auto` },
+        title: can ? "从持有 P 卡中自动挑评分最高的 P 卡与整队" : "需先有持有 P 卡与至少 5 名偶像的 S 卡",
+        onclick: () => runPropose({ pCard: "auto", stat: wanted().stat }),
+      }, busy ? "推荐中…" : "自动挑 P 卡") : null;
+    };
     // P 偶像 (2026-10-13 polish: one highlighted card — thumbnail, idol, card title, specialty, 更换). Both sources: the
-    // player's choice (推荐编队 recommends the other five cards for it).
+    // player's choice (推荐编队 recommends the other five cards for it, or 自动挑 P 卡 lets Maa pick the best P).
     const pLabel = auto ? "P 偶像" : optionNote(state, roles.P).label || "P 偶像";
     const pRow = h("div", { class: `team-p-card${p ? "" : " is-empty"}${auto ? " is-auto" : ""}` },
       slotButton({ slot: { slot: "P", kind: "P", label: "P" }, value: p, disabled, focusKey: `${focusKey}:p`, onclick: () => pickP() }),
@@ -316,12 +327,12 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
         p && pArt?.title ? h("span", { class: "team-p-title" }, jaText(`【${pArt.title}】`)) : null,
         h("div", { class: "team-p-meta" },
           pArt?.specialty ? h("span", { class: "team-meta-note muted small", title: "P 偶像自身的特长（本次主属性见「培养目标」）" }, "特长", attrBadge(pArt.specialty, { size: 16, cls: "team-attr" }), specialtyShort(pArt.specialty)) : null,
-          h("button", { class: `btn btn-small${p ? " btn-text" : " btn-primary"}`, type: "button", disabled, dataset: { focusKey: `${focusKey}:p-change` }, onclick: () => pickP() }, p ? "更换 P 偶像" : "选择 P 偶像"))));
+          h("button", { class: `btn btn-small${p ? " btn-text" : " btn-primary"}`, type: "button", disabled, dataset: { focusKey: `${focusKey}:p-change` }, onclick: () => pickP() }, p ? "更换 P 偶像" : "选择 P 偶像"),
+          auto ? autoPickPButton() : null)));
 
     // 2026-10-24 (user: 一眼看明白): the fold title already names this group; what 开始 does with the team is the tooltip
     // of the 编队来源 / ユニット rows, and the checklist lists only what still blocks 开始.
     const parts = [];
-    const ready = recommendReadiness(owned, p);
     const noRec = Boolean(p) && requestMatches(proposal, p) && !autoProposal(proposal, p) && !regenerating;
     const why = { recommend: !ready.ok ? ready.text : noRec ? noProposalText(proposal) : "" };
     const modeLine = line("编队来源", modeControl({ mode, disabled, why, focusKey: `${focusKey}:mode`, onPick: pickMode }));
@@ -410,6 +421,10 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     if (ok) {
       proposal = await loadTeamProposal(Date.now());
       recordProposalBasis(proposal, fp);
+      if (pCard === "auto" && proposal?.proposal?.p_card) {
+        autoTried.delete(`${proposal.proposal.p_card}:${stat}:${fp}`);
+        onChange(adoptChanges(proposal.proposal));
+      }
     } else failed = true;   // the previous result stays; 「本次未更新」
     render();
   };
@@ -433,7 +448,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     const why = !pCard ? "未选择 P 偶像" : !ready.ok ? ready.text : !actions?.teamPropose ? "当前版本不支持重新推荐" : "";
     return h("button", { class: "btn btn-small btn-text", type: "button", disabled: disabled || busy || Boolean(why), dataset: { focusKey: `${focusKey}:regen` },
       title: why || `按所选 P 偶像、主属性 ${stat === "auto" ? "自动（P 卡特长）" : stat} 和当前持有卡重新计算；数据没变时结果相同`,
-      onclick: () => runPropose({ pCard, stat }) }, busy ? "推荐中…" : "推荐");
+      onclick: () => runPropose({ pCard, stat }) }, busy ? "推荐中…" : "重新推荐");
   };
 
   // Lv/凸 are imported on the 资源 page (持有卡牌); the recommendation reads them from there
@@ -449,7 +464,13 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
   const recommendLines = (owned, dev, ready, p) => {
     const busy = regenerating || state.host?.team_propose?.state === "running";
     const label = "推荐编队";
-    if (!p) return [line(label, valueText("选择 P 偶像后推荐 S 卡与 Guest"))];
+    if (!p) {
+      const canAuto = recommendReadiness(owned, "").ok && Boolean(actions?.teamPropose);
+      return [line(label, valueText("选择 P 偶像后推荐 S 卡与 Guest，或自动挑 P 卡"),
+        canAuto ? h("button", { class: "btn btn-small", type: "button", disabled: disabled || busy,
+          dataset: { focusKey: `${focusKey}:auto-p-line` }, onclick: () => runPropose({ pCard: "auto", stat: wanted().stat }) },
+          busy ? "推荐中…" : "自动挑 P 卡") : null)];
+    }
     if (!ready.ok) return [line(label, valueText(ready.text, "is-warn"), scanButton())];
     if (!proposal) return [line(label, valueText("读取中…"))];
     const pp = autoProposal(proposal, p);
@@ -470,22 +491,26 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
       const status = busy ? proposeProgress(state.host?.team_propose, "重新推荐中…")
         : failed ? h("span", { class: "team-line-text is-warn", role: "status" }, "本次未更新") : null;
       const others = all.filter((c) => c.id !== top.id);
-      const altButton = h("button", { class: "btn btn-small", type: "button", disabled: !others.length,
-        "aria-expanded": others.length ? String(showAlts()) : null, dataset: { focusKey: `${focusKey}:alts` },
-        title: others.length ? "查看与这套不同的推荐编队" : "没有不同卡组的推荐",
-        onclick: () => { toggleAlts(!showAlts()); render(); } }, others.length ? `其他推荐（${others.length}）` : "无其他推荐");
+      const altButton = others.length ? h("button", { class: "btn btn-small", type: "button",
+        "aria-expanded": String(showAlts()), dataset: { focusKey: `${focusKey}:alts` },
+        title: "查看与这套不同的推荐编队",
+        onclick: () => { toggleAlts(!showAlts()); render(); } }, `其他推荐（${others.length}）`) : null;
       out.push(line(label,
         valueText(`${name}主属性 ${top.primary || proposal.primary || "—"}${compared}`),
-        h("span", { class: "team-state-tag is-adopted", title: hint || "点开始即按这套编队改写所选ユニット" }, "已采用"),
         estimate ? h("span", { class: "team-state-tag is-estimate", title: hint }, estimate) : null,
         styleTag(top),
         tieTag(all, top),
-        status, altButton, levelsLink(),
+        status, altButton, estimate ? levelsLink() : null,
         proposalStrip(top, owned, `${focusKey}:prop`, "推荐编队（只读）")));
       if (showAlts() && others.length) out.push(alternativesBlock(others, owned, busy, all));
       const traits = traitLines(top);
       if (traits) out.push(traits);
       if (top.main && proposal.trainingHints?.length) out.push(trainingLine(proposal.trainingHints, owned));
+      const metrics = top.main ? proposalMetrics(proposal) : [];
+      if (metrics.length) {
+        out.push(h("div", { class: "team-metrics", role: "group", "aria-label": "预计成长与评分" },
+          metrics.map((m) => h("span", { class: `team-metric${m.tone ? ` is-${m.tone}` : ""}`, text: m.text }))));
+      }
       const why = top.main ? proposalWhy(proposal) : top.reasons.join("；");
       if (why) {
         out.push(h("details", { class: "team-why" },
@@ -499,17 +524,28 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
 
   // 训练后可加入推荐 (2026-10-25 user; was 「练级」): owned S cards that would raise this team once trained to their 凸's
   // cap (never 凸): the card at its target level, the score gain and the slot it would take; details in the tooltip.
-  const trainingLine = (hints, owned) => line("训练后可加入推荐", h("div", { class: "team-strip is-hints", role: "list", "aria-label": "训练后可加入推荐" },
-    hints.map((t, i) => {
-      const slot = t.slot === "guest" ? "Guest" : t.slot;
-      return h("div", { class: "team-pick", role: "listitem",
-        title: `${cardName(t.cardId)}：训练到 Lv${t.targetLevel} 后换下 ${slot} ${cardName(t.replaces)}，评分 +${t.gain.toFixed(1)}` },
-        slotButton({ slot: { slot: t.slot === "guest" ? "guest" : "S", kind: "S", label: `Lv${t.level}→${t.targetLevel}` },
-          value: t.cardId, disabled: true, focusKey: `${focusKey}:hint-${i}`, detail: { level: t.targetLevel, limit_break: t.limitBreak } }),
-        h("span", { class: "team-pick-tags" },
-          h("span", { class: "team-pick-tag is-gain", text: `+${t.gain.toFixed(1)}` }),
-          h("span", { class: "team-pick-tag", text: `换 ${slot}` })));
-    })));
+  const trainingLine = (hints, owned) => {
+    const trainEntry = state.profile?.tasks?.find((t) => t.name === "Training") || null;
+    const trainCard = trainEntry?.option?.["训练卡"] || "";
+    const canTrain = Boolean(trainEntry && actions?.setOption);
+    return line("训练后可加入推荐", h("div", { class: "team-strip is-hints", role: "list", "aria-label": "训练后可加入推荐" },
+      hints.map((t, i) => {
+        const slot = t.slot === "guest" ? "Guest" : t.slot;
+        const isCurrent = trainCard === t.cardId;
+        return h("div", { class: "team-pick", role: "listitem",
+          title: `${cardName(t.cardId)}：训练到 Lv${t.targetLevel} 后换下 ${slot} ${cardName(t.replaces)}，评分 +${t.gain.toFixed(1)}` },
+          slotButton({ slot: { slot: t.slot === "guest" ? "guest" : "S", kind: "S", label: `Lv${t.level}→${t.targetLevel}` },
+            value: t.cardId, disabled: true, focusKey: `${focusKey}:hint-${i}`, detail: { level: t.targetLevel, limit_break: t.limitBreak } }),
+          h("span", { class: "team-pick-tags" },
+            h("span", { class: "team-pick-tag is-gain", text: `+${t.gain.toFixed(1)}` }),
+            h("span", { class: "team-pick-tag", text: `换 ${slot}` }),
+            canTrain ? (isCurrent
+              ? h("span", { class: "team-pick-tag is-live", text: "已设训练卡" })
+              : h("button", { type: "button", class: "btn btn-small btn-text team-train-btn", disabled,
+                dataset: { focusKey: `${focusKey}:train-${i}` }, title: "设为此日训练任务的 S 卡",
+                onclick: () => actions.setOption("Training", "训练卡", t.cardId) }, "设为训练卡")) : null));
+      })));
+  };
 
   // 「特点 / 取舍」 of a candidate (only what the backend computed; nothing when it sent neither).
   const traitLines = (c) => (c.feature || c.tradeoff ? h("ul", { class: "team-traits" },

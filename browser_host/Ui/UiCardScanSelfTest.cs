@@ -96,7 +96,7 @@ internal static partial class UiSelfTest
         checks.Add(P, "scan_config_both_tabs_full_budget",
             (string?)task["name"] == "CardScan" && config["tasks"]!.AsArray().Count == 1 && config["preset"] is null
             && option["tabs"]!.AsArray().Select(n => (string?)n).SequenceEqual(new[] { "support", "produce" })
-            && (int)option["max_scrolls_per_tab"]! == 80 && (int)option["max_frames"]! == 400 && (int)option["max_holds"]! == 10);
+            && (int)option["max_scrolls_per_tab"]! == 120 && (int)option["max_frames"]! == 600 && (int)option["max_holds"]! == 10);
         checks.Add(P, "scan_config_no_caps_and_no_spend",
             config["max_clicks"] is null && config["task_max_clicks"] is null
             && (int)config["session_max_minutes"]! == 50 && config["allow_spend"]!.AsArray().Count == 0);

@@ -9,6 +9,7 @@ import { MODE_LABEL } from "./header.js";
 import { taskName, devMode } from "./display.js";
 import { runOutcome } from "./daily-panel.js";
 import { outcomeText } from "./outcomes.js";
+import { loadEndResult, openProduceEnd } from "./produce-end.js";
 
 const ROW_H = 44;
 const OVERSCAN = 6;
@@ -32,7 +33,9 @@ function filterRow(state, actions) {
   const filter = state.logFilter;
   const taskNames = [...new Set(state.logs.map((l) => l.task).filter(Boolean))];
   // 2026-10-24 (user: dropdowns are slow): level and task filters are pills; tasks appear only when the log has several.
-  const level = choiceChips({ label: "按级别筛选", options: LEVELS.map((l) => [l.key, l.label]), value: filter.level || "", focusKey: "log-level",
+  const showDebug = devMode(state) || state.logs.some((l) => l.level === "debug");
+  const levels = LEVELS.filter((l) => showDebug || l.key !== "debug");
+  const level = choiceChips({ label: "按级别筛选", options: levels.map((l) => [l.key, l.label]), value: filter.level || "", focusKey: "log-level",
     onPick: (v) => actions.setLogFilter({ level: v }) });
   const task = taskNames.length > 1 ? choiceChips({ label: "按任务筛选", focusKey: "log-task", value: filter.task || "", cls: "log-task-chips",
     options: [["", "全部任务"], ...taskNames.map((n) => [n, taskName(state, n)])], onPick: (v) => actions.setLogFilter({ task: v }) }) : null;
@@ -91,13 +94,21 @@ function runTasks(state, run) {
 function historyTable(state) {
   if (!state.runs.length) return emptyState({ title: "还没有运行记录" });
   const dev = devMode(state);
+  const newestWingId = state.runs.find((r) => r.mode === "supervised_wing")?.id ?? null;
+  const wingEndBtn = (run) => h("button", { class: "btn btn-small btn-text", type: "button", title: "打开本次 Produce 结算摘要",
+    onclick: async (event) => {
+      const btn = event.currentTarget;
+      const result = await loadEndResult(run.started_at);
+      if (result) openProduceEnd({ payload: result.payload, notify: state.prefs?.notify || {}, runKey: run.id });
+      else btn.replaceWith(h("span", { class: "muted small", text: "无结算" }));
+    } }, "结算");
   return h("div", {},
     h("table", { class: "table table-compact" },
       h("thead", {}, h("tr", {}, h("th", { text: "开始时间" }), dev ? h("th", { text: "模式" }) : null, h("th", { text: "结果" }))),
       h("tbody", {}, state.runs.slice(0, 20).map((run) => h("tr", {},
         h("td", { class: "num", text: formatTime(run.started_at) }), dev ? h("td", { text: MODE_LABEL[run.mode] || run.mode }) : null,
-        h("td", {}, statusPill(runOutcome(run)), runTasks(state, run)))))),
-    dev ? h("p", { class: "muted small history-foot", text: `完整记录在程序目录 ${RUNS_FOLDER}。` }) : null);
+        h("td", {}, statusPill(runOutcome(run)), runTasks(state, run), run.id && run.id === newestWingId ? wingEndBtn(run) : null))))),
+    dev ? h("p", { class: "muted small history-foot", text: `完整记录在程序目录 ${RUNS_FOLDER}；录像在 dev_assets/private/videos/。` }) : null);
 }
 
 /**
@@ -114,7 +125,9 @@ export function logAside(state, actions) {
   state.runs[0] ? h("span", { class: "drawer-last" }, statusPill(runOutcome(state.runs[0]))) : null);
   return h("section", { class: "log-aside", "aria-label": "日志与运行记录" },
     h("div", { class: "log-aside-head" }, h("span", { class: "drawer-title", text: "日志" }),
-      h("span", { class: "drawer-count num muted small", text: String(state.logs.length) })),
+      h("span", { class: "drawer-count num muted small", text: String(state.logs.length) }),
+      actions?.support ? h("button", { class: "btn btn-text btn-small log-open-dir", type: "button", title: "打开程序日志目录",
+        dataset: { focusKey: "log-open-dir" }, onclick: () => actions.support("open_logs") }, "日志目录") : null),
     filterRow(state, actions),
     h("div", { class: "log-body" }, logList(state)),
     hist,
@@ -137,7 +150,9 @@ export function logStrip(state, actions) {
 export function logViewSwitch(state, actions, view, withRun) {
   const options = [...(withRun ? [["run", "运行"]] : []), ["logs", `日志 ${state.logs.length}`], ["history", `运行记录 ${state.runs.length}`]];
   return h("div", { class: "log-page-head" }, choiceChips({ label: "运行、日志或运行记录", focusKey: "log-view", value: view, options,
-    onPick: (v) => actions.setLogView?.(v) }));
+    onPick: (v) => actions.setLogView?.(v) }),
+  actions?.support ? h("button", { class: "btn btn-text btn-small log-open-dir", type: "button", title: "打开程序日志目录",
+    dataset: { focusKey: "log-open-dir" }, onclick: () => actions.support("open_logs") }, "日志目录") : null);
 }
 
 /** The 日志 / 运行记录 body (full height). */

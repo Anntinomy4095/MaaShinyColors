@@ -103,7 +103,7 @@ function hero(state, actions, { done, total, now, rollover }) {
     : h("button", { class: "btn btn-primary home-start", type: "button", dataset: { focusKey: "home-start" },
       disabled: !enabled.length || blockers.length > 0 || live.length > 0,
       title: [...live, ...blockers.map((b) => `${taskName(state, b.name)}：${b.errors[0]}`)].join("\n") || (enabled.length ? `运行当前方案的 ${enabled.length} 个任务` : "未勾选任务"),
-      onclick: () => { actions.startRun(); actions.setTab("tasks"); } },
+      onclick: () => actions.startRun() },
     glyph("play", { size: 16 }), "开始日常");
   return h("section", { class: "home-hero", "aria-label": "今日" },
     h("div", { class: "home-hero-top" },
@@ -146,7 +146,7 @@ const HOME_CHECK_TASKS = ["Startup", RESOURCE_TASK];
 
 /**
  * 第一次使用 (until the daily tasks have run once): the few things a new player must do. First-visit help dialogs are
- * closed by Maa (SC.Popup.AnyHelp), so there is no tutorial step. `done` only where data
+ * closed by Maa (SC.Popup.AnyHelp, 2026-11-23), so there is no tutorial step. `done` only where data
  * already says so: a run's 启动 succeeded, so Maa reached the home page; a connected game on the title page does not
  * count. The game must still be operable; a training card is chosen. 检查 runs 只读取资源 (启动 + one
  * home read).
@@ -173,7 +173,7 @@ export function firstRunTip(state) {
   if (st.ready || !state.host?.card_library?.supported) return null;
   return st.busy
     ? { text: st.phase === "cards" && st.total ? `卡资料下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡资料下载中…", busy: true }
-    : { text: `自动挖矿需要卡资料，首次约 ${st.minutes} 分钟`, busy: false };
+    : { text: `Produce 需要卡资料，首次约 ${st.minutes} 分钟`, busy: false };
 }
 
 /** Numbered steps in a neutral card (not a problem list): a ring with the number, a green check once the data says it is done. */

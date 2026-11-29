@@ -154,7 +154,7 @@ function heroCard(model, state, actions) {
   const running = RUNNING.has(model.state);
   const stopping = model.state === "stopping" || state.run?.stopping;
   const elapsed = mmss(model.elapsed);
-  const facts = factsText(model);
+  const facts = state.prefs?.developer === true ? factsText(model) : "";
   const pill = h("span", { class: `live-state is-${model.stale ? "stale" : model.state}` },
     running && !model.stale ? h("span", { class: "live-dot", "aria-hidden": "true" }) : null,
     model.stale ? "无更新" : STATE_TEXT[model.state]);
@@ -168,7 +168,7 @@ function heroCard(model, state, actions) {
   return h("section", { class: "live-hero", "aria-label": "当前运行" },
     h("div", { class: "live-hero-top" },
       pill,
-      h("span", { class: "live-hero-title", text: model.wing ? "W.I.N.G." : "日常" }),
+      h("span", { class: "live-hero-title", text: model.wing ? "Produce" : "日常" }),
       elapsed ? h("span", { class: "live-elapsed num", title: "已运行", text: elapsed }) : null, stop),
     stepView(model.stale ? "状态未更新，见游戏画面" : model.step || "准备"),
     facts || done ? h("div", { class: "live-progress" }, done, h("span", { class: "live-facts muted small", text: facts })) : null);
@@ -262,7 +262,7 @@ export function updateLiveTick(root, state) {
   const elapsed = panel.querySelector(".live-elapsed");
   if (elapsed && mmss(model.elapsed)) elapsed.textContent = mmss(model.elapsed);
   const facts = panel.querySelector(".live-facts");
-  if (facts) facts.textContent = factsText(model);
+  if (facts) facts.textContent = state.prefs?.developer === true ? factsText(model) : "";
   return true;
 }
 

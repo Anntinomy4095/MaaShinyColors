@@ -853,7 +853,7 @@ class ShopAnniversaryLayoutTests(unittest.TestCase):
                 vision = shop_custom.Vision(context)
                 for position in st.RANKS:
                     names[position] = vision.text(image, st.card_roi(st.LIST_NAME_ROI, position))
-                names["old"] = vision.text(image, st.card_roi([41, 274, 250, 50], 3))
+                names["old"] = vision.text(image, st.card_roi([41, 274, 250, 50], 3), threshold=0.95)
                 return True
 
         scenario = launcher.ReplayScenario([image], ["click"], allow_input=False)

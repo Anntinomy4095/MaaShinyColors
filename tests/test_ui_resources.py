@@ -375,6 +375,36 @@ class ResourceCardsTests(unittest.TestCase):
             self.assertNotIn("run.start", source)
             self.assertNotIn("innerHTML", source)
 
+    def test_batch_fill_for_unknown_cards(self):
+        out = self.run_node(
+            "g.useGameAssets({ pCards: [{ id: '1010010010', idol: '櫻木 真乃', rarity: 'SSR' }],"
+            " cards: [{ id: '2010050010', idol: '田中 摩美々', rarity: 'N' }, { id: '2040020010', idol: '風野 灯織', rarity: 'SSR' }] });"
+            "localStorage.setItem('sc-ui-resources-cards-v2', JSON.stringify({ kind: 's' }));"
+            "const owned = { p: ['1010010010'], s: ['2010050010', '2040020010'], details: {} };"
+            "const caps = ['UR', 'SSR', 'SR', 'R', 'N'].map((r) => [r, c.rarityLevelCap(r, 4)]);"
+            "const maxOut = c.applyBatchDecision(owned, ['2010050010', '2040020010', '1010010010'],"
+            " { limit_break: 4, level: 'cap', rarities: { '2010050010': 'N', '2040020010': 'SSR' } });"
+            "const commits = [];"
+            "const view = m.holdingsView({ bridgeKind: 'mock', prefs: { owned_cards: owned }, annotations: {}, runReadings: [], readings: [] },"
+            " { itemScan: m.cleanItemScan(null), cardScan: { cards: [] }, levelScan: { cards: [] } },"
+            " { onCommit: (next, ids) => commits.push({ next, ids }) });"
+            "click(find(view, 'rc-st-unknown'));"
+            "click(find(view, 'rc-batch-toggle'));"
+            "click(find(view, 'rc-batch-all'));"
+            "click(find(view, 'rc-batch-lv1'));"
+            "console.log(JSON.stringify({ caps, maxOut, commits }));")
+        self.assertEqual(out["caps"], [["UR", 90], ["SSR", 80], ["SR", 70], ["R", 60], ["N", 50]])
+        self.assertEqual(out["maxOut"]["next"]["details"], {
+            "1010010010": {"limit_break": 4},
+            "2010050010": {"level": 50, "limit_break": 4},
+            "2040020010": {"level": 80, "limit_break": 4},
+        })
+        self.assertEqual(len(out["commits"]), 1)
+        self.assertEqual(out["commits"][0]["next"]["details"], {
+            "2010050010": {"level": 1, "limit_break": 0},
+            "2040020010": {"level": 1, "limit_break": 0},
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

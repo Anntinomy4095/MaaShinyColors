@@ -153,21 +153,46 @@ export function scoreCardItems(state) {
     .filter((item) => item.card);
 }
 
+let cachedRecap = null;
+
+/** Validated weekly score recap exported by tools/ui_engine.py, or null. */
+export function cleanRecap(data) {
+  if (!data || typeof data !== "object" || !Array.isArray(data.cards)) return null;
+  const cards = data.cards.slice(-32)
+    .map((item) => ({ title: text(item?.title, 60), source: text(item?.source, 60), card: cleanScoreCard(item?.card) }))
+    .filter((item) => item.card);
+  return cards.length ? { writtenAt: text(data.written_at, 40), cards } : null;
+}
+
+/** Last loaded wing-recap-last module, or null. */
+export function wingRecap() { return cachedRecap; }
+
+/** Reads the local wing-recap-last module (gitignored). */
+export async function loadWingRecap(version = 0) {
+  try {
+    const mod = await import(version ? `../game-assets/wing-recap-last.js?v=${version}` : "../game-assets/wing-recap-last.js");
+    cachedRecap = cleanRecap(mod.default);
+  } catch {
+    cachedRecap = null;
+  }
+  return cachedRecap;
+}
+
 export const SCORE_NOTE = "只读：显示每周各按钮的打分（单位：主属性 +1）；不改变决策，未读到的读数标「未读」。";
 
 /** Body of the 「本周评分卡」 fold on the W.I.N.G. tab (the fold header is the panel's; this is its content). */
-export function scoreCardSection(state) {
-  const items = scoreCardItems(state);
-  if (!items.length) return h("div", { class: "wsc-section" }, emptyState({ title: "还没有评分记录" }));
+export function scoreCardSection(state, { items = null } = {}) {
+  const list = items || scoreCardItems(state);
+  if (!list.length) return h("div", { class: "wsc-section" }, emptyState({ title: "还没有评分记录" }));
   const holder = h("div", {});
-  let current = 0;
-  const tabs = items.length > 1 ? h("div", { class: "segmented wsc-tabs", role: "group", "aria-label": "样例周" }) : null;
+  let current = items ? list.length - 1 : 0;
+  const tabs = list.length > 1 ? h("div", { class: `segmented wsc-tabs${list.length > 5 ? " is-many" : ""}`, role: "group", "aria-label": "周次" }) : null;
   const show = () => {
     clear(holder);
-    holder.append(scoreCardView(items[current].card, items[current]));
+    holder.append(scoreCardView(list[current].card, list[current]));
     if (tabs) [...tabs.children].forEach((b, i) => { b.classList.toggle("is-selected", i === current); b.setAttribute("aria-pressed", String(i === current)); });
   };
-  if (tabs) items.forEach((item, i) => tabs.append(h("button", { type: "button", class: "segment", text: item.title.replace(/^.*· /, "").replace(/（.*$/, ""),
+  if (tabs) list.forEach((item, i) => tabs.append(h("button", { type: "button", class: "segment", text: item.title.replace(/^.*· /, "").replace(/（.*$/, ""),
     onclick: () => { current = i; show(); } })));
   show();
   return h("div", { class: "wsc-section", title: SCORE_NOTE }, tabs, holder);

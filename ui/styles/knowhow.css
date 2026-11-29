@@ -615,15 +615,16 @@ label.kh-k4 { display: inline-flex; flex-direction: row; align-items: center; ga
   border: none; background: none; color: var(--sc-text-2); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; border-radius: var(--r-s);
 }
 .kh-fold-close:hover { color: var(--sc-text); background: var(--sc-surface-2); }
-.kh-edit-table { display: flex; flex-direction: column; gap: 4px; }
+.kh-edit-table { display: flex; flex-direction: column; gap: 6px; }
 .kh-edit-rows { display: flex; flex-direction: column; }
-.kh-edit-item { border-bottom: 1px solid var(--sc-border); padding: 3px 0; }
+.kh-edit-item { border-bottom: 1px solid var(--sc-border); padding: 4px 0; }
 .kh-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.kh-edit-name { flex: 0 1 auto; min-width: 7em; max-width: 100%; justify-content: space-between; }
+.kh-edit-name { flex: 1 1 8em; min-width: 7em; max-width: 100%; justify-content: space-between; }
 .kh-edit-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kh-edit-name.is-empty { border-style: dashed; }
 .kh-edit-name.is-bad { border-color: var(--sc-warning); color: var(--sc-warning); }
-.kh-edit-lv { gap: 3px; }
-.kh-edit-lv .kh-filter-chip { min-width: 1.9em; padding: 1px 6px; }
+.kh-edit-lv { gap: 3px; flex-wrap: nowrap; }
+.kh-edit-lv .kh-filter-chip { min-width: 1.9em; padding: 1px 6px; text-align: center; }
 .kh-edit-row .kh-cmp-x { margin-left: auto; }
 .kh-edit-item > .kh-entry-panel { margin-top: 4px; }
+.kh-idol-grid { max-height: 168px; overflow-y: auto; align-content: flex-start; padding-right: 2px; }

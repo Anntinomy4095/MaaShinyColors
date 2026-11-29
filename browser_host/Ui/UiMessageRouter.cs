@@ -107,6 +107,8 @@ internal sealed class UiMessageRouter
     /// hides the window now. Returns the applied state (null = unavailable). Window handling only: never input or a frame.
     /// </summary>
     internal Func<string, bool, bool?>? BackgroundRun { get; set; }
+    /// <summary>Optional window.background options (start_hidden, after_run) persisted by the game host.</summary>
+    internal Func<bool?, string?, JsonObject?>? WindowBackgroundOptions { get; set; }
     /// <summary>设置 → 存储 (storage.status / storage.clean / storage.auto): set by the game dock; null = not available.</summary>
     internal UiStorage? Storage { get; set; }
     internal UiSupport? Support { get; set; }
@@ -272,13 +274,38 @@ internal sealed class UiMessageRouter
             case "window.background":
                 if (BackgroundRun is null) { return Reply(source, id, command, null, "未连接游戏窗口。"); }
                 var windowOp = parameters.GetProperty("op").GetString()!;
-                var windowEnabled = parameters.TryGetProperty("enabled", out var enabledElement) && enabledElement.ValueKind == JsonValueKind.True;
-                if (windowOp == "set" && !parameters.TryGetProperty("enabled", out _)) { return Reply(source, id, command, null, "缺少 enabled。"); }
-                var applied2 = BackgroundRun(windowOp, windowEnabled);
-                if (applied2.HasValue) { EmitStatus(); }
-                return applied2 is bool done
-                    ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["enabled"] = done }, null)
-                    : Reply(source, id, command, null, windowOp == "hide" ? "后台运行未开启，不能隐藏。" : "后台运行不可用。");
+                if (windowOp == "hide")
+                {
+                    var hidden = BackgroundRun("hide", false);
+                    if (hidden.HasValue) { EmitStatus(); }
+                    return hidden is bool hid
+                        ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["enabled"] = hid }, null)
+                        : Reply(source, id, command, null, "后台运行未开启，不能隐藏。");
+                }
+                var hasEnabled = parameters.TryGetProperty("enabled", out var enabledElement);
+                var hasStartHidden = parameters.TryGetProperty("start_hidden", out var startHiddenElement);
+                var hasAfterRun = parameters.TryGetProperty("after_run", out var afterRunElement);
+                if (!hasEnabled && !hasStartHidden && !hasAfterRun) { return Reply(source, id, command, null, "缺少参数。"); }
+                bool? appliedEnabled = null;
+                if (hasEnabled)
+                {
+                    appliedEnabled = BackgroundRun("set", enabledElement.ValueKind == JsonValueKind.True);
+                    if (appliedEnabled is null) { return Reply(source, id, command, null, "后台运行不可用。"); }
+                }
+                JsonObject? appliedOpts = null;
+                if (hasStartHidden || hasAfterRun)
+                {
+                    if (WindowBackgroundOptions is null) { return Reply(source, id, command, null, "当前窗口不支持此设置。"); }
+                    bool? startHiddenVal = hasStartHidden ? startHiddenElement.ValueKind == JsonValueKind.True : null;
+                    string? afterRunVal = hasAfterRun ? afterRunElement.GetString() : null;
+                    appliedOpts = WindowBackgroundOptions(startHiddenVal, afterRunVal);
+                }
+                EmitStatus();
+                var bgResult = new JsonObject { ["accepted"] = true };
+                if (appliedEnabled is bool bgOn) { bgResult["enabled"] = bgOn; }
+                if (appliedOpts?["start_hidden"] is JsonValue sh && sh.TryGetValue<bool>(out var shVal)) { bgResult["start_hidden"] = shVal; }
+                if (appliedOpts?["after_run"] is JsonValue ar && ar.TryGetValue<string>(out var arVal)) { bgResult["after_run"] = arVal; }
+                return Reply(source, id, command, bgResult, null);
             case "storage.status":
             case "storage.clean":
             case "storage.auto":

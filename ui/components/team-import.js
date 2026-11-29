@@ -47,7 +47,7 @@ export function mergeOwned(owned, ids) {
 export async function openInventoryImport({ owned, onApply }) {
   const scan = await loadInventoryScan();
   if (!scan.cards.length) {
-    import("./common.js").then((m) => m.toast("没有识别结果：先用 tools/card_inventory_scan.py 扫描已保存的卡牌一览截图", "warning")).catch(() => {});
+    import("./common.js").then((m) => m.toast("还没有扫描结果：先在「资源」页点「扫描持有卡」", "warning")).catch(() => {});
     return null;
   }
   const have = new Set([...(owned.p || []), ...(owned.s || [])]);

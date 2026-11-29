@@ -1004,7 +1004,7 @@ def classify_knowhow_screen(texts: Texts, image=None) -> dict:
         m = re.fullmatch(r"(\d{1,3})/(\d{3})", t)
         if m and _inside(b, LIST_OWNED_ROI) and int(m.group(1)) <= int(m.group(2)):
             owned, capacity = int(m.group(1)), int(m.group(2))
-    selected = next((int(m.group(1)) for w in words for m in [re.fullmatch(r"選択数(\d)/3", w)] if m), None)
+    selected = next((int(m.group(1)) for w in words for m in [re.fullmatch(r"選択数(\d)[/／|]3", w)] if m), None)
     filter_words = [t for t, b, _ in toks if _inside(b, LIST_FILTER_ROI)] if screen == "list" else []
     filter_active = (True if any(w.replace(" ", "") in ("絞り込みON", "絞り込みOn") for w in filter_words)
                      else False if any(w == "絞り込み" for w in filter_words) else None)
@@ -1088,7 +1088,7 @@ def list_tile_pixels(image, tile) -> dict:
 # The ↑ glyph between 「Lv.5」 and 「x」 OCRs as nothing, 「+」, 「↑」 or both (live 2026-10-12: 「Lv.5+↑x13/21」).
 # 2026-10-23 live: under the shown book the pink selection frame's edge OCRs as a leading 「(」 (「(Lv.5+x12/21」); one
 # frame glyph on either side is tolerated.
-_LV5 = re.compile(r"[(（|｜\[]?Lv\.?5[^x\d/]{0,2}x(\d{1,2})/(\d{1,2})[)）|｜\]]?")
+_LV5 = re.compile(r"[(（|｜\[]?(?:[Ll1I|][vV]|[Ll][yY])\.?5[^x\d/]{0,2}x(\d{1,2})[/／|](\d{1,2})[)）|｜\]]?")
 
 
 _OVERLAY_PATTERNS = {"value": re.compile(r"\d{2,4}"), "vo": re.compile(r"\d{1,4}"), "da": re.compile(r"\d{1,4}"),
@@ -1202,8 +1202,8 @@ def parse_picker_tiles(texts: Texts, image=None) -> dict:
     return out
 
 
-_LV = re.compile(r"Lv\.?(\d)")
-_COUNT = re.compile(r"ノウハウ数(\d{1,2})/(\d{1,2})")
+_LV = re.compile(r"(?:[Ll1I|][vV]|[Ll][yY])\.?(\d)")
+_COUNT = re.compile(r"ノウハウ数(\d{1,2})[/／|](\d{1,2})")
 _RINGS = "◯◎"
 
 
@@ -1270,7 +1270,7 @@ def _name_start(box) -> bool:
     return DETAIL_NAME_X[0] <= x < DETAIL_NAME_X[1] or (DETAIL_ICON_NAME_X <= x < DETAIL_NAME_X[0] and w >= 60 and h >= 20)
 
 
-_GLUED_LV = re.compile(r"(.{2,}?)(Lv\.?\d)")
+_GLUED_LV = re.compile(r"(.{2,}?)((?:[Ll1I|][vV]|[Ll][yY])\.?\d)")
 GLUED_LV_W = 52                              # px of a 「Lv.N」 token (live: 50-55)
 
 
@@ -1369,7 +1369,7 @@ def parse_detail_panel(texts: Texts, image=None) -> dict:
 
 
 LIST_PILL_MIN_X = 500                       # grid pills only (the detail panel's own 「Lv.N」 rows lie left of it)
-_PILL_LIKE = re.compile(r"Lv\.?5.*x")
+_PILL_LIKE = re.compile(r"(?:[Ll1I|][vV]|[Ll][yY])\.?5.*x")
 
 
 def _pill_ok(text: str) -> bool:
@@ -1417,7 +1417,8 @@ def reread_detail_count(image, ocr) -> list:
         found = _tokens([(rt, rb, rs) for rt, rb, rs in (ocr(big) or ()) if rt])
     except Exception:
         return []
-    counts = [(t, s) for t, _, s in found if re.fullmatch(r"\d{1,2}/\d{1,2}", t) and s >= REREAD_MIN_SCORE]
+    counts = [(t.replace("／", "/").replace("|", "/"), s) for t, _, s in found
+              if re.fullmatch(r"\d{1,2}[/／|]\d{1,2}", t) and s >= REREAD_MIN_SCORE]
     return [(counts[0][0], (x + w // 4, y + h // 4, w // 2, h // 2), counts[0][1])] if len(counts) == 1 else []
 
 

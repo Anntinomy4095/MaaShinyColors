@@ -68,7 +68,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
     def read_order(self, context, image):
         vision = self.vision(context)
-        texts = {name: vision.text(image, list(box)) for name, box in
+        texts = {name: vision.text(image, list(box), 0.75) for name, box in
                  (("sort", ts.SORT_BOX), ("direction", ts.DIRECTION_BOX), ("filter", ts.FILTER_BOX))}
         allow = bool(self.run.config.card_id) and ts.filter_wired(self.table())
         order, reasons = ts.parse_order(texts["sort"], texts["direction"], texts["filter"], allow_filter=allow)
@@ -948,7 +948,9 @@ class TrainingRuntime(task_custom.TaskRuntime):
         if any(float(pixels[y:y + h, x:x + w].std()) > tt.CONFIRM_FLANK_MAX_STD for x, y, w, h in tt.CONFIRM_FLANKS):
             reasons.append("more_than_one_material")
         text = vision.text(image, tt.CONFIRM_QUANTITY_BOX, tt.CONFIRM_QUANTITY_THRESHOLD)
-        if (text or "").lower().replace("×", "x") != f"x{run.config.quantity}":
+        norm_qty = (text or "").lower().replace("×", "x").replace("*", "x")
+        norm_qty = norm_qty.translate(str.maketrans("lI|Oo", "11100"))
+        if norm_qty != f"x{run.config.quantity}":
             reasons.append(f"quantity:{text}")
         return reasons
 
@@ -987,7 +989,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
     def result_title(self, context, image):
         """(title text, kind) of the result dialog by fixed-box OCR; kind None when not an accepted title."""
-        text = self.vision(context).text(image, tt.RESULT_TITLE_BOX)
+        text = self.vision(context).text(image, tt.RESULT_TITLE_BOX, 0.75)
         return text, tt.result_kind(text)
 
     def check_result(self, context, image):

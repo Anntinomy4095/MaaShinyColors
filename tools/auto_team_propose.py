@@ -96,6 +96,28 @@ def alternatives(candidates: list, main: dict | None) -> list:
     return out
 
 
+def owned_fingerprint(owned: dict) -> str:
+    """Short dual FNV-1a digest matching ``ui/components/team-proposal.js:ownedFingerprint``."""
+    details = owned.get("details") or {}
+    parts = (
+        sorted(owned.get("p") or [])
+        + ["|"]
+        + sorted(owned.get("s") or [])
+        + ["|"]
+        + [
+            f"{cid}:{'' if details[cid].get('level') is None else details[cid]['level']}:"
+            f"{'' if details[cid].get('limit_break') is None else details[cid]['limit_break']}"
+            for cid in sorted(details)
+        ]
+    )
+    a, b = 0x811C9DC5, 0x9E3779B9
+    for ch in ",".join(parts):
+        code = ord(ch)
+        a = ((a ^ code) * 0x01000193) & 0xFFFFFFFF
+        b = ((b ^ code) * 0x5BD1E995) & 0xFFFFFFFF
+    return f"{a:08x}{b:08x}"
+
+
 def propose(owned: dict, features: dict, primary: str, recommender: dict | None = None, p_card: str | None = None) -> dict:
     """``p_card`` = a P card id (only its teams), "auto" (推荐编队: Maa picks the P card) or None (legacy: best of the
     first owned P cards). ``primary`` = Vo / Da / Vi, or "auto" with ``p_card="auto"`` (each P card's specialty)."""
@@ -110,6 +132,7 @@ def propose(owned: dict, features: dict, primary: str, recommender: dict | None 
         counts[key] = counts.get(key, 0) + 1
     return {"version": 1, "generated_by": "tools/auto_team_propose.py",
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "owned_digest": digest,
+            "owned_fingerprint": owned_fingerprint(owned),
             "requested_p_card": p_card or None, "requested_primary": primary,
             "primary": plan.get("primary", primary), "status": plan.get("status"), "reason": plan["reason"],
             "confidence": plan.get("confidence"), "reasons": plan.get("reasons", []), "proposal": plan.get("proposal"),

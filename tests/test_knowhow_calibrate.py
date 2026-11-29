@@ -767,7 +767,8 @@ class LiveDetailMerge20261012Tests(unittest.TestCase):
         self.assertIn("パーフェクトリィ(G.R.A.D.)", [r["name"] for r in pages[-1]["rows"]])
         merged = kb.merge_detail_pages(pages, shifts=shifts)
         self.assertNotIn("merge.overlap_lost", merged["unknowns"])
-        self.assertEqual(len(merged["rows"]), 12)
+        # frame-0019 has OCR 'LV.4' (0.991), now recognized cleanly alongside the other 12 rows.
+        self.assertEqual(len(merged["rows"]), 13)
 
     def test_pages_join_when_the_first_new_row_is_one_pitch_below(self):
         """2026-10-24 book 414 (seg23): the full-frame first page missed its third row (WING優勝, y 490) -> no shared row

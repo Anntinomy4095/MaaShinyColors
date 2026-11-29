@@ -61,7 +61,7 @@ class BackgroundKeepaliveContractTests(unittest.TestCase):
         self.assertIn('case "window.background":', router)
         self.assertIn("_uiDock.Router.BackgroundRun =", form)
         settings = (ROOT / "ui" / "components" / "settings-panel.js").read_text(encoding="utf-8")
-        for snippet in ('title: "窗口"', '"后台运行"', '"现在隐藏"', "actions.windowBackground", "actions.windowHide"):
+        for snippet in ('title: "外观与窗口"', '"后台运行"', '"现在隐藏"', "actions.windowBackground", "actions.windowHide"):
             self.assertIn(snippet, settings)
         for path in ("header.js", "home-panel.js", "daily-panel.js"):
             text = (ROOT / "ui" / "components" / path).read_text(encoding="utf-8")

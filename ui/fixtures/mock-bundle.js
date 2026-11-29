@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.4",
-    "version": "0.1.4",
+    "title": "MaaShinyColors v0.1.5",
+    "version": "0.1.5",
     "interface_version": 2
   },
   "run_config": {
@@ -4700,6 +4700,11 @@ export const annotations = {
       "label": "数量",
       "control": "stepper",
       "always_show": true,
+      "chips": [
+        "1",
+        "5",
+        "10"
+      ],
       "unit": " 张"
     },
     "训练使用铜券": {
@@ -4823,7 +4828,7 @@ export const annotations = {
     },
     "Collabo满员时": {
       "label": "满员换会场",
-      "control": "segmented",
+      "control": "chips",
       "cases": {
         "等待": "不换",
         "改打 Vocal": "Vocal",
@@ -5161,6 +5166,8 @@ export const annotations = {
     },
     "Auto次数": {
       "label": "次数",
+      "control": "stepper",
+      "unit": " 次",
       "show_when": {
         "Autoループ": "No"
       }
@@ -5232,6 +5239,8 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "局数",
+      "control": "stepper",
+      "unit": " 局",
       "note": "每局消耗体力 30。2 局以上需开启「读取后自动确认」；每局结束读新书，读到目标缺的条目就停。"
     },
     "Produce休息阈值": {
@@ -5256,9 +5265,7 @@ export const annotations = {
       },
       "note": "所有行动收益都低时生效：最高分的课程/工作不到无 S 卡主属性课的 60%。",
       "case_notes": {
-        "主属性课": "改上无 S 卡的主属性课；失败率达到阈值、属性已到上限或不如休息时改为休息。",
-        "休息": "改为休息。",
-        "不兜底": "照常选择最高分行动。"
+        "主属性课": "改上无 S 卡的主属性课；失败率达到阈值、属性已到上限或不如休息时改为休息。"
       }
     },
     "ProduceSP加点": {
@@ -5318,7 +5325,7 @@ export const annotations = {
     "Produce自动卖书": {
       "label": "自动卖书",
       "note": "卖出后无法找回；已锁定、有マーク、详情未读完的书不卖。",
-      "keep": "暂只列出要卖的书：确认框待采样"
+      "keep": "暂仅预览待卖列表，不会实际卖出"
     },
     "Produce卖书策略": {
       "label": "卖书策略",
@@ -5391,7 +5398,7 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S1",
-      "note": "活动期间显示。开：本季普通试镜已达目标、出场条件满足、胜率够时，最终周参加限定试镜；否则照常打普通试镜。",
+      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5404,7 +5411,7 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S2",
-      "note": "活动期间显示。开：本季普通试镜已达目标、出场条件满足、胜率够时，最终周参加限定试镜；否则照常打普通试镜。",
+      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5417,7 +5424,7 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S3",
-      "note": "活动期间显示。开：本季普通试镜已达目标、出场条件满足、胜率够时，最终周参加限定试镜；否则照常打普通试镜。",
+      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5430,7 +5437,7 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S4",
-      "note": "活动期间显示。开：本季普通试镜已达目标、出场条件满足、胜率够时，最终周参加限定试镜；否则照常打普通试镜。",
+      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5460,11 +5467,7 @@ export const annotations = {
     "Produce大富豪": {
       "label": "开局前大富豪",
       "control": "segmented",
-      "note": "开局前玩一局大富豪，获得育成加成；每回合 パス，不消耗体力。",
-      "case_notes": {
-        "关": "不玩。",
-        "每次": "每次开新局前都玩一局。"
-      }
+      "note": "开局前玩一局大富豪，获得育成加成；每回合 パス，不消耗体力。"
     },
     "Produce改游戏设置": {
       "label": "自动改游戏设置",

@@ -17,7 +17,8 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// </summary>
 internal sealed record UiHostPrefs(int Width, int Height, bool Maximized, bool Muted, bool BackgroundRun = false,
     bool StorageAuto = false, int StorageDays = UiStorage.DefaultDays,
-    bool StopHotkey = true, bool PanelLeft = false, bool PanelDetached = false, Rectangle PanelWindow = default)
+    bool StopHotkey = true, bool PanelLeft = false, bool PanelDetached = false, Rectangle PanelWindow = default,
+    bool StartHidden = false, string AfterRun = "none")
 {
     internal const int MinWidth = 600;
     internal const int MaxWidth = 8000;
@@ -47,7 +48,9 @@ internal sealed record UiHostPrefs(int Width, int Height, bool Maximized, bool M
                 // 面板位置: "left" puts the panel on the game's left, "detached" in its own window;
                 // anything else is the default right side.
                 SideName(root) == "left" || (SideName(root) == "detached" && root["panel_dock"] is JsonValue dock && dock.TryGetValue<string>(out var dockSide) && dockSide == "left"),
-                SideName(root) == "detached", PanelBounds(root["panel_window"]));
+                SideName(root) == "detached", PanelBounds(root["panel_window"]),
+                Bool(root["start_hidden"]),
+                root["after_run"] is JsonValue after && after.TryGetValue<string>(out var afterName) && afterName is "exit" or "sleep" ? afterName : "none");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { return Default; }
     }
@@ -85,6 +88,8 @@ internal sealed record UiHostPrefs(int Width, int Height, bool Maximized, bool M
                 ["panel_dock"] = PanelLeft ? "left" : "right",   // the side 独立窗口 docks back to
                 ["panel_window"] = PanelWindow.IsEmpty ? null : new JsonObject
                     { ["x"] = PanelWindow.X, ["y"] = PanelWindow.Y, ["width"] = PanelWindow.Width, ["height"] = PanelWindow.Height },
+                ["start_hidden"] = StartHidden,
+                ["after_run"] = AfterRun is "exit" or "sleep" ? AfterRun : "none",
             }.ToJsonString() + "\n");
             File.Move(temp, path, overwrite: true);
             return true;

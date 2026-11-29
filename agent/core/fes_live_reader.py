@@ -76,7 +76,8 @@ def parse_percent(text):
     """'0%' -> 0, '69.2%' -> 69.2 (judge interest has one decimal once partial), '100%' -> 100; None otherwise."""
     if not isinstance(text, str):
         return None
-    match = re.fullmatch(r"([0-9]{1,3})(?:\.([0-9]))?%", text)
+    cleaned = re.sub(r"\s+", "", text).replace("O", "0").replace("o", "0").replace("％", "%").replace("．", ".")
+    match = re.fullmatch(r"([0-9]{1,3})(?:\.([0-9]))?%", cleaned)
     if not match:
         return None
     return int(match.group(1)) if match.group(2) is None else float(f"{match.group(1)}.{match.group(2)}")
@@ -107,10 +108,17 @@ def turn_pixels(image, variant):
     return np.ascontiguousarray(np.repeat(padded[:, :, None], 3, axis=2).astype(np.uint8))
 
 
+def _text_read(vision, image, box, threshold=0.75):
+    try:
+        return vision.text(image, box, threshold)
+    except TypeError:
+        return vision.text(image, box)
+
+
 def read_turn_number(vision, image, max_turns=7):
     """TURN from det+rec on the box and only_rec on the binarised digits: every reading that parses must agree
     (one reading suffices). Returns (turn | None, readings)."""
-    readings = {"det": vision.text(image, TURN_BOX)}
+    readings = {"det": _text_read(vision, image, TURN_BOX)}
     rec = getattr(vision, "rec", None)
     for variant in TURN_VARIANTS if rec is not None else ():
         pixels = turn_pixels(image, variant)
@@ -132,14 +140,15 @@ def read_turn_total(vision, image, totals):
 
 
 def is_finished(text):
-    return isinstance(text, str) and text in ("審査終了", "審查終了")
+    return isinstance(text, str) and re.search(r"[審審查査][終了終]", text) is not None
 
 
 def parse_multiplier(text):
     """'★2倍' -> 2.0, '★1.5倍' -> 1.5, None / other -> None."""
     if not isinstance(text, str):
         return None
-    match = re.fullmatch(r"[★☆*]?([0-9](?:\.[0-9])?)倍", text)
+    cleaned = re.sub(r"\s+", "", text).replace(",", ".").replace("．", ".")
+    match = re.fullmatch(r"[^0-9]{0,2}([0-9](?:\.[0-9])?)倍", cleaned)
     return float(match.group(1)) if match else None
 
 
@@ -257,13 +266,13 @@ def read_turn(vision, image, max_turns=7):
     else:
         turn, raw = read_turn_number(vision, image, max_turns)
     raw = {"turn": raw}
-    raw["judges"] = {a: vision.text(image, box) for a, box in JUDGE_TEXT.items()}
-    raw["multipliers"] = {a: vision.text(image, box) for a, box in MULTIPLIER_TEXT.items()}
-    raw["memory"] = vision.text(image, MEMORY_BOX)
+    raw["judges"] = {a: _text_read(vision, image, box) for a, box in JUDGE_TEXT.items()}
+    raw["multipliers"] = {a: _text_read(vision, image, box) for a, box in MULTIPLIER_TEXT.items()}
+    raw["memory"] = _text_read(vision, image, MEMORY_BOX)
     cards, raw["cards"] = [], []
     for slot in (1, 2, 3):
         x = CARD_X[slot - 1]
-        label = vision.text(image, [x, CARD_LABEL_H[0], 110, CARD_LABEL_H[1]])
+        label = _text_read(vision, image, [x, CARD_LABEL_H[0], 110, CARD_LABEL_H[1]])
         appeal, pixels, hue = icon_attribute(image, slot)
         link, plus = card_label(label)
         cards.append(policy.Card(slot, appeal, link, plus))
@@ -283,7 +292,7 @@ def read_predictions(vision, image):
     """Target stage: predicted interest per judge ({attr: % or None}; finished judges -> None)."""
     out = {}
     for attribute, box in JUDGE_TEXT.items():
-        text = vision.text(image, box)
+        text = _text_read(vision, image, box)
         out[attribute] = None if is_finished(text) else parse_percent(text)
     return out
 
@@ -298,7 +307,7 @@ def parse_int(text):
 def read_report(vision, image, mode="grade"):
     """LIVE REPORT: {rank, stars, score, money, held} (ints or None) and the raw texts."""
     boxes = REHEARSAL_REPORT_BOXES if mode == "rehearsal" else REPORT_BOXES
-    raw = {name: vision.text(image, box) for name, box in boxes.items()}
+    raw = {name: _text_read(vision, image, box) for name, box in boxes.items()}
     return {name: parse_int(text) for name, text in raw.items()}, raw
 
 

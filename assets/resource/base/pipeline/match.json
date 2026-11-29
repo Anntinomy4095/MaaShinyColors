@@ -200,9 +200,11 @@
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
-            "SC.Match.HomeClean"
+            "SC.Match.HomeClean",
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Match.Abort"
@@ -256,7 +258,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Match.OpenFes"
         ],
@@ -438,7 +440,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Match.FinishClean",
             "[JumpBack]SC.Popup.CloseKnown",
@@ -498,7 +500,7 @@
         "custom_action": "SC.Match.Finish",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "on_error": [
             "SC.Match.Abort"
         ],
@@ -956,7 +958,7 @@
             185,
             43
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Review.Prompt": {
         "recognition": "OCR",
@@ -969,7 +971,7 @@
             528,
             54
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Review.Cancel": {
         "recognition": "OCR",
@@ -982,7 +984,7 @@
             147,
             44
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Review.Start": {
         "recognition": "OCR",
@@ -995,7 +997,7 @@
             163,
             44
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Review.Header": {
         "recognition": "OCR",
@@ -1008,7 +1010,7 @@
             310,
             28
         ],
-        "threshold": 0.95,
+        "threshold": 0.65,
         "only_rec": true
     },
     "SC.Match.Review.Count": {
@@ -1022,7 +1024,7 @@
             110,
             38
         ],
-        "threshold": 0.95,
+        "threshold": 0.65,
         "only_rec": true
     },
     "SC.Match.Review.Guard": {
@@ -1084,8 +1086,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Review.Guard",
-            "SC.Match.State.CancelReview"
+            "SC.Match.State.CancelReview",
+            "SC.Match.Review.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1121,8 +1123,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Review.Guard",
-            "SC.Match.Check.Confirm"
+            "SC.Match.Check.Confirm",
+            "SC.Match.Review.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1158,7 +1160,7 @@
             180,
             42
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Result.CloseLabel": {
         "recognition": "OCR",
@@ -1171,7 +1173,7 @@
             90,
             38
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Result.Guard": {
         "recognition": "And",
@@ -1191,8 +1193,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Result.Guard",
-            "SC.Match.State.PendingReceipt"
+            "SC.Match.State.PendingReceipt",
+            "SC.Match.Result.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1224,9 +1226,9 @@
             49
         ],
         "expected": [
-            "^ステージ選択$"
+            "ステージ選択"
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Latest.Stage.Area": {
         "recognition": "OCR",
@@ -1237,9 +1239,9 @@
             38
         ],
         "expected": [
-            "^エリア[1-7]$"
+            "エリア[1-9][0-9]?"
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Match.Latest.Stage.Undimmed": {
         "recognition": "ColorMatch",
@@ -1376,8 +1378,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Latest.Stage.Guard",
-            "SC.Match.Latest.Plan.Back"
+            "SC.Match.Latest.Plan.Back",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1410,7 +1412,10 @@
     },
     "SC.Match.Latest.Changed": {
         "recognition": "Or",
-        "any_of": ["SC.Nav.MatchMain.Guard", "SC.Match.Latest.Stage.Guard"],
+        "any_of": [
+            "SC.Nav.MatchMain.Guard",
+            "SC.Match.Latest.Stage.Guard"
+        ],
         "action": "Custom",
         "custom_action": "SC.Match.Latest.Advance",
         "custom_action_param": {},
@@ -1435,9 +1440,9 @@
             48
         ],
         "expected": [
-            "^マッチライブ詳細$"
+            "マッチライブ詳細"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.LiveStart": {
         "recognition": "OCR",
@@ -1448,9 +1453,9 @@
             50
         ],
         "expected": [
-            "^ライブ開始$"
+            "ライブ開始"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.UnitButton": {
         "recognition": "OCR",
@@ -1463,7 +1468,7 @@
         "expected": [
             "マッチライブユニット編成"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Info.Guard": {
         "recognition": "And",
@@ -1482,9 +1487,9 @@
             48
         ],
         "expected": [
-            "^フェスユニット編成$"
+            "フェスユニット編成"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.Omakase": {
         "recognition": "OCR",
@@ -1495,9 +1500,9 @@
             50
         ],
         "expected": [
-            "^おまかせ編成$"
+            "おまかせ編成"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Unit.Guard": {
         "recognition": "And",
@@ -1515,9 +1520,9 @@
             100
         ],
         "expected": [
-            "^Touch$"
+            "Touch"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.Skip": {
         "recognition": "OCR",
@@ -1528,9 +1533,9 @@
             50
         ],
         "expected": [
-            "^SKIP$"
+            "SKIP"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.StageLabel": {
         "recognition": "OCR",
@@ -1541,9 +1546,9 @@
             40
         ],
         "expected": [
-            "^ステージ[0-9]{1,2}$"
+            "ステージ[0-9]{1,2}"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Touch.Guard": {
         "recognition": "And",
@@ -1570,7 +1575,7 @@
         "expected": [
             "ステージミッション"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.AreaSelect": {
         "recognition": "OCR",
@@ -1581,9 +1586,9 @@
             60
         ],
         "expected": [
-            "^エリア選択へ$"
+            "エリア選択へ"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.Retry": {
         "recognition": "OCR",
@@ -1594,9 +1599,9 @@
             60
         ],
         "expected": [
-            "^もう.度挑戦$"
+            "もう.度挑戦"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Result.Guard": {
         "recognition": "And",
@@ -1616,7 +1621,7 @@
         "expected": [
             "フェス参加権を返却"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.LoseClose": {
         "recognition": "OCR",
@@ -1627,9 +1632,9 @@
             65
         ],
         "expected": [
-            "^閉じる$"
+            "閉じる"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.LoseNotice.Guard": {
         "recognition": "And",
@@ -1647,9 +1652,9 @@
             60
         ],
         "expected": [
-            "^次のステージへ$"
+            "次のステージへ"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Match.Play.Anchor.Decide": {
         "recognition": "OCR",
@@ -1682,8 +1687,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Nav.MatchMain.Guard",
-            "SC.Match.Play.Want.AreaNext"
+            "SC.Match.Play.Want.AreaNext",
+            "SC.Nav.MatchMain.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1717,8 +1722,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Nav.MatchMain.Guard",
-            "SC.Match.Play.Want.AreaOpen"
+            "SC.Match.Play.Want.AreaOpen",
+            "SC.Nav.MatchMain.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1752,9 +1757,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Match.Play.Want.StageDecide",
             "SC.Match.Latest.Stage.Guard",
-            "SC.Match.Play.Anchor.Decide",
-            "SC.Match.Play.Want.StageDecide"
+            "SC.Match.Play.Anchor.Decide"
         ],
         "action": "Click",
         "target": [
@@ -1788,8 +1793,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Latest.Stage.Guard",
-            "SC.Match.Play.Want.StageBack"
+            "SC.Match.Play.Want.StageBack",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1823,8 +1828,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Info.Guard",
-            "SC.Match.Play.Want.UnitOpen"
+            "SC.Match.Play.Want.UnitOpen",
+            "SC.Match.Play.Info.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1858,8 +1863,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab1"
+            "SC.Match.Play.Want.UnitTab1",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1893,8 +1898,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab2"
+            "SC.Match.Play.Want.UnitTab2",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1928,8 +1933,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab3"
+            "SC.Match.Play.Want.UnitTab3",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1963,8 +1968,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab4"
+            "SC.Match.Play.Want.UnitTab4",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1998,8 +2003,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab5"
+            "SC.Match.Play.Want.UnitTab5",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2033,8 +2038,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab6"
+            "SC.Match.Play.Want.UnitTab6",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2068,8 +2073,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab7"
+            "SC.Match.Play.Want.UnitTab7",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2103,8 +2108,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab8"
+            "SC.Match.Play.Want.UnitTab8",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2138,8 +2143,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab9"
+            "SC.Match.Play.Want.UnitTab9",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2173,8 +2178,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitTab10"
+            "SC.Match.Play.Want.UnitTab10",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2208,8 +2213,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.Omakase"
+            "SC.Match.Play.Want.Omakase",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2243,8 +2248,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Unit.Guard",
-            "SC.Match.Play.Want.UnitBack"
+            "SC.Match.Play.Want.UnitBack",
+            "SC.Match.Play.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2278,8 +2283,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Info.Guard",
-            "SC.Match.Play.Want.InfoBack"
+            "SC.Match.Play.Want.InfoBack",
+            "SC.Match.Play.Info.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2313,8 +2318,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Info.Guard",
-            "SC.Match.Play.Want.LiveStart"
+            "SC.Match.Play.Want.LiveStart",
+            "SC.Match.Play.Info.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2348,8 +2353,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Touch.Guard",
-            "SC.Match.Play.Want.Touch"
+            "SC.Match.Play.Want.Touch",
+            "SC.Match.Play.Touch.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2383,8 +2388,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Live.Guard",
-            "SC.Match.Play.Want.Skip"
+            "SC.Match.Play.Want.Skip",
+            "SC.Match.Play.Live.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2418,9 +2423,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Match.Play.Want.NextStage",
             "SC.Match.Play.Result.Guard",
-            "SC.Match.Play.Anchor.NextStage",
-            "SC.Match.Play.Want.NextStage"
+            "SC.Match.Play.Anchor.NextStage"
         ],
         "action": "Click",
         "target": [
@@ -2454,8 +2459,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.Result.Guard",
-            "SC.Match.Play.Want.AreaSelect"
+            "SC.Match.Play.Want.AreaSelect",
+            "SC.Match.Play.Result.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2489,8 +2494,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Match.Play.LoseNotice.Guard",
-            "SC.Match.Play.Want.LoseClose"
+            "SC.Match.Play.Want.LoseClose",
+            "SC.Match.Play.LoseNotice.Guard"
         ],
         "action": "Click",
         "target": [

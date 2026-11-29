@@ -362,6 +362,31 @@ async function main() {
       } } });
     },
     openSavePlan: () => openSavePlanDialog(store.get(), { onSave: (name) => actions.savePlanAs(name), onDelete: (name) => actions.deletePlan(name) }),
+    importSettings: async ({ profile: imported, prefs: rawPrefs, plans: importedPlans }) => {
+      const s = store.get();
+      if (s.run.active || !imported) return;
+      const mergedProfile = place({
+        ...imported,
+        daily_manual: s.profile.daily_manual,
+      });
+      const nextPrefs = {
+        ...s.prefs,
+        ...(rawPrefs && typeof rawPrefs === "object" ? rawPrefs : {}),
+        notify: { ...s.prefs.notify, ...(rawPrefs?.notify || {}) },
+        owned_cards: rawPrefs?.owned_cards ? imported.prefs?.owned_cards || s.prefs.owned_cards : s.prefs.owned_cards,
+      };
+      if (Array.isArray(importedPlans)) {
+        savePlanStore(importedPlans, null);
+      }
+      applyAppearance(document.documentElement, nextPrefs);
+      store.set({
+        profile: { ...mergedProfile, prefs: nextPrefs },
+        prefs: nextPrefs,
+        ...(Array.isArray(importedPlans) ? { plans: importedPlans, activePlan: null } : {}),
+      });
+      persist();
+      toast("设置已导入", "success");
+    },
     retrySave: () => { persist(); },
     setEnabled: (name, enabled) => updateProfile((tasks) => { tasks.find((t) => t.name === name).enabled = enabled; }),
     // 2026-10-14 user: 全选 / 全取消 of the shown 任务 rows (one profile change)
@@ -521,8 +546,8 @@ async function main() {
       // 2026-11-23 (user): without the card details 开始 asks first; 「下载完后自动开始」 starts once they are complete
       const st = cardDetailsStatus(store.get().host);
       if (st.ready || !store.get().host?.card_library?.supported) return actions.startRun(WING_TASK);
-      const ok = await openConfirm({ title: "开始自动挖矿？",
-        lines: ["自动挖矿需要卡资料（技能、属性）。", st.busy && st.total ? `本机还没下载完：${st.updated} / ${st.total}，约 ${st.minutes} 分钟。` : `本机还没下载：约 ${st.minutes} 分钟。`],
+      const ok = await openConfirm({ title: "开始 Produce？",
+        lines: ["Produce 需要卡资料（技能、属性）。", st.busy && st.total ? `本机还没下载完：${st.updated} / ${st.total}，约 ${st.minutes} 分钟。` : `本机还没下载：约 ${st.minutes} 分钟。`],
         confirmText: "下载完后自动开始" });
       if (!ok) return;
       store.set({ wingAfterLibrary: true });
@@ -580,6 +605,16 @@ async function main() {
         toast(enabled ? "后台运行已开启" : "后台运行已关闭");
       } catch (error) { toast(`后台运行：${error.message}`, "danger"); }
     },
+    windowBackgroundOpts: async ({ startHidden, afterRun } = {}) => {
+      try {
+        const params = { op: "set" };
+        if (typeof startHidden === "boolean") params.start_hidden = startHidden;
+        if (["none", "exit", "sleep"].includes(afterRun)) params.after_run = afterRun;
+        await bridge.request("window.background", params);
+        if (typeof startHidden === "boolean") toast(startHidden ? "下次启动将隐藏到托盘" : "已取消启动隐藏");
+        if (afterRun) toast(afterRun === "none" ? "运行结束后不自动操作" : afterRun === "exit" ? "本次运行结束后将退出程序" : "本次运行结束后将系统睡眠");
+      } catch (error) { toast(`窗口设置：${error.message}`, "danger"); }
+    },
     windowHide: async () => {
       try { await bridge.request("window.background", { op: "hide" }); }
       catch (error) { toast(`隐藏窗口：${error.message}`, "danger"); }
@@ -592,8 +627,9 @@ async function main() {
     support: async (op, extra = {}) => {
       try {
         const result = await bridge.request("app.support", { op, ...extra }, 30000);
-        if (op === "issue_report") toast(`问题包已生成：${result.file}（${result.files} 个文件），已在资源管理器中选中`, "success");
-        else if (op === "notify_test") toast("已发送测试通知，桌面右下角应弹出提示");
+        if (op === "issue_report") toast("问题包已生成，已在文件夹中选中", "success");
+        else if (op === "export_settings") toast("设置已保存到备份目录", "success");
+        else if (op === "notify_test") toast("已发送测试通知");
         else if (op === "update_check") toast("正在检查更新…");
         else if (op === "update_download") toast("正在下载更新…");
         else if (op === "hotkey") toast(result.hotkey?.enabled ? (result.hotkey.registered ? "紧急停止快捷键已开启" : "快捷键被其他程序占用，未能开启") : "紧急停止快捷键已关闭",
@@ -763,7 +799,7 @@ async function main() {
       if (store.get().wingAfterLibrary) {
         store.set({ wingAfterLibrary: false });
         if (cardDetailsStatus(host).ready) actions.startRun(WING_TASK);
-        else notify("failed", "卡资料没有下载完，自动挖矿未开始", "warning");
+        else notify("failed", "卡资料没有下载完，Produce 未开始", "warning");
       }
     } else if (prev?.card_library?.phase === "icons" && host.card_library?.phase !== "icons") {
       // 2026-11-23: images come first and are published before the card details; show them right away

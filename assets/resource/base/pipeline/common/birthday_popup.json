@@ -10,11 +10,11 @@
     },
     "SC.Popup.Birthday.Guard": {
         "recognition": "And",
-        "all_of": ["SC.Popup.Birthday.Title", "SC.Popup.Birthday.Touch", "SC.Popup.Birthday.Skip", "SC.Common.Color.SkipUndimmed"]
+        "all_of": ["SC.Common.Color.SkipUndimmed", "SC.Popup.Birthday.Title", "SC.Popup.Birthday.Touch", "SC.Popup.Birthday.Skip"]
     },
     "SC.Popup.Birthday.Close": {
         "enabled": false, "recognition": "And",
-        "all_of": ["SC.Popup.Birthday.Title", "SC.Popup.Birthday.Touch", "SC.Popup.Birthday.Skip", "SC.Common.Color.SkipUndimmed"],
+        "all_of": ["SC.Common.Color.SkipUndimmed", "SC.Popup.Birthday.Title", "SC.Popup.Birthday.Touch", "SC.Popup.Birthday.Skip"],
         "action": "Click", "target": [1193, 33, 56, 45],
         "pre_delay": 0, "post_delay": 500, "max_hit": 1, "timeout": 10000,
         "next": ["SC.Popup.Birthday.Settled"], "on_error": ["SC.Common.Stop.GachaAnnouncement", "SC.Common.FailTask"]

@@ -421,7 +421,7 @@ def parse_room_levels(texts: Texts, rooms: list[dict]) -> None:
         t = _clean(text)
         if re.search(r"MAX", t):
             tokens.append((box, 5))
-        m = re.fullmatch(r"Lv\.?([1-5])", t)
+        m = re.fullmatch(r"[Ll1I|][vVyY]\.?([1-5])", t)
         if m:
             tokens.append((box, int(m.group(1))))
         elif re.fullmatch(r"[1-5]", t):
@@ -1057,13 +1057,13 @@ def room_details(texts: Texts, image) -> list[dict]:
         level = None
         lv = [(b, _clean(t)) for t, b in texts if 395 <= b[1] <= 480 and x - 5 <= b[0] + b[2] / 2 < x + w]
         for b, t in lv:
-            m = re.search(r"Lv\.?([1-5]|MAX)$", t, re.I)     # W.I.N.G. rooms go Lv.1–5 / MAX; 「Lv.9」 = misread
+            m = re.search(r"[Ll1I|][vVyY]\.?([1-5]|MAX)$", t, re.I)     # W.I.N.G. rooms go Lv.1–5 / MAX; 「Lv.9」 = misread
             if m:
                 level = "MAX" if m.group(1).upper() == "MAX" else int(m.group(1))
                 break
         if level is None:
             nums = [t for b, t in lv if re.fullmatch(r"[1-5]", t) and b[0] > x + w * 0.45]
-            if len(nums) == 1 and any(re.fullmatch(r"Lv\.?", t) for _, t in lv):
+            if len(nums) == 1 and any(re.fullmatch(r"[Ll1I|][vVyY]\.?", t) for _, t in lv):
                 level = int(nums[0])
         excellent = any(re.search(r"xcel|Excel", t) for t, b in texts
                         if 395 <= b[1] <= 540 and x <= b[0] + b[2] / 2 < x + w)
@@ -1174,9 +1174,10 @@ def parse_clear_reward(texts: Texts) -> dict:
     if len(anchors) == 1:
         ax, ay = anchors[0][0], anchors[0][1]
         lv = sorted((b[0], int(m.group(1))) for t, b in texts
-                    for m in [re.fullmatch(r"Lv\.?(\d{1,2})", _clean(t))] if m and b[0] > ax and abs(b[1] - ay) <= 25)
+                    for m in [re.fullmatch(r"[Ll1I|][vVyY]\.?(\d{1,2})", _clean(t))] if m and b[0] > ax and abs(b[1] - ay) <= 25)
         out["trust_level"] = lv[0][1] if lv else None
-    pairs = [_clean(t) for t, b in texts if re.fullmatch(r"\d{1,2}/\d{2}", _clean(t)) and b[0] >= 850 and b[1] < 220]
+    pairs = [_clean(t).replace("／", "/").replace("|", "/") for t, b in texts
+             if re.fullmatch(r"\d{1,2}[/／|]\d{2}", _clean(t)) and b[0] >= 850 and b[1] < 220]
     out["communication_level"] = pairs[0] if len(pairs) == 1 else None
     return out
 
@@ -1246,7 +1247,7 @@ def parse_reward_books(texts: Texts) -> list[dict]:
     for text, (x, y, w, h) in sorted(texts, key=lambda tb: tb[1][1]):
         if not (230 <= x <= 480 and header[0][1] + 25 <= y <= 600) or re.search(r"[+＋]\d", _clean(text)):
             continue
-        level = [int(m.group(1)) for t, b in texts for m in [re.fullmatch(r"Lv\.?(\d)", _clean(t))]
+        level = [int(m.group(1)) for t, b in texts for m in [re.fullmatch(r"[Ll1I|][vVyY]\.?(\d)", _clean(t))]
                  if m and 520 <= b[0] <= 640 and abs(b[1] - y) <= 15]
         if len(level) == 1:
             books.append({"name": _clean(text), "level": level[0]})
@@ -1327,7 +1328,7 @@ def parse_reward_detail(texts: Texts) -> dict | None:
     if not panel.get("title"):
         return None
     levels = [r["level"] for r in panel["rows"] if isinstance(r.get("level"), int)]
-    lowest = max((b[1] + b[3] for t, b in shifted if re.fullmatch(r"Lv\.?\d", _clean(t))), default=0)
+    lowest = max((b[1] + b[3] for t, b in shifted if re.fullmatch(r"[Ll1I|][vVyY]\.?\d", _clean(t))), default=0)
     return {"title": panel["title"], "idol": panel["idol"], "stats": panel["stats"],
             "rows": [{k: r.get(k) for k in ("name", "level", "effect", "clipped")} for r in panel["rows"]],
             "protected": panel["protected"], "max_level": max(levels) if levels else None,
@@ -1369,7 +1370,8 @@ def read_end(screen: str, texts: Texts, sp_lost_texts: Texts = (), image=None) -
     elif screen in ("Reward", "RewardDetail"):
         stamina = any(_clean(t) == "スタミナ" and b[0] >= 1100 and b[1] < 60 for t, b in texts)
         out["reward_tab"] = "knowhow" if stamina else "ex"
-        pair = [_clean(t) for t, b in texts if re.fullmatch(r"\d{1,3}/\d{3}", _clean(t)) and b[0] >= 1100 and b[1] < 90]
+        pair = [_clean(t).replace("／", "/").replace("|", "/") for t, b in texts
+                if re.fullmatch(r"\d{1,3}[/／|]\d{3}", _clean(t)) and b[0] >= 1100 and b[1] < 90]
         out["stamina"] = pair[0] if len(pair) == 1 else None
         if stamina:
             out["knowhow_books"] = parse_reward_books(texts) or None

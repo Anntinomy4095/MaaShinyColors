@@ -405,6 +405,25 @@ export function proposalOutdated(proposal, owned, basis = null) {
 }
 
 /**
+ * Compact 1-line summary metrics from the recommender's 32-week estimate (shown directly above 推荐理由). Pure.
+ */
+export function proposalMetrics(proposal) {
+  const rec = proposal?.recommender;
+  if (proposal?.engine !== "true_end" || !rec) return [];
+  const items = [];
+  const stat = proposal.primary;
+  const main = stat ? rec.growth.stats[stat] : null;
+  if (main != null) items.push({ text: `${stat} 约 ${Math.round(main)}` });
+  if (rec.growth.sp != null) {
+    items.push({ text: `SP ${Math.round(rec.growth.sp)}${rec.growth.spRequired != null ? `/${Math.round(rec.growth.spRequired)}` : ""}` });
+  }
+  if (rec.rating != null) items.push({ text: `评分 ${rec.rating.toFixed(1)}` });
+  if (rec.growth.routeFeasible) items.push({ text: "50万可行", tone: "ok" });
+  else if (rec.growth.routeInfeasible) items.push({ text: "50万未成立", tone: "warn" });
+  return items;
+}
+
+/**
  * One player-facing line on why this team was recommended, from the recommender's own numbers (True End engine: the
  * 32-week growth projection behind ProxyTERating; fallback: the wing_team rubric). Pure; null without a proposal.
  */

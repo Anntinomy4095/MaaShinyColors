@@ -105,7 +105,7 @@ DEFAULT_TASK_MAX_CLICKS = None
 DEFAULT_SESSION_MAX_MINUTES = 240
 MAX_SESSION_MINUTES = 720        # = the host's PipelineLimits.SessionMaxMs (12 h)
 MAX_TASK_TIMEOUT_S = 4 * 3600
-CARD_SCAN_MAX_SCROLLS = 80       # explicit full-library run; Pipeline default remains 30
+CARD_SCAN_MAX_SCROLLS = 120      # explicit full-library run; Pipeline default remains 30
 CARD_SCAN_TABS_MAX = 2
 
 
@@ -914,8 +914,11 @@ def card_scan_options(option=None):
     _, filename, node = SUPERVISED_ONLY_TASKS["CardScan"]
     require(option is None or isinstance(option, dict), "CardScan option 必须为扫描选项对象")
     defaults = dict((load_jsonc(PIPELINE_DIR / filename).get(node) or {}).get("attach") or {})
+    merged = {**defaults, **(option or {})}
+    save_frames = merged.pop("save_frames", None)
+    require(save_frames is None or type(save_frames) is bool, "CardScan save_frames 须为布尔值")
     try:
-        options = cs.ScanOptions.from_params({**defaults, **(option or {})})
+        options = cs.ScanOptions.from_params(merged)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"CardScan 选项无效: {exc}") from None
     require(options.max_scrolls_per_tab <= CARD_SCAN_MAX_SCROLLS, f"CardScan max_scrolls_per_tab 须 ≤{CARD_SCAN_MAX_SCROLLS}")
@@ -957,6 +960,8 @@ def knowhow_scan_options(option=None, timeout_s=None):
     if isinstance((option or {}).get("filter_calibration"), dict):
         merged["filter_calibration"] = {**(defaults.get("filter_calibration") or {}), **option["filter_calibration"]}
     mode = merged.pop("mode", "calibrate")
+    save_frames = merged.pop("save_frames", None)
+    require(save_frames is None or type(save_frames) is bool, "KnowhowScan save_frames 须为布尔值")
     calibration = merged.pop("calibration", None) or {}
     filter_calibration = merged.pop("filter_calibration", None) or {}
     resume = merged.pop("resume_record", None)
@@ -995,6 +1000,8 @@ def knowhow_scan_options(option=None, timeout_s=None):
               "calibration": dataclasses.asdict(calib), "filter_calibration": dataclasses.asdict(fcalib)}
     if mode == "scan" and scan_id:
         attach["scan_id"] = scan_id
+    if save_frames is not None:
+        attach["save_frames"] = save_frames
     return {"mode": mode, "attach": attach, "cap": cap}
 
 
@@ -1021,6 +1028,8 @@ def supervised_only_plan(item, config=None):
     attach = {"tabs": list(options.tabs), "max_scrolls_per_tab": options.max_scrolls_per_tab,
               "max_frames": options.max_frames, "max_holds": options.max_holds,
               "required_order": None if options.required_order is None else list(options.required_order)}
+    if isinstance(item.get("option"), dict) and "save_frames" in item["option"]:
+        attach["save_frames"] = item["option"]["save_frames"]
     return TaskPlan(name, entry, {node: {"attach": attach}})
 
 

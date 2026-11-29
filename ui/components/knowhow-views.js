@@ -213,9 +213,9 @@ export function gridLocation(book, books, scan = null, pendingCount = 0) {
   const proven = grid?.complete === true && total !== null && values.length === total
     && values.every((v, i) => i === 0 || values[i - 1] >= v);
   if (!proven || !values.includes(value)) {
-    const why = !grid ? "评价值网格未完整扫描，排序位置未知"
-      : !proven ? `评价值网格只证明读到 ${values.length}${total !== null ? `/${total}` : ""} 本，排序位置未知`
-        : "这本的评价值不在扫描记录的网格里（扫描后有变化），排序位置未知";
+    const why = !grid ? "书库未完整扫描，位置未知"
+      : !proven ? `书库仅扫描 ${values.length}${total !== null ? `/${total}` : ""} 本，位置未知`
+        : "这本的评价值不在扫描记录的网格里（扫描后有变化），位置未知";
     return { exact: false, approx: true, text: `评价值 ${value} 附近，偶像 ${idol}`, why };
   }
   const higher = values.filter((v) => v > value).length;
@@ -253,7 +253,7 @@ function statLine(book) {
 export function searchRecipe(book, location, hits = []) {
   const lines = [`书：${book.title || book.idol || "（名义未读）"}（Vo/Da/Vi/Me ${statLine(book)}${Number.isInteger(book.eval_value) ? `，評価値 ${book.eval_value}` : ""}）`];
   lines.push(`1. ノウハウブック一覧或选书页：並び替え → ノウハウ評価値順，▼降順；${location.text}`
-    + (location.approx ? "（位置未知，仅供定位）" : "（按一覧 5列×3行 计算，选书页布局未校准）"));
+    + (location.approx ? "（位置未知，仅供定位）" : "（按一覧 5列×3行 计算）"));
   for (const note of location.notes || []) lines.push(`   注：${note}`);
   const filters = [];
   if (book.idol) filters.push(`アイドル：${book.idol}`);
@@ -263,7 +263,6 @@ export function searchRecipe(book, location, hits = []) {
   if (abilities.length) filters.push(`詳細検索 ノウハウ1：类别 → 效果组（只能选类别和效果组，组名以游戏内为准；本书含 ${abilities.slice(0, 3).join("、")}）`);
   if (filters.length) lines.push(`2. 或 絞り込み → ${filters.join("；")}`);
   lines.push(`3. 打开后核对四项能力 ${statLine(book)}${Number.isInteger(book.knowhow_count) ? ` 与 ノウハウ数 ${book.knowhow_count}` : ""}。`);
-  lines.push("Maa 只提供查找方式，不会替你点击。");
   return lines.join("\n");
 }
 

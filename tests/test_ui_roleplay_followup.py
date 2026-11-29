@@ -81,7 +81,7 @@ class HomeFollowupTests(unittest.TestCase):
         self.assertEqual(out["chosenButtons"], 0)                                             # nothing left to do for a done step
         home = read("components/home-panel.js")
         self.assertNotIn('title: "第一次使用", label: "第一次使用"', home)                  # no longer the orange attention card
-        self.assertNotIn("首次教程", home)                                                 # Maa closes first-visit help (2026-11-23)
+        self.assertNotIn("首次教程", home)                                                 # Maa closes first-visit help
 
     def test_first_run_tip_asks_for_card_details_until_they_are_on_this_pc(self):
         out = run_node(
@@ -96,7 +96,7 @@ class HomeFollowupTests(unittest.TestCase):
             "const busyButtons = all(firstRunView([], {}, busy)).filter((e) => e.tagName === 'BUTTON').length;"
             "console.log(JSON.stringify({ missing, busy, ready, calls, busyButtons,"
             " unsupported: firstRunTip(lib({ supported: false })) }));")
-        self.assertEqual(out["missing"], {"text": "自动挖矿需要卡资料，首次约 45 分钟", "busy": False})
+        self.assertEqual(out["missing"], {"text": "Produce 需要卡资料，首次约 45 分钟", "busy": False})
         self.assertEqual(out["busy"]["text"], "卡资料下载中 400 / 1522 · 约 33 分钟")
         self.assertEqual((out["ready"], out["unsupported"]), (None, None))                # on this PC: no tip
         self.assertEqual((out["calls"], out["busyButtons"]), ([1], 0))
@@ -258,7 +258,7 @@ class TeamFollowupTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
-        self.assertIn("已采用", out["text"])
+        self.assertIn("推荐编队", out["text"])
         self.assertIn("估算 · 未填凸数按 4 凸", out["text"])       # visible on the row, not only in the tooltip
         self.assertTrue(out["linked"])
         self.assertEqual(out["tabs"], ["resources"])              # the import itself lives on 资源 → 持有卡牌
@@ -294,8 +294,8 @@ class AnnotationFollowupTests(unittest.TestCase):
 class SettingsAndCssFollowupTests(unittest.TestCase):
     def test_settings_first_visit_opens_the_live_group(self):
         panel = read("components/settings-panel.js")
-        self.assertRegex(panel, r'key: "settings-live", title: "实机", defaultOpen: true')
-        self.assertRegex(panel, r'key: "settings-look", title: "外观", defaultOpen: false')
+        self.assertRegex(panel, r'key: "settings-live", title: "游戏操作", defaultOpen: Boolean\(unmet \|\| dev\)')
+        self.assertRegex(panel, r'key: "settings-look", title: "外观与窗口", defaultOpen: false')
         self.assertIn('defaultKey: "settings-live"', panel)       # the wide section list starts on the same group
         common = read("components/common.js")
         self.assertIn("items.find((fold) => fold.dataset.fold === defaultKey)", common)

@@ -62,14 +62,14 @@ def read_area_page(vision, image, stamp):
     terminal = None
     for row in range(3):
         y = 218 + 136 * row
-        header = vision.text(image, (28, y, 188, 42))
-        match = re.fullmatch(r"エリア([1-7])(Normal|Hard)", header or "")
+        header = vision.text(image, (28, y, 188, 42), 0.75)
+        match = re.fullmatch(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)", header or "")
         if match:
             areas.append(int(match[1]))
             continue
         if row == 1 and _lock(image, 53, y + 28):
-            requirement = vision.text(image, (108, y + 25, 280, 39))
-            lock = re.fullmatch(r"エリア([1-7])のステージをす[べベ]てクリア", requirement or "")
+            requirement = vision.text(image, (108, y + 25, 280, 39), 0.75)
+            lock = re.fullmatch(r"エリア([1-9][0-9]?).*クリア", requirement or "")
             # Native terminal EX card is followed by empty map, not another card.
             column = image[488:603, 30].astype(int)
             if lock and not ((column[:, 2] > 200) & (column[:, 1] < 140)).any():
@@ -84,7 +84,7 @@ def read_area_page(vision, image, stamp):
 def read_stage_boundary(vision, image, stamp, expected_area):
     if getattr(image, "shape", None) != (720, 1280, 3) or not vision.hit(STAGE_GUARD, image):
         return None
-    area = vision.text(image, (32, 92, 110, 38))
+    area = vision.text(image, (32, 92, 110, 38), 0.75)
     if area != f"エリア{expected_area}":
         return None
     rights = tc.ratio(vision.number(image, (1120, 665, 115, 24), "light", mt.RIGHTS_PATTERN))
@@ -107,7 +107,7 @@ def read_stage_boundary(vision, image, stamp, expected_area):
     for top, bottom in spans:
         if bottom - top < 23:
             continue
-        stage = vision.text(image, (590, top, 153, min(38, bottom - top + 1)))
+        stage = vision.text(image, (590, top, 153, min(38, bottom - top + 1)), 0.75)
         match = re.fullmatch(r"ステージ([1-9][0-9]?)", stage or "")
         if match:
             headers.append((int(match[1]), top, bottom))

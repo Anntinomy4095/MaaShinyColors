@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 
-PROGRESS = re.compile(r"^(\d{1,4})\s*/\s*(\d{1,4})$")
+PROGRESS = re.compile(r"^(\d{1,4})\s*[/／|]\s*(\d{1,4})$")
 TITLE_X = (370, 430)
 PROGRESS_X = (560, 700)
 BUTTON_X = 1030

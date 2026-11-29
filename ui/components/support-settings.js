@@ -7,7 +7,7 @@ export const NOTIFY_GROUPS = [
   ["完成", ["all_done"]],
   ["出错", ["failed", "uncertain", "guard_refused"]],
   ["需接手", ["takeover"]],
-  ["提醒", ["free_draw"]],
+  ["提醒", ["free_draw", "produce_end_ex_rainbow", "produce_end_ex_gold"]],
 ];
 export const SYSTEM_NOTIFY_HINT = "运行结果同时显示为 Windows 系统通知（右下角），窗口最小化或隐藏到托盘时也能看到";
 export const HOTKEY_HINT = "任何窗口中按下即停止运行中的任务";
@@ -75,15 +75,14 @@ export function feedbackView(state, actions) {
   const m = supportModel(state.host);
   return h("div", { class: "support-block" },
     h("div", { class: "btn-row" },
-      h("button", { class: "btn btn-small", type: "button", disabled: !host, title: `${REPORT_SHORT}
-${REPORT_HINT}`, dataset: { focusKey: "support-report" },
+      h("button", { class: "btn btn-small", type: "button", disabled: !host, title: REPORT_HINT, dataset: { focusKey: "support-report" },
         onclick: () => actions.support?.("issue_report") }, "导出问题包"),
       h("button", { class: "btn btn-small btn-text", type: "button", disabled: !host, dataset: { focusKey: "support-logs" },
         onclick: () => actions.support?.("open_logs") }, "打开日志目录")),
-    m.lastReport ? h("p", { class: "muted small", title: "dev_assets\\private\\issue-reports", text: `上次：${m.lastReport}` }) : null);
+    m.lastReport ? h("p", { class: "muted small", title: "保存在本机问题反馈目录", text: `上次：${m.lastReport}` }) : null);
 }
 
-export function updateView(state, actions) {
+export function updateView(state, actions, { showVersion = true } = {}) {
   const info = state.supportInfo;
   const m = supportModel(state.host);
   const channel = state.prefs.update_channel === "beta" ? "beta" : "stable";
@@ -105,9 +104,9 @@ export function updateView(state, actions) {
     ? h("p", { class: `small ${m.lastApply.ok ? "muted" : "tone-warning"}`,
       text: m.lastApply.ok ? `已更新到 ${m.lastApply.version}` : `上次更新未完成，已恢复原版本：${m.lastApply.message || "未知原因"}` }) : null;
   return h("div", { class: "support-block" },
-    h("dl", { class: "kv" },
+    showVersion ? h("dl", { class: "kv" },
       h("dt", { text: "当前版本" }), h("dd", { class: "num", text: info?.version || state.schema.interface?.version || "—" }),
-      h("dt", { text: "构建" }), h("dd", { class: "num", text: buildText(info?.build) })),
+      h("dt", { text: "构建" }), h("dd", { class: "num", text: buildText(info?.build) })) : null,
     h("div", { class: "field form-row" }, h("div", { class: "field-label-row" }, h("span", { class: "field-label", text: "通道" })), h("div", { class: "field-control" }, seg)),
     h("p", { class: `small${update.newer || update.state === "ready" ? " tone-accent" : " muted"}`, text: updateText(update, info) }),
     applied,
@@ -127,8 +126,7 @@ export function aboutView(state, actions) {
     h("dl", { class: "kv" },
       h("dt", { text: "版本" }), h("dd", { class: "num", text: info?.version || state.schema.interface?.version || "—" }),
       h("dt", { text: "构建" }), h("dd", { class: "num", text: buildText(info?.build) }),
-      h("dt", { text: "界面协议" }), h("dd", { class: "num", text: "v1" }),
-      h("dt", { text: "保存位置" }), h("dd", { text: state.bridgeKind === "mock" ? "本浏览器" : "本机 dev_assets\\private" })),
+      h("dt", { text: "保存位置" }), h("dd", { text: state.bridgeKind === "mock" ? "本浏览器" : "本机程序目录" })),
     h("div", { class: "btn-row" },
       state.bridgeKind !== "mock" ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "about-guide" },
         onclick: () => actions.support?.("open_guide") }, "使用说明") : null,

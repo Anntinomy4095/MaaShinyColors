@@ -201,12 +201,13 @@ class ContextOcr:
 
 class KnowhowScanRuntime:
     def __init__(self, sink=SINK, run_dir=RUN_DIR, clock=None, inventory_path=kb.INVENTORY_PATH,
-                 ui_path=kb.UI_MODULE_PATH, write_inventory=True, profile_path=kb.PROFILE_PATH):
+                 ui_path=kb.UI_MODULE_PATH, write_inventory=True, profile_path=kb.PROFILE_PATH, save_frames=False):
         self.sink = sink
         self.run_dir = Path(run_dir)
         self.clock = clock or (lambda: _dt.datetime.now(_dt.timezone.utc))
         self.inventory_path, self.ui_path, self.profile_path = inventory_path, ui_path, profile_path
         self.write_inventory = write_inventory
+        self.save_frames = save_frames
         self.lock = threading.Lock()
         self.click_history = None  # launcher-provided: () -> the controller's click/wheel history (read only)
         self.reset()
@@ -238,6 +239,9 @@ class KnowhowScanRuntime:
             for name in p.get("config_nodes", []):
                 merged.update((context.get_node_data(name) or {}).get("attach") or {})
             mode = merged.pop("mode", "scan")
+            save_frames = merged.pop("save_frames", None)
+            if save_frames is not None and type(save_frames) is not bool:
+                raise ValueError("save_frames 须为布尔值")
             calibration = merged.pop("calibration", None)
             filter_calibration = merged.pop("filter_calibration", None)
             resume_path = merged.pop("resume_record", None)
@@ -268,7 +272,8 @@ class KnowhowScanRuntime:
             return False
         self.mode = mode
         stamp = self.clock().strftime("%Y%m%dT%H%M%SZ")
-        self.frames_dir = self.run_dir / f"{mode}-{stamp}"
+        save_run = (True if mode in ("calibrate", "filter_calibrate") else self.save_frames) if save_frames is None else save_frames
+        self.frames_dir = (self.run_dir / f"{mode}-{stamp}") if save_run else None
         if mode == "calibrate":
             self.session = kc.CalibrationSession(calib, ContextOcr(context))
         elif mode == "filter_calibrate":

@@ -54,13 +54,13 @@ class HostConfigContractTests(unittest.TestCase):
     def test_budget_is_the_documented_full_library_run(self):
         config = self.config()
         self.assertEqual((self.const("MaxScrollsPerTab"), self.const("MaxFrames"), self.const("MaxHolds"), self.const("SessionMinutes")),
-                         (80, 400, 10, 50))
+                         (120, 600, 10, 50))
         # Same shape as the private config the CLI run used (dev_assets/private/cardscan-sample-20261009/resume-config.json).
         scoped = run_tasks.supervised_task_config(config, live=True, offline=False, simulate_input=False)
         self.assertEqual(scoped["allow_spend"], [])
         options = run_tasks.card_scan_options(config["tasks"][0]["option"])
         self.assertEqual((options.tabs, options.max_scrolls_per_tab, options.max_frames, options.max_holds),
-                         (("support", "produce"), 80, 400, 10))
+                         (("support", "produce"), 120, 600, 10))
 
     def test_source_builds_exactly_these_keys_and_no_spend(self):
         for needle in ('["preset"] = null', '["name"] = "CardScan"', '["allow_spend"] = new JsonArray()', '["session_max_minutes"]',
@@ -137,7 +137,7 @@ class PageLogicTests(unittest.TestCase):
             "m.updateCardScanProgress(holder, { tab: 'support', scrolls: 3, frames: 4, elapsed_s: 9 });"
             "console.log(JSON.stringify({ lines, text: m.progressText(scan), clicks, stoppingDisabled: sbtn.getAttribute('disabled') !== null,"
             "  stoppingText: sbtn.textContent, updated: line.textContent, initial: m.progressText({}), block: block.textContent }));")
-        for needle in ("约 10–20 分钟", "勿触碰", "停止", "需要你确认"):
+        for needle in ("约 10–20 分钟", "勿触碰", "停止", "待确认"):
             self.assertIn(needle, out["lines"])
         self.assertEqual(out["text"], "P 卡标签 · 已滚动 12 次 · 已读 14 帧 · 用时 02:05")
         self.assertEqual(out["clicks"], ["stop"])
@@ -163,7 +163,7 @@ class PageLogicTests(unittest.TestCase):
         self.assertIsNone(out["running"])
         self.assertIsNone(out["idle"])
         self.assertIn("233", out["ok"])
-        self.assertIn("已确认", out["ok"])
+        self.assertIn("待确认", out["ok"])
         self.assertIn("未导入", out["noimport"])
         self.assertIn("滚动次数用完", out["partial"])
         self.assertIn("S 卡读到 212 格", out["partial"])

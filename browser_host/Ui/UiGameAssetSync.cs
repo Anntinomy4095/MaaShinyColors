@@ -27,6 +27,7 @@ internal sealed class UiGameAssetSync
         ["team-proposal.js"] = 8L * 1024 * 1024,
         ["team-snapshot.js"] = 64L * 1024,
         ["produce-end-last.js"] = 256L * 1024,
+        ["wing-recap-last.js"] = 256L * 1024,
     };
 
     private readonly string _source;

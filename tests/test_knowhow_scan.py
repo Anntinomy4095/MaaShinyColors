@@ -1715,6 +1715,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(inv.grid["complete"])
         self.assertIn('"grid_complete": true', (self.tmp / "knowhow.js").read_text(encoding="utf-8"))
         self.assertEqual(self.sink.items[-1][1]["outcome"], "scanned")
+        self.assertIsNone(self.rt.frames_dir)
+        self.assertEqual(list((self.tmp / "runs").rglob("frame-*.png")), [])
+
+        self.assertTrue(self.rt.begin(_Context({"max_books": 50, "max_inputs": 400, "max_frames": 400, "save_frames": True}),
+                                      {"config_nodes": ["SC.KnowhowScan.Config"]}))
+        self.rt.session.read_texts = kf.read_texts
+        self.rt.decision(None, kf.Game(kf.library(9)).render()[:, :, ::-1].copy())
+        self.assertIsNotNone(self.rt.frames_dir)
+        self.assertEqual(len(list(self.rt.frames_dir.glob("frame-*.png"))), 1)
 
     def test_top_up_statuses_after_a_produce_and_from_the_scan_button(self):
         books = dated(23)

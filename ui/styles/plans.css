@@ -1,5 +1,6 @@
 /* U17: named plans + save indicator (linked on first use by plans.js; CSP 'self'). */
 .plan-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: 0 var(--sp-4) var(--sp-2); font-size: var(--fs-12); color: var(--sc-text-2); }
+.plan-row:empty { display: none; }
 .plan-row .grow { flex: 1 1 auto; }
 .save-state { display: inline-flex; align-items: center; gap: 6px; }
 .save-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sc-success); flex: none; }

@@ -12,7 +12,7 @@ export const STORAGE_CATEGORIES = [
   { key: "cache", label: "手牌识别", what: "Live 手牌头像与技能的对应", keep: "删除后每张卡重新点一次", auto: false },
 ];
 const AUTO_CATEGORIES = STORAGE_CATEGORIES.filter((c) => c.auto !== false);
-export const OTHER_HINT = "设置、登录、扫描结果与账本，不清理";
+export const OTHER_HINT = "设置、登录、扫描结果与消耗记录，不清理";
 export const AUTO_HINT = "程序启动和每次运行结束后，删除超过保留天数的文件。";
 export const RETENTION_DAYS = [7, 14, 30];
 
@@ -143,6 +143,7 @@ export function storageView(state, actions) {
     h("span", { class: "storage-gap" })));
   const daySeg = h("div", { class: "segmented text-seg storage-days", role: "radiogroup", "aria-label": "保留天数" }, RETENTION_DAYS.map((d) =>
     h("button", { class: `segment${model.auto.days === d ? " is-selected" : ""}`, type: "button", role: "radio", "aria-checked": String(model.auto.days === d),
+      disabled: !model.auto.enabled ? "" : null, title: !model.auto.enabled ? "开启「自动清理」后生效" : null,
       dataset: { focusKey: `storage-days-${d}` }, onclick: () => (model.auto.enabled && d < model.auto.days
         ? openAutoCleanConfirm(model, d, { onConfirm: () => actions.storageAuto?.(true, d) }) : actions.storageAuto?.(model.auto.enabled, d)) },
       h("span", { text: `${d} 天` }))));

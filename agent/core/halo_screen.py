@@ -48,7 +48,7 @@ def parse_advice(texts: Texts) -> dict | None:
 def parse_affection(texts: Texts) -> dict:
     """「Lv.N NEXTあと M」 -> {"level": N, "next": M} (OCR reads NEXT as MEXT)."""
     joined = "".join(_clean(t) for t, _ in sorted(texts, key=lambda tb: tb[1][0]))
-    level = re.search(r"Lv\.?([0-9])", joined)
+    level = re.search(r"[Ll1I|][vVyY]\.?([0-9])", joined)
     nxt = re.search(r"あと(\d{1,3})", joined)
     return {"level": int(level.group(1)) if level else None, "next": int(nxt.group(1)) if nxt else None}
 

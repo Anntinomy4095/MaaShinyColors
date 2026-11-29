@@ -107,6 +107,47 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(ol.read_level(fake("Lv.65"), self._bgr(), BOX)[:2], (65, 0.99))
         self.assertIsNone(ol.read_level(fake("Lv.66"), self._bgr(), BOX)[0])
 
+    def test_bw_retry_and_n_card_cap_and_majority_vote(self):
+        import numpy as np
+        from PIL import Image
+        from unittest import mock
+
+        bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
+        bgr[BOX[1] + 90:BOX[1] + 95, BOX[0] + 45:BOX[0] + 60] = 255
+        calls = []
+
+        def bw_ocr(arr, roi):
+            calls.append(roi)
+            if len(calls) == 1:
+                return [("KLv.1", 0.96)]
+            if len(calls) == 2:
+                return [("v.1", 0.80)]
+            return [("Lv.1", 0.91)]
+
+        self.assertEqual(ol.read_level(bw_ocr, bgr, BOX), (1, 0.91, "ok_upscaled"))
+        self.assertEqual(len(calls), 3)
+
+        # N-rarity card uses (30,35,40,45,50) in read_frame while level_cap("N", 0) stays None
+        class FakeIdx:
+            meta = {"2010050010": {"rarity": "N"}}
+        fake_scan = {"tiles": [{"slot": "r1c1", "box": list(BOX), "card_id": "2010050010", "status": "accepted",
+                                "reason": "ok", "verify": 0.95, "score": 0.95, "margin": 0.2, "edge": 0.6,
+                                "variant_margin": 0.3}]}
+        with mock.patch("agent.core.card_inventory.recognise", return_value=fake_scan), \
+             mock.patch("agent.core.card_inventory.frame_tier", return_value="silver"), \
+             mock.patch("agent.core.owned_levels.read_stars", return_value=ol.StarReading("accepted", 0, "none", (None,)*4, 1.0, "ok")), \
+             mock.patch("agent.core.owned_levels.read_level", return_value=(1, 0.96, "ok")):
+            recs = ol.read_frame(Image.new("RGB", (1280, 720)), FakeIdx(), lambda b, r: [], frame_name="f")
+        self.assertEqual((recs[0]["status"], recs[0]["cap"]), ("accepted", 30))
+
+        # Majority vote (2 vs 1) picks winning reading; 1 vs 1 stays in conflicts
+        rec = MergeTests.rec
+        voted = ol.merge_readings([rec("2040010020", 80, 4, frame="f1"),
+                                   rec("2040010020", 80, 4, frame="f2"),
+                                   rec("2040010020", 60, 4, frame="f3")])
+        self.assertEqual(voted["cards"]["2040010020"]["level"], 80)
+        self.assertEqual(voted["conflicts"], {})
+
     def test_low_score_and_ambiguous_refused(self):
         self.assertEqual(ol.read_level(lambda b, r: [("Lv.5", 0.5)], self._bgr(), BOX)[2], "low_ocr_score")
         self.assertEqual(ol.read_level(lambda b, r: [("Lv.5", 0.99), ("Lv.6", 0.99)], self._bgr(), BOX)[2],

@@ -87,16 +87,16 @@ export function dataView(state, actions) {
   const blocker = gameDataBlocker(state, model);
   const sizes = model.supported && (model.profileBytes !== null || model.cacheBytes !== null)
     ? `游戏数据 ${formatBytes(model.profileBytes)} · 缓存 ${formatBytes(model.cacheBytes)}` : null;
-  const action = (label, hint, { focusKey, danger = false, onclick }) => h("div", { class: "field form-row game-data-action" },
-    h("div", { class: "field-control dev-tool-row" },
-      h("button", { type: "button", class: `btn${danger ? " btn-danger-quiet" : ""}`, disabled: blocker ? "" : null, title: blocker || hint,
-        dataset: { focusKey, gameData: focusKey }, onclick },
-      label)));
-  return h("div", { class: "game-data", title: "Maa 不读取、不上传 cookies 与缓存内容" },
+  const action = (label, hint, { focusKey, danger = false, onclick }) => h("button", {
+    type: "button", class: `btn${danger ? " btn-danger-quiet" : ""}`, disabled: blocker ? "" : null, title: blocker || hint,
+    dataset: { focusKey, gameData: focusKey }, onclick,
+  }, label);
+  return h("div", { class: "game-data" },
     sizes ? h("p", { class: "muted small num", text: sizes }) : null,
-    action("清理缓存", "不退出登录；游戏页会重新载入", { focusKey: "game-clear-cache", onclick: () => openCacheClearConfirm({ onConfirm: () => actions.gameClearCache?.() }) }),
-    action("清除登录信息", "清除 cookies；游戏退出登录", { focusKey: "game-clear-login", danger: true,
-      onclick: () => openLoginClearConfirm({ onConfirm: () => actions.gameClearLogin?.() }) }),
+    h("div", { class: "btn-row game-data-actions" },
+      action("清理缓存", "不退出登录；游戏页会重新载入", { focusKey: "game-clear-cache", onclick: () => openCacheClearConfirm({ onConfirm: () => actions.gameClearCache?.() }) }),
+      action("清除登录信息", "清除登录状态，游戏将退出登录", { focusKey: "game-clear-login", danger: true,
+        onclick: () => openLoginClearConfirm({ onConfirm: () => actions.gameClearLogin?.() }) })),
     blocker ? h("p", { class: "muted small", text: blocker }) : null,   // one line for both buttons
     gameDataResult(model) ? h("p", { class: "small", role: "status", text: gameDataResult(model) }) : null);
 }

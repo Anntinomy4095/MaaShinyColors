@@ -549,7 +549,7 @@ class PipelineContractTest(unittest.TestCase):
             node = self.pipe[name]
             self.assertIs(node["enabled"], False, name)
             self.assertEqual(node["recognition"], "And")
-            self.assertEqual(node["all_of"][1], ct.want_node(kind))
+            self.assertEqual(node["all_of"][0], ct.want_node(kind))
             self.assertIn(name, actions)
             self.assertIn(f"[JumpBack]{name}", self.pipe["SC.Collabo.Main"]["next"])
         self.assertEqual(sum(a["consuming"] for a in actions.values()), 1)

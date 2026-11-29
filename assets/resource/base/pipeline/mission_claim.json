@@ -57,7 +57,8 @@
         ],
         "next": [
             "SC.Missions.HomeClean",
-            "[JumpBack]SC.Popup.CloseKnown"
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Missions.Stop.Route"
@@ -113,7 +114,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Missions.Open",
             "[JumpBack]SC.Popup.CloseKnown"
@@ -365,8 +366,8 @@
     "SC.Missions.Read": {
         "recognition": "And",
         "all_of": [
-            "SC.Missions.DailyPage",
-            "SC.Missions.Ready.single"
+            "SC.Missions.Ready.single",
+            "SC.Missions.DailyPage"
         ],
         "action": "Custom",
         "custom_action": "SC.Missions.Read",
@@ -428,7 +429,7 @@
         ],
         "threshold": 0.3,
         "expected": [
-            "^受け取る$"
+            "受け取る"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -495,7 +496,7 @@
         ],
         "threshold": 0.3,
         "expected": [
-            "^報酬受け取り$"
+            "報酬受け取り"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -525,7 +526,7 @@
         ],
         "threshold": 0.3,
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -1033,8 +1034,8 @@
     "SC.Missions.Bulk.Intent": {
         "recognition": "And",
         "all_of": [
-            "SC.Missions.TabPage",
-            "SC.Missions.Ready.bulk_candidate"
+            "SC.Missions.Ready.bulk_candidate",
+            "SC.Missions.TabPage"
         ],
         "action": "Custom",
         "custom_action": "SC.Missions.BulkIntent",
@@ -1114,7 +1115,7 @@
             72
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "threshold": 0.3
     },
@@ -1167,7 +1168,7 @@
             82
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "threshold": 0.3
     },
@@ -1202,9 +1203,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Missions.Ready.bulk_close",
             "SC.Missions.Bulk.Guard.ResultBody",
-            "SC.Missions.Bulk.Guard.ResultOK",
-            "SC.Missions.Ready.bulk_close"
+            "SC.Missions.Bulk.Guard.ResultOK"
         ],
         "action": "Click",
         "target": [
@@ -1227,8 +1228,8 @@
     "SC.Missions.Bulk.Terminal": {
         "recognition": "And",
         "all_of": [
-            "SC.Missions.TabPage",
-            "SC.Missions.Ready.bulk_terminal"
+            "SC.Missions.Ready.bulk_terminal",
+            "SC.Missions.TabPage"
         ],
         "action": "Custom",
         "custom_action": "SC.Missions.BulkConfirm",

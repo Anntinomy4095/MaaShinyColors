@@ -64,7 +64,7 @@ class ContextReaders:
 
 
 class CardScanRuntime:
-    def __init__(self, sink=SINK, run_dir=RUN_DIR, clock=None, card_index=None, write_import=True, save_frames=True):
+    def __init__(self, sink=SINK, run_dir=RUN_DIR, clock=None, card_index=None, write_import=True, save_frames=False):
         self.sink = sink
         self.run_dir = Path(run_dir)
         self.save_frames = save_frames
@@ -111,6 +111,10 @@ class CardScanRuntime:
         try:
             for name in p.get("config_nodes", []):
                 merged.update((context.get_node_data(name) or {}).get("attach") or {})
+            save_frames = merged.pop("save_frames", None)
+            if save_frames is not None and type(save_frames) is not bool:
+                raise ValueError("save_frames 须为布尔值")
+            self._save_frames_run = self.save_frames if save_frames is None else save_frames
             self.options = cs.ScanOptions.from_params(merged)
         except Exception as exc:
             self.report("config_invalid", error=str(exc)[:200])
@@ -126,7 +130,7 @@ class CardScanRuntime:
         readers = ContextReaders(context, index)
         self.session = cs.ScanSession(self.options, readers.tiles, readers.text)
         self.run_name = f"card-scan-{self.clock().strftime('%Y%m%dT%H%M%SZ')}"
-        if self.save_frames:
+        if self._save_frames_run:
             self.frame_dir = self.run_dir / self.run_name
             self.frame_dir.mkdir(parents=True, exist_ok=True)
         return True

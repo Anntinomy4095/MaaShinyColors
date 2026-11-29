@@ -93,11 +93,11 @@ def read_main(vision, image, observed_at, rights_text=None):
     rights = tc.ratio(text)
     if rights is not None and rights[1] != mt.RIGHTS_MAXIMUM:
         rights = None
-    ranking_raw = vision.text(image, DEADLINE_BOX)
+    ranking_raw = vision.text(image, DEADLINE_BOX, 0.75)
     areas = []
     for row in range(VISIBLE_ROWS):
-        header = vision.text(image, _shift(AREA_HEADER, row))
-        achievement = vision.text(image, _shift(AREA_PERCENT, row))
+        header = vision.text(image, _shift(AREA_HEADER, row), 0.75)
+        achievement = vision.text(image, _shift(AREA_PERCENT, row), 0.75)
         name = re.fullmatch(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)", header or "")
         percent = re.fullmatch(r"達成率(100|[0-9]{1,2})%?", achievement or "")
         areas.append(AreaObservation(row + 1, int(name[1]) if name else None, name[2] if name else None,

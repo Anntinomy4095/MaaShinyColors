@@ -309,7 +309,7 @@ class ScanOptions:
         options = cls(**data)
         if not options.tabs or len(set(options.tabs)) != len(options.tabs) or not set(options.tabs) <= set(SCAN_TABS):
             raise ValueError("tabs 须为 support/produce 的非空不重复列表")
-        for name, high in (("max_scrolls_per_tab", 80), ("max_frames", 400), ("max_holds", 10)):
+        for name, high in (("max_scrolls_per_tab", 120), ("max_frames", 600), ("max_holds", 10)):
             value = getattr(options, name)
             if type(value) is not int or not 0 <= value <= high:
                 raise ValueError(f"{name} 须为 0..{high} 的整数")

@@ -95,6 +95,45 @@ class ScoreCardJsTests(unittest.TestCase):
         for word in ("bridge", "send(", "postMessage", "run.start", "input"):
             self.assertNotIn(word, card)
 
+    def test_recap_publish_and_js_clean_recap(self):
+        import tempfile
+        from tools import ui_engine
+        from agent.core import wing_policy as wp
+
+        week = run_state(2, 5, 12_000, 220, trend_vo=2, options=rooms(), stamina=90, trouble_rate=None)
+        decision = wp.decide(week, "vo_score", "true_end")
+        entries = [{
+            "event": "decide",
+            "readings": {"season": 2, "weeks_left": 5},
+            "decision": {"detail": {"decision": {
+                "kind": "lesson",
+                "option_id": decision.option_id,
+                "rule": decision.plan["score_rule"],
+                "plan": decision.plan,
+            }}},
+        }]
+        cards = ui_engine.recap_cards_from_log(entries)
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["title"], "第2季 剩5周")
+        with tempfile.TemporaryDirectory() as tmp:
+            trace_dir = Path(tmp) / "logs"
+            trace_dir.mkdir()
+            (trace_dir / "20261130T000000.jsonl").write_text(
+                "\n".join(json.dumps(e, ensure_ascii=False, default=str) for e in entries) + "\n", encoding="utf-8")
+            out_js = Path(tmp) / "wing-recap-last.js"
+            published = ui_engine.publish_wing_recap({}, trace_dir=trace_dir, path=out_js)
+            self.assertIsNotNone(published)
+            self.assertTrue(out_js.is_file())
+        script = ("import * as C from './ui/components/wing-score-card.js';"
+                  "console.log(JSON.stringify({ bad: C.cleanRecap(null), ok: C.cleanRecap(JSON.parse(process.argv[1])) }));")
+        res = subprocess.run(["node", "--input-type=module", "-e", script, json.dumps(published, ensure_ascii=False)],
+                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        parsed = json.loads(res.stdout)
+        self.assertIsNone(parsed["bad"])
+        self.assertEqual(len(parsed["ok"]["cards"]), 1)
+        self.assertEqual(parsed["ok"]["cards"][0]["title"], "第2季 剩5周")
+
 
 if __name__ == "__main__":
     unittest.main()

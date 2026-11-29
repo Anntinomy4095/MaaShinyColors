@@ -6,8 +6,8 @@
 // reveals the remaining cases as pills grouped by area. Explanations stay out of the layout (2026-10-24: the layout carries the
 // information): the option description, an annotation `note` and `hints[case]` are tooltips; only a 「消耗：…」 statement
 // stays visible under the control, and a note starting with 暂不可用 locks the control with a 「未开放」 tag.
-import { h, icon, jaText, nextId, focusAfterRender } from "./dom.js";
-import { choiceChips, listPicker } from "./choice.js";
+import { h, icon, clear, jaText, nextId, focusAfterRender } from "./dom.js";
+import { choiceChips, listPicker, unitPicker } from "./choice.js";
 import { optionLabel, caseLabel, visibleCases, optionNote, groupNote } from "./display.js";
 import { cardArt, itemIcon, itemKeyFor, itemSpec } from "./game-assets.js";
 import { pickerButton, openItemPicker, groupSummary } from "./card-picker.js";
@@ -132,14 +132,14 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
         }, jaText(caseLabel(state, key, c.name)));
       }));
   } else if (kind === "units") {
-    // annotations `control: "unit_grid"` (2026-10-30, Auto): ユニット1–20 as the numbered grid of the W.I.N.G. team bar;
+    // annotations `control: "unit_grid"`: compact ◀ ユニットN ▶ bar + click-to-open 1–10 / 11–20 grid;
     // `overwrite_when` ({sibling option: case}) adds the same 「将覆盖ユニットN」 badge.
     const shown = value ?? spec.default_case;
-    const chips = choiceChips({ options: cases.map((c) => [c.name, unitDigits(c.name), caseLabel(state, key, c.name)]), value: shown,
-      onPick: onChange, focusKey, labelledBy: `${id}-label`, disabled, cls: "is-grid team-unit-chips" });
+    const picker = unitPicker({ options: cases.map((c) => [c.name, unitDigits(c.name), caseLabel(state, key, c.name)]), value: shown,
+      onPick: onChange, focusKey, labelledBy: `${id}-label`, disabled });
     const rule = note.overwrite_when;
     const overwrite = rule && Object.entries(rule).every(([k, v]) => (siblings?.[k] ?? state.schema.options[k]?.default_case) === v);
-    control = h("div", { class: "unit-grid" }, chips,
+    control = h("div", { class: "unit-grid" }, picker,
       overwrite ? h("span", { class: "team-overwrite", role: "note" }, `将覆盖ユニット${unitDigits(shown)}`) : null);
   } else if (kind === "chips") {
     control = choiceChips({ options: cases.map((c) => [c.name, caseLabel(state, key, c.name), (note.hints || {})[c.name]]), value,
@@ -209,18 +209,64 @@ function stepperControl({ state, key, value, cases, note, disabled, onChange, fo
   const label = caseLabel(state, key, value);
   const unit = note.unit && isNumber(value) ? note.unit : "";
   const single = seq.length <= 1;
+  const canEdit = !disabled && numbers.length > 1;
   const spin = h("span", {
-    class: "stepper-value num", role: "spinbutton", tabindex: disabled ? "-1" : "0", "aria-labelledby": labelledBy,
+    class: `stepper-value num${canEdit ? " is-editable" : ""}`, role: "spinbutton", tabindex: disabled ? "-1" : "0", "aria-labelledby": labelledBy,
     "aria-valuenow": isNumber(value) ? value : null, "aria-valuemin": numbers.length ? String(numbers[0]) : null,
     "aria-valuemax": numbers.length ? String(numbers[numbers.length - 1]) : null, "aria-valuetext": `${label}${unit}`,
-    "aria-disabled": disabled ? "true" : null, "aria-readonly": single ? "true" : null, dataset: { focusKey },
+    "aria-disabled": disabled ? "true" : null, "aria-readonly": single ? "true" : null,
+    title: canEdit ? "点击可直接输入数字" : null, dataset: { focusKey },
     onkeydown: (event) => {
       if (disabled) return;
       if (event.key in STEP_KEYS) { event.preventDefault(); set(stepValue(seq, value, STEP_KEYS[event.key])); }
       else if (event.key === "Home") { event.preventDefault(); set(seq[0]); }
       else if (event.key === "End") { event.preventDefault(); set(seq[seq.length - 1]); }
     },
-  }, h("span", { text: label }), unit ? h("span", { class: "stepper-unit", text: unit }) : null);
+  });
+  const restoreView = () => {
+    spin.replaceChildren(h("span", { text: label }), unit ? h("span", { class: "stepper-unit", text: unit }) : null);
+  };
+  restoreView();
+  if (canEdit) {
+    spin.addEventListener("click", () => {
+      if (spin.classList.contains("is-editing")) return;
+      spin.classList.add("is-editing");
+      const initial = isNumber(value) ? value : String(numbers[0]);
+      const input = h("input", {
+        class: "stepper-edit num", type: "number", inputmode: "numeric",
+        min: String(numbers[0]), max: String(numbers[numbers.length - 1]),
+        "aria-label": `${optionLabel(state, key)} 数值`,
+        props: { value: initial },
+      });
+      let done = false;
+      const finish = (commit) => {
+        if (done) return;
+        done = true;
+        spin.classList.remove("is-editing");
+        restoreView();
+        if (!commit) return;
+        const n = Number.parseInt(String(input.value ?? "").trim(), 10);
+        if (!Number.isFinite(n)) return;
+        const clamped = Math.max(numbers[0], Math.min(numbers[numbers.length - 1], n));
+        let best = numbers[0];
+        let bestDist = Math.abs(clamped - best);
+        for (const cand of numbers) {
+          const dist = Math.abs(clamped - cand);
+          if (dist < bestDist) { best = cand; bestDist = dist; }
+        }
+        set(String(best));
+      };
+      input.addEventListener("keydown", (event) => {
+        event.stopPropagation?.();
+        if (event.key === "Enter") { event.preventDefault?.(); finish(true); }
+        else if (event.key === "Escape") { event.preventDefault?.(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+      spin.replaceChildren(input);
+      input.focus?.();
+      input.select?.();
+    });
+  }
   const button = (delta, text, name) => h("button", {
     class: "stepper-btn", type: "button", tabindex: "-1", "aria-label": name, title: name,
     disabled: disabled || (delta < 0 ? at <= 0 : at >= seq.length - 1), onclick: () => set(stepValue(seq, value, delta)),
@@ -273,33 +319,66 @@ function stageControl({ state, key, value, cases, note, disabled, onChange, focu
   return { control, extra };
 }
 
-/** 「1-1 · Vo 道具」 -> ["1-1", "vo"]: the stage on the pill, its reward as a colour dot (full label in the tooltip). */
+const STAGE_AREA = new Map();
+
+/** 「1-1 · Vo 道具」 -> ["1-1", "vo", "Vo 道具"]; 「3-7 · Leader/Center 道具」 -> ["3-7", "lc", "L/C 道具"]. */
 function stageParts(label) {
   const [stage, reward = ""] = String(label).split(" · ");
   const kind = /^(Vo|Da|Vi)\b/.exec(reward)?.[1]?.toLowerCase() || (reward.startsWith("Leader") ? "lc" : "");
-  return [stage, kind];
+  const rewardShort = reward.startsWith("Leader") ? "L/C 道具" : reward;
+  return [stage, kind, rewardShort];
 }
 
 /**
- * Custom stage (2026-10-24, replaces the 25-row dropdown): every stage as a pill, grouped by area (「1-1 1-2 1-3 | 2-4 …」),
- * one tap; a dot shows the reward (Vo pink / Da blue / Vi amber / Leader·Center violet), the full label is the tooltip.
+ * Custom stage grouped by area tabs (1..7 / EX): only the active area's 3–4 stages appear at a time,
+ * each showing its stage number, reward dot and short reward label.
  */
 function stageGrid({ state, key, value, cases, disabled, onChange, focusKey, label }) {
   const areas = new Map();
+  let valueArea = null;
   cases.forEach((c, i) => {
     const text = caseLabel(state, key, c.name);
-    const area = stageParts(text)[0].split("-")[0];
+    const [stage, kind, rewardShort] = stageParts(text);
+    const area = stage.split("-")[0];
     if (!areas.has(area)) areas.set(area, []);
-    areas.get(area).push({ c, i, text });
+    areas.get(area).push({ c, i, text, stage, kind, rewardShort });
+    if (c.name === value) valueArea = area;
   });
-  return h("div", { class: "chip-row choice-chips is-grid stage-grid", role: "radiogroup", "aria-label": label }, [...areas.values()].map((group) =>
-      h("span", { class: "chip-group" }, group.map(({ c, i, text }) => {
-        const [stage, reward] = stageParts(text);
+  const firstArea = [...areas.keys()][0];
+  valueArea ||= firstArea;
+  const saved = STAGE_AREA.get(focusKey);
+  if (!saved || saved.val !== value || !areas.has(saved.area)) {
+    STAGE_AREA.set(focusKey, { area: valueArea, val: value });
+  }
+  const root = h("div", { class: "stage-picker" });
+  const paint = () => {
+    const activeArea = STAGE_AREA.get(focusKey)?.area || valueArea;
+    clear(root);
+    const tabs = h("div", { class: "chip-row stage-areas", role: "tablist", "aria-label": "区域" },
+      [...areas.keys()].map((area) => h("button", {
+        type: "button", role: "tab",
+        class: `chip stage-area-tab${area === activeArea ? " is-on" : ""}${area === valueArea ? " has-value" : ""}`,
+        "aria-selected": String(area === activeArea),
+        title: area === "EX" ? "エリアEX" : `エリア${area}`,
+        dataset: { focusKey: `${focusKey}:area:${area}` },
+        onclick: () => { STAGE_AREA.set(focusKey, { area, val: value }); paint(); },
+      }, area)));
+    const group = areas.get(activeArea) || [];
+    const list = h("div", { class: "chip-row choice-chips stage-grid", role: "radiogroup", "aria-label": label },
+      group.map(({ c, i, text, stage, kind, rewardShort }) => {
         const on = c.name === value;
-        return h("button", { type: "button", role: "radio", class: `chip${on ? " is-on" : ""}`, "aria-checked": String(on), title: text,
-          tabindex: on ? "0" : "-1", disabled, dataset: { focusKey: `${focusKey}:${i}` }, onclick: () => { if (!on) onChange(c.name); } },
-        reward ? h("span", { class: `stage-dot is-${reward}`, "aria-hidden": "true" }) : null, h("span", { text: stage }));
-      }))));
+        return h("button", {
+          type: "button", role: "radio", class: `chip stage-pill${on ? " is-on" : ""}`, "aria-checked": String(on), title: text,
+          tabindex: on ? "0" : "-1", disabled, dataset: { focusKey: `${focusKey}:${i}` },
+          onclick: () => { if (!on) onChange(c.name); },
+        }, kind ? h("span", { class: `stage-dot is-${kind}`, "aria-hidden": "true" }) : null,
+        h("span", { class: "stage-num", text: stage }),
+        rewardShort ? h("span", { class: "stage-reward", text: rewardShort }) : null);
+      }));
+    root.append(tabs, list);
+  };
+  paint();
+  return root;
 }
 
 const SECTION_STYLE_HREF = "styles/option-sections.css";

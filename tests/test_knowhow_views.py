@@ -166,7 +166,8 @@ class KnowhowViewTests(unittest.TestCase):
         self.assertIn("ノウハウ評価値順，▼降順", out)
         self.assertIn("アイドル：樋口円香", out)
         self.assertIn("类别 → 效果组", out)
-        self.assertIn("不会替你点击", out)
+        self.assertIn("打开后核对四项能力", out)
+        self.assertNotIn("不会替你点击", out)
         self.assertNotRegex(out, r"詳細検索[^\n]*选「")
 
     def test_review_facts_are_facts_not_sale_advice(self):

@@ -32,7 +32,8 @@ class FesPeriodRewardContractTests(unittest.TestCase):
                          [PREFIX + suffix for suffix in ("Title", "Body", "Ok", "FesTitle")])
         self.assertIn(PREFIX + "Guard", nodes["SC.Popup.CloseKnown"]["any_of"])
         self.assertIn(PREFIX + "Close", nodes["SC.Popup.CloseKnown"]["next"])
-        self.assertEqual(nodes[PREFIX + "Settled"]["any_of"], ["SC.Nav.FesMain.Guard", "SC.Loading.Present"])
+        self.assertEqual(nodes[PREFIX + "Settled"]["any_of"][:2], ["SC.Nav.FesMain.Guard", "SC.Loading.Present"])
+        self.assertIn("SC.Popup.FesHelp.Guard", nodes[PREFIX + "Settled"]["any_of"])
         self.assertFalse(any("shop" in a.id and PREFIX + "Close" in a.nodes for a in pa.default_table().actions))
 
 

@@ -187,7 +187,7 @@ ANCHORS = {
     # its 設定履歴 page and プリセット dialog (weekly Auto frames 2026-10-29, the same widgets as weekly_auto's anchors).
     # 継承一覧 after the S1 end (H1 one frame 20261101T100723): the book's knowhow list (「Lv.N」 column), the stat bar
     # (「D/ 328」) and the Halo header; スキル一括変更 at the end (H1 20261101T115518; Maa never opens it).
-    "HaloInheritance.Levels": ocr([730, 215, 90, 290], [r"^Lv\.?[1-5]$"]),
+    "HaloInheritance.Levels": ocr([730, 215, 90, 290], [r"[Ll1I|][vVyY]\.?[1-5]"]),
     # H2d live 2026-11-06: ROI OCR can merge the row (「V D/ 328 Da E/ 173 vi」): no end anchor
     "HaloInheritance.Stats": ocr([220, 590, 300, 45], [r"/\s*\d{2,4}"]),
     "HaloInheritance.Season": ocr([320, 3, 140, 40], [r"シ.ズン"]),
@@ -552,7 +552,7 @@ def build() -> dict:
             else:
                 # The round's decision was not a click (stop): end with its latched reason.
                 out["SC.Wing.State.Held." + screen] = custom_reco("SC.Wing.State", want="held", screen=screen)
-                out[hold] = {"recognition": "And", "all_of": [S + screen, "SC.Wing.State.Held." + screen],
+                out[hold] = {"recognition": "And", "all_of": ["SC.Wing.State.Held." + screen, S + screen],
                              "action": "Custom", "custom_action": "SC.Wing.Stop",
                              "custom_action_param": {"screen": screen, "reason": "no_decision"}, "enabled": False}
         # Speed (2026-10-09c): a cheap pre-guard first — the Agent classifies the frame once from one whole-frame OCR

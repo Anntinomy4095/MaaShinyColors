@@ -21,9 +21,9 @@
             31
         ],
         "expected": [
-            "【.+】.+"
+            "[【\\[].+[】\\]].+"
         ],
-        "threshold": 0.9
+        "threshold": 0.6
     },
     "SC.Training.Anchor.Detail.Portrait": {
         "recognition": "TemplateMatch",
@@ -131,9 +131,9 @@
             31
         ],
         "expected": [
-            "【.+】.+"
+            "[【\\[].+[】\\]].+"
         ],
-        "threshold": 0.9
+        "threshold": 0.6
     },
     "SC.Training.Anchor.One.Portrait": {
         "recognition": "TemplateMatch",
@@ -229,9 +229,9 @@
             31
         ],
         "expected": [
-            "【.+】.+"
+            "[【\\[].+[】\\]].+"
         ],
-        "threshold": 0.9
+        "threshold": 0.6
     },
     "SC.Training.Anchor.Confirm.Prompt": {
         "recognition": "TemplateMatch",
@@ -411,9 +411,9 @@
     "SC.Training.List.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.TrainingList.Title",
-            "SC.Common.Variant.TrainingSupportTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Variant.TrainingSupportTab"
         ]
     },
     "SC.Training.Detail.AnyTitle": {
@@ -707,16 +707,18 @@
     "SC.Training.AtHome": {
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.Active",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.Training.State.Active"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
-            "SC.Training.HomeClean"
+            "SC.Training.HomeClean",
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Training.Abort"
@@ -770,7 +772,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Training.OpenIdol"
         ],
@@ -3325,14 +3327,14 @@
     "SC.Training.Finish": {
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.Finished",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.Training.State.Finished"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Training.FinishClean",
             "[JumpBack]SC.Popup.CloseKnown",
@@ -3392,7 +3394,7 @@
         "custom_action": "SC.Training.Finish",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "on_error": [
             "SC.Training.Abort"
         ],
@@ -3466,9 +3468,9 @@
         "recognition": "And",
         "all_of": [
             "SC.Training.Anchor.Confirm.Title",
-            "SC.Training.Anchor.Confirm.CardName",
             "SC.Training.Anchor.Confirm.Prompt",
-            "SC.Training.Anchor.Confirm.Start"
+            "SC.Training.Anchor.Confirm.Start",
+            "SC.Training.Anchor.Confirm.CardName"
         ]
     },
     "SC.Training.List.Plan.SortSent": {
@@ -4033,28 +4035,28 @@
     "SC.Training.Detail.Lv50.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Training.Anchor.Detail.Title",
-            "SC.Training.Anchor.Detail.CardName",
             "SC.Training.Anchor.Detail.BronzeLabel",
             "SC.Training.Anchor.Detail.BronzeZero",
             "SC.Training.Anchor.Detail.Lv50Zero",
             "SC.Training.Anchor.Detail.SilverZero",
             "SC.Training.Anchor.Detail.ClearDisabled",
             "SC.Training.Anchor.Detail.Plus",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Training.Anchor.Detail.CardName"
         ]
     },
     "SC.Training.One.Lv50.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Training.Anchor.One.Title",
-            "SC.Training.Anchor.One.CardName",
             "SC.Training.Anchor.One.BronzeLabel",
             "SC.Training.Anchor.One.BronzeOne",
             "SC.Training.Anchor.One.SilverZero",
             "SC.Training.Anchor.One.Exp50",
             "SC.Training.Anchor.One.Submit",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Training.Anchor.One.CardName"
         ]
     },
     "SC.Training.Anchor.Detail.Top.BronzeLabel": {
@@ -4120,15 +4122,15 @@
     "SC.Training.Detail.Top.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Training.Anchor.Detail.Title",
-            "SC.Training.Anchor.Detail.CardName",
             "SC.Training.Anchor.Detail.Top.BronzeLabel",
             "SC.Training.Anchor.Detail.Top.BronzeZero",
             "SC.Training.Anchor.Detail.Top.SilverZero",
             "SC.Training.Anchor.Detail.Top.GoldZero",
             "SC.Training.Anchor.Detail.Top.Plus",
             "SC.Training.Anchor.Detail.ClearDisabled",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Training.Anchor.Detail.CardName"
         ]
     },
     "SC.Training.Anchor.One.Top.BronzeLabel": {
@@ -4182,15 +4184,15 @@
     "SC.Training.One.Top.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Training.Anchor.One.Title",
-            "SC.Training.Anchor.One.CardName",
             "SC.Training.Anchor.One.Top.BronzeLabel",
             "SC.Training.Anchor.One.Top.BronzeOne",
             "SC.Training.Anchor.One.Top.SilverZero",
             "SC.Training.Anchor.One.Top.GoldZero",
             "SC.Training.Anchor.One.Exp50",
             "SC.Training.Anchor.One.Submit",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Training.Anchor.One.CardName"
         ]
     },
     "SC.Training.Anchor.Confirm.SilverTicket": {
@@ -4221,11 +4223,11 @@
         "doc": "训练详情，已加入训练券（任意券种与张数）：标题、卡名、トレーニング按钮可按、铜券标签所在版式、背景未变暗。券种/张数/经验由 Agent 读数核对。",
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Training.Anchor.One.Title",
-            "SC.Training.Anchor.One.CardName",
             "SC.Training.Detail.AnyBronzeLabel",
             "SC.Training.Anchor.One.Submit",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Training.Anchor.One.CardName"
         ]
     },
     "SC.Training.Plan.Plus.Lv50.Row2": {

@@ -90,7 +90,7 @@ export function knowhowScanGate(policy, host) {
     ready, running, reason, blocker,
     label: "读取书库",
     title: ready
-      ? "自动打开「アイドル → アイドル一覧 → ノウハウブック」：按评价值顺读取书库；只读，开始前会再确认"
+      ? "读取游戏内全部ノウハウブック（只读）"
       : running ? "扫描进行中"
       : blocker ? `现在不能扫描：${blockText}`
       : "此功能暂不可用：需要更新程序",
@@ -100,14 +100,12 @@ export function knowhowScanGate(policy, host) {
 
 export const CONFIRM_LINES = {
   scan: [
-    "读取整个书库，结束后恢复排序",
-    "不修改书库",
+    "只读扫描整个书库，不修改书库，结束后恢复排序",
     "扫描时勿触碰游戏；可随时停止",
   ],
   newest: [
-    "按所持数读新书（最多 10 本），结束后恢复排序",
+    "按所持数读新书（最多 10 本），不修改书库，结束后恢复排序",
     "书库没读全时接着上次扫描读",
-    "不修改书库",
   ],
 };
 
@@ -163,14 +161,16 @@ const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 export function progressText(scan) {
   const reading = scan?.mode === "newest" ? "补读新书" : "读取书库";
   const where = scan?.entered ? reading : "正在进入ノウハウブック一覧";
-  return `${where} · 滚轮 ${n(scan?.scrolls)} 次 · 打开 ${n(scan?.books)} 本 · 已存 ${n(scan?.frames)} 帧 · 用时 ${clock(scan?.elapsed_s)}`;
+  const frames = n(scan?.frames);
+  const framesPart = frames > 0 ? ` · 已存 ${frames} 帧` : "";
+  return `${where} · 滚轮 ${n(scan?.scrolls)} 次 · 打开 ${n(scan?.books)} 本${framesPart} · 用时 ${clock(scan?.elapsed_s)}`;
 }
 
 export function knowhowScanProgress(scan, { onStop } = {}) {
   const stopping = scan?.state === "stopping";
   return h("div", { class: "card-scan-progress", role: "status", dataset: { knowhowScanProgress: scan?.state || "running" } },
-    h("span", { class: "card-scan-title small", text: stopping ? "正在停止…" : scan?.mode === "newest" ? "补读新书中（只读，请勿触碰游戏画面）"
-      : "扫描ノウハウ进行中（只读，请勿触碰游戏画面）" }),
+    h("span", { class: "card-scan-title small", text: stopping ? "正在停止…" : scan?.mode === "newest" ? "补读新书中，请勿操作游戏"
+      : "扫描书库中，请勿操作游戏" }),
     h("span", { class: "card-scan-line muted small num", dataset: { knowhowScanLine: "1" }, text: progressText(scan) }),
     h("button", { type: "button", class: "btn btn-small btn-emergency", disabled: stopping ? "" : null, dataset: { focusKey: "knowhow-scan-stop" },
       title: "停止扫描并保留已读资料；排序未恢复时会显示提示", onclick: () => onStop?.() }, stopping ? "停止中…" : "停止"));
@@ -183,7 +183,7 @@ export function updateKnowhowScanProgress(root, scan) {
 }
 
 /** Last-result note (plain text; calibration reports the measured steps, a scan its coverage and review count). */
-export function knowhowScanResultNote(scan) {
+export function knowhowScanResultNote(scan, { developer = false } = {}) {
   const pending = resumeProgressLabel(scan?.pending_resume);
   if (scan?.state === "idle" && pending) {
     return h("p", { class: "card-scan-note small tone-warning", role: "status", dataset: { knowhowScanNote: "pending_resume" } },
@@ -210,7 +210,8 @@ export function knowhowScanResultNote(scan) {
   else text = `上次扫描失败：${reason || "未知原因"}。`;
   if (scan.sort_restore_needed === true) text += "排序仍为评价值顺，可在游戏内调整。";
   const review = Number.isFinite(scan.needs_review) && scan.needs_review > 0 ? `其中 ${scan.needs_review} 本需要你确认。` : "";
-  const folder = typeof scan.frames_folder === "string" && SAFE.test(scan.frames_folder) ? `存图：dev_assets/private/knowhow-scan/${scan.frames_folder}` : "";
+  const folder = developer && typeof scan.frames_folder === "string" && SAFE.test(scan.frames_folder)
+    ? `存图：dev_assets/private/knowhow-scan/${scan.frames_folder}` : "";
   return h("p", { class: `card-scan-note small tone-${tone}`, role: "status", dataset: { knowhowScanNote: scan.outcome || "" } },
     jaText(text), review ? jaText(review) : null, folder ? h("span", { class: "muted num" }, ` ${folder}`) : null);
 }

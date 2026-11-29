@@ -212,7 +212,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.CardScan.Home.OpenIdol"
         ],
@@ -577,7 +577,7 @@
         "custom_action": "SC.CardScan.Finish",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "on_error": [
             "SC.CardScan.Abort"
         ],

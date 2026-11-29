@@ -743,9 +743,11 @@
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
-            "SC.Business.HomeClean"
+            "SC.Business.HomeClean",
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Business.Abort"
@@ -799,7 +801,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Business.OpenBusiness"
         ],
@@ -1508,7 +1510,12 @@
             "SC.Business.Plan.RewardRedispatch"
         ],
         "action": "Click",
-        "target": [1145, 664, 85, 34],
+        "target": [
+            1145,
+            664,
+            85,
+            34
+        ],
         "pre_delay": 0,
         "post_delay": 500,
         "max_hit": 1,
@@ -1556,7 +1563,12 @@
             "SC.Business.Plan.SelectDecide"
         ],
         "action": "Click",
-        "target": [1145, 650, 85, 34],
+        "target": [
+            1145,
+            650,
+            85,
+            34
+        ],
         "pre_delay": 0,
         "post_delay": 500,
         "max_hit": 1,
@@ -1712,7 +1724,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Business.FinishClean",
             "[JumpBack]SC.Popup.CloseKnown",
@@ -1772,7 +1784,7 @@
         "custom_action": "SC.Business.Finish",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "on_error": [
             "SC.Business.Abort"
         ],

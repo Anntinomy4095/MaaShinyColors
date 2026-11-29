@@ -681,7 +681,10 @@ class TeamRulesJsTests(unittest.TestCase):
             "  const text = field.textContent;"
             "  const els = all(field);"
             "  const seg = els.filter((e) => e.attributes.role === 'radio' && /segment/.test(e.attributes.class || '')).map((e) => [e.textContent, e.attributes['aria-checked'], 'disabled' in e.attributes, e.attributes.title || '']);"
-            "  const units = els.filter((e) => e.attributes.role === 'radio' && /chip/.test(e.attributes.class || '')).map((e) => [e.textContent, e.attributes['aria-checked']]);"
+            "  const unitTrigger = els.find((e) => /unit-picker-trigger/.test(e.attributes.class || ''));"
+            "  unitTrigger?.listeners.click[0]();"
+            "  const units = all(field).filter((e) => e.attributes.role === 'radio' && /chip/.test(e.attributes.class || '')).map((e) => [e.textContent, e.attributes['aria-checked']]);"
+            "  unitTrigger?.listeners.click[0]();"
             "  const sw = els.filter((e) => e.attributes.role === 'switch').map((e) => e.attributes['aria-checked']);"
             "  const tips = els.map((e) => e.attributes.title || '').filter(Boolean).join(' | ');"
             "  const selects = els.filter((e) => e.tagName === 'SELECT').length;"
@@ -759,6 +762,27 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertIn("选择 P 偶像后推荐 S 卡与 Guest", out["noP"]["text"])
         self.assertIn("选择 P 偶像", out["noP"]["buttons"])
         self.assertEqual(out["none"]["changes"], [])
+
+    def test_owned_fingerprint_matches_python_and_js(self):
+        from tools import auto_team_propose
+        owned = {
+            "p": ["1050080010", "1010010010"],
+            "s": ["2050170010", "2010010020"],
+            "details": {"2010010020": {"level": 60, "limit_break": 4}, "1050080010": {"limit_break": 1}},
+        }
+        py_fp = auto_team_propose.owned_fingerprint(owned)
+        out = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "import { ownedFingerprint, proposalMetrics } from './ui/components/team-proposal.js';"
+             "const owned = JSON.parse(process.argv[1]);"
+             "console.log(JSON.stringify({ fp: ownedFingerprint(owned), metrics: proposalMetrics({ engine: 'true_end', primary: 'Vo', recommender: { rating: 76.69, growth: { stats: { Vo: 663.2 }, sp: 322, spRequired: 280, routeFeasible: true } } }) }));",
+             json.dumps(owned, ensure_ascii=False)],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["fp"], py_fp)
+        self.assertEqual([m["text"] for m in data["metrics"]], ["Vo 约 663", "SP 322/280", "评分 76.7", "50万可行"])
 
 if __name__ == "__main__":
     unittest.main()

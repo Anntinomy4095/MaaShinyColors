@@ -51,9 +51,9 @@ HOME_FOREIGN = "SC.Common.HomeClean"
 DEFAULTS = {
     "min_interval_s": 20.0,     # between two attempts (monotonic)
     "max_reads": 12,            # OCR reads per run (one launcher process / one observer instance)
-    "max_read_s": 1.5,          # one read slower than this disables the observer for the run
+    "max_read_s": 3.0,          # one read slower than this disables the observer for the run
     "max_errors": 2,            # exceptions before the observer disables itself
-    "min_ocr": 0.90,            # stricter than the offline scanner (0.60): a live read must be clean
+    "min_ocr": 0.80,            # balance clean live read with slight anti-alias tolerance
     "refresh_s": 300.0,         # re-emit unchanged values at most this often
     # training_list layout (own budget: the tile reader OCRs ~21 tiles, ~1 s measured on a native frame)
     "list_min_interval_s": 15.0,   # between two tile reads

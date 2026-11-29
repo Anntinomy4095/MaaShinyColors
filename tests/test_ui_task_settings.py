@@ -293,14 +293,22 @@ class UiControlTests(unittest.TestCase):
             "const field = of.optionField({ state, key: 'Match次数', value: '20', disabled: false, onChange: (v) => changes.push(v), focusKey: 'k' });"
             "const spin = find(field, (n) => n.attributes?.role === 'spinbutton');"
             "for (const key of ['ArrowUp', 'ArrowDown', 'PageDown', 'Home', 'End']) spin.listeners.keydown[0]({ key, preventDefault() {} });"
+            "spin.listeners.click[0]();"
+            "const edit1 = spin.childNodes[0]; edit1.value = '12';"
+            "edit1.listeners.keydown[0]({ key: 'Enter', preventDefault() {}, stopPropagation() {} });"
+            "spin.listeners.click[0]();"
+            "const edit2 = spin.childNodes[0]; edit2.value = '99'; edit2.listeners.blur[0]();"
+            "spin.listeners.click[0]();"
+            "const edit3 = spin.childNodes[0]; edit3.value = '3'; edit3.listeners.keydown[0]({ key: 'Escape', preventDefault() {}, stopPropagation() {} });"
             "const chips = all(field, (n) => cls(n, 'chip')).map((c) => [c.textContent, c.attributes['aria-pressed']]);"
             "const g1 = of.optionField({ state, key: 'Grade每日次数', value: '1', disabled: false, onChange() {}, focusKey: 'g' });"
             "const minus = find(g1, (n) => n.attributes?.['aria-label'] === '减少');"
             "console.log(JSON.stringify({ seq, changes, chips, kind: field.attributes.class, valuenow: spin.attributes['aria-valuenow'],"
-            " minusDisabled: 'disabled' in minus.attributes, tab: minus.attributes.tabindex,"
+            " minusDisabled: 'disabled' in minus.attributes, tab: minus.attributes.tabindex, editTag: edit1.tagName,"
             " step: [of.stepValue(seq, '1', -1), of.stepValue(seq, '20', 1), of.stepValue(seq, 'x', 1)] }));")
         self.assertEqual(out["seq"], [str(n) for n in range(1, 21)] + ["全部用完"])
-        self.assertEqual(out["changes"], ["全部用完", "19", "15", "1", "全部用完"])
+        self.assertEqual(out["changes"], ["全部用完", "19", "15", "1", "全部用完", "12"])
+        self.assertEqual(out["editTag"], "INPUT")
         self.assertEqual(out["chips"], [["1", "false"], ["5", "false"], ["10", "false"], ["20", "true"], ["全部", "false"]])
         self.assertIn("kind-stepper", out["kind"])
         self.assertEqual(out["valuenow"], "20")
@@ -315,40 +323,64 @@ class UiControlTests(unittest.TestCase):
             "const radios = all(quick, (n) => n.attributes?.role === 'radio');"
             "radios[1].listeners.click[0]();"
             "const custom = of.optionField({ state, key: 'Match关卡', value: 'エリア2 ステージ6', disabled: false, onChange() {}, focusKey: 's' });"
-            "const grid = all(custom, (n) => cls(n, 'stage-grid') ).flatMap((g) => all(g, (n) => n.attributes?.role === 'radio'));"
+            "const tabs = all(custom, (n) => cls(n, 'stage-area-tab'));"
+            "const activeStages = () => all(custom, (n) => cls(n, 'stage-grid')).flatMap((g) => all(g, (n) => n.attributes?.role === 'radio'));"
+            "const grid2 = activeStages();"
+            "const chosen = grid2.filter((o) => o.attributes['aria-checked'] === 'true').map((o) => [find(o, (n) => cls(n, 'stage-num')).textContent, find(o, (n) => cls(n, 'stage-reward'))?.textContent, o.attributes.title]);"
+            "let total = 0;"
+            "for (const t of tabs) { t.listeners.click[0](); total += activeStages().length; }"
+            "tabs[0].listeners.click[0]();"
+            "const grid1 = activeStages().map((o) => find(o, (n) => cls(n, 'stage-num')).textContent);"
             "console.log(JSON.stringify({ labels: radios.map((r) => [r.textContent, r.attributes['aria-checked']]), changes,"
-            " quickSelect: !!find(quick, (n) => n.tagName === 'SELECT') || !!find(quick, (n) => cls(n, 'stage-grid')), options: grid.length,"
-            " anySelect: !!find(custom, (n) => n.tagName === 'SELECT'),"
-            " chosen: grid.filter((o) => o.attributes['aria-checked'] === 'true').map((o) => [o.textContent, o.attributes.title]),"
+            " quickSelect: !!find(quick, (n) => n.tagName === 'SELECT') || !!find(quick, (n) => cls(n, 'stage-grid')),"
+            " tabLabels: tabs.map((t) => [t.textContent, t.attributes['aria-selected']]), area2Count: grid2.length, total, grid1,"
+            " anySelect: !!find(custom, (n) => n.tagName === 'SELECT'), chosen,"
             " customChecked: all(custom, (n) => n.attributes?.role === 'radio' && cls(n, 'segment')).map((r) => r.attributes['aria-checked']),"
             " visibleHint: !!find(quick, (n) => cls(n, 'field-hint')),"
             " hint: all(quick, (n) => n.attributes?.title).map((n) => n.attributes.title).join('|') }));")
         self.assertEqual(out["labels"], [["最新", "true"], ["自定义", "false"]])
         self.assertEqual(out["changes"], ["エリア1 ステージ1"])
         self.assertFalse(out["quickSelect"])
-        self.assertEqual(out["options"], 25)                          # 最新 Vo/Da/Vi are developer cases
-        self.assertFalse(out["anySelect"])                            # 2026-10-24: one pill per stage, no dropdown
-        self.assertEqual(out["chosen"], [["2-6", "2-6 · Vi 道具"]])    # stage on the pill (reward dot), full label as tooltip
+        self.assertEqual([t[0] for t in out["tabLabels"]], ["1", "2", "3", "4", "5", "6", "7", "EX"])
+        self.assertEqual(out["tabLabels"][1], ["2", "true"])
+        self.assertEqual(out["area2Count"], 3)
+        self.assertEqual(out["total"], 25)                            # 25 stages across areas 1..7 + EX
+        self.assertEqual(out["grid1"], ["1-1", "1-2", "1-3"])
+        self.assertFalse(out["anySelect"])                            # no dropdown
+        self.assertEqual(out["chosen"], [["2-6", "Vi 道具", "2-6 · Vi 道具"]])
         self.assertEqual(out["customChecked"], ["false", "true"])
         self.assertIn("能跳过的最新一关", out["hint"])     # 2026-10-24: the explanation is a tooltip, not a line
         self.assertFalse(out["visibleHint"])
 
     def test_auto_unit_grid_and_book_visibility(self):
-        # 2026-10-30 (user): Auto ユニット like the W.I.N.G. team bar (20 numbered pills, 「将覆盖ユニットN」 under 自动编队);
-        # 带书 only for S.T.E.P.; no 核对ユニット名 / 育成方針「不改」
+        # Compact ◀ ユニットN ▶ bar + expandable 1–10 / 11–20 grid across W.I.N.G. / Auto / Match / Grade / Collabo;
+        # 「将覆盖ユニットN」 badge stays under 自动编队.
         out = self.run_js(
-            "const field = (siblings) => of.optionField({ state, key: 'Auto编队', value: 'ユニット20', disabled: false, onChange() {},"
+            "const picked = [];"
+            "const field = (siblings) => of.optionField({ state, key: 'Auto编队', value: 'ユニット20', disabled: false, onChange: (v) => picked.push(v),"
             " focusKey: 'u', siblings });"
             "const auto = field({ 'Auto编队来源': '自动编队' }), unit = field({ 'Auto编队来源': '指定ユニット' });"
+            "const trigger = find(auto, (n) => cls(n, 'unit-picker-trigger'));"
+            "const collapsedExpanded = trigger.attributes['aria-expanded'];"
+            "const collapsedText = find(trigger, (n) => cls(n, 'unit-picker-val')).textContent;"
+            "trigger.listeners.click[0]();"
+            "const openExpanded = find(auto, (n) => cls(n, 'unit-picker-trigger')).attributes['aria-expanded'];"
             "const pills = all(auto, (n) => n.attributes?.role === 'radio');"
+            "const on = pills.filter((p) => p.attributes['aria-checked'] === 'true').map((p) => [p.textContent, p.attributes.title]);"
+            "const prevBtn = find(auto, (n) => n.attributes?.['aria-label'] === '上一个编队');"
+            "prevBtn.listeners.click[0]();"
+            "const afterPrevExpanded = find(auto, (n) => cls(n, 'unit-picker-trigger')).attributes['aria-expanded'];"
             "const vis = (option) => d.visibleOptions(state, task('WeeklyProduce'), { name: 'WeeklyProduce', option });"
-            "console.log(JSON.stringify({ kind: auto.attributes.class, n: pills.length, on: pills.filter((p) => p.attributes['aria-checked'] === 'true')"
-            ".map((p) => [p.textContent, p.attributes.title]), badge: find(auto, (n) => cls(n, 'team-overwrite'))?.textContent ?? null,"
+            "console.log(JSON.stringify({ kind: auto.attributes.class, collapsedExpanded, collapsedText, openExpanded, afterPrevExpanded,"
+            " n: pills.length, on, picked, badge: find(auto, (n) => cls(n, 'team-overwrite'))?.textContent ?? null,"
             " noBadge: !find(unit, (n) => cls(n, 'team-overwrite')), select: !!find(auto, (n) => n.tagName === 'SELECT'),"
             " wing: vis({}), step: vis({ 'Auto核对剧本': 'S.T.E.P.' }) }));")
         self.assertIn("kind-units", out["kind"])
+        self.assertEqual((out["collapsedExpanded"], out["collapsedText"], out["openExpanded"], out["afterPrevExpanded"]),
+                         ("false", "ユニット20", "true", "false"))
         self.assertEqual(out["n"], 20)
         self.assertEqual(out["on"], [["20", "ユニット20"]])
+        self.assertEqual(out["picked"], ["ユニット19"])
         self.assertEqual(out["badge"], "将覆盖ユニット20")
         self.assertTrue(out["noBadge"])
         self.assertFalse(out["select"])

@@ -910,7 +910,7 @@ class StaticContractTests(unittest.TestCase):
                 self.assertTrue(node["on_error"])
                 self.assertEqual(node["recognition"], "And")
                 kind = next(k for k, v in wa.CLICK_NODES.items() if v == name)
-                self.assertEqual(node["all_of"][-1], wa.want_node(kind))
+                self.assertEqual(node["all_of"][0], wa.want_node(kind))
                 self.assertEqual(self.nodes[wa.want_node(kind)]["custom_recognition_param"], {"stage": kind})
                 self.assertTrue(all(n in self.nodes or n.startswith(("SC.Common.", "SC.Nav.", "SC.Loading."))
                                     for n in node["all_of"]), name)

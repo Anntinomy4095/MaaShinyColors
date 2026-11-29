@@ -107,7 +107,7 @@ class GameDataTests(unittest.TestCase):
         self.assertIn("IsMuted", protocol["commands"]["game.audio.set"]["description"])
         self.assertIn("game_data", protocol["events"]["status.update"]["data"]["properties"])
         settings = (UI / "components" / "settings-panel.js").read_text(encoding="utf-8")
-        for snippet in ('title: "数据"', '"静音"', "dataView(state, actions)", "actions.gameMute"):
+        for snippet in ('title: "数据与存储"', '"静音"', "dataView(state, actions)", "actions.gameMute"):
             self.assertIn(snippet, settings)
         home = (UI / "components" / "home-panel.js").read_text(encoding="utf-8")
         self.assertIn("autoApplyHoldings", home)   # the home tab loads the scan files first: it must auto-apply too

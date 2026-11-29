@@ -326,7 +326,7 @@ class CardScanSupervisedConfigTests(unittest.TestCase):
             self.assertEqual(set(actual["families"]), {"training-bronze", "card-scan", "nav", "popup"})
             self.assertEqual(actual["allow_spend"], [])
         for over in ({**CARD_SCAN_9A, "allow_spend": ["training-start"]},
-                     {**CARD_SCAN_9A, "tasks": [{"name": "CardScan", "option": {"max_scrolls_per_tab": 81}}]},
+                     {**CARD_SCAN_9A, "tasks": [{"name": "CardScan", "option": {"max_scrolls_per_tab": 121}}]},
                      {**CARD_SCAN_9A, "tasks": [{"name": "CardScan", "option": {"tabs": ["fes"]}}]},
                      {**CARD_SCAN_9A, "tasks": [{"name": "CardScan", "option": {"bogus": 1}}]},
                      {**CARD_SCAN_9A, "tasks": [{"name": "CardScan", "option": "support"}]},
@@ -489,7 +489,7 @@ class CardScanLivePathTests(unittest.TestCase):
                                        limits=wc.ClickLimits(run_max=6, task_max=60))
             summary = launcher.run(copy.deepcopy(CARD_SCAN_9A), live=True, supervised_task=True, gate=gate,
                                    policy=RISK_POLICY, summary_path=False, save_diagnostics=False,
-                                   task_options={"card_scan": {"run_dir": directory / "card-scan", "write_import": False}})
+                                   task_options={"card_scan": {"run_dir": directory / "card-scan", "write_import": False, "save_frames": True}})
             self.assertEqual([row["action"] for row in host.requests],
                              ["home-idol", "idol-portal-list", "idol-list-tab-support", "idol-list-scroll-down",
                               "nav-back", "nav-back"])

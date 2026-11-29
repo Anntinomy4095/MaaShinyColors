@@ -69,6 +69,15 @@ internal static partial class UiSelfTest
         checks.Add(P, "no_repo_refuses_links", linkError is not null, linkError);
         var (_, opError) = support.Handle("format_disk", empty.RootElement.Clone());
         checks.Add(P, "unknown_op_refused", opError is not null, opError);
+        var (exportedPath, exportedBytes) = support.ExportSettings();
+        var exportedDoc = File.Exists(exportedPath) ? JsonDocument.Parse(File.ReadAllText(exportedPath)) : null;
+        checks.Add(P, "export_settings_writes_under_backups",
+            Path.GetDirectoryName(exportedPath) == Path.Combine(data, "backups")
+            && exportedBytes > 0
+            && exportedDoc?.RootElement.GetProperty("version").GetInt32() == 1
+            && exportedDoc?.RootElement.GetProperty("profile").GetProperty("schema_version").GetInt32() == 1,
+            exportedPath);
+        exportedDoc?.Dispose();
         var (_, downloadError) = support.Handle("update_download", empty.RootElement.Clone());
         checks.Add(P, "update_download_needs_package_and_check", downloadError is not null, downloadError);
         UpdateStagePhase(checks, output);

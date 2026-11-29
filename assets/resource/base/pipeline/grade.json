@@ -461,17 +461,52 @@
         "method": 5
     },
     "SC.Grade.Live.Anchor.TrendWord.Vo": {
-        "recognition": "OCR", "roi": [4, 0, 62, 38], "expected": ["流行"], "threshold": 0.95
+        "recognition": "OCR",
+        "roi": [
+            4,
+            0,
+            62,
+            38
+        ],
+        "expected": [
+            "流行"
+        ],
+        "threshold": 0.65
     },
     "SC.Grade.Live.Anchor.TrendWord.Da": {
-        "recognition": "OCR", "roi": [4, 160, 62, 40], "expected": ["流行"], "threshold": 0.95
+        "recognition": "OCR",
+        "roi": [
+            4,
+            160,
+            62,
+            40
+        ],
+        "expected": [
+            "流行"
+        ],
+        "threshold": 0.65
     },
     "SC.Grade.Live.Anchor.TrendWord.Vi": {
-        "recognition": "OCR", "roi": [4, 326, 62, 40], "expected": ["流行"], "threshold": 0.95
+        "recognition": "OCR",
+        "roi": [
+            4,
+            326,
+            62,
+            40
+        ],
+        "expected": [
+            "流行"
+        ],
+        "threshold": 0.65
     },
     "SC.Grade.Live.Anchor.TrendWord": {
         "recognition": "Or",
-        "any_of": ["SC.Grade.Live.Anchor.TrendWord.Template", "SC.Grade.Live.Anchor.TrendWord.Vo", "SC.Grade.Live.Anchor.TrendWord.Da", "SC.Grade.Live.Anchor.TrendWord.Vi"]
+        "any_of": [
+            "SC.Grade.Live.Anchor.TrendWord.Template",
+            "SC.Grade.Live.Anchor.TrendWord.Vo",
+            "SC.Grade.Live.Anchor.TrendWord.Da",
+            "SC.Grade.Live.Anchor.TrendWord.Vi"
+        ]
     },
     "SC.Grade.Live.Anchor.SpeedOff": {
         "recognition": "TemplateMatch",
@@ -714,7 +749,7 @@
             520,
             104
         ],
-        "threshold": 0.8
+        "threshold": 0.65
     },
     "SC.Grade.Live.Anchor.RankingBanner": {
         "recognition": "OCR",
@@ -727,7 +762,7 @@
             520,
             85
         ],
-        "threshold": 0.8
+        "threshold": 0.65
     },
     "SC.Grade.Live.Anchor.RecordAny": {
         "recognition": "Or",
@@ -1405,16 +1440,18 @@
     "SC.Grade.AtHome": {
         "recognition": "And",
         "all_of": [
+            "SC.Grade.State.Active",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.Grade.State.Active"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
-            "SC.Grade.HomeClean"
+            "SC.Grade.HomeClean",
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait"
         ],
         "on_error": [
             "SC.Grade.Abort"
@@ -1468,7 +1505,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Grade.OpenFes"
         ],
@@ -1520,8 +1557,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Fes.Menu.Guard",
-            "SC.Grade.State.Active"
+            "SC.Grade.State.Active",
+            "SC.Fes.Menu.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1550,6 +1587,12 @@
             "SC.Nav.FesMain.Guard",
             "SC.Popup.FesResume.Guard",
             "SC.Popup.FesHelp.Guard",
+            "SC.Popup.FesPeriodReward.Guard",
+            "SC.Popup.AnyHelp.Guard",
+            "SC.Popup.Reward.Guard",
+            "SC.Popup.MissionCompleted.Guard",
+            "SC.Popup.EventFanReward.Guard",
+            "SC.Popup.Announcement.Guard",
             "SC.Loading.Present"
         ],
         "pre_delay": 0,
@@ -1742,8 +1785,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Difficulty.AnyGuard",
-            "SC.Grade.State.Finished"
+            "SC.Grade.State.Finished",
+            "SC.Grade.Difficulty.AnyGuard"
         ],
         "action": "Click",
         "target": [
@@ -1887,10 +1930,10 @@
         },
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
-            "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait",
+            "[JumpBack]SC.Popup.CloseKnown",
             "SC.Grade.Live.Idle"
         ],
         "focus": {
@@ -1906,8 +1949,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.Speed"
+            "SC.Grade.Live.Step.Speed",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1934,8 +1977,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.Memory"
+            "SC.Grade.Live.Step.Memory",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1962,8 +2005,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.MemoryGo.Guard",
-            "SC.Grade.Live.Step.MemoryGoVo"
+            "SC.Grade.Live.Step.MemoryGoVo",
+            "SC.Grade.Live.MemoryGo.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1990,8 +2033,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.MemoryGo.Guard",
-            "SC.Grade.Live.Step.MemoryGoDa"
+            "SC.Grade.Live.Step.MemoryGoDa",
+            "SC.Grade.Live.MemoryGo.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2018,8 +2061,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.MemoryGo.Guard",
-            "SC.Grade.Live.Step.MemoryGoVi"
+            "SC.Grade.Live.Step.MemoryGoVi",
+            "SC.Grade.Live.MemoryGo.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2046,8 +2089,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Film.Guard",
-            "SC.Grade.Live.Step.MemoryFilm"
+            "SC.Grade.Live.Step.MemoryFilm",
+            "SC.Grade.Live.Film.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2074,8 +2117,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.Card1"
+            "SC.Grade.Live.Step.Card1",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2102,8 +2145,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.Card2"
+            "SC.Grade.Live.Step.Card2",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2130,8 +2173,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.Card3"
+            "SC.Grade.Live.Step.Card3",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2158,8 +2201,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.JudgeVo"
+            "SC.Grade.Live.Step.JudgeVo",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2186,8 +2229,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.JudgeDa"
+            "SC.Grade.Live.Step.JudgeDa",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2214,8 +2257,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Wait.Guard",
-            "SC.Grade.Live.Step.JudgeVi"
+            "SC.Grade.Live.Step.JudgeVi",
+            "SC.Grade.Live.Wait.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2242,8 +2285,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Timing.Guard",
-            "SC.Grade.Live.Step.Timing"
+            "SC.Grade.Live.Step.Timing",
+            "SC.Grade.Live.Timing.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2270,8 +2313,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.ReportOk.Guard",
-            "SC.Grade.Live.Step.Report"
+            "SC.Grade.Live.Step.Report",
+            "SC.Grade.Live.ReportOk.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2342,9 +2385,9 @@
             48
         ],
         "expected": [
-            "^フェスユニット編成$"
+            "フェスユニット編成"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Grade.UnitEdit.Guard": {
         "recognition": "And",
@@ -2500,8 +2543,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Unit.Guard",
-            "SC.Grade.Check.UnitEdit.Open"
+            "SC.Grade.Check.UnitEdit.Open",
+            "SC.Grade.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2540,17 +2583,26 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.PagePrev"
+            "SC.Grade.Check.UnitEdit.PagePrev",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
-        "target": [1184, 88, 32, 32],
+        "target": [
+            1184,
+            88,
+            32,
+            32
+        ],
         "pre_delay": 0,
         "post_delay": 700,
         "max_hit": 40,
         "timeout": 10000,
-        "next": ["SC.Grade.UnitEdit.Sent"],
-        "on_error": ["SC.Grade.Abort"],
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
         "focus": {
             "Node.Action.Starting": "フェスユニット編成：翻到 1–10 队。"
         }
@@ -2559,17 +2611,26 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.PageNext"
+            "SC.Grade.Check.UnitEdit.PageNext",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
-        "target": [1219, 88, 32, 32],
+        "target": [
+            1219,
+            88,
+            32,
+            32
+        ],
         "pre_delay": 0,
         "post_delay": 700,
         "max_hit": 40,
         "timeout": 10000,
-        "next": ["SC.Grade.UnitEdit.Sent"],
-        "on_error": ["SC.Grade.Abort"],
+        "next": [
+            "SC.Grade.UnitEdit.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
         "focus": {
             "Node.Action.Starting": "フェスユニット編成：翻到 11–20 队。"
         }
@@ -2578,8 +2639,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab1"
+            "SC.Grade.Check.UnitEdit.Tab1",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2606,8 +2667,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab2"
+            "SC.Grade.Check.UnitEdit.Tab2",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2634,8 +2695,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab3"
+            "SC.Grade.Check.UnitEdit.Tab3",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2662,8 +2723,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab4"
+            "SC.Grade.Check.UnitEdit.Tab4",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2690,8 +2751,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab5"
+            "SC.Grade.Check.UnitEdit.Tab5",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2718,8 +2779,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab6"
+            "SC.Grade.Check.UnitEdit.Tab6",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2746,8 +2807,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab7"
+            "SC.Grade.Check.UnitEdit.Tab7",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2774,8 +2835,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab8"
+            "SC.Grade.Check.UnitEdit.Tab8",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2802,8 +2863,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab9"
+            "SC.Grade.Check.UnitEdit.Tab9",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2830,8 +2891,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Tab10"
+            "SC.Grade.Check.UnitEdit.Tab10",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2858,8 +2919,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.UnitEdit.Guard",
-            "SC.Grade.Check.UnitEdit.Back"
+            "SC.Grade.Check.UnitEdit.Back",
+            "SC.Grade.UnitEdit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -3022,14 +3083,14 @@
     "SC.Grade.Finish": {
         "recognition": "And",
         "all_of": [
+            "SC.Grade.State.Finished",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.Grade.State.Finished"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.Grade.FinishClean",
             "[JumpBack]SC.Popup.CloseKnown",
@@ -3089,7 +3150,7 @@
         "custom_action": "SC.Grade.Finish",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "on_error": [
             "SC.Grade.Abort"
         ],
@@ -3332,7 +3393,7 @@
             270,
             42
         ],
-        "threshold": 0.95
+        "threshold": 0.65
     },
     "SC.Grade.Rehearsal.Report.Score": {
         "recognition": "TemplateMatch",
@@ -3369,8 +3430,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Live.Record.Guard",
-            "SC.Grade.Live.Step.Record"
+            "SC.Grade.Live.Step.Record",
+            "SC.Grade.Live.Record.Guard"
         ],
         "action": "Click",
         "target": [

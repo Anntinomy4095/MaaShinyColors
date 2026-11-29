@@ -19,6 +19,8 @@ from agent.core import task_common as tc
 
 LOGGER = logging.getLogger(__name__)
 THRESHOLD = 0.95
+NUM_THRESHOLD = 0.85
+DEFAULT_TEXT_THRESHOLD = 0.80
 
 
 class Vision:
@@ -31,35 +33,49 @@ class Vision:
         detail = self.context.run_recognition(node, image)
         return bool(detail is not None and detail.hit)
 
-    def _rec(self, pixels, pattern):
+    def _rec(self, pixels, pattern, threshold=NUM_THRESHOLD):
         from maa.pipeline import JOCR, JRecognitionType
         height, width = pixels.shape[:2]
-        param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=THRESHOLD, only_rec=True)
+        param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=threshold, only_rec=True)
         detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, pixels)
         results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
-        if len(results) != 1 or float(results[0].score) < THRESHOLD:
+        if len(results) != 1 or float(results[0].score) < threshold:
             return None, None
         text = re.sub(r"\s+", "", results[0].text or "")
         return (text, float(results[0].score)) if re.fullmatch(pattern, text) else (None, None)
 
     def number(self, image, crop, kind, pattern, cutoff=128, unanimous=False):
-        """Fixed-crop numeric OCR. ``unanimous``: every LEVEL_VARIANTS preprocessing must read the same text
-        and the best must reach 0.95 (the lone-level-digit rule of the verified training runner)."""
+        """Fixed-crop numeric OCR with fallback cutoffs; unanimous accepts full unanimity >= 0.85 or strict majority >= 0.90."""
         if not unanimous:
-            pixels = tc.numeric_pixels(image, crop, kind, cutoff)
-            return None if pixels is None else self._rec(pixels, pattern)[0]
-        texts, best = set(), 0.0
+            for c in (cutoff, cutoff - 24, cutoff + 24):
+                pixels = tc.numeric_pixels(image, crop, kind, c)
+                text = None if pixels is None else self._rec(pixels, pattern)[0]
+                if text is not None:
+                    return text
+            return None
+        reads = []
         for variant in tc.LEVEL_VARIANTS:
             pixels = tc.numeric_pixels(image, crop, kind, cutoff, variant)
             text, score = (None, None) if pixels is None else self._rec_loose(pixels, pattern)
-            texts.add(text)
-            best = max(best, score or 0.0)
-        if len(texts) != 1 or None in texts or best < THRESHOLD:
-            return None
-        return texts.pop()
+            reads.append((text, score or 0.0))
+        texts = {t for t, _ in reads}
+        best = max(s for _, s in reads)
+        if len(texts) == 1 and None not in texts and best >= NUM_THRESHOLD:
+            return next(iter(texts))
+        valid = [(t, s) for t, s in reads if t is not None]
+        if valid:
+            counts = {}
+            best_by = {}
+            for t, s in valid:
+                counts[t] = counts.get(t, 0) + 1
+                best_by[t] = max(best_by.get(t, 0.0), s)
+            top_t, top_n = max(counts.items(), key=lambda kv: (kv[1], best_by[kv[0]]))
+            if top_n >= 2 and top_n * 2 > len(tc.LEVEL_VARIANTS) and best_by[top_t] >= 0.90:
+                return top_t
+        return None
 
     def rec(self, pixels, pattern):
-        """only_rec OCR of already processed pixels (score >= 0.95, full-pattern match); text or None."""
+        """only_rec OCR of already processed pixels (score >= 0.85, full-pattern match); text or None."""
         return self._rec(pixels, pattern)[0]
 
     def _rec_loose(self, pixels, pattern):
@@ -74,17 +90,19 @@ class Vision:
         text = re.sub(r"\s+", "", results[0].text or "")
         return (text, float(results[0].score)) if re.fullmatch(pattern, text) else (None, None)
 
-    def text(self, image, roi, threshold=THRESHOLD):
-        """Japanese det+rec OCR inside one fixed box; every line must score >= ``threshold`` (0.95) and lie inside it."""
+    def text(self, image, roi, threshold=DEFAULT_TEXT_THRESHOLD):
+        """Japanese det+rec OCR inside one fixed box; keeps clean rows >= ``threshold`` inside box (+4 px margin)."""
         from maa.pipeline import JOCR, JRecognitionType
         param = JOCR(expected=[".+"], roi=tuple(roi), threshold=threshold)
         detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, image)
-        rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
-                for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
+        raw_rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
+                    for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
         x, y, w, h = roi
-        if not rows or not all(isinstance(r["text"], str) and r["text"].strip() and r["score"] >= threshold
-                               and r["box"][0] >= x and r["box"][1] >= y and r["box"][0] + r["box"][2] <= x + w
-                               and r["box"][1] + r["box"][3] <= y + h for r in rows):
+        rows = [r for r in raw_rows
+                if isinstance(r["text"], str) and r["text"].strip() and r["score"] >= threshold
+                and r["box"][0] >= x - 4 and r["box"][1] >= y - 4
+                and r["box"][0] + r["box"][2] <= x + w + 4 and r["box"][1] + r["box"][3] <= y + h + 4]
+        if not rows:
             return None
         lines = []
         for row in sorted(rows, key=lambda r: r["box"][1] + r["box"][3] / 2):

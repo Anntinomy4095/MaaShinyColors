@@ -63,7 +63,7 @@ class CardLibraryUiTests(unittest.TestCase):
                                 encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
-        self.assertIn("自动挖矿需要卡资料", out["miss"])
+        self.assertIn("Produce 需要卡资料", out["miss"])
         self.assertEqual(out["clicks"], 1)
         self.assertIn("10 / 100", out["busy"])
         self.assertFalse(out["busyButton"])

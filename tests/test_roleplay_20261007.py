@@ -107,7 +107,7 @@ class RoleplayJsHelperTests(unittest.TestCase):
         # A12/D11): a card without a live training sample carries a 未校准 tag, and the footnote says so in plain words
         # (the old 「只定位、不点击」 text was stale: OPEN_UNCALIBRATED has been True since 2026-10-12).
         picker = read("ui/components/team-picker.js")
-        self.assertIn("标「未校准」的卡还没有实机训练样本", picker)
+        self.assertIn("标「未校准」的卡运行时按卡名核对", picker)
         self.assertNotIn("只定位、不点击", picker)
         self.assertIn('export const TRAINING_DEFAULT = "列表第一张";', picker)
 
@@ -131,7 +131,7 @@ class RoleplayStaticTests(unittest.TestCase):
         # 2026-10-24 (layout carries the information): the hint is the switch's tooltip, always present while off.
         self.assertIn('switchRow("dev-on", "开发者选项", dev, () => actions.setPref("developer", !dev), { focusKey: "dev-on", hint: DEV_HINT })', panel)
         hint = re.search(r'export const DEV_HINT = "([^"]+)";', panel).group(1)
-        for word in ("安全", "实机权限不变"):
+        for word in ("未完成的任务", "调试工具"):
             self.assertIn(word, hint)
 
     def test_daily_shop_switches_show_their_fixed_price(self):

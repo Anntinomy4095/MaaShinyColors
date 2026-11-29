@@ -181,7 +181,7 @@ const ATTENTION_TONE = { uncertain: "uncertain", guard_refused: "warning", takeo
 function attentionView(state, actions) {
   const items = taskAttention(state);
   return attentionCard({
-    title: `${items.length} 件事需要你处理`, label: "需要处理",
+    title: `待处理 ${items.length} 项`, label: "需要处理",
     items: items.map((item) => ({
       text: item.text, tone: item.kind === "blocker" ? "danger" : ATTENTION_TONE[item.status],
       // 去修改 opens the task's settings: picked in the wide list, expanded in one column
@@ -443,11 +443,11 @@ export function liveIndicator(state) {
   // Read-only checklist of what live (实机) input would need; it never connects or enables anything. It stays open
   // across status ticks (app.js keeps <details> state by data-open-key) until the user clicks it, outside, or Esc.
   const box = h("details", { class: "live-indicator", dataset: { openKey: "live-indicator" } },
-    h("summary", { title: problemCount ? `实机未就绪：${problemCount} 项待处理` : "实机就绪" },
+    h("summary", { title: problemCount ? `未就绪：${problemCount} 项待处理` : "已就绪" },
       h("span", { class: `dot-text tone-${problemCount ? "muted" : "success"}` }, h("span", { class: "dot", "aria-hidden": "true" }),
-        h("span", { text: problemCount ? "实机未就绪" : "实机就绪" }))),
+        h("span", { text: problemCount ? "未就绪" : "已就绪" }))),
     h("div", { class: "live-pop", role: "note" },
-      h("p", { class: "live-pop-title", text: devMode(state) ? "实机输入条件" : problems.length ? "开始前需处理" : "游戏操作已就绪" }),
+      h("p", { class: "live-pop-title", text: devMode(state) ? "游戏操作条件" : problems.length ? "开始前需处理" : "游戏操作已就绪" }),
       list,
       devMode(state) ? h("p", { class: "live-pop-foot muted", text: "此处只显示状态。" }) : null));
   return box;
@@ -461,7 +461,7 @@ export function dailyRunView(state, actions) {
   // ANN-17: the normal 开始 runs the ticked tasks live (supervised_daily); 只识别 / 离线回放 are developer modes.
   const devRun = devMode(state) && ["offline_replay", "read_only"].includes(state.runMode) ? state.runMode : null;
   const main = running ? (state.run.stopping ? "正在停止" : current ? `运行中 · ${taskName(state, current)}` : "运行中")
-    : visible.length ? `${visible.length} 个任务${devRun ? "" : " · 实机"}` : "未勾选任务";
+    : visible.length ? `${visible.length} 个任务` : "未勾选任务";
   const replay = devRun === "offline_replay";
   // Batch 4: once a stop was accepted the button stays disabled as 「停止中…」 until the run reports finished.
   const stopping = running && state.run.stopping;
@@ -479,7 +479,7 @@ export function dailyRunView(state, actions) {
     h("div", { class: "run-main" },
       h("div", { class: "run-summary" },
         h("div", { class: "run-summary-main", text: main }),
-        h("div", { class: "run-summary-sub" }, liveIndicator(state), devRun ? h("span", { class: "run-tag", text: replay ? "离线回放" : "只识别" }) : null,
+        h("div", { class: "run-summary-sub" }, live.length || devMode(state) ? liveIndicator(state) : null, devRun ? h("span", { class: "run-tag", text: replay ? "离线回放" : "只识别" }) : null,
           block ? h("span", { class: "run-block", role: "status" }, jaText(block)) : null)),
       primary));
   if (devMode(state)) {
@@ -507,11 +507,12 @@ class TaskPanel extends HTMLElement {
         ...(state.plans || []).map((plan) => [`plan:${plan.name}`, plan.name, "我的方案"]),
         ["", "自定义", "当前设置，未存为方案"]],
       onPick: (v) => (v.startsWith("plan:") ? actions.selectPlan(v.slice(5)) : actions.selectPreset(v)) });
-    const head = h("div", { class: "panel-head" },
+    const head = h("div", { class: `panel-head${(state.plans || []).length >= 3 ? " has-many-plans" : ""}` },
       h("span", { class: "eyebrow", text: "方案" }),
       presetChips,
-      h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: "把当前设置存为新方案", dataset: { focusKey: "plan-save-as" }, onclick: () => actions.openSavePlan() }, "另存为"),
-      h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: state.activePlan ? "恢复为方案已保存的设置；可撤销" : "恢复为预设方案；可撤销", onclick: () => (state.activePlan ? actions.selectPlan(state.activePlan) : actions.selectPreset(state.profile.preset || state.schema.presets[0]?.name)) }, "重置"));
+      h("div", { class: "panel-head-actions" },
+        h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: "把当前设置存为新方案", dataset: { focusKey: "plan-save-as" }, onclick: () => actions.openSavePlan() }, "另存为"),
+        h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: state.activePlan ? "恢复为方案已保存的设置；可撤销" : "恢复为预设方案；可撤销", onclick: () => (state.activePlan ? actions.selectPlan(state.activePlan) : actions.selectPreset(state.profile.preset || state.schema.presets[0]?.name)) }, "重置")));
     const planRow = h("div", { class: "plan-row" }, saveIndicator(state, actions));
     ensurePlanStyles();
 

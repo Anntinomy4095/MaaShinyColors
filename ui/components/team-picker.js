@@ -139,8 +139,8 @@ export function openOwnedPicker({ kind, owned = new Set(), onApply, onImport = n
 // Option 「训练卡」 (input, annotations control "card_picker"): a wiki id of an S card in 「持有卡牌」 (= confirmed: auto-accepted
 // readings or the user's confirmation), or "" = default: the first trainable S card of the training list in its current sort.
 export const TRAINING_DEFAULT = "列表第一张";
-const UNCALIBRATED_TIP = "未校准：还没有这张卡的实机训练样本，运行时按卡名核对";
-const TRAINING_NOTE = "标「未校准」的卡还没有实机训练样本，运行时按卡名核对";
+const UNCALIBRATED_TIP = "未校准：运行时按卡名核对";
+const TRAINING_NOTE = "标「未校准」的卡运行时按卡名核对";
 
 /**
  * What to tell the player about the chosen training card on its task row (pure): 未校准 (the manifest's `calibrated` flag,

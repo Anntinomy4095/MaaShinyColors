@@ -401,6 +401,27 @@ class NativeObservedRowsTests(unittest.TestCase):
         NodeProbe().run(NATIVE + "65-match-explicit-stopped-bottom.png", override)
         self.assertEqual(found, {"hit": True, "box": (575, 507, 20, 16), "action_unchanged": True})
 
+    def test_hold_absorbs_unsent_scroll_and_cheap_checks_precede_ocr_guards(self):
+        import json
+        from pathlib import Path
+        import numpy as np
+        from agent.core.match_custom import MatchRuntime
+
+        match_nodes = json.loads((Path(__file__).resolve().parents[1] / "assets" / "resource" / "base" / "pipeline" / "match.json").read_text(encoding="utf-8"))
+        self.assertEqual(match_nodes["SC.Match.Skip.Start"]["all_of"][0], "SC.Match.Check.Confirm")
+        self.assertEqual(match_nodes["SC.Match.Skip.ReviewCancel"]["all_of"][0], "SC.Match.State.CancelReview")
+        self.assertEqual(match_nodes["SC.Match.Skip.Result.Close"]["all_of"][0], "SC.Match.State.PendingReceipt")
+        self.assertEqual(match_nodes["SC.Match.Latest.Back"]["all_of"][0], "SC.Match.Latest.Plan.Back")
+        self.assertEqual(match_nodes["SC.Match.AtHome"]["timeout"], 8000)
+        self.assertEqual(match_nodes["SC.Match.HomeClean"]["timeout"], 8000)
+
+        runtime = MatchRuntime()
+        runtime.run = mt.MatchRun(mt.MatchConfig(stage="A5-S15", count=1, count_mode="fixed", sample_only=False), runtime.log)
+        runtime.run.phase, runtime.run.rights = "planning", (20, 20)
+        runtime.run.planner = ObservedSkipPlanner(runtime.run.config)
+        runtime.decision = lambda ctx, img: mt.Decision("scroll_down")
+        self.assertTrue(runtime.extra_state("waiting", None, np.zeros((720, 1280, 3), dtype=np.uint8), {}))
+        self.assertTrue(runtime.run.planner.unsure)
 
 
 if __name__ == "__main__":

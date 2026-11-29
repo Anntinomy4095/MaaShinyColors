@@ -166,18 +166,19 @@ class CollaboConfig:
 
 # ---------------------------------------------------------------- parsing
 def parse_level(text):
-    match = re.fullmatch(r"(?:Hard)?Lv\.?([0-9]{1,2})", (text or "").replace(" ", ""))
+    cleaned = (text or "").replace(" ", "").replace("O", "0").replace("o", "0")
+    match = re.fullmatch(r"(?:Hard)?[Ll1I|][vVyY][.．,]?([0-9]{1,2})", cleaned)
     return int(match[1]) if match and 1 <= int(match[1]) <= LEVEL_MAX else None
 
 
 def parse_points(text):
-    """'>10,000pt' / '10,000pt' / '0pt' -> int. 2026-11-22 live (Lv.24 loss): OCR reads a lone 「0pt」 as 「Opt」 (letter O)
-    in SCORE and クリアボーナス; the report then stayed unread until live_too_long. A lone O/o before pt is 0."""
+    """'>10,000pt' / '10,000pt' / '0pt' -> int. Tolerates lone Opt -> 0 and O/o inside valid grouped numbers."""
     text = (text or "").replace(" ", "")
-    match = re.search(r"([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)pt$", text)
-    if match:
-        return int(match[1].replace(",", ""))
-    return 0 if re.search(r"(?:^|[^0-9A-Za-z,])[Oo]pt$", text) else None
+    match = re.search(r"(?:^|[^0-9A-Za-z,])([0-9Oo]{1,3}(?:,[0-9Oo]{3})+|[0-9]+|[Oo])pt$", text)
+    if not match:
+        return None
+    raw = match.group(1).replace("O", "0").replace("o", "0").replace(",", "")
+    return int(raw)
 
 
 def clear_bonus(level):
@@ -204,13 +205,15 @@ def parse_deadline(text):
 
 
 def parse_turn(text):
-    match = re.fullmatch(r"TURN([0-9]{1,2})", (text or "").replace(" ", ""))
+    cleaned = (text or "").replace(" ", "").replace("O", "0").replace("o", "0").replace("I", "1").replace("l", "1")
+    match = re.fullmatch(r"TURN([0-9]{1,2})", cleaned, re.IGNORECASE)
     return int(match[1]) if match else None
 
 
 def parse_recovery(text):
     """'あと56:19' -> seconds; None when unread."""
-    match = re.search(r"あと([0-9]{1,2}):([0-9]{2})", (text or "").replace(" ", ""))
+    cleaned = (text or "").replace(" ", "").replace("O", "0").replace("o", "0")
+    match = re.search(r"あと([0-9]{1,2})[:：.;]([0-9]{2})", cleaned)
     return int(match[1]) * 60 + int(match[2]) if match else None
 
 

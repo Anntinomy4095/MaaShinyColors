@@ -26,17 +26,17 @@
     "SC.Popup.EventFanReward.Title": {
         "recognition": "OCR",
         "roi": [405, 240, 425, 43],
-        "expected": ["^イベント累計(ファン数)?報酬獲得$"]
+        "expected": ["イベント累計(ファン数)?報酬獲得"]
     },
     "SC.Popup.EventFanReward.Body": {
         "recognition": "OCR",
         "roi": [410, 321, 470, 46],
-        "expected": ["^イベント累計(ファン数)?報酬が受け取れます$"]
+        "expected": ["イベント累計(ファン数)?報酬が受け取れます"]
     },
     "SC.Popup.EventFanReward.Ok": {
         "recognition": "OCR",
         "roi": [585, 400, 110, 54],
-        "expected": ["^OK$"]
+        "expected": ["OK"]
     },
     "SC.Popup.EventFanReward.Guard": {
         "recognition": "And",
@@ -535,7 +535,11 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Popup.FesPeriodReward.Guard",
+            "SC.Popup.FesResume.Guard",
+            "SC.Popup.AnyHelp.Guard",
+            "SC.Popup.EventFanReward.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0

@@ -247,9 +247,9 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
     // Auto only looks at the picker's first screen (15 books, 評価値 descending)
     const far = trio.filter((b) => { const loc = this.locate(b, ctx); return !loc.approx && loc.position > PER_PAGE; });
     return h("span", { class: "kh-auto-trio" },
-      saved ? pill("Auto 带书", "done", "Weekly Produce 带书「ノウハウ页指定」带这 3 本")
+      saved ? pill("Auto 带书", "done", "Auto Produce·周常 带书「ノウハウ页指定」带这 3 本")
         : h("button", { class: "btn btn-small", type: "button", disabled: !ready, dataset: { focusKey: "kh-auto-trio" },
-          title: ready ? "Weekly Produce 带书「ノウハウ页指定」带这 3 本" : "书名、属性或評価値未读取",
+          title: ready ? "Auto Produce·周常 带书「ノウハウ页指定」带这 3 本" : "书名、属性或評価値未读取",
           onclick: () => actions.setPref("auto_step_books", entries) }, "设为 Auto 带书"),
       far.length ? pill("第一屏外", "warn", `${far.map((b) => b.title || b.idol).join("、")}：評価値排在选书第一屏（前 ${PER_PAGE} 本）之后，Auto 会停下`) : null);
   }
@@ -392,7 +392,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
         dataset: { focusKey, knowhowScan: gate.ready ? "ready" : gate.blocker ? "blocked" : "pending" },
         onclick: () => openKnowhowScanConfirm({ mode: lastMode, pendingResume: hostScan?.pending_resume || null, onConfirm: (mode) => actions.knowhowScanStart?.(mode) }) }, gate.label);
     const dev = state?.prefs?.developer === true && gate.detail ? h("p", { class: "muted small kh-scan-dev", text: gate.detail }) : null;
-    return h("div", { class: "kh-scan-control" }, control, dev, knowhowScanResultNote(hostScan));
+    return h("div", { class: "kh-scan-control" }, control, dev, knowhowScanResultNote(hostScan, { developer: state?.prefs?.developer === true }));
   }
 
   // ------------------------------------------------------------------------------------------- ① 带书
@@ -602,7 +602,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
         statusRow,
         view.entryOpen ? this.entryPicker(ctx, pick, onPicks) : null,
         view.idolOpen ? h("div", { class: "kh-form-row" }, h("span", { class: "kh-form-label", text: "偶像" }),
-          choiceChips("偶像", [["", "全部"], ...facets.idols.map(([n, c]) => [n, `${n} ${c}`])], view.idol, (v) => pick({ idol: v, idolOpen: false }), "kh-lib-idol", { cls: "is-ja" })) : null,
+          choiceChips("偶像", [["", "全部"], ...facets.idols.map(([n, c]) => [n, `${n} ${c}`])], view.idol, (v) => pick({ idol: v, idolOpen: false }), "kh-lib-idol", { cls: "is-ja kh-idol-grid" })) : null,
         view.status === "sell" ? h("div", { class: "kh-form-row" }, h("span", { class: "kh-form-label", text: "规则" }),
           h("div", { class: "kh-sell-rule" }, choiceChips("卖出规则", SELL_STRATEGIES.map((k) => [k, SELL_STRATEGY_LABEL[k]]), view.sellStrategy, (v) => pick({ sellStrategy: v }), "kh-sell-rule"),
             ctx.sell.countsOk ? null : h("span", { class: "muted small", text: "书库未读全" }))) : null,
@@ -684,8 +684,8 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
   compareTool(ctx) {
     const books = this.compareBooks(ctx);
     if (!books.length) {
-      return emptyState({ title: "还没有选书", action: h("button", { class: "btn btn-small", type: "button", dataset: { focusKey: "kh-cmp-go" },
-        onclick: () => this.go({ libMode: "list" }) }, "去书库选（详情里「加入对比」）") });
+      return emptyState({ title: "还没有选书", body: "在书库详情里点击「加入对比」", action: h("button", { class: "btn btn-small", type: "button", dataset: { focusKey: "kh-cmp-go" },
+        onclick: () => this.go({ libMode: "list" }) }, "去书库") });
     }
     return h("div", { class: "kh-cmp-tool" },
       h("div", { class: "kh-result-line" },
@@ -1030,8 +1030,8 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
           book.idol && cardName(book) ? h("span", { class: "muted small", lang: "ja", text: ` ${cardName(book)}` }) : null,
           verdict ? h("span", { class: `kh-tag kh-verdict is-${verdict}`, title: value?.text || VERDICT_TIP[verdict],
             text: hits.length && verdict !== "none" ? `目标 ${hits.length} · ${VERDICT_LABEL[verdict]}` : VERDICT_LABEL[verdict] }) : null,
-          book.protected === true ? h("span", { class: "kh-tag is-kept", title: "读取时已保護（Maa 只读，不会解除）", text: "已保護" })
-            : book.protected === false && useful({ verdict }) ? h("span", { class: "kh-tag is-gap", title: "Maa 不会保護，请在游戏中保護", text: "建议保護" }) : null),
+          book.protected === true ? h("span", { class: "kh-tag is-kept", title: "已保護", text: "已保護" })
+            : book.protected === false && useful({ verdict }) ? h("span", { class: "kh-tag is-gap", title: "建议在游戏中保護", text: "建议保護" }) : null),
         // The comparison with the library is the chip's mark and tooltip, not a sentence per row
         h("div", { class: "kh-chips" }, book.rows.map((r) => {
           const up = data.books.length ? shown.find((n) => n.name === r.name) : null;

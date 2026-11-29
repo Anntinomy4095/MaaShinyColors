@@ -50,8 +50,10 @@ class UxReviewJsTests(unittest.TestCase):
             " none: D.costLine(state, 'Mission', entry('Mission')) }));")
         self.assertTrue(all(out[k].startswith("消耗：") for k in ("training", "grade", "match", "produce", "shop")), out)
         self.assertIn("/天", out["training"])
-        self.assertIn("不用回复券", out["grade"])
-        self.assertIn("不用回复券", out["match"])
+        self.assertIn("Fes 参加权 1 个/局", out["grade"])
+        self.assertIn("保留 0", out["match"])
+        self.assertNotIn("不用回复券", out["grade"])
+        self.assertNotIn("不用回复券", out["match"])
         self.assertIn("体力 30/局 · 每次 1 局", out["produce"])   # 2026-10-26 连跑: 「局数」 1 (default)
         self.assertIn("今日限定 2 件", out["shop"])
         self.assertIsNone(out["none"])
@@ -126,6 +128,32 @@ class UxReviewSourceTests(unittest.TestCase):
         host = (ROOT / "browser_host/Ui/UiSupport.cs").read_text(encoding="utf-8")
         self.assertNotIn('case "open_videos":', host)
         self.assertIn('Path.Combine(_root, "README.md")', host)
+
+    def test_settings_backup_sanitises_and_toggles_owned(self):
+        out = run_node("""
+import { readFileSync } from 'node:fs';
+const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));
+const B = await import('./ui/components/settings-backup.js');
+const S = await import('./ui/components/store.js');
+const prof = S.profileFromPreset(schema, 'daily');
+const state = { profile: prof, prefs: { theme: 'dark', owned_cards: { p: ['1010010010'], s: [] } }, plans: [{ name: '测试方案', preset: 'daily', tasks: prof.tasks, removed_tasks: [] }] };
+const full = B.buildExportPayload(state, { includeOwned: true });
+const slim = B.buildExportPayload(state, { includeOwned: false });
+const parsed = B.parseImportPayload(JSON.stringify(full), schema);
+const bad = B.parseImportPayload('{"bad":true}', schema);
+console.log(JSON.stringify({
+  hasOwned: Boolean(full.profile.prefs.owned_cards),
+  noOwned: !('owned_cards' in slim.profile.prefs),
+  plans: parsed.plans?.map((p) => p.name),
+  ok: parsed.ok,
+  badOk: bad.ok,
+}));
+""")
+        self.assertTrue(out["hasOwned"])
+        self.assertTrue(out["noOwned"])
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["plans"], ["测试方案"])
+        self.assertFalse(out["badOk"])
 
 
 if __name__ == "__main__":

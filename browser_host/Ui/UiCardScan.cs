@@ -49,8 +49,8 @@ internal sealed record CardScanLimits(
 internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
 {
     internal const string RunScript = "tools/run_tasks.py";
-    internal const int MaxScrollsPerTab = 80;
-    internal const int MaxFrames = 400;
+    internal const int MaxScrollsPerTab = 120;
+    internal const int MaxFrames = 600;
     internal const int MaxHolds = 10;
     internal const int SessionMinutes = 50;
     internal const int TaskTimeoutS = 2700;

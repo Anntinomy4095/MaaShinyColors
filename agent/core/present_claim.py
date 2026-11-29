@@ -104,7 +104,7 @@ QUANTITY_PAT = re.compile(r"^(?P<name>.+?)\s*[x×X]\s*(?P<qty>\d{1,7})$")
 COUNT_PAT = re.compile(r"^(\d{1,3})件$")
 FOOTER_TEXTS = ("受け取れるプレゼントは100件まで", "期限が切れたプレゼントは自動的に削除")   # OCR also reads 一度 as ー度
 FIXED_TEXTS = ("期限が切れたプレゼントは自動的に削除されます", "受け取れるプレゼントは100件までです")
-DATE_PAT = re.compile(r"(\d{4})/(\d{2})/(\d{2})\s*(\d{2}):(\d{2})")
+DATE_PAT = re.compile(r"(\d{4})[/／](\d{2})[/／](\d{2})\s*(\d{2})[:：](\d{2})")
 # Pink of the selected tab label and of enabled pink buttons (RGB), measured on the native unclaimed list:
 # 未受け取り label 1362 px / 受け取り済 label 0 px; 一括受取 4469 px of bulk_roi.
 PINK_LOWER = (230, 40, 110)

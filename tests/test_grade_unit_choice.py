@@ -65,9 +65,9 @@ class PipelineContractTests(unittest.TestCase):
         guard = {"SC.Grade.Unit.EditOpen": "SC.Grade.Unit.Guard"}
         for node in [*guard, *PAGE_ACTIONS, *(f"SC.Grade.UnitEdit.Tab{n}" for n in range(1, 11)), "SC.Grade.UnitEdit.Back"]:
             first, second = self.nodes[node]["all_of"]
-            self.assertEqual(first, guard.get(node, "SC.Grade.UnitEdit.Guard"))
-            self.assertTrue(second.startswith("SC.Grade.Check.UnitEdit."), node)
-            param = self.nodes[second]["custom_recognition_param"]
+            self.assertTrue(first.startswith("SC.Grade.Check.UnitEdit."), node)
+            self.assertEqual(second, guard.get(node, "SC.Grade.UnitEdit.Guard"))
+            param = self.nodes[first]["custom_recognition_param"]
             self.assertEqual(param["stage"], "unit_edit")
         self.assertEqual(self.nodes["SC.Grade.Check.UnitEdit.Tab4"]["custom_recognition_param"],
                          {"stage": "unit_edit", "want": "tab", "n": 4})

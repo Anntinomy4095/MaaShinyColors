@@ -357,11 +357,19 @@ class MatchRuntime(task_custom.TaskRuntime):
         if want == "observed":
             return run.finished and run.outcome == "skipped"
         if want == "waiting":
-            # A planner may reject this frame after Cancel was already probed.
-            # Re-enter Main on the same guarded dialog so the task-owned Cancel records that outcome.
+            # Re-capture instead of falling through to SC.Nav.BackOne when Hold follows Review/Clear/Cancel/Plus/Scroll
+            # and the planned action did not fire on this frame (e.g. FrameGate frame_stale_before_permit).
             if run.phase == "aborting":
                 return True
-            return run.phase == "planning" and (self.decision(context, image).kind == "wait" or run.phase == "aborting")
+            if run.phase != "planning":
+                return False
+            decision = self.decision(context, image)
+            if run.phase == "aborting" or decision.kind == "wait":
+                return True
+            if decision.kind in ("scroll_down", "scroll_up") and hasattr(run.planner, "unsure"):
+                run.planner.unsure = True
+            run.note({"skip_hold_retry": decision.kind})
+            return True
         if want == "need_clear":
             if run.phase != "aborting" or run.cleared:
                 return False

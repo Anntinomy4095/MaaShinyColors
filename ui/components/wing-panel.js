@@ -19,13 +19,14 @@ import { MINIGAME_ENTRY_VERIFIED, loadTeamProposal, teamProposal } from "./team-
 import { outcomeText } from "./outcomes.js";
 import { anyCardArt } from "./game-assets.js";
 import { cardDetailsStatus } from "./card-library.js";
-import { scoreCardSection, ensureStyles as ensureScoreStyles } from "./wing-score-card.js";
+import { scoreCardHeadline, scoreCardSection, loadWingRecap, wingRecap, ensureStyles as ensureScoreStyles } from "./wing-score-card.js";
 import { loadEndResult, openProduceEnd } from "./produce-end.js";
 
 const STYLE_HREF = "styles/wing-panel.css";
 
 let stylesReady = false;
 let proposalRequested = false;
+let recapSeqLoaded = -1;
 
 /** Links styles/wing-panel.css once; `onReady` runs when it has loaded (the panel stays hidden until then, no flash). */
 function ensureStyles(onReady) {
@@ -206,7 +207,7 @@ export function decorateWing(root, state, entry, actions = null, running = false
     addHint(gameField, "开发者：首页「Pデスク・ミニゲーム」入口（home_minigame_menu）还没实机验证，目标禁用。自动暂不玩；每次会在首页停止，未开局。", "is-dev");
   }
   // choices with long labels take the full row width (label above) instead of wrapping inside the control
-  for (const key of ["Produce低分兜底", "ProduceSP加点", "Produce出牌风格"]) fieldOf(root, key)?.classList.add("wing-wide");
+  for (const key of ["Halo带书", "Produce低分兜底", "ProduceSP加点", "Produce出牌风格"]) fieldOf(root, key)?.classList.add("wing-wide");
   // 行动与 SP: 行动 (失败率 / 低收益 / 约定) then SP (策略 / 上限学习阈值, which only applies to that strategy).
   const rest = fieldOf(root, "Produce休息阈值");
   const promise = fieldOf(root, "Produce约定");
@@ -306,7 +307,7 @@ function attention(state, actions) {
     items.push({ text: outcomeText(st.reason, WING_TASK) || STATUS_HINT[st.status] || "", tone: { uncertain: "uncertain", guard_refused: "warning", takeover: "accent", failed: "danger" }[st.status],
       action: st.status === "uncertain" ? { label: "已核对", focusKey: "ack-wing", title: "已在游戏里核对（只隐藏提醒，不重试）", onclick: () => actions.ackStatus(WING_TASK) } : null });
   }
-  return attentionCard({ title: `${items.length} 件事需要你处理`, label: "需要处理", items });
+  return attentionCard({ title: `待处理 ${items.length} 项`, label: "需要处理", items });
 }
 
 function lastRunLine(state) {
@@ -338,7 +339,7 @@ export function cardDetailsBanner(state, actions) {
   if (st.ready || !state.host?.card_library?.supported) return null;
   const text = st.busy
     ? (st.phase === "cards" && st.total ? `卡资料下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡资料下载中…")
-    : "自动挖矿需要卡资料（技能、属性），首次约 45 分钟";
+    : `Produce 需要卡资料（技能、属性），首次约 ${st.minutes} 分钟`;
   return h("div", { class: "wing-library-banner", role: "status", dataset: { cardDetails: st.busy ? "busy" : "missing" } },
     h("span", { class: "grow", text }),
     st.busy ? null : h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "wing-library-download" },
@@ -364,7 +365,7 @@ export function wingRunView(state, actions) {
     h("div", { class: "run-main" },
       h("div", { class: "run-summary" },
         h("div", { class: "run-summary-main" }, h("span", { class: "wing-run-dot", "aria-hidden": "true" }), h("span", { text: model.main })),
-        h("div", { class: "run-summary-sub" }, liveIndicator(state), sub)),
+        h("div", { class: "run-summary-sub" }, liveProblems(state, model.devRun).length || devMode(state) ? liveIndicator(state) : null, sub)),
       button));
 }
 
@@ -403,10 +404,25 @@ class WingPanel extends HTMLElement {
       proposalRequested = true;
       loadTeamProposal().then(() => { if (this.isConnected !== false && this._data) this.render(); });
     }
-    const dev = devMode(state) ? foldSection({ key: "wing-score", title: "本周评分卡", summary: h("span", { class: "muted small", text: "只读" }),
-      children: () => { ensureScoreStyles(); return scoreCardSection(state); } }) : null;
+    const recapSeq = state.host?.game_assets?.modules?.["wing-recap-last.js"] ?? 0;
+    if (recapSeq !== recapSeqLoaded) {
+      recapSeqLoaded = recapSeq;
+      loadWingRecap(recapSeq).then(() => { if (this.isConnected !== false && this._data) this.render(); });
+    }
+    const recapItems = wingRecap()?.cards || [];
+    const recapCard = recapItems.length
+      ? foldSection({
+        key: "wing-score",
+        title: "上次打分复盘",
+        summary: h("span", { class: "muted small", text: `共 ${recapItems.length} 周 · ${scoreCardHeadline(recapItems[recapItems.length - 1].card)}` }),
+        children: () => { ensureScoreStyles(); return scoreCardSection(state, { items: recapItems }); },
+      })
+      : devMode(state)
+        ? foldSection({ key: "wing-score", title: "本周评分卡", summary: h("span", { class: "muted small", text: "只读" }),
+          children: () => { ensureScoreStyles(); return scoreCardSection(state); } })
+        : null;
     const scroll = h("div", { class: "panel-scroll", dataset: { scrollKey: "produce" } },
-      cardDetailsBanner(state, actions), scenarioRail(state, entry, actions, running), summaryCard(state, entry, this), lastRunLine(state), card ? h("div", { class: "task-attention" }, card) : null, body, dev);
+      cardDetailsBanner(state, actions), scenarioRail(state, entry, actions, running), summaryCard(state, entry, this), lastRunLine(state), card ? h("div", { class: "task-attention" }, card) : null, body, recapCard);
     this.append(scroll);
     if (state.wide !== "aside") this.append(wingRunView(state, actions));   // 工作台: the run column has 开始
   }

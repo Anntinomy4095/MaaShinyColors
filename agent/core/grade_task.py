@@ -456,7 +456,8 @@ def difficulty_reasons(config, wanted, title, prompt, rights, previous):
 
 def parse_unit_edit(shown_text):
     """The selected unit's 「N/20」 counter. A leading icon glyph such as 「G」 may be present."""
-    shown = re.search(r"(?<![0-9])([0-9]{1,2})/20$", re.sub(r"\s+", "", str(shown_text or "")))
+    cleaned = re.sub(r"\s+", "", str(shown_text or "")).replace("O", "0").replace("o", "0").replace("／", "/").replace("|", "/")
+    shown = re.search(r"(?<![0-9])([0-9]{1,2})/20$", cleaned)
     if not shown:
         return None
     number = int(shown.group(1))

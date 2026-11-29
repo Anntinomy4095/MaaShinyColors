@@ -622,6 +622,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         WriteRecord(run, record);
         if (run.Launch.Wing && PublishGameAsset(run, "team-snapshot.js", 64 * 1024)) { Log("info", WingTask, "snapshot", "已更新 W.I.N.G. 编队快照（上次读取）"); }
         if (run.Launch.Wing && PublishGameAsset(run, "produce-end-last.js", 256 * 1024)) { Log("info", WingTask, "end", "已更新 Produce 结束摘要"); }
+        if (run.Launch.Wing && PublishGameAsset(run, "wing-recap-last.js", 256 * 1024)) { Log("info", WingTask, "recap", "已更新 Produce 决策复盘"); }
         // 2026-10-12: 獲得報酬 books of the W.I.N.G. run (agent/core/knowhow_books.py export) -> the ノウハウ page.
         if (run.Launch.Wing && PublishGameAsset(run, "knowhow.js", 4 * 1024 * 1024)) { Log("info", WingTask, "knowhow", "已更新ノウハウ记录"); }
         // ANN-17: passive readings written by this run (agent/core/reading_store.py) -> the 资源 page.
@@ -688,7 +689,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     /// </summary>
     private bool PublishGameAsset(Run run, string name, long maxBytes)
     {
-        if (name is not ("team-snapshot.js" or "produce-end-last.js" or "passive-readings.js" or "knowhow.js")) { return false; }
+        if (name is not ("team-snapshot.js" or "produce-end-last.js" or "wing-recap-last.js" or "passive-readings.js" or "knowhow.js")) { return false; }
         try
         {
             var from = Path.Combine(_repoRoot, "ui", "game-assets", name);

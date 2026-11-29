@@ -485,6 +485,16 @@ export default {
           },
           "enabled": {
             "type": "boolean"
+          },
+          "start_hidden": {
+            "type": "boolean"
+          },
+          "after_run": {
+            "enum": [
+              "none",
+              "exit",
+              "sleep"
+            ]
           }
         }
       },
@@ -499,6 +509,12 @@ export default {
           },
           "enabled": {
             "type": "boolean"
+          },
+          "start_hidden": {
+            "type": "boolean"
+          },
+          "after_run": {
+            "type": "string"
           }
         }
       }
@@ -646,8 +662,10 @@ export default {
             "enum": [
               "info",
               "open_logs",
+              "open_data",
               "open_guide",
               "issue_report",
+              "export_settings",
               "open_link",
               "update_check",
               "update_download",

@@ -123,7 +123,7 @@
         "expected": [
             "コラボフェスパス"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.Event.Guard": {
         "recognition": "And",
@@ -142,7 +142,7 @@
         "expected": [
             "開催期限"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.OtherEvent.Guard": {
         "recognition": "And",
@@ -161,7 +161,7 @@
         "expected": [
             "難易度とレベル"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.Difficulty.Guard": {
         "recognition": "And",
@@ -180,7 +180,7 @@
         "expected": [
             "ユニット編成"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.Unit.Guard": {
         "recognition": "And",
@@ -199,7 +199,7 @@
         "expected": [
             "参加ユニット"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.Tension.Guard": {
         "recognition": "And",
@@ -218,7 +218,7 @@
         "expected": [
             "^TURN"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.Battle.Guard": {
         "recognition": "And",
@@ -237,7 +237,7 @@
         "expected": [
             "LIVE ?REPORT"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.Report.Guard": {
         "recognition": "And",
@@ -256,7 +256,7 @@
         "expected": [
             "最高潮"
         ],
-        "threshold": 0.8
+        "threshold": 0.6
     },
     "SC.Collabo.FullPopup.Guard": {
         "recognition": "And",
@@ -412,8 +412,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Home.Guard",
-            "SC.Collabo.Want.Banner"
+            "SC.Collabo.Want.Banner",
+            "SC.Collabo.Home.Guard"
         ],
         "action": "Click",
         "target": [
@@ -447,8 +447,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Home.Guard",
-            "SC.Collabo.Want.BannerNext"
+            "SC.Collabo.Want.BannerNext",
+            "SC.Collabo.Home.Guard"
         ],
         "action": "Click",
         "target": [
@@ -482,8 +482,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.OtherEvent.Guard",
-            "SC.Collabo.Want.WrongEventBack"
+            "SC.Collabo.Want.WrongEventBack",
+            "SC.Collabo.OtherEvent.Guard"
         ],
         "action": "Click",
         "target": [
@@ -517,8 +517,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Event.Guard",
-            "SC.Collabo.Want.EventBack"
+            "SC.Collabo.Want.EventBack",
+            "SC.Collabo.Event.Guard"
         ],
         "action": "Click",
         "target": [
@@ -552,8 +552,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Difficulty.Guard",
-            "SC.Collabo.Want.DifficultyBack"
+            "SC.Collabo.Want.DifficultyBack",
+            "SC.Collabo.Difficulty.Guard"
         ],
         "action": "Click",
         "target": [
@@ -587,8 +587,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitBack"
+            "SC.Collabo.Want.UnitBack",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -622,8 +622,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Event.Guard",
-            "SC.Collabo.Want.StageVocal"
+            "SC.Collabo.Want.StageVocal",
+            "SC.Collabo.Event.Guard"
         ],
         "action": "Click",
         "target": [
@@ -657,8 +657,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Event.Guard",
-            "SC.Collabo.Want.StageDance"
+            "SC.Collabo.Want.StageDance",
+            "SC.Collabo.Event.Guard"
         ],
         "action": "Click",
         "target": [
@@ -692,8 +692,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Event.Guard",
-            "SC.Collabo.Want.StageVisual"
+            "SC.Collabo.Want.StageVisual",
+            "SC.Collabo.Event.Guard"
         ],
         "action": "Click",
         "target": [
@@ -727,8 +727,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Event.Guard",
-            "SC.Collabo.Want.StageCenter"
+            "SC.Collabo.Want.StageCenter",
+            "SC.Collabo.Event.Guard"
         ],
         "action": "Click",
         "target": [
@@ -762,8 +762,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Difficulty.Guard",
-            "SC.Collabo.Want.Hard"
+            "SC.Collabo.Want.Hard",
+            "SC.Collabo.Difficulty.Guard"
         ],
         "action": "Click",
         "target": [
@@ -797,8 +797,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Difficulty.Guard",
-            "SC.Collabo.Want.LevelPlus"
+            "SC.Collabo.Want.LevelPlus",
+            "SC.Collabo.Difficulty.Guard"
         ],
         "action": "Click",
         "target": [
@@ -832,8 +832,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Difficulty.Guard",
-            "SC.Collabo.Want.LevelMinus"
+            "SC.Collabo.Want.LevelMinus",
+            "SC.Collabo.Difficulty.Guard"
         ],
         "action": "Click",
         "target": [
@@ -867,8 +867,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Difficulty.Guard",
-            "SC.Collabo.Want.LevelOk"
+            "SC.Collabo.Want.LevelOk",
+            "SC.Collabo.Difficulty.Guard"
         ],
         "action": "Click",
         "target": [
@@ -902,8 +902,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab1"
+            "SC.Collabo.Want.UnitTab1",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -937,8 +937,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab2"
+            "SC.Collabo.Want.UnitTab2",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -972,8 +972,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab3"
+            "SC.Collabo.Want.UnitTab3",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1007,8 +1007,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab4"
+            "SC.Collabo.Want.UnitTab4",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1042,8 +1042,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab5"
+            "SC.Collabo.Want.UnitTab5",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1077,8 +1077,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab6"
+            "SC.Collabo.Want.UnitTab6",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1112,8 +1112,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab7"
+            "SC.Collabo.Want.UnitTab7",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1147,8 +1147,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab8"
+            "SC.Collabo.Want.UnitTab8",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1182,8 +1182,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab9"
+            "SC.Collabo.Want.UnitTab9",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1217,8 +1217,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitTab10"
+            "SC.Collabo.Want.UnitTab10",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1252,8 +1252,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Unit.Guard",
-            "SC.Collabo.Want.UnitLive"
+            "SC.Collabo.Want.UnitLive",
+            "SC.Collabo.Unit.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1287,8 +1287,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Tension.Guard",
-            "SC.Collabo.Want.Tension"
+            "SC.Collabo.Want.Tension",
+            "SC.Collabo.Tension.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1322,8 +1322,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Tension.Guard",
-            "SC.Collabo.Want.LiveStart"
+            "SC.Collabo.Want.LiveStart",
+            "SC.Collabo.Tension.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1357,8 +1357,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Battle.Guard",
-            "SC.Collabo.Want.Skill"
+            "SC.Collabo.Want.Skill",
+            "SC.Collabo.Battle.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1392,8 +1392,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Battle.Guard",
-            "SC.Collabo.Want.PanelConfirm"
+            "SC.Collabo.Want.PanelConfirm",
+            "SC.Collabo.Battle.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1427,8 +1427,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.FullPopup.Guard",
-            "SC.Collabo.Want.FullClose"
+            "SC.Collabo.Want.FullClose",
+            "SC.Collabo.FullPopup.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1462,8 +1462,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Report.Guard",
-            "SC.Collabo.Want.ReportOk"
+            "SC.Collabo.Want.ReportOk",
+            "SC.Collabo.Report.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1497,10 +1497,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Collabo.Battle.Guard",
-            "SC.Collabo.Want.DragSecond"
+            "SC.Collabo.Want.DragSecond",
+            "SC.Collabo.Battle.Guard"
         ],
-        "box_index": 1,
+        "box_index": 0,
         "action": "Swipe",
         "begin": true,
         "end": [

@@ -69,7 +69,7 @@ class PureRuleTests(unittest.TestCase):
         self.assertEqual(cs.ScanOptions.from_params({}), cs.ScanOptions())
         self.assertEqual(cs.ScanOptions.from_params({"tabs": ["produce"], "required_order": ["Lv順", "desc"]}).tabs,
                          ("produce",))
-        for bad in ({"tabs": []}, {"tabs": ["fes"]}, {"tabs": ["support", "support"]}, {"max_scrolls_per_tab": 81},
+        for bad in ({"tabs": []}, {"tabs": ["fes"]}, {"tabs": ["support", "support"]}, {"max_scrolls_per_tab": 121},
                     {"max_frames": -1}, {"required_order": ["謎", "desc"]}, {"x": 1}):
             with self.subTest(bad), self.assertRaises(ValueError):
                 cs.ScanOptions.from_params(bad)
@@ -626,6 +626,35 @@ class PipelineContractTests(unittest.TestCase):
         for config in ({"tasks": ["CardScan"]}, {"preset": None, "tasks": ["CardScan"]}):
             with self.subTest(config=config), self.assertRaisesRegex(ValueError, "未知任务"):
                 run_tasks.plan_tasks(interface, config)
+
+    def test_save_frames_defaults_off_and_opt_in_saves_pngs(self):
+        import types
+        from agent.core import card_scan_actions as csa
+
+        class DummyCtx:
+            def __init__(self, attach):
+                self._attach = attach
+
+            def get_node_data(self, _name):
+                return {"attach": self._attach}
+
+            def run_recognition_direct(self, *_args):
+                return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = csa.CardScanRuntime(sink=_Sink(), run_dir=Path(tmp), card_index=object(), write_import=False)
+            self.assertTrue(rt.begin(DummyCtx({}), {"config_nodes": ["SC.CardScan.Config"]}))
+            self.assertIsNone(rt.frame_dir)
+            rt.session.observe = lambda _frame: cs.Decision("hold", "test")
+            rt.decision(DummyCtx({}), np.zeros((720, 1280, 3), dtype=np.uint8))
+            self.assertEqual(list(Path(tmp).rglob("frame-*.png")), [])
+
+            rt2 = csa.CardScanRuntime(sink=_Sink(), run_dir=Path(tmp), card_index=object(), write_import=False)
+            self.assertTrue(rt2.begin(DummyCtx({"save_frames": True}), {"config_nodes": ["SC.CardScan.Config"]}))
+            self.assertIsNotNone(rt2.frame_dir)
+            rt2.session.observe = lambda _frame: (setattr(rt2.session, "frames", 1), cs.Decision("hold", "test"))[1]
+            rt2.decision(DummyCtx({"save_frames": True}), np.zeros((720, 1280, 3), dtype=np.uint8))
+            self.assertEqual(len(list(rt2.frame_dir.glob("frame-*.png"))), 1)
 
 
 if __name__ == "__main__":

@@ -887,14 +887,14 @@ class LiveFilesTests(unittest.TestCase):
         for name, node in nodes.items():
             if name.startswith("SC.Grade.Live.") and node.get("action") == "Click":
                 self.assertEqual(node["enabled"], False)
-                guard, step = node["all_of"]
+                step, guard = node["all_of"]
                 self.assertTrue(guard.endswith(".Guard") and step.startswith("SC.Grade.Live.Step."), name)
                 self.assertGreaterEqual(node["post_delay"], 800)
         self.assertEqual(nodes["SC.Grade.Live.Speed"]["max_hit"], 2)  # one re-tap
         self.assertEqual(nodes["SC.Grade.Live.Report.Ok"]["max_hit"], 4)  # B5j/B5k: report + ranking OK, one re-tap each
         # B5k: the ranking page's OK is the same node / action (same button place): no new action, no new click node.
         self.assertEqual(nodes["SC.Grade.Live.Report.Ok"]["all_of"],
-                         ["SC.Grade.Live.ReportOk.Guard", "SC.Grade.Live.Step.Report"])
+                         ["SC.Grade.Live.Step.Report", "SC.Grade.Live.ReportOk.Guard"])
         self.assertEqual(nodes["SC.Grade.Live.ReportOk.Guard"]["any_of"],
                          ["SC.Grade.Live.Report.AnyGuard", "SC.Grade.Live.Ranking.Guard"])
         self.assertEqual(nodes["SC.Grade.Live.Ranking.Guard"]["all_of"],
@@ -908,7 +908,7 @@ class LiveFilesTests(unittest.TestCase):
         for judge in ("Vo", "Da", "Vi"):
             node = nodes[f"SC.Grade.Live.MemoryGo{judge}"]
             self.assertEqual(node["target"], nodes[f"SC.Grade.Live.Judge{judge}"]["target"])
-            self.assertEqual(node["all_of"], ["SC.Grade.Live.MemoryGo.Guard", f"SC.Grade.Live.Step.MemoryGo{judge}"])
+            self.assertEqual(node["all_of"], [f"SC.Grade.Live.Step.MemoryGo{judge}", "SC.Grade.Live.MemoryGo.Guard"])
             self.assertIn(f"SC.Grade.Live.MemoryGo{judge}", TABLE.get(f"live-judge-{judge.lower()}").nodes)
             self.assertIn(f"[JumpBack]SC.Grade.Live.MemoryGo{judge}", loop["next"])
         self.assertEqual(nodes["SC.Grade.Live.MemoryGo.Guard"]["all_of"],

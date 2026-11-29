@@ -63,12 +63,78 @@ export function listPicker({ items, value, onPick, focusKey, label, placeholder 
       if (!hits.length) rows.append(h("li", { class: "list-picker-none muted small", text: "没有符合的项" }));
     };
     const query = PICKER_QUERY.get(focusKey) || "";
-    if (items.length > limit) {
-      root.append(h("input", { class: "input input-compact list-picker-q", type: "search", placeholder: filterPlaceholder, "aria-label": filterPlaceholder,
-        value: query, dataset: { focusKey: `${focusKey}:q` }, oninput: (e) => { PICKER_QUERY.set(focusKey, e.target.value); fill(e.target.value); } }));
-    }
+    const qInput = items.length > limit
+      ? h("input", { class: "input input-compact list-picker-q", type: "search", placeholder: filterPlaceholder, "aria-label": filterPlaceholder,
+        value: query, dataset: { focusKey: `${focusKey}:q` }, oninput: (e) => { PICKER_QUERY.set(focusKey, e.target.value); fill(e.target.value); } })
+      : null;
     fill(query);
-    root.append(rows);
+    root.append(h("div", { class: "list-picker-panel" }, qInput, rows));
+  };
+  paint();
+  return root;
+}
+
+const UNIT_OPEN = new Set();        // focus keys of expanded unitPicker grids
+
+/**
+ * Compact ユニット1–20 picker: [当前?] + [◀ ユニットN ▶] bar that opens an in-flow 1–10 / 11–20 grid on tap.
+ * options = [[value, shortText, fullTitle?]].
+ */
+export function unitPicker({ options, value, onPick, focusKey, label = null, labelledBy = null, disabled = false, cls = "" }) {
+  const list = options.filter(Boolean);
+  const quick = list.filter(([, text]) => !/^\d+$/.test(String(text || "").trim()));
+  const numbered = list.filter(([, text]) => /^\d+$/.test(String(text || "").trim()));
+  const root = h("div", { class: `unit-picker${cls ? ` ${cls}` : ""}` });
+  const paint = () => {
+    const open = UNIT_OPEN.has(focusKey) && !disabled;
+    clear(root);
+    root.classList.toggle("is-open", open);
+    const curIdx = numbered.findIndex(([v]) => v === value);
+    const cur = curIdx >= 0 ? numbered[curIdx] : null;
+    const triggerText = cur ? (cur[2] || `ユニット${cur[1]}`) : "选编队";
+    const pick = (v) => {
+      UNIT_OPEN.delete(focusKey);
+      if (v === value) { paint(); return; }
+      paint();
+      onPick(v);
+    };
+    const quickBtns = quick.map(([v, text, title]) => h("button", {
+      type: "button", role: "radio", class: `chip unit-picker-quick${v === value ? " is-on" : ""}`,
+      "aria-checked": String(v === value), disabled, title: title || text,
+      dataset: { focusKey: `${focusKey}:${v}` }, onclick: () => pick(v),
+    }, textNode(text)));
+    const prevBtn = h("button", {
+      type: "button", class: "unit-picker-step", tabindex: "-1", "aria-label": "上一个编队", title: "上一个编队",
+      disabled: disabled || !numbered.length || curIdx === 0,
+      onclick: () => { if (curIdx > 0) pick(numbered[curIdx - 1][0]); else if (numbered.length) pick(numbered[0][0]); },
+    }, "◀");
+    const nextBtn = h("button", {
+      type: "button", class: "unit-picker-step", tabindex: "-1", "aria-label": "下一个编队", title: "下一个编队",
+      disabled: disabled || !numbered.length || curIdx >= numbered.length - 1,
+      onclick: () => { if (curIdx >= 0) pick(numbered[curIdx + 1][0]); else if (numbered.length) pick(numbered[0][0]); },
+    }, "▶");
+    const trigger = h("button", {
+      type: "button", class: `unit-picker-trigger${cur ? "" : " is-empty"}`, disabled,
+      "aria-expanded": String(open), "aria-label": label, "aria-labelledby": labelledBy,
+      title: cur ? (cur[2] || cur[0]) : "展开编队列表", dataset: { focusKey },
+      onclick: () => { if (open) UNIT_OPEN.delete(focusKey); else UNIT_OPEN.add(focusKey); paint(); },
+    }, h("span", { class: "unit-picker-val" }, textNode(triggerText)), icon("chevron", { size: 16, cls: "unit-picker-chev" }));
+    root.append(h("div", { class: "unit-picker-row" }, ...quickBtns,
+      h("div", { class: "unit-picker-bar" }, prevBtn, trigger, nextBtn)));
+    if (!open || !numbered.length) return;
+    const tile = ([v, text, title]) => h("button", {
+      type: "button", role: "radio", class: `chip${v === value ? " is-on" : ""}`,
+      "aria-checked": String(v === value), disabled, title: title || text,
+      dataset: { focusKey: `${focusKey}:${v}` }, onclick: () => pick(v),
+    }, h("span", {}, textNode(text)));
+    const groups = numbered.length > 10
+      ? [["1–10", numbered.slice(0, 10)], ["11–20", numbered.slice(10)]]
+      : [[null, numbered]];
+    const pop = h("div", { class: "unit-picker-pop", role: "radiogroup", "aria-label": label, "aria-labelledby": labelledBy },
+      groups.filter(([, slice]) => slice.length).map(([head, slice]) => h("div", { class: "unit-picker-sec" },
+        head ? h("span", { class: "unit-picker-sec-label muted", text: head }) : null,
+        h("div", { class: "unit-picker-grid" }, slice.map(tile)))));
+    root.append(pop);
   };
   paint();
   return root;

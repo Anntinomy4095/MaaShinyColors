@@ -8,7 +8,7 @@
             50
         ],
         "expected": [
-            "^報酬内容$"
+            "報酬内容"
         ]
     },
     "SC.Popup.FesPeriodReward.Body": {
@@ -20,7 +20,7 @@
             50
         ],
         "expected": [
-            "グレフェスコインを獲得しました"
+            "(グレフェスコイン|フェスコイン|ジュエル|報酬).*獲得"
         ]
     },
     "SC.Popup.FesPeriodReward.Ok": {
@@ -32,7 +32,7 @@
             52
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ]
     },
     "SC.Popup.FesPeriodReward.FesTitle": {
@@ -44,7 +44,7 @@
             45
         ],
         "expected": [
-            "^フェス$"
+            "フェス"
         ]
     },
     "SC.Popup.FesPeriodReward.Guard": {
@@ -74,7 +74,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 500,
-        "max_hit": 1,
+        "max_hit": 3,
         "timeout": 10000,
         "next": [
             "SC.Popup.FesPeriodReward.Settled"
@@ -90,7 +90,13 @@
         "recognition": "Or",
         "any_of": [
             "SC.Nav.FesMain.Guard",
-            "SC.Loading.Present"
+            "SC.Loading.Present",
+            "SC.Popup.FesHelp.Guard",
+            "SC.Popup.AnyHelp.Guard",
+            "SC.Popup.FesResume.Guard",
+            "SC.Popup.Reward.Guard",
+            "SC.Popup.MissionCompleted.Guard",
+            "SC.Popup.EventFanReward.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0

@@ -30,14 +30,14 @@ export const REASON_TEXT = {
   overlap_lost: "滚动后与上一页对不上（页面可能还在加载或有弹窗）",
   content_stuck: "列表滚不动了（没到底）",
   abort: "中途离开了列表页面",
-  card_library_missing: "本机还没有卡资料：先在设置里「下载卡资料」",
+  card_library_missing: "本机还没有卡资料：先在「资源 → 卡资料」下载",
   user_stop: "你停止了扫描",
   deadline: "超过预定时长（50 分钟）",
   killed_after_stop: "停止后进程未退出，已被终止",
   summary_unreadable: "运行摘要读不出来",
-  import_files_missing: "扫描完成但没有写出导入文件",
-  import_copy_failed: "扫描完成，但导入文件没能放进界面目录",
-  python_env_missing: "找不到项目 Python 环境（.venv）",
+  import_files_missing: "扫描完成但结果未保存",
+  import_copy_failed: "扫描完成，但界面未能读取",
+  python_env_missing: "缺少运行环境，请重新解压完整安装包",
   gacha_announcement_unhandled: "卡池公告挡住首页：请在游戏里关闭后再开始",
 };
 
@@ -92,7 +92,7 @@ ${gate.detail}` : gate?.title || "";
 export const CONFIRM_LINES = [
   "约 10–20 分钟，最长 50 分钟",
   "扫描时勿触碰游戏；可随时停止",
-  "不确定的卡放入「需要你确认」",
+  "不确定的卡放入「待确认」",
 ];
 
 // 2026-11-23 (user): the scan compares every tile with the local card images; without them it downloads them first.
@@ -124,14 +124,17 @@ const clock = (s) => (Number.isFinite(s) && s >= 0 ? `${String(Math.floor(s / 60
 export function progressText(scan) {
   const tab = TAB_TEXT[scan?.tab] ? `${TAB_TEXT[scan.tab]}标签` : "正在进入列表";
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
-  return `${tab} · 已滚动 ${n(scan?.scrolls)} 次 · 已读 ${n(scan?.frames)} 帧 · 用时 ${clock(scan?.elapsed_s)}`;
+  const frames = n(scan?.frames);
+  const scrolls = n(scan?.scrolls);
+  const framesPart = frames > 0 || scrolls === 0 ? ` · 已读 ${frames} 帧` : "";
+  return `${tab} · 已滚动 ${scrolls} 次${framesPart} · 用时 ${clock(scan?.elapsed_s)}`;
 }
 
 /** The progress block shown instead of the button while a scan runs; 停止 only writes the stop file (host side). */
 export function cardScanProgress(scan, { onStop } = {}) {
   const stopping = scan?.state === "stopping";
   return h("div", { class: "card-scan-progress", role: "status", dataset: { cardScanProgress: scan?.state || "running" } },
-    h("span", { class: "card-scan-title small", text: stopping ? "正在停止扫描…" : "扫描持有卡进行中（只读，请勿触碰游戏画面）" }),
+    h("span", { class: "card-scan-title small", text: stopping ? "正在停止扫描…" : "扫描持有卡中，请勿操作游戏" }),
     h("span", { class: "card-scan-line muted small num", dataset: { cardScanLine: "1" }, text: progressText(scan) }),
     h("button", { type: "button", class: "btn btn-small btn-emergency", disabled: stopping ? "" : null, dataset: { focusKey: "holdings-card-scan-stop" },
       title: "停止扫描：回到首页后结束，已读到的部分不会导入", onclick: () => onStop?.() }, stopping ? "停止中…" : "停止"));
@@ -151,7 +154,7 @@ export function cardScanResultNote(scan) {
   const reason = reasonText(scan.reason);
   let text;
   let tone = "warning";
-  if (scan.outcome === "scanned" && scan.imported === true) { text = `上次扫描完成${cards ? `，${cards}` : ""}，清晰的结果已确认；其余请在「需要你确认」中核对。`; tone = "success"; }
+  if (scan.outcome === "scanned" && scan.imported === true) { text = `上次扫描完成${cards ? `，${cards}` : ""}，其余见「待确认」。`; tone = "success"; }
   else if (scan.outcome === "scanned") text = `上次扫描已读完，但未导入：${reason || "导入文件不可用"}。`;
   else if (scan.outcome === "uncertain") text = `上次扫描结果不确定：${reason || "进程被终止"}。请在游戏中核对；结果未导入。`;
   else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。${scan.imported === true ? `已读部分已导入${cards ? `（${cards}）` : ""}` : "已读部分未导入"}。`;

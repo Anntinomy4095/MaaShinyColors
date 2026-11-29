@@ -156,6 +156,10 @@ internal sealed partial class UiSupport
                 var logs = Path.Combine(_private, "ui", "runs");
                 ShellOpen.Folder(Directory.Exists(logs) ? logs : _private);
                 return (new JsonObject { ["accepted"] = true }, null);
+            case "open_data":
+                Directory.CreateDirectory(_private);
+                ShellOpen.Folder(_private);
+                return (new JsonObject { ["accepted"] = true }, null);
             case "open_guide":    // 设置 → 关于: the player guide (README.md)
                 var guide = GuidePath();
                 if (guide is null) { return (null, "没有找到使用说明。"); }
@@ -166,6 +170,10 @@ internal sealed partial class UiSupport
                 ShellOpen.SelectFile(report.Path);
                 lock (_gate) { _lastReport = Path.GetFileName(report.Path); }
                 return (new JsonObject { ["accepted"] = true, ["file"] = Path.GetFileName(report.Path), ["files"] = report.Files, ["bytes"] = report.Bytes }, null);
+            case "export_settings":
+                var exported = ExportSettings();
+                ShellOpen.SelectFile(exported.Path);
+                return (new JsonObject { ["accepted"] = true, ["file"] = Path.GetFileName(exported.Path), ["bytes"] = exported.Bytes }, null);
             case "open_link":
                 var repo = Repo();
                 if (repo is null) { return (null, "还没有设置项目地址。"); }
@@ -398,5 +406,32 @@ internal sealed partial class UiSupport
             }
         }
         return (path, files, new FileInfo(path).Length);
+    }
+
+    internal (string Path, long Bytes) ExportSettings()
+    {
+        var folder = Path.Combine(_private, "backups");
+        Directory.CreateDirectory(folder);
+        JsonObject? profile = null;
+        var profilePath = Path.Combine(_private, "ui", "profile.json");
+        try
+        {
+            if (File.Exists(profilePath) && new FileInfo(profilePath).Length <= 256 * 1024)
+            {
+                profile = JsonNode.Parse(File.ReadAllText(profilePath, Encoding.UTF8)) as JsonObject;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
+        var payload = new JsonObject
+        {
+            ["version"] = 1,
+            ["exported_at"] = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
+            ["profile"] = profile ?? new JsonObject { ["schema_version"] = 1 },
+        };
+        var path = Path.Combine(folder, $"settings-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, payload.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n", new UTF8Encoding(false));
+        File.Move(temp, path, overwrite: true);
+        return (path, new FileInfo(path).Length);
     }
 }

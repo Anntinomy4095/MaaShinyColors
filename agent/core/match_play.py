@@ -1,6 +1,7 @@
 """Match Live auto-advance: play the frontier stage before the daily Skip.
 
-Before the Skip part of the MatchSkip task, Maa plays the next uncleared stage with
+「让maa自动推进 每天消耗完20 unit有可能会有没编队的情况 我在录像中选择了第二编队并按了推荐 输了可以
+重试几次因为不会掉参加权」. Before the Skip part of the MatchSkip task, Maa plays the next uncleared stage with
 ライブ開始 (one フェス参加権 per live) with the chosen unit (an empty unit is filled by おまかせ編成), retries a LOSE a
 bounded number of times and re-reads the rights after every live. The remaining rights then go to the Skip
 (``match_custom``). One decision per fresh frame; the Pipeline click node of that decision (``SC.Match.Play.*``,
@@ -104,17 +105,17 @@ class Decision:
 
 # ---------------------------------------------------------------- parsing
 def parse_area_header(text):
-    match = re.fullmatch(r"エリア([1-9])(?:Normal|Hard)", text or "")
+    match = re.fullmatch(r"エリア([1-9][0-9]?)(?:Normal|Hard|VeryHard)", text or "")
     return int(match[1]) if match else None
 
 
 def parse_lock(text):
-    match = re.fullmatch(r"エリア([1-9])のステージをす[べベ]てクリア", text or "")
+    match = re.fullmatch(r"エリア([1-9][0-9]?).*クリア", text or "")
     return int(match[1]) if match else None
 
 
 def parse_area(text):
-    match = re.fullmatch(r"エリア([1-9])", text or "")
+    match = re.fullmatch(r"エリア([1-9][0-9]?)", text or "")
     return int(match[1]) if match else None
 
 
@@ -162,7 +163,7 @@ class Reader:
     def __init__(self, vision):
         self.vision = vision
 
-    def text(self, image, box, threshold=0.8):
+    def text(self, image, box, threshold=0.75):
         try:
             return self.vision.text(image, box, threshold)
         except Exception:

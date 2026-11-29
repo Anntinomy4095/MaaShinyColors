@@ -81,7 +81,7 @@ class ObserverRuleTests(unittest.TestCase):
         self.assertNotIn("text", json.dumps(report))  # no raw OCR text leaves the observer
 
     def test_low_confidence_and_malformed_counters_are_refused_never_guessed(self):
-        texts = ANCHORS + [("17,678,700", 0.85, (354, 17, 104, 22)), ("17/20D+0", 0.99, (1138, 671, 95, 22)),
+        texts = ANCHORS + [("17,678,700", 0.75, (354, 17, 104, 22)), ("17/20D+0", 0.99, (1138, 671, 95, 22)),
                            ("300/300", 0.999, (1005, 665, 103, 33))]
         obs, sink = observer(FakeVision(texts=texts))
         obs.observe(None, frame())

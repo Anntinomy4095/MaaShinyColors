@@ -8,11 +8,11 @@
     },
     "SC.Popup.ProduceEventHelp.Guard": {
         "recognition": "And",
-        "all_of": ["SC.Popup.ProduceEventHelp.Title", "SC.Popup.ProduceEventHelp.CloseLabel", "SC.Common.Anchor.FesHelp.Close"]
+        "all_of": ["SC.Common.Anchor.FesHelp.Close", "SC.Popup.ProduceEventHelp.Title", "SC.Popup.ProduceEventHelp.CloseLabel"]
     },
     "SC.Popup.ProduceEventHelp.Close": {
         "enabled": false, "recognition": "And",
-        "all_of": ["SC.Popup.ProduceEventHelp.Title", "SC.Popup.ProduceEventHelp.CloseLabel", "SC.Common.Anchor.FesHelp.Close"],
+        "all_of": ["SC.Common.Anchor.FesHelp.Close", "SC.Popup.ProduceEventHelp.Title", "SC.Popup.ProduceEventHelp.CloseLabel"],
         "action": "Click", "target": [640, 562, 85, 78],
         "pre_delay": 0, "post_delay": 500, "max_hit": 1, "timeout": 10000,
         "next": ["SC.Popup.ProduceEventHelp.Settled"], "on_error": ["SC.Common.FailTask"]
@@ -31,7 +31,7 @@
         "expected": ["以下のアイテムがプレゼントB[O0]Xに送られました"]
     },
     "SC.Popup.EventFanReceipt.Ok": {
-        "recognition": "OCR", "roi": [581, 554, 119, 53], "expected": ["^OK$"]
+        "recognition": "OCR", "roi": [581, 554, 119, 53], "expected": ["OK"]
     },
     "SC.Popup.EventFanReceipt.Guard": {
         "recognition": "And", "all_of": ["SC.Popup.EventFanReceipt.Title", "SC.Popup.EventFanReceipt.Body", "SC.Popup.EventFanReceipt.Ok"]
@@ -48,14 +48,14 @@
         "pre_delay": 0, "post_delay": 0
     },
     "SC.Popup.EventMissionReceipt.Title": {
-        "recognition": "OCR", "roi": [398, 140, 442, 48], "expected": ["^ミッション達成累[積計]報酬$"]
+        "recognition": "OCR", "roi": [398, 140, 442, 48], "expected": ["ミッション達成累[積計]報酬"]
     },
     "SC.Popup.EventMissionReceipt.Body": {
         "recognition": "OCR", "roi": [373, 226, 545, 47],
-        "expected": ["^以下のアイテムがプレゼントB[O0]Xに送られました$"]
+        "expected": ["以下のアイテムがプレゼントB[O0]Xに送られました"]
     },
     "SC.Popup.EventMissionReceipt.Ok": {
-        "recognition": "OCR", "roi": [581, 490, 119, 58], "expected": ["^OK$"]
+        "recognition": "OCR", "roi": [581, 490, 119, 58], "expected": ["OK"]
     },
     "SC.Popup.EventMissionReceipt.Guard": {
         "recognition": "And",
@@ -82,11 +82,11 @@
         "recognition": "OCR", "roi": [144, 594, 320, 91], "expected": ["プロデュースや営業でファンを"]
     },
     "SC.Nav.ProduceEvent.Guard": {
-        "recognition": "And", "all_of": ["SC.Nav.ProduceEvent.Title", "SC.Nav.ProduceEvent.Footer", "SC.Common.Color.BackUndimmed"]
+        "recognition": "And", "all_of": ["SC.Common.Color.BackUndimmed", "SC.Nav.ProduceEvent.Title", "SC.Nav.ProduceEvent.Footer"]
     },
     "SC.Nav.ProduceEvent.Back": {
         "enabled": false, "recognition": "And",
-        "all_of": ["SC.Nav.ProduceEvent.Title", "SC.Nav.ProduceEvent.Footer", "SC.Common.Color.BackUndimmed"],
+        "all_of": ["SC.Common.Color.BackUndimmed", "SC.Nav.ProduceEvent.Title", "SC.Nav.ProduceEvent.Footer"],
         "action": "Click", "target": [20, 628, 74, 66],
         "pre_delay": 0, "post_delay": 500, "max_hit": 1, "timeout": 10000,
         "next": ["SC.Nav.ProduceEvent.Settled"], "on_error": ["SC.Common.FailTask"]
@@ -96,13 +96,13 @@
         "pre_delay": 0, "post_delay": 0
     },
     "SC.Popup.ScenarioPlay.Title": {
-        "recognition": "OCR", "roi": [400, 200, 330, 50], "expected": ["^シナリオ再生確認$"]
+        "recognition": "OCR", "roi": [400, 200, 330, 50], "expected": ["シナリオ再生確認"]
     },
     "SC.Popup.ScenarioPlay.Body": {
         "recognition": "OCR", "roi": [500, 365, 280, 42], "expected": ["を再生しますか"]
     },
     "SC.Popup.ScenarioPlay.CancelLabel": {
-        "recognition": "OCR", "roi": [462, 440, 156, 52], "expected": ["^キャンセル$"]
+        "recognition": "OCR", "roi": [462, 440, 156, 52], "expected": ["キャンセル"]
     },
     "SC.Popup.ScenarioPlay.Guard": {
         "recognition": "And", "all_of": ["SC.Popup.ScenarioPlay.Title", "SC.Popup.ScenarioPlay.Body", "SC.Popup.ScenarioPlay.CancelLabel"]

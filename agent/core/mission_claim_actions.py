@@ -102,8 +102,8 @@ def receipt_matches(image_bgr, results, template, *, expected_reward="bronze_tic
         return False
     quantity_lines = [item["text"].replace(" ", "") for item in items
                       if _inside(item["box"], (505, 309, 380, 131))
-                      and re.search(r"[×x]\d+", item["text"].replace(" ", ""))]
-    if len(quantity_lines) != 1 or not re.fullmatch(r"トレーニングチケット[×x]1", quantity_lines[0]):
+                      and re.search(r"[×xX*][1-9lI\d]*", item["text"].replace(" ", ""))]
+    if len(quantity_lines) != 1 or not re.fullmatch(r"トレーニングチケット[×xX*][1lI]", quantity_lines[0]):
         return False
     rgb = image[:, :, ::-1]
     if pc.pink_count(rgb, RESULT_OK_RECT) < 2000:

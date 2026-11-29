@@ -57,8 +57,11 @@ AMBIGUOUS_FILL, AMBIGUOUS_CONTRAST = 0.75, 0.12
 # Lv band (bottom-right of a tile) for OCR.
 LEVEL_ROI = (40, 84, 68, 22)
 LEVEL_PATTERN = r"^Lv\.?(\d{1,3})$"
+RETRY_LEVEL_PATTERN = r"^[A-Za-z0-9]?[Ll1I|]?[vVyYuU]\.?(\d{1,3})$"
 MIN_OCR_SCORE = 0.90
+RETRY_MIN_OCR_SCORE = 0.85
 UPSCALE = 3
+N_LEVEL_CAPS = (30, 35, 40, 45, 50)
 
 
 def _mask():
@@ -198,32 +201,65 @@ def _upscaled(bgr, roi, scale=UPSCALE):
     return canvas, [90, 90, w * scale + 20, h * scale + 20]
 
 
-def _one_read(ocr: OcrFn, bgr, roi) -> tuple[int | None, float, str]:
-    results = ocr(bgr, roi)
+def _upscaled_bw(bgr, roi, scale=UPSCALE):
+    """White-glyph mask of the ROI enlarged ``scale`` times on a black 1280x720 canvas (third OCR attempt)."""
+    import numpy as np
+    from PIL import Image
+
+    x, y, w, h = roi
+    patch = np.asarray(bgr[y:y + h, x:x + w], dtype=np.int16)
+    hi = patch.max(axis=2)
+    lo = patch.min(axis=2)
+    white = (lo >= 190) & ((hi - lo) <= 55)
+    mono = np.where(white, np.uint8(255), np.uint8(0))
+    crop = Image.fromarray(mono, mode="L").resize((w * scale, h * scale), Image.BICUBIC)
+    rgb = np.repeat(np.asarray(crop)[:, :, None], 3, axis=2)
+    canvas = np.zeros((720, 1280, 3), dtype=np.uint8)
+    canvas[100:100 + h * scale, 100:100 + w * scale] = rgb
+    return canvas, [90, 90, w * scale + 20, h * scale + 20]
+
+
+def _one_read(ocr: OcrFn, bgr, roi, *, pattern=LEVEL_PATTERN, min_score=MIN_OCR_SCORE) -> tuple[int | None, float, str]:
+    results = [(t, s) for t, s in ocr(bgr, roi) if re.sub(r"[\s\W_]+", "", t or "")]
     if len(results) != 1:
         return None, 0.0, "no_text" if not results else "ambiguous_text"
     text, score = results[0]
-    level = parse_level(text)
+    cleaned = re.sub(r"\s+", "", (text or "").strip())
+    match = re.fullmatch(pattern, cleaned)
+    level = int(match.group(1)) if match else None
     if level is None:
         return None, float(score), f"unexpected_text:{text}"
-    if score < MIN_OCR_SCORE:
+    if score < min_score:
         return None, float(score), "low_ocr_score"
     return level, float(score), "ok"
 
 
+def _native_digits(reason: str) -> list[str]:
+    if not reason.startswith("unexpected_text:"):
+        return []
+    raw = re.sub(r"\s+", "", reason.split(":", 1)[1])
+    digits = re.findall(r"\d+", raw)
+    if len(digits) == 2 and re.match(r"^[1Il|]v\.?\d+", raw):
+        return [digits[1]]
+    return digits
+
+
 def read_level(ocr: OcrFn, bgr, box) -> tuple[int | None, float, str]:
-    """OCR of the tile's ``Lv.NN`` band at native size; if that is not a clean ``Lv.NN`` read, one more attempt on the
-    same pixels enlarged 3x.  Only a clean read is accepted; the first failure reason is kept otherwise."""
+    """OCR of the tile's ``Lv.NN`` band at native size, then 3x crop and white-mask 3x crop."""
     x, y = box[0], box[1]
     roi = [x + LEVEL_ROI[0], y + LEVEL_ROI[1], LEVEL_ROI[2], LEVEL_ROI[3]]
     level, score, reason = _one_read(ocr, bgr, roi)
     if level is not None:
         return level, score, reason
-    canvas, big_roi = _upscaled(bgr, roi)
-    level2, score2, _ = _one_read(ocr, canvas, big_roi)
-    digits = re.findall(r"\d+", reason.split(":", 1)[1]) if reason.startswith("unexpected_text:") else []
-    if level2 is not None and (not digits or digits == [str(level2)]):   # the native digits must agree
-        return level2, score2, "ok_upscaled"
+    digits = _native_digits(reason)
+    retry_pattern = RETRY_LEVEL_PATTERN if digits else LEVEL_PATTERN
+    for builder in (_upscaled, _upscaled_bw):
+        if builder is _upscaled_bw and not bool(bgr[roi[1]:roi[1] + roi[3], roi[0]:roi[0] + roi[2]].any()):
+            continue
+        canvas, big_roi = builder(bgr, roi)
+        level2, score2, _ = _one_read(ocr, canvas, big_roi, pattern=retry_pattern, min_score=RETRY_MIN_OCR_SCORE)
+        if level2 is not None and (not digits or digits == [str(level2)]):
+            return level2, score2, "ok_upscaled"
     return None, score, reason
 
 
@@ -316,6 +352,8 @@ def read_frame(frame, index: "ci.CardIndex", ocr: OcrFn | None, *, frame_name: s
             record["tier"] = {"expected": ci.FRAME_TIERS.get(str(rarity or "")), "observed": ci.frame_tier(frame, box)}
         if not reasons and kind == "2":
             cap = level_cap(rarity, stars.count)
+            if cap is None and str(rarity or "").removeprefix("S_") == "N" and 0 <= int(stars.count) <= 4:
+                cap = N_LEVEL_CAPS[int(stars.count)]
             if cap is None:
                 reasons.append(f"cap:unknown_for_{rarity}")
             elif not 1 <= level <= cap:
@@ -337,13 +375,13 @@ def _frame_date(name: str) -> str:
 
 
 def merge_readings(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """Combine tile records of many frames: ``{cards: {card_id: {level, limit_break, confidence, frame, latest_frame,
-    frames, frames_distinct}}, conflicts: {card_id: [...]}, rejected: n}``.  ``confidence`` is the best tile's and is **not** raised by
-    agreeing frames: a wrong same-idol variant is read identically in every frame (leave-one-out test), so
-    agreement only rules out value conflicts, not identity errors.  A card read with different values in two frames is a conflict and
-    is withheld (the list may have changed between captures; re-capture instead of guessing)."""
+    """Combine tile records of many frames. Strict majority wins if 2+ frames agree against a lone glitch read."""
+    import collections
+
     cards: dict[str, dict[str, Any]] = {}
-    seen: dict[str, set] = {}
+    counts: dict[str, collections.Counter] = {}
+    best_by_val: dict[tuple[str, tuple], dict[str, Any]] = {}
+    frames_by_val: dict[tuple[str, tuple], set[str]] = {}
     frames_of: dict[str, set] = {}
     rejected = 0
     for rec in records:
@@ -352,23 +390,29 @@ def merge_readings(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             continue
         cid = rec["card_id"]
         value = (rec.get("level"), rec["limit_break"])
-        seen.setdefault(cid, set()).add(value)
+        counts.setdefault(cid, collections.Counter())[value] += 1
         frames_of.setdefault(cid, set()).add(rec.get("frame"))
-        cur = cards.get(cid)
-        if cur is None or rec["confidence"] > cur["confidence"]:
-            cards[cid] = {"level": rec.get("level"), "limit_break": rec["limit_break"], "confidence": rec["confidence"],
-                          "frame": rec["frame"], "slot": rec["slot"], "star_colour": rec["stars"]["colour"],
-                          "frames": (cur or {}).get("frames", 0)}
-        cards[cid]["frames"] = cards[cid].get("frames", 0) + 1
-    conflicts = {cid: sorted([list(v) for v in values], key=str) for cid, values in seen.items() if len(values) > 1}
-    for cid in conflicts:
-        cards.pop(cid, None)
-    for cid, card in cards.items():
-        names = frames_of.get(cid, set())
-        card["frames_distinct"] = len(names)
-        # newest recording that read this same value (the UI dates the reading by it; older -> 旧录制)
+        frames_by_val.setdefault((cid, value), set()).add(rec.get("frame"))
+        prev = best_by_val.get((cid, value))
+        if prev is None or rec["confidence"] > prev["confidence"]:
+            best_by_val[(cid, value)] = dict(rec)
+    conflicts = {}
+    for cid, cnt in counts.items():
+        total = sum(cnt.values())
+        ranked = cnt.most_common()
+        top_val, top_count = ranked[0]
+        if len(ranked) > 1 and not (top_count >= 2 and top_count * 2 > total):
+            conflicts[cid] = sorted([list(v) for v in cnt], key=str)
+            continue
+        winner = best_by_val[(cid, top_val)]
+        cards[cid] = {"level": winner.get("level"), "limit_break": winner["limit_break"],
+                      "confidence": winner["confidence"], "frame": winner["frame"],
+                      "slot": winner["slot"], "star_colour": winner["stars"]["colour"],
+                      "frames": top_count if len(ranked) > 1 else total}
+        names = frames_by_val[(cid, top_val)] if len(ranked) > 1 else frames_of[cid]
+        cards[cid]["frames_distinct"] = len(names)
         dated = sorted((_frame_date(n), n) for n in names if n)
-        card["latest_frame"] = dated[-1][1] if dated and dated[-1][0] else card["frame"]
+        cards[cid]["latest_frame"] = dated[-1][1] if dated and dated[-1][0] else cards[cid]["frame"]
     return {"cards": dict(sorted(cards.items())), "conflicts": conflicts, "rejected": rejected}
 
 

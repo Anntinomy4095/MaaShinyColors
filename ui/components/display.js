@@ -2,7 +2,7 @@
 // Never changes what a task or option means; it only decides how it is labelled and whether it is shown.
 import { anyCardArt } from "./game-assets.js";
 import { teamCheck } from "./team-rules.js";
-import { fesPlan } from "./fes-plan.js";
+import { fesAllocation, fesPlan } from "./fes-plan.js";
 import { matchProgressSummary } from "./match-progress.js";
 import { gameDay } from "./store.js";
 
@@ -74,8 +74,8 @@ export const NEVER_USE_ITEMS = new Set(["stamina_drink", "stamina_drink_60", "st
 const COST = {
   Shop: (v, on) => `マニー · 今日限定 ${on} 件${v("商店余额保留") === "不保留" ? "" : ` · 余额保留 ${v("商店余额保留")}`}`,
   Training: (v) => `${v("训练券")} ×${v("训练数量")}/天`,
-  MatchSkip: (v) => `Fes 参加权 · ${v("Match次数") === "全部" ? "用完剩余" : `${v("Match次数")} 次`} · 保留 ${v("Match参加权保留")} · 不用回复券`,
-  GradeFes: (v) => `Fes 参加权 ${v("Grade一次消耗")} 个/局 · 每日 ${v("Grade每日次数")} 局 · 保留 ${v("Grade参加权保留")} · 不用回复券`,
+  MatchSkip: (v) => `Fes 参加权 · ${v("Match次数") === "全部" ? "用完剩余" : `${v("Match次数")} 次`} · 保留 ${v("Match参加权保留")}`,
+  GradeFes: (v) => `Fes 参加权 ${v("Grade一次消耗")} 个/局 · 每日 ${v("Grade每日次数")} 局 · 保留 ${v("Grade参加权保留")}`,
   CollaboFes: (v) => `コラボフェスパス 1/局 · ${["全部用完", "全部"].includes(v("Collabo局数")) ? "用完（最多 6）" : `${v("Collabo局数")} 局`}`,
   AutoProduce: (v) => (wingRuns(v("Produce次数")) > 1 ? `体力 30/局 · 最多 ${wingRuns(v("Produce次数"))} 局` : "体力 30/局 · 每次 1 局"),
 };
@@ -402,23 +402,24 @@ export function wingRunBar(state) {
   const run = state.run || {};
   const entry = state.profile?.tasks?.find((t) => t.name === WING_TASK) || null;
   const task = state.schema.tasks.find((t) => t.name === WING_TASK) || null;
+  const halo = wingScenario(state, entry) === "halo";
+  const scenarioName = halo ? SCENARIO_CASES.halo : "W.I.N.G.";
   // A W.I.N.G. run: the supervised mode, or a developer run whose queue is W.I.N.G. (run_live names it "Wing").
   const wingRun = run.mode === "supervised_wing" || (run.tasks || []).some((n) => n === WING_TASK || n === "Wing");
   if (run.active && wingRun) {
     const loop = wingLoopReading(state.runReadings, run.run_id || run.id || null);
     const step = loop?.run && loop.planned > 1 && !loop.ended ? ` · 第 ${loop.run}/${loop.planned} 局` : "";
-    return { kind: "stop", main: run.stopping ? "正在停止" : `W.I.N.G. 运行中${step}`, stopping: run.stopping === true };
+    return { kind: "stop", main: run.stopping ? "正在停止" : `${scenarioName} 运行中${step}`, stopping: run.stopping === true };
   }
-  if (run.active) return { kind: "busy", main: "日常运行中", title: "日常结束后再开始 W.I.N.G." };
-  const blockers = entry ? wingBlockers(state) : [{ name: WING_TASK, errors: ["没有 W.I.N.G. 设置"] }];
+  if (run.active) return { kind: "busy", main: "日常运行中", title: `日常结束后再开始 ${scenarioName}` };
+  const blockers = entry ? wingBlockers(state) : [{ name: WING_TASK, errors: ["没有 Produce 设置"] }];
   // Developer run modes (只识别 / 离线回放) apply here too, as they did when W.I.N.G. was a 任务 row.
   const devRun = devMode(state) && ["offline_replay", "read_only"].includes(state.runMode) ? state.runMode : null;
-  const halo = wingScenario(state, entry) === "halo";
   const goal = entry && !halo ? caseLabel(state, "Produce目标", entry.option?.Produce目标 ?? state.schema.options.Produce目标?.default_case) : "";
   const runs = halo ? 1 : wingRuns(entry?.option?.Produce次数 ?? state.schema.options?.Produce次数?.default_case);
   return {
     kind: "start", disabled: blockers.length > 0, title: blockers.map((b) => b.errors[0]).join("\n") || null, devRun,
-    main: devRun ? `W.I.N.G. · ${devRun === "offline_replay" ? "离线回放" : "只识别"}` : [halo ? SCENARIO_CASES.halo : "W.I.N.G.", goal].filter(Boolean).join(" · "),
+    main: devRun ? `${scenarioName} · ${devRun === "offline_replay" ? "离线回放" : "只识别"}` : [scenarioName, goal].filter(Boolean).join(" · "),
     // 2026-10-13 (user): no 开局 choice — an in-progress Produce is checked (P 偶像/编队) and continued, otherwise a new one
     // starts. 2026-10-24: the cost stays visible, the resume rule is the button's tooltip.
     sub: devRun || !task ? null : runs > 1 ? `新局消耗：体力 30/局；最多 ${runs} 局` : "新局消耗：体力 30",
@@ -460,7 +461,11 @@ export function singleTaskState(state, name) {
 export function fesSummary(state, task, entry) {
   if (!FES_TASKS.includes(task.name) || !entry?.enabled) return "";
   const progress = task.name === "MatchSkip" ? matchProgressSummary(state) : "";
-  return [fesPlan(state).summary, progress].filter(Boolean).join("；");
+  const plan = fesPlan(state);
+  const alloc = fesAllocation(state);
+  const showSplit = Boolean((alloc.match && alloc.grade) || plan.errors.length
+    || plan.daily_progress?.limited || plan.daily_progress?.takeover || (plan.daily_progress?.completed > 0));
+  return [showSplit ? plan.summary : "", progress].filter(Boolean).join("；");
 }
 
 /** [{name, errors}] for enabled, visible 任务 rows whose settings are invalid: 开始 stays disabled while non-empty. */

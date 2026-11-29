@@ -284,7 +284,7 @@
             34
         ],
         "expected": [
-            "^プロデュース$"
+            "プロデュース"
         ],
         "threshold": 0.5
     },
@@ -297,7 +297,7 @@
             70
         ],
         "expected": [
-            "^オート$"
+            "オート"
         ],
         "threshold": 0.5
     },
@@ -310,7 +310,7 @@
             52
         ],
         "expected": [
-            "^オートスケジュール$"
+            "オートスケジュール"
         ],
         "threshold": 0.5
     },
@@ -323,7 +323,7 @@
             40
         ],
         "expected": [
-            "^プロデュース回数$"
+            "プロデュース回数"
         ],
         "threshold": 0.5
     },
@@ -336,7 +336,7 @@
             50
         ],
         "expected": [
-            "^決定$"
+            "決定"
         ],
         "threshold": 0.5
     },
@@ -349,7 +349,7 @@
             45
         ],
         "expected": [
-            "^オートプロデュース開始$"
+            "オートプロデュース開始"
         ],
         "threshold": 0.5
     },
@@ -362,7 +362,7 @@
             50
         ],
         "expected": [
-            "^キャンセル$"
+            "キャンセル"
         ],
         "threshold": 0.5
     },
@@ -375,7 +375,7 @@
             62
         ],
         "expected": [
-            "^プロデュース$"
+            "プロデュース"
         ],
         "threshold": 0.5
     },
@@ -388,7 +388,7 @@
             35
         ],
         "expected": [
-            "^スキップ$"
+            "スキップ"
         ],
         "threshold": 0.5
     },
@@ -401,7 +401,7 @@
             52
         ],
         "expected": [
-            "^ノウハウブック選択$"
+            "ノウハウブック選択"
         ],
         "threshold": 0.5
     },
@@ -414,7 +414,7 @@
             42
         ],
         "expected": [
-            "^設定$"
+            "設定"
         ],
         "threshold": 0.5
     },
@@ -427,7 +427,7 @@
             32
         ],
         "expected": [
-            "^育成プロデュース$"
+            "育成プロデュース"
         ],
         "threshold": 0.5
     },
@@ -440,7 +440,7 @@
             32
         ],
         "expected": [
-            "^特化プロデュース$"
+            "特化プロデュース"
         ],
         "threshold": 0.5
     },
@@ -453,7 +453,7 @@
             60
         ],
         "expected": [
-            "^次へ$"
+            "次へ"
         ],
         "threshold": 0.5
     },
@@ -466,7 +466,7 @@
             60
         ],
         "expected": [
-            "^決定$"
+            "決定"
         ],
         "threshold": 0.5
     },
@@ -479,7 +479,7 @@
             42
         ],
         "expected": [
-            "^設定履[歴歷]$"
+            "設定履[歴歷]"
         ],
         "threshold": 0.5
     },
@@ -492,7 +492,7 @@
             52
         ],
         "expected": [
-            "^ノウハウブック設定履歴$"
+            "ノウハウブック設定履歴"
         ],
         "threshold": 0.5
     },
@@ -505,7 +505,7 @@
             42
         ],
         "expected": [
-            "^呼び出し$"
+            "呼び出し"
         ],
         "threshold": 0.5
     },
@@ -518,7 +518,7 @@
             42
         ],
         "expected": [
-            "^おまかせ編成$"
+            "おまかせ編成"
         ],
         "threshold": 0.5
     },
@@ -544,7 +544,7 @@
             34
         ],
         "expected": [
-            "^プリセット$"
+            "プリセット"
         ],
         "threshold": 0.5
     },
@@ -557,7 +557,7 @@
             45
         ],
         "expected": [
-            "^ノウハウブックプリセット$"
+            "ノウハウブックプリセット"
         ],
         "threshold": 0.5
     },
@@ -570,7 +570,7 @@
             36
         ],
         "expected": [
-            "^セット$"
+            "セット"
         ],
         "threshold": 0.5
     },
@@ -583,7 +583,7 @@
             36
         ],
         "expected": [
-            "^セット$"
+            "セット"
         ],
         "threshold": 0.5
     },
@@ -622,7 +622,7 @@
             45
         ],
         "expected": [
-            "^育成方針選択$"
+            "育成方針選択"
         ],
         "threshold": 0.5
     },
@@ -674,7 +674,7 @@
             66
         ],
         "expected": [
-            "^設定する$"
+            "設定する"
         ],
         "threshold": 0.5
     },
@@ -687,7 +687,7 @@
             66
         ],
         "expected": [
-            "^キャンセル$"
+            "キャンセル"
         ],
         "threshold": 0.5
     },
@@ -1015,9 +1015,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.HomeOpen",
             "SC.Common.Home.Guard",
-            "SC.WeeklyProduce.Anchor.HomeProduce",
-            "SC.WeeklyProduce.Want.HomeOpen"
+            "SC.WeeklyProduce.Anchor.HomeProduce"
         ],
         "action": "Click",
         "target": [
@@ -1049,7 +1049,7 @@
             34
         ],
         "expected": [
-            "^プロデュー[-‐－]?ス中$"
+            "プロデュー[-‐－]?ス中"
         ],
         "threshold": 0.5
     },
@@ -1064,9 +1064,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.HomeRunning",
             "SC.Common.Home.Guard",
-            "SC.WeeklyProduce.Anchor.HomeRunning",
-            "SC.WeeklyProduce.Want.HomeRunning"
+            "SC.WeeklyProduce.Anchor.HomeRunning"
         ],
         "action": "Click",
         "target": [
@@ -1124,7 +1124,7 @@
             75
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "threshold": 0.5
     },
@@ -1147,10 +1147,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.EndOk",
             "SC.WeeklyProduce.Anchor.EndTitle",
             "SC.WeeklyProduce.Anchor.EndBody",
-            "SC.WeeklyProduce.Anchor.EndOk",
-            "SC.WeeklyProduce.Want.EndOk"
+            "SC.WeeklyProduce.Anchor.EndOk"
         ],
         "action": "Click",
         "target": [
@@ -1182,7 +1182,7 @@
             52
         ],
         "expected": [
-            "^オートリザルト$"
+            "オートリザルト"
         ],
         "threshold": 0.5
     },
@@ -1195,7 +1195,7 @@
             75
         ],
         "expected": [
-            "^OK$"
+            "OK"
         ],
         "threshold": 0.5
     },
@@ -1217,9 +1217,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.ResultOk",
             "SC.WeeklyProduce.Anchor.ResultTitle",
-            "SC.WeeklyProduce.Anchor.ResultOk",
-            "SC.WeeklyProduce.Want.ResultOk"
+            "SC.WeeklyProduce.Anchor.ResultOk"
         ],
         "action": "Click",
         "target": [
@@ -1251,7 +1251,7 @@
             50
         ],
         "expected": [
-            "^オートプロデュース確認$"
+            "オートプロデュース確認"
         ],
         "threshold": 0.5
     },
@@ -1264,7 +1264,7 @@
             75
         ],
         "expected": [
-            "^キャンセル$"
+            "キャンセル"
         ],
         "threshold": 0.5
     },
@@ -1286,9 +1286,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.RunningCancel",
             "SC.WeeklyProduce.Anchor.RunningTitle",
-            "SC.WeeklyProduce.Anchor.RunningCancel",
-            "SC.WeeklyProduce.Want.RunningCancel"
+            "SC.WeeklyProduce.Anchor.RunningCancel"
         ],
         "action": "Click",
         "target": [
@@ -1362,9 +1362,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.OpenAuto",
             "SC.Nav.ProduceSelect.Guard",
-            "SC.WeeklyProduce.Anchor.AutoEntry",
-            "SC.WeeklyProduce.Want.OpenAuto"
+            "SC.WeeklyProduce.Anchor.AutoEntry"
         ],
         "action": "Click",
         "target": [
@@ -1405,8 +1405,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Want.Plus"
+            "SC.WeeklyProduce.Want.Plus",
+            "SC.WeeklyProduce.Schedule.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1433,8 +1433,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Want.Minus"
+            "SC.WeeklyProduce.Want.Minus",
+            "SC.WeeklyProduce.Schedule.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1461,9 +1461,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.LoopOff",
             "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Anchor.LoopButton",
-            "SC.WeeklyProduce.Want.LoopOff"
+            "SC.WeeklyProduce.Anchor.LoopButton"
         ],
         "action": "Click",
         "target": [
@@ -1497,9 +1497,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.LoopOn",
             "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Anchor.LoopButton",
-            "SC.WeeklyProduce.Want.LoopOn"
+            "SC.WeeklyProduce.Anchor.LoopButton"
         ],
         "action": "Click",
         "target": [
@@ -1538,8 +1538,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Want.Decide"
+            "SC.WeeklyProduce.Want.Decide",
+            "SC.WeeklyProduce.Schedule.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1580,8 +1580,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Dialog.Guard",
-            "SC.WeeklyProduce.Want.Cancel"
+            "SC.WeeklyProduce.Want.Cancel",
+            "SC.WeeklyProduce.Dialog.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1622,8 +1622,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Dialog.Guard",
-            "SC.WeeklyProduce.Want.Start"
+            "SC.WeeklyProduce.Want.Start",
+            "SC.WeeklyProduce.Dialog.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1650,9 +1650,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.Skip",
             "SC.WeeklyProduce.Dialog.Guard",
-            "SC.WeeklyProduce.Anchor.DialogSkip",
-            "SC.WeeklyProduce.Want.Skip"
+            "SC.WeeklyProduce.Anchor.DialogSkip"
         ],
         "action": "Click",
         "target": [
@@ -1684,7 +1684,7 @@
             40
         ],
         "expected": [
-            "^オートプロデュース開始$"
+            "オートプロデュース開始"
         ],
         "threshold": 0.5
     },
@@ -1710,7 +1710,7 @@
             50
         ],
         "expected": [
-            "^キャンセル$"
+            "キャンセル"
         ],
         "threshold": 0.5
     },
@@ -1723,7 +1723,7 @@
             50
         ],
         "expected": [
-            "^プロデュース$"
+            "プロデュース"
         ],
         "threshold": 0.5
     },
@@ -1736,7 +1736,7 @@
             36
         ],
         "expected": [
-            "^リカバリーソーダ30$"
+            "リカバリーソーダ30"
         ],
         "threshold": 0.5
     },
@@ -1749,7 +1749,7 @@
             36
         ],
         "expected": [
-            "^リカバリーソーダ60$"
+            "リカバリーソーダ60"
         ],
         "threshold": 0.5
     },
@@ -1762,7 +1762,7 @@
             36
         ],
         "expected": [
-            "^リカバリーソーダ100$"
+            "リカバリーソーダ100"
         ],
         "threshold": 0.5
     },
@@ -1786,9 +1786,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.Soda30",
             "SC.WeeklyProduce.Recovery.Guard",
-            "SC.WeeklyProduce.Anchor.Soda30",
-            "SC.WeeklyProduce.Want.Soda30"
+            "SC.WeeklyProduce.Anchor.Soda30"
         ],
         "action": "Click",
         "target": [
@@ -1822,9 +1822,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.Soda60",
             "SC.WeeklyProduce.Recovery.Guard",
-            "SC.WeeklyProduce.Anchor.Soda60",
-            "SC.WeeklyProduce.Want.Soda60"
+            "SC.WeeklyProduce.Anchor.Soda60"
         ],
         "action": "Click",
         "target": [
@@ -1858,9 +1858,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.Soda100",
             "SC.WeeklyProduce.Recovery.Guard",
-            "SC.WeeklyProduce.Anchor.Soda100",
-            "SC.WeeklyProduce.Want.Soda100"
+            "SC.WeeklyProduce.Anchor.Soda100"
         ],
         "action": "Click",
         "target": [
@@ -1894,8 +1894,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Recovery.Guard",
-            "SC.WeeklyProduce.Want.RecoveryCancel"
+            "SC.WeeklyProduce.Want.RecoveryCancel",
+            "SC.WeeklyProduce.Recovery.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1929,8 +1929,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Recovery.Guard",
-            "SC.WeeklyProduce.Want.RecoveryStart"
+            "SC.WeeklyProduce.Want.RecoveryStart",
+            "SC.WeeklyProduce.Recovery.Guard"
         ],
         "action": "Click",
         "target": [
@@ -1984,9 +1984,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.RowSet",
             "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Anchor.RowSet",
-            "SC.WeeklyProduce.Want.RowSet"
+            "SC.WeeklyProduce.Anchor.RowSet"
         ],
         "action": "Click",
         "target": [
@@ -2013,9 +2013,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.TabTrain",
             "SC.Nav.ProduceSelect.Guard",
-            "SC.WeeklyProduce.Anchor.TabTrain",
-            "SC.WeeklyProduce.Want.TabTrain"
+            "SC.WeeklyProduce.Anchor.TabTrain"
         ],
         "action": "Click",
         "target": [
@@ -2042,9 +2042,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.TabSpecial",
             "SC.Nav.ProduceSelect.Guard",
-            "SC.WeeklyProduce.Anchor.TabSpecial",
-            "SC.WeeklyProduce.Want.TabSpecial"
+            "SC.WeeklyProduce.Anchor.TabSpecial"
         ],
         "action": "Click",
         "target": [
@@ -2071,9 +2071,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.ScenarioNext",
             "SC.Nav.ProduceSelect.Guard",
-            "SC.WeeklyProduce.Anchor.SetupNext",
-            "SC.WeeklyProduce.Want.ScenarioNext"
+            "SC.WeeklyProduce.Anchor.SetupNext"
         ],
         "action": "Click",
         "target": [
@@ -2100,9 +2100,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab1",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab1"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2129,9 +2129,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab2",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab2"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2158,9 +2158,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab3",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab3"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2187,9 +2187,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab4",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab4"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2216,9 +2216,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab5",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab5"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2245,9 +2245,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab6",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab6"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2274,9 +2274,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab7",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab7"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2303,9 +2303,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab8",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab8"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2332,9 +2332,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab9",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab9"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2361,9 +2361,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitTab10",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitTab10"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -2390,10 +2390,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitNext",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.SetupNext",
-            "SC.WeeklyProduce.Want.UnitNext"
+            "SC.WeeklyProduce.Anchor.SetupNext"
         ],
         "action": "Click",
         "target": [
@@ -2420,10 +2420,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.BookHistory",
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.BookHistory",
-            "SC.WeeklyProduce.Want.BookHistory"
+            "SC.WeeklyProduce.Anchor.BookHistory"
         ],
         "action": "Click",
         "target": [
@@ -2468,7 +2468,7 @@
             45
         ],
         "expected": [
-            "^選択数$"
+            "選択数"
         ],
         "threshold": 0.5
     },
@@ -2481,7 +2481,7 @@
             58
         ],
         "expected": [
-            "^決定$"
+            "決定"
         ],
         "threshold": 0.5
     },
@@ -2503,10 +2503,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.BookSlot1",
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.BookSlot1",
-            "SC.WeeklyProduce.Want.BookSlot1"
+            "SC.WeeklyProduce.Anchor.BookSlot1"
         ],
         "action": "Click",
         "target": [
@@ -2540,9 +2540,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PickerDecide",
             "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Anchor.PickerDecide",
-            "SC.WeeklyProduce.Want.PickerDecide"
+            "SC.WeeklyProduce.Anchor.PickerDecide"
         ],
         "action": "Click",
         "target": [
@@ -2576,8 +2576,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile00"
+            "SC.WeeklyProduce.Want.PickerTile00",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2611,8 +2611,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile01"
+            "SC.WeeklyProduce.Want.PickerTile01",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2646,8 +2646,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile02"
+            "SC.WeeklyProduce.Want.PickerTile02",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2681,8 +2681,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile03"
+            "SC.WeeklyProduce.Want.PickerTile03",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2716,8 +2716,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile04"
+            "SC.WeeklyProduce.Want.PickerTile04",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2751,8 +2751,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile10"
+            "SC.WeeklyProduce.Want.PickerTile10",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2786,8 +2786,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile11"
+            "SC.WeeklyProduce.Want.PickerTile11",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2821,8 +2821,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile12"
+            "SC.WeeklyProduce.Want.PickerTile12",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2856,8 +2856,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile13"
+            "SC.WeeklyProduce.Want.PickerTile13",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2891,8 +2891,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile14"
+            "SC.WeeklyProduce.Want.PickerTile14",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2926,8 +2926,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile20"
+            "SC.WeeklyProduce.Want.PickerTile20",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2961,8 +2961,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile21"
+            "SC.WeeklyProduce.Want.PickerTile21",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -2996,8 +2996,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile22"
+            "SC.WeeklyProduce.Want.PickerTile22",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -3031,8 +3031,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile23"
+            "SC.WeeklyProduce.Want.PickerTile23",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -3066,8 +3066,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.WeeklyProduce.Picker.Guard",
-            "SC.WeeklyProduce.Want.PickerTile24"
+            "SC.WeeklyProduce.Want.PickerTile24",
+            "SC.WeeklyProduce.Picker.Guard"
         ],
         "action": "Click",
         "target": [
@@ -3094,10 +3094,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.HistoryCall",
             "SC.WeeklyProduce.Anchor.HistoryTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.HistoryCall",
-            "SC.WeeklyProduce.Want.HistoryCall"
+            "SC.WeeklyProduce.Anchor.HistoryCall"
         ],
         "action": "Click",
         "target": [
@@ -3124,9 +3124,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.HistoryBack",
             "SC.WeeklyProduce.Anchor.HistoryTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.HistoryBack"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -3153,10 +3153,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.BookOmakase",
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.BookOmakase",
-            "SC.WeeklyProduce.Want.BookOmakase"
+            "SC.WeeklyProduce.Anchor.BookOmakase"
         ],
         "action": "Click",
         "target": [
@@ -3183,10 +3183,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.BookNext",
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.SetupNext",
-            "SC.WeeklyProduce.Want.BookNext"
+            "SC.WeeklyProduce.Anchor.SetupNext"
         ],
         "action": "Click",
         "target": [
@@ -3213,10 +3213,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.ItemDecide",
             "SC.Common.Anchor.ProduceSetup.ItemTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.SetupDecide",
-            "SC.WeeklyProduce.Want.ItemDecide"
+            "SC.WeeklyProduce.Anchor.SetupDecide"
         ],
         "action": "Click",
         "target": [
@@ -3243,9 +3243,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.ScenarioDown",
             "SC.Nav.ProduceSelect.Guard",
-            "SC.WeeklyProduce.Anchor.ScenarioNextCard",
-            "SC.WeeklyProduce.Want.ScenarioDown"
+            "SC.WeeklyProduce.Anchor.ScenarioNextCard"
         ],
         "action": "Click",
         "target": [
@@ -3272,9 +3272,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitPagePrev",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitPagePrev"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -3301,9 +3301,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.UnitPageNext",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
-            "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Want.UnitPageNext"
+            "SC.Common.Color.BackUndimmed"
         ],
         "action": "Click",
         "target": [
@@ -3330,10 +3330,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.BookPreset",
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.Common.Color.BackUndimmed",
-            "SC.WeeklyProduce.Anchor.PresetButton",
-            "SC.WeeklyProduce.Want.BookPreset"
+            "SC.WeeklyProduce.Anchor.PresetButton"
         ],
         "action": "Click",
         "target": [
@@ -3360,9 +3360,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PresetSet1",
             "SC.WeeklyProduce.Anchor.PresetTitle",
-            "SC.WeeklyProduce.Anchor.PresetSet1",
-            "SC.WeeklyProduce.Want.PresetSet1"
+            "SC.WeeklyProduce.Anchor.PresetSet1"
         ],
         "action": "Click",
         "target": [
@@ -3389,9 +3389,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PresetSet2",
             "SC.WeeklyProduce.Anchor.PresetTitle",
-            "SC.WeeklyProduce.Anchor.PresetSet2",
-            "SC.WeeklyProduce.Want.PresetSet2"
+            "SC.WeeklyProduce.Anchor.PresetSet2"
         ],
         "action": "Click",
         "target": [
@@ -3418,9 +3418,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PolicyOpen",
             "SC.WeeklyProduce.Schedule.Guard",
-            "SC.WeeklyProduce.Anchor.PolicyButton",
-            "SC.WeeklyProduce.Want.PolicyOpen"
+            "SC.WeeklyProduce.Anchor.PolicyButton"
         ],
         "action": "Click",
         "target": [
@@ -3447,9 +3447,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PolicyVocal",
             "SC.WeeklyProduce.Anchor.PolicyTitle",
-            "SC.WeeklyProduce.Anchor.PolicyVocal",
-            "SC.WeeklyProduce.Want.PolicyVocal"
+            "SC.WeeklyProduce.Anchor.PolicyVocal"
         ],
         "action": "Click",
         "target": [
@@ -3476,9 +3476,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PolicyDance",
             "SC.WeeklyProduce.Anchor.PolicyTitle",
-            "SC.WeeklyProduce.Anchor.PolicyDance",
-            "SC.WeeklyProduce.Want.PolicyDance"
+            "SC.WeeklyProduce.Anchor.PolicyDance"
         ],
         "action": "Click",
         "target": [
@@ -3505,9 +3505,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PolicyVisual",
             "SC.WeeklyProduce.Anchor.PolicyTitle",
-            "SC.WeeklyProduce.Anchor.PolicyVisual",
-            "SC.WeeklyProduce.Want.PolicyVisual"
+            "SC.WeeklyProduce.Anchor.PolicyVisual"
         ],
         "action": "Click",
         "target": [
@@ -3534,9 +3534,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PolicySet",
             "SC.WeeklyProduce.Anchor.PolicyTitle",
-            "SC.WeeklyProduce.Anchor.PolicySet",
-            "SC.WeeklyProduce.Want.PolicySet"
+            "SC.WeeklyProduce.Anchor.PolicySet"
         ],
         "action": "Click",
         "target": [
@@ -3563,9 +3563,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.WeeklyProduce.Want.PolicyCancel",
             "SC.WeeklyProduce.Anchor.PolicyTitle",
-            "SC.WeeklyProduce.Anchor.PolicyCancel",
-            "SC.WeeklyProduce.Want.PolicyCancel"
+            "SC.WeeklyProduce.Anchor.PolicyCancel"
         ],
         "action": "Click",
         "target": [

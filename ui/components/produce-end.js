@@ -217,8 +217,6 @@ export function openProduceEnd({ payload, notify = {}, onNotify = null, onChoice
     dialog.remove();
     if (typeof onChoice === "function") onChoice(CHOICES[choice] ? choice : "keep");
   };
-  const intentBox = h("input", { type: "checkbox", id: nextId("pe-intent"),
-    onchange: (e) => recordIntent(runKey || "preview", e.target.checked ? "release_later" : null) });
   const keep = h("button", { class: "btn btn-primary", type: "button", onclick: () => finish("keep") }, CHOICES.keep);
   const suggestion = clean ? clean.suggestion : "keep";
   dialog.append(
@@ -234,10 +232,7 @@ export function openProduceEnd({ payload, notify = {}, onNotify = null, onChoice
       noteList(visibleNotifications(clean, notify)),
       h("div", { class: `pe-suggest pe-suggest-${suggestion}` },
         h("strong", { text: SUGGESTION_LABEL[suggestion] }),
-        h("p", { class: "muted small" }, jaText("需在游戏内手动：フェスアイドル移籍、ノウハウブック売却/保護、EX 技能再抽選（体力 30）"))),
-      h("label", { class: "pe-intent small", for: intentBox.id }, intentBox,
-        h("span", { text: "标记：打算移籍这张フェスアイドル（仅本机记录，Maa 不执行）" })),
-      h("div", { class: "pe-settings" }, h("div", { class: "muted small", text: "结束提醒" }), notifySettings(notify, onNotify))),
+        h("p", { class: "muted small" }, jaText("移籍、卖书/保護、再抽選请在游戏内操作")))),
     h("div", { class: "dialog-actions" },
       h("button", { class: "btn", type: "button", onclick: () => finish("later_in_game") }, CHOICES.later_in_game),
       keep));

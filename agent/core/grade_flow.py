@@ -249,7 +249,8 @@ def normalize_text(text):
 def parse_rights(text):
     """``current/max`` from the rights bar; current may not exceed max (the +N extra is separate)."""
     _require(isinstance(text, str), "参加权OCR缺失")
-    match = re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})", text)
+    cleaned = re.sub(r"\s+", "", text).replace("O", "0").replace("o", "0").replace("／", "/").replace("|", "/")
+    match = re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})", cleaned)
     _require(match is not None, "参加权格式无效")
     current, maximum = int(match.group(1)), int(match.group(2))
     _require(maximum > 0 and 0 <= current <= maximum, "参加权数值无效")

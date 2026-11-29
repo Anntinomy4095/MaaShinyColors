@@ -21,8 +21,10 @@ from maa.custom_recognition import CustomRecognition
 from agent.core import shop_task as st
 
 LOGGER = logging.getLogger(__name__)
-THRESHOLD = 0.95
+THRESHOLD = 0.80
+NUM_THRESHOLD = 0.85
 OCR_SCALE, OCR_PADDING, OCR_CUTOFF = 3, 6, 128
+MAX_DIALOG_UNREADABLE = 2
 CONFIG_NODES = st.config_nodes()
 
 
@@ -52,8 +54,8 @@ def resize_numeric(image, scale=OCR_SCALE):
     return np.round(top * (1 - wy)[:, None] + bottom * wy[:, None]).astype(np.uint8)
 
 
-def digit_pixels(image, roi, kind):
-    """Fixed crop -> channel -> normalise -> threshold 128 -> bilinear x3 -> pad 6; None on low contrast."""
+def digit_pixels(image, roi, kind, cutoff=OCR_CUTOFF):
+    """Fixed crop -> channel -> normalise -> threshold -> bilinear x3 -> pad 6; None on low contrast."""
     import numpy as np
     x, y, w, h = roi
     crop = image[y:y + h, x:x + w].astype(float)  # BGR
@@ -62,7 +64,7 @@ def digit_pixels(image, roi, kind):
     if contrast < 20:
         return None
     gray = (raw - raw.min()) * 255 / contrast
-    binary = np.where(gray > OCR_CUTOFF, 255, 0)
+    binary = np.where(gray > cutoff, 255, 0)
     padded = np.pad(resize_numeric(binary), ((OCR_PADDING,) * 2,) * 2, constant_values=255)
     return np.ascontiguousarray(np.repeat(padded[:, :, None], 3, axis=2).astype(np.uint8))
 
@@ -80,30 +82,36 @@ class Vision:
     def digits(self, image, name, position=None):
         from maa.pipeline import JOCR, JRecognitionType
         roi, kind, pattern = st.digit_field(name, position)
-        pixels = digit_pixels(image, roi, kind)
-        if pixels is None:
-            return None
-        height, width = pixels.shape[:2]
-        param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=THRESHOLD, only_rec=True)
-        detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, pixels)
-        results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
-        if len(results) != 1 or float(results[0].score) < THRESHOLD:
-            return None
-        text = re.sub(r"\s+", "", results[0].text or "")
-        return text if re.fullmatch(pattern, text) else None
+        for cutoff in (OCR_CUTOFF, 104, 152):
+            pixels = digit_pixels(image, roi, kind, cutoff)
+            if pixels is None:
+                return None
+            height, width = pixels.shape[:2]
+            param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=NUM_THRESHOLD, only_rec=True)
+            detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, pixels)
+            results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
+            if len(results) == 1 and float(results[0].score) >= NUM_THRESHOLD:
+                text = re.sub(r"\s+", "", results[0].text or "")
+                if re.fullmatch(pattern, text):
+                    return text
+        return None
 
-    def text(self, image, roi):
-        """Japanese det+rec OCR inside one fixed box; every line must score >= 0.95 and lie inside the box."""
+    def text(self, image, roi, threshold=THRESHOLD):
+        """Japanese det+rec OCR inside one fixed box; every line must score >= threshold and lie inside the box."""
         from maa.pipeline import JOCR, JRecognitionType
-        param = JOCR(expected=[".+"], roi=tuple(roi), threshold=THRESHOLD)
+        param = JOCR(expected=[".+"], roi=tuple(roi), threshold=threshold)
         detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, image)
-        rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
-                for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
+        raw_rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
+                    for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
         x, y, w, h = roi
-        if not rows or not all(isinstance(r["text"], str) and r["text"].strip() and r["score"] >= THRESHOLD
-                               and r["box"][0] >= x and r["box"][1] >= y and r["box"][0] + r["box"][2] <= x + w
-                               and r["box"][1] + r["box"][3] <= y + h for r in rows):
+        if not raw_rows or not all(
+            isinstance(r["text"], str) and r["text"].strip() and r["score"] >= threshold
+            and r["box"][0] >= x and r["box"][1] >= y
+            and r["box"][0] + r["box"][2] <= x + w and r["box"][1] + r["box"][3] <= y + h
+            for r in raw_rows
+        ):
             return None
+        rows = raw_rows
         lines = []
         for row in sorted(rows, key=lambda r: r["box"][1] + r["box"][3] / 2):
             centre = row["box"][1] + row["box"][3] / 2
@@ -248,8 +256,12 @@ class ShopRuntime:
             reasons.append("spend_not_enabled")
         run.decisions.append({"confirm": fields, "reasons": reasons})
         if reasons:
+            if any(v is None for v in fields.values()) and self.can_spend() and run.unreadable < MAX_DIALOG_UNREADABLE:
+                run.unreadable += 1
+                return False
             run.confirm_rejected = reasons
             return False
+        run.unreadable = 0
         plan = run.plan
         intent = {"rank": plan["rank"], "name": plan["name"], "price": plan["price"],
                   "money_before": st.to_int(fields["money_before"]), "item_before": st.to_int(fields["item_before"])}
@@ -292,6 +304,9 @@ class ShopRuntime:
         intent, reasons = run.intent, st.check_result(run.intent, fields)
         run.decisions.append({"result": fields, "reasons": reasons})
         if reasons:
+            if any(fields.get(k) is None for k in ("sentence", "money", "items")) and run.unreadable < MAX_DIALOG_UNREADABLE:
+                run.unreadable += 1
+                return False
             self._log({"event": "uncertain", "rank": intent["rank"], "reason": reasons, "fields": fields})
             run.phase = "active"
             run.finish("result_mismatch", *reasons)

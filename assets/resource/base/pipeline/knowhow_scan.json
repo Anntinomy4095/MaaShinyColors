@@ -2458,10 +2458,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.KnowhowScan.State.Active",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.KnowhowScan.State.Active"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "pre_delay": 0,
         "post_delay": 300,
@@ -2487,9 +2487,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.KnowhowScan.State.Active",
             "SC.Nav.IdolPortal.Guard",
-            "SC.CardScan.Anchor.Portal.ListEntry",
-            "SC.KnowhowScan.State.Active"
+            "SC.CardScan.Anchor.Portal.ListEntry"
         ],
         "pre_delay": 0,
         "post_delay": 300,
@@ -2515,9 +2515,9 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.KnowhowScan.State.Active",
             "SC.KnowhowScan.IdolList.Guard",
-            "SC.KnowhowScan.Anchor.IdolList.Loaded",
-            "SC.KnowhowScan.State.Active"
+            "SC.KnowhowScan.Anchor.IdolList.Loaded"
         ],
         "doc": "须首格战力数字已绘出（Loaded）：2026-10-12 实机在フェスアイドル数据加载前点了ノウハウブック标签，游戏未响应；未进入时 on_error 回到本节点再点一次（max_hit 2，只读标签）。",
         "pre_delay": 0,
@@ -2545,8 +2545,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.KnowhowScan.IdolList.Guard",
-            "SC.KnowhowScan.State.Finished"
+            "SC.KnowhowScan.State.Finished",
+            "SC.KnowhowScan.IdolList.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 300,
@@ -2572,8 +2572,8 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Nav.IdolPortal.Guard",
-            "SC.KnowhowScan.State.Finished"
+            "SC.KnowhowScan.State.Finished",
+            "SC.Nav.IdolPortal.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 300,
@@ -2940,7 +2940,7 @@
         "inverse": true,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "next": [
             "SC.KnowhowScan.Home.OpenIdol"
         ],
@@ -2951,10 +2951,10 @@
     "SC.KnowhowScan.Home.AtHome": {
         "recognition": "And",
         "all_of": [
+            "SC.KnowhowScan.State.Active",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.KnowhowScan.State.Active"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "pre_delay": 0,
         "post_delay": 0,
@@ -2968,16 +2968,16 @@
     "SC.KnowhowScan.Done": {
         "recognition": "And",
         "all_of": [
+            "SC.KnowhowScan.State.Finished",
             "SC.Common.Anchor.Home.FesText",
             "SC.Common.Variant.HomeMission",
-            "SC.Common.Color.HomeUndimmed",
-            "SC.KnowhowScan.State.Finished"
+            "SC.Common.Color.HomeUndimmed"
         ],
         "action": "Custom",
         "custom_action": "SC.KnowhowScan.Finish",
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 3000,
+        "timeout": 8000,
         "on_error": [
             "SC.KnowhowScan.Abort"
         ],

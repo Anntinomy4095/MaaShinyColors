@@ -54,13 +54,13 @@ class StorageUiTests(unittest.TestCase):
             "const view = m.storageView({ host: host(), run: {} }, actions);"
             "const dis = (key, v = view) => byKey(v, key)?.getAttribute('disabled') !== null;"
             "byKey(view, 'storage-auto').listeners.click[0]();"
-            "byKey(view, 'storage-days-30').listeners.click[0]();"
             "byKey(view, 'storage-refresh').listeners.click[0]();"
             "const running = m.storageView({ host: host(), run: { active: true } }, actions);"
             "const external = m.storageView({ host: host({ blocker: 'external_run' }), run: {} }, actions);"
             "const scanning = m.storageView({ host: { storage: { state: 'scanning', categories: null, auto: {} } }, run: {} }, actions);"
             "const old = m.storageView({ host: {}, run: {} }, actions);"
             "console.log(JSON.stringify({ text: view.textContent, calls,"
+            " daysOff: dis('storage-days-30'),"
             " samples: dis('storage-clean-samples'), logs: dis('storage-clean-logs'),"
             " running: dis('storage-clean-samples', running), external: external.textContent,"
             " videoRow: find(view, (n) => n.dataset?.storage === 'videos').length,"
@@ -70,7 +70,7 @@ class StorageUiTests(unittest.TestCase):
         self.assertNotIn("录像", out["text"])
         self.assertIn(["status", False], out["calls"])          # opening the section asks the host (throttled in app.js)
         self.assertNotIn(["auto", True, 14], out["calls"])      # 2026-10-26: turning it on asks first (openAutoCleanConfirm)
-        self.assertIn(["auto", False, 30], out["calls"])        # days while off delete nothing: no question
+        self.assertTrue(out["daysOff"])                           # retention days disabled while auto-clean is off
         self.assertIn(["status", True], out["calls"])
         self.assertFalse(out["samples"])
         self.assertTrue(out["logs"])                              # nothing cleanable (recent logs are kept)
@@ -126,7 +126,8 @@ class StorageUiTests(unittest.TestCase):
 
     def test_settings_panel_uses_storage_and_app_sends_protocol_commands(self):
         panel = (UI / "components" / "settings-panel.js").read_text(encoding="utf-8")
-        self.assertIn('key: "settings-storage", title: "存储"', panel)
+        self.assertIn('key: "settings-data", title: "数据与存储"', panel)
+        self.assertIn("storageView(state, actions)", panel)
         app = (UI / "app.js").read_text(encoding="utf-8")
         self.assertIn('bridge.request("storage.clean", { category, confirmed: true })', app)
         self.assertIn('bridge.request("storage.auto", { enabled: Boolean(enabled), days })', app)

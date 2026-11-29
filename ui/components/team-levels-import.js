@@ -1,6 +1,6 @@
 // Reviewed import of recognised Lv / 凸 (tools/owned_levels_scan.py -> ui/game-assets/owned-levels.js, local and
 // gitignored) into 「持有卡牌」 details (prefs.owned_cards.details). Every reading is shown with its value, source frame
-// and scan date; readings from an older scan than the current scan are marked 旧扫描 and start unticked. A value the
+// and recording date; readings from an older recording than the scan are marked 旧录制 and start unticked. A value the
 // user already entered is never overwritten silently: the row shows 当前 vs 识别 and the user picks which to keep
 // (default 保留当前). Nothing is saved until 确定. Only owned cards can receive details. Pure helpers first (node-tested).
 import { h, icon, nextId, jaText } from "./dom.js";
@@ -124,7 +124,7 @@ export function levelImportHint(rows, generatedAt) {
 export async function openLevelImport({ owned, onApply }) {
   const scan = await loadLevelScan();
   if (!scan.cards.length) {
-    import("./common.js").then((m) => m.toast("没有 Lv/凸 识别结果：先用 tools/owned_levels_scan.py 读取已保存的偶像一览截图", "warning")).catch(() => {});
+    import("./common.js").then((m) => m.toast("还没有 Lv/凸 识别结果：先在「资源」页点「扫描持有卡」", "warning")).catch(() => {});
     return null;
   }
   ensureStyles();
@@ -155,7 +155,7 @@ export async function openLevelImport({ owned, onApply }) {
       onchange: (e) => { if (e.target.checked) selected.add(r.id); else selected.delete(r.id); refresh(); } });
     box.checked = selected.has(r.id);
     const tags = [
-      r.stale ? h("span", { class: "lv-tag is-stale", title: "来自较早的扫描，Lv/凸 可能已变化" }, `旧扫描 ${r.date ? r.date.slice(5) : "日期未知"}`)
+      r.stale ? h("span", { class: "lv-tag is-stale", title: "来自较早的扫描，Lv/凸 可能已变化" }, `较早扫描 ${r.date ? r.date.slice(5) : "日期未知"}`)
         : h("span", { class: "lv-tag" }, r.date ? r.date.slice(5) : ""),
       !r.owned ? h("span", { class: "lv-tag" }, "未持有") : null,
       r.owned && !changes ? h("span", { class: "lv-tag" }, "与已填写相同") : null,
@@ -176,7 +176,7 @@ export async function openLevelImport({ owned, onApply }) {
       box,
       h("span", { class: "team-details-name" }, h("span", {}, jaText(name)), art?.title ? h("span", { class: "muted small" }, jaText(art.title)) : null),
       h("span", { class: "lv-read num" }, fmt(r.read, isP)),
-      h("span", { class: "lv-meta muted small" }, tags, h("span", { class: "lv-frame" }, r.frame.split("/").pop() || "")),
+      h("span", { class: "lv-meta muted small" }, tags),
       choice);
   };
   const section = (label, list) => list.length ? [h("li", { class: "card-section", role: "presentation", text: `${label}（${list.length}）` }), list.map(row)] : [];

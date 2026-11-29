@@ -87,7 +87,7 @@ class StagedFilesTests(unittest.TestCase):
         self.assertEqual((action.family, action.consuming, action.rect, action.nodes),
                          ("grade-live", False, DISMISS_RECT, ("SC.Grade.Live.Record.Dismiss",)))
         self.assertEqual(node["target"], list(DISMISS_RECT))
-        self.assertEqual(node["all_of"], ["SC.Grade.Live.Record.Guard", "SC.Grade.Live.Step.Record"])
+        self.assertEqual(node["all_of"], ["SC.Grade.Live.Step.Record", "SC.Grade.Live.Record.Guard"])
         self.assertEqual((node["enabled"], node["max_hit"], node["on_error"]), (False, 4, ["SC.Grade.SpendError"]))
         # Disjoint from every other Grade/Fes/nav/popup rect (only node-bound popup keys overlap).
         for point in ((604, 248), (635, 248), (604, 277), (635, 277)):

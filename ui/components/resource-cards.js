@@ -12,6 +12,7 @@ import { chip, emptyState, remembered, remember } from "./common.js";
 import { choiceChips } from "./choice.js";
 import { anyCardArt, idolNumber, badgeIcon, attrIconKey } from "./game-assets.js";
 import { normalizeOwned, MAX_LEVEL, MAX_LIMIT_BREAK } from "./team-store.js";
+import { teamProposal, gapSummary } from "./team-proposal.js";
 
 const RARITY_ORDER = ["UR", "SSR", "SR", "R", "N"];
 const ATTRS = [["vo", "Vo", "Vocal"], ["da", "Da", "Dance"], ["vi", "Vi", "Visual"]];
@@ -193,6 +194,35 @@ export function applyCardDecision(owned, id, { own = true, level = null, limit_b
   return clean;
 }
 
+const RARITY_CAP0 = { UR: 70, SSR: 60, SR: 50, R: 40, N: 30 };
+
+/** Support-card Lv cap for a rarity + limit break (0–4), or null. */
+export function rarityLevelCap(rarity, limitBreak) {
+  const key = String(rarity || "").replace(/^[PS]_/, "");
+  const base = RARITY_CAP0[key];
+  return base && lbOk(limitBreak) ? base + 5 * limitBreak : null;
+}
+
+/** Batch-apply Lv/凸 to a subset of already-owned card ids (`level: "cap"` fills each S card's rarity cap). */
+export function applyBatchDecision(owned, ids, { level = null, limit_break = null, rarities = {} } = {}) {
+  let next = normalizeOwned(owned);
+  const have = new Set([...(next.p || []), ...(next.s || [])]);
+  const changed = [];
+  for (const id of ids || []) {
+    if (!have.has(id)) continue;
+    const prev = next.details?.[id] || {};
+    const lb = lbOk(limit_break) ? limit_break : (prev.limit_break ?? null);
+    let lv = null;
+    if (!isP(id)) {
+      lv = level === "cap" ? rarityLevelCap(rarities[id], lb) : (lvOk(level) ? level : (prev.level ?? null));
+    }
+    if (!lbOk(lb) && (isP(id) || !lvOk(lv))) continue;
+    next = applyCardDecision(next, id, { own: true, level: lv, limit_break: lb });
+    changed.push(id);
+  }
+  return { next, ids: changed };
+}
+
 export function loadDeclined() {
   const value = remembered(DECLINED_KEY, {});
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -364,18 +394,21 @@ function rarityClass(entry) {
 }
 
 /** Grid tile: art in a rarity frame, Lv + stars bar, status corner mark, name below. */
-export function cardTile(entry, { onOpen } = {}) {
+export function cardTile(entry, { onOpen, batchActive = false, batchPicked = false, gapText = "" } = {}) {
   const v = entry.shown;
   const bar = v.level != null || v.limit_break != null
     ? h("span", { class: "rc-bar" }, entry.kind === "s" ? h("span", { class: "rc-lv num", text: v.level != null ? `Lv${v.level}` : "Lv?" }) : h("span"),
       stars(v.limit_break) || h("span", { class: "rc-lv", text: "凸?" }))
     : null;
-  const mark = entry.status === "confirmed" ? null
-    : h("span", { class: `rc-mark is-${entry.status}`, "aria-hidden": "true",
-      text: entry.status === "unknown" ? "?" : entry.status === "conflict" ? "!" : entry.status === "auto" ? "✓" : "" });
+  const mark = batchActive
+    ? (batchPicked ? h("span", { class: "rc-mark is-picked", "aria-hidden": "true", text: "✓" }) : null)
+    : entry.status === "confirmed" ? null
+      : h("span", { class: `rc-mark is-${entry.status}`, "aria-hidden": "true",
+        text: entry.status === "unknown" ? "?" : entry.status === "conflict" ? "!" : entry.status === "auto" ? "✓" : "" });
   const conf = entry.status === "auto" && entry.auto?.confidence != null ? `（可信度 ${Math.round(entry.auto.confidence * 100)}%）` : "";
-  const label = `${entry.name}${entry.title ? `【${entry.title}】` : ""} · ${entry.rarity || "稀有度未知"} · ${valuesText(entry)} · ${STATUS_TEXT[entry.status]}${conf}`;
-  return h("button", { type: "button", class: `rc-tile is-${entry.status}`, title: label, "aria-label": label,
+  const label = `${entry.name}${entry.title ? `【${entry.title}】` : ""} · ${entry.rarity || "稀有度未知"} · ${valuesText(entry)} · ${STATUS_TEXT[entry.status]}${conf}${gapText ? ` · 资料：${gapText}` : ""}`;
+  return h("button", { type: "button", class: `rc-tile is-${entry.status}${batchPicked ? " is-batch-picked" : ""}`, title: label, "aria-label": label,
+    "aria-pressed": batchActive ? String(Boolean(batchPicked)) : null,
     dataset: { card: entry.id, focusKey: `rc-${entry.id}` }, onclick: () => onOpen?.(entry) },
   h("span", { class: `rc-frame${rarityClass(entry)}` }, thumb(entry, 64), bar, mark),
   h("span", { class: "rc-name" }, jaText(entry.name)));
@@ -394,8 +427,8 @@ export function queueRow(entry, { onConfirm, onEdit } = {}) {
     h("span", { class: "rq-main" },
       h("span", { class: "rq-name" }, jaText(entry.name), entry.title ? h("span", { class: "rq-title" }, jaText(` ${entry.title}`)) : null),
       h("span", { class: "rq-what" }, h("span", { text: what }),
-        r?.stale ? h("span", { class: "rq-tag is-stale", title: "来自较早的扫描，Lv/凸 可能已变化" }, `旧扫描 ${r.date ? r.date.slice(5) : ""}`.trim()) : null,
-        entry.status !== "conflict" && (r || entry.recognised) ? h("span", { class: "rq-tag is-conf", title: "识别可信度：90% 及以上的自动确认" },
+        r?.stale ? h("span", { class: "rq-tag is-stale", title: "来自较早的扫描，Lv/凸 可能已变化" }, `较早扫描 ${r.date ? r.date.slice(5) : ""}`.trim()) : null,
+        entry.status !== "conflict" && (r || entry.recognised) ? h("span", { class: "rq-tag is-conf", title: `识别可信度（≥${Math.round(AUTO_MIN * 100)}% 自动确认）` },
           entry.confidence > 0 ? `可信度 ${Math.round(entry.confidence * 100)}%` : "可信度未知") : null)),
     h("span", { class: "rq-actions" },
       h("button", { type: "button", class: "btn btn-small btn-primary", dataset: { focusKey: `rq-ok-${entry.id}` },
@@ -421,8 +454,9 @@ let view = null;  // kept across panel re-renders (module scope), like the store
  * bulk dialogs; `onUndoAuto(ids)` reverts auto-applied cards; `autoBatch` = ids of the latest auto-apply still in force;
  * `footer` holds the quiet scan/reload actions.
  */
-export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLevels, onUndoAuto, autoBatch = [], owned, footer = null, rejected = 0, now = Date.now() } = {}) {
+export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLevels, onUndoAuto, autoBatch = [], owned, footer = null, rejected = 0, hasCardScan = true, hasLevelScan = true, now = Date.now() } = {}) {
   if (!view && entries.length) view = defaultView(entries);   // not before the scan files have loaded (kind default)
+  const batch = { active: false, picked: new Set(), level: 1, lb: 0 };
   const root = h("div", { class: "rcards" });
   const draw = () => {
     root.replaceChildren(...build().filter(Boolean));
@@ -430,6 +464,10 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
   const set = (patch, keepLimit = false) => {
     Object.assign(view, patch);
     if (!keepLimit) view.limit = PAGE;
+    if (view.status !== "unknown" || patch.kind !== undefined) {
+      batch.active = false;
+      batch.picked.clear();
+    }
     remember(VIEW_KEY, { kind: view.kind, sort: view.sort });
     draw();
     if (patch.q !== undefined) {   // keep typing in the search box after the redraw
@@ -438,7 +476,14 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
     }
   };
   const confirm = (entry) => onCommit?.(applyCardDecision(owned, entry.id, { own: true, ...suggested(entry) }), [entry.id]);
-  const edit = (entry) => openCardSheet(entry, { owned, onCommit: (next) => onCommit?.(next, [entry.id]),
+  const gapById = new Map();
+  for (const row of teamProposal()?.cardGaps || []) {
+    if (row.source === "missing" || Object.values(row.ready || {}).some((v) => v === false)) {
+      const text = gapSummary(row);
+      if (text) gapById.set(row.id, text);
+    }
+  }
+  const edit = (entry) => openCardSheet(entry, { owned, gapText: gapById.get(entry.id) || "", onCommit: (next) => onCommit?.(next, [entry.id]),
     onDecline: () => { declineEntry(entry); onDeclined?.(); }, onUndoAuto: () => onUndoAuto?.([entry.id]), now });
 
   function build() {
@@ -480,6 +525,10 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
     const hint = rejected ? h("p", { class: "rc-hint muted small", title: `${AUTO_HINT}；未识别的格可重新扫描` },
       h("span", { class: "rc-rejected", text: `${rejected} 格未识别` })) : null;
 
+    const bulkBtns = [
+      hasCardScan ? h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-import" }, title: "打开识别结果清单，逐张勾选后按「确定」保存", onclick: () => onBulkOwned?.() }, "导入持有卡牌") : null,
+      hasLevelScan ? h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-import-levels" }, title: "打开 Lv/凸 识别清单，核对后按「确定」保存", onclick: () => onBulkLevels?.() }, "导入 Lv/凸") : null,
+    ].filter(Boolean);
     const queueBox = queue.length && view.status !== "confirmed" && view.status !== "unknown" && view.status !== "auto"
       ? h("div", { class: "rq", role: "region", "aria-label": "待确认" },
         h("div", { class: "rq-head" }, h("span", { class: "rq-title-main", text: "待确认" }),
@@ -488,11 +537,10 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
           queue.length > 3 && view.status !== "pending" ? h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "rq-all" },
             onclick: () => set({ status: "pending" }) }, "逐张查看") : null),
         h("ul", { class: "rq-list" }, queue.slice(0, 3).map((e) => queueRow(e, { onConfirm: confirm, onEdit: edit }))),
-        h("div", { class: "rq-foot" },
+        bulkBtns.length ? h("div", { class: "rq-foot" },
           h("span", { class: "muted small", text: "批量：" }),
-          h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-import" }, title: "打开识别结果清单，逐张勾选后按「确定」保存", onclick: () => onBulkOwned?.() }, "导入持有卡牌"),
-          h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-import-levels" }, title: "打开 Lv/凸 识别清单，核对后按「确定」保存", onclick: () => onBulkLevels?.() }, "导入 Lv/凸"),
-          h("span", { class: "grow" })))
+          ...bulkBtns,
+          h("span", { class: "grow" })) : null)
       : null;
 
     const search = h("input", { type: "search", class: "input input-compact rc-search", placeholder: "搜索偶像或卡名", "aria-label": "搜索偶像或卡名",
@@ -508,9 +556,71 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
         lead: badgeIcon(attrIconKey(key), { size: 14, decorative: true, cls: "chip-badge" }), onclick: () => toggle("attr", key) })));
 
     const shown = list.slice(0, view.limit);
+    const batchActive = view.status === "unknown" && list.length > 0 && batch.active;
+    const raritiesById = Object.fromEntries(list.map((e) => [e.id, e.rarity]));
+    const applyBatch = ({ level, limit_break }) => {
+      const picked = list.filter((e) => batch.picked.has(e.id)).map((e) => e.id);
+      if (!picked.length) return;
+      const res = applyBatchDecision(owned, picked, { level, limit_break, rarities: raritiesById });
+      if (!res.ids.length) return;
+      batch.picked.clear();
+      if (picked.length >= list.length) batch.active = false;
+      onCommit?.(res.next, res.ids);
+    };
+    let batchBar = null;
+    if (view.status === "unknown" && list.length > 0) {
+      if (!batch.active) {
+        batchBar = h("div", { class: "rc-batch" },
+          h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "rc-batch-toggle" },
+            onclick: () => { batch.active = true; draw(); } }, "批量填写"));
+      } else {
+        const pickedCount = list.filter((e) => batch.picked.has(e.id)).length;
+        const allPicked = pickedCount === list.length;
+        const segs = h("div", { class: "segmented rc-lb-seg", role: "radiogroup", "aria-label": "批量凸数" },
+          [0, 1, 2, 3, 4].map((v) => h("button", { type: "button", role: "radio", class: `segment${batch.lb === v ? " is-selected" : ""}`,
+            "aria-checked": String(batch.lb === v), onclick: () => { batch.lb = v; draw(); } }, `${v}`)));
+        const lvInput = view.kind === "s"
+          ? h("input", { class: "input rc-batch-lv num", type: "number", min: "1", max: String(MAX_LEVEL), inputmode: "numeric",
+            "aria-label": "批量 Lv", props: { value: batch.level },
+            oninput: (e) => { const n = Number(e.target.value); if (lvOk(n)) batch.level = n; } })
+          : null;
+        batchBar = h("div", { class: "rc-batch is-open" },
+          h("div", { class: "rc-batch-row" },
+            h("button", { type: "button", class: "btn btn-small btn-text", dataset: { focusKey: "rc-batch-all" },
+              onclick: () => { if (allPicked) batch.picked.clear(); else for (const e of list) batch.picked.add(e.id); draw(); } },
+              allPicked ? "取消全选" : `全选当前 (${list.length})`),
+            h("span", { class: "muted small", text: `已选 ${pickedCount} 张` }),
+            h("span", { class: "grow" }),
+            h("button", { type: "button", class: "btn btn-small btn-text", dataset: { focusKey: "rc-batch-done" },
+              onclick: () => { batch.active = false; batch.picked.clear(); draw(); } }, "完成")),
+          h("div", { class: "rc-batch-row" },
+            h("span", { class: "rc-batch-label muted small", text: "快捷" }),
+            view.kind === "s"
+              ? h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-lv1" },
+                onclick: () => applyBatch({ limit_break: 0, level: 1 }) }, "0 凸 Lv.1")
+              : h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-lb0" },
+                onclick: () => applyBatch({ limit_break: 0 }) }, "0 凸"),
+            view.kind === "s"
+              ? h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-max" },
+                onclick: () => applyBatch({ limit_break: 4, level: "cap" }) }, "4 凸满级")
+              : h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-lb4" },
+                onclick: () => applyBatch({ limit_break: 4 }) }, "4 凸")),
+          h("div", { class: "rc-batch-row" },
+            h("span", { class: "rc-batch-label muted small", text: "指定" }),
+            lvInput ? [h("span", { class: "muted small", text: "Lv" }), lvInput] : null,
+            segs,
+            h("button", { type: "button", class: "btn btn-small btn-primary rc-batch-apply", disabled: !pickedCount, dataset: { focusKey: "rc-batch-apply" },
+              onclick: () => applyBatch({ limit_break: batch.lb, level: view.kind === "s" ? batch.level : null }) }, "应用")));
+      }
+    }
+    const togglePick = (entry) => {
+      if (batch.picked.has(entry.id)) batch.picked.delete(entry.id);
+      else batch.picked.add(entry.id);
+      draw();
+    };
     const grid = shown.length
       ? h("div", { class: "rc-grid", role: "list", "aria-label": `${view.kind === "p" ? "P" : "S"} 卡 ${list.length} 张` },
-        shown.map((e) => cardTile(e, { onOpen: edit })))
+        shown.map((e) => cardTile(e, { batchActive, batchPicked: batch.picked.has(e.id), gapText: gapById.get(e.id) || "", onOpen: batchActive ? togglePick : edit })))
       : emptyState({ title: "没有符合条件的卡", action: h("button", { type: "button", class: "btn btn-small", onclick: () => set({ status: "all", rarity: [], attr: [], q: "" }) }, "清除筛选") });
     const more = list.length > shown.length
       ? h("button", { type: "button", class: "btn rc-more", dataset: { focusKey: "rc-more" }, onclick: () => set({ limit: view.limit + PAGE * 2 }, true) },
@@ -519,7 +629,7 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
 
     return [kindSeg, statusRow, hint, autoBox, queueBox,
       h("div", { class: "rc-toolbar" }, h("div", { class: "search-wrap grow" }, icon("search", { size: 16 }), search), sort),
-      facetRow, grid, more, footer];
+      facetRow, batchBar, grid, more, footer];
   }
   draw();
   return root;
@@ -530,7 +640,7 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
  * Card sheet dialog: big art, what was recognised (source frame, date) vs what is saved, and an editor (Lv box for S,
  * 凸 0–4 segments). 保存 / 确认 writes through onCommit; 移出持有 removes; 忽略此识别 hides this reading for this viewer.
  */
-export function openCardSheet(entry, { owned, onCommit, onDecline, onUndoAuto, now = Date.now() } = {}) {
+export function openCardSheet(entry, { owned, gapText = "", onCommit, onDecline, onUndoAuto, now = Date.now() } = {}) {
   if (typeof document === "undefined" || typeof document.createElement("dialog").showModal !== "function") return null;
   const titleId = nextId("sheet");
   const start = entry.status === "confirmed" || entry.status === "unknown" || entry.status === "auto"
@@ -559,9 +669,10 @@ export function openCardSheet(entry, { owned, onCommit, onDecline, onUndoAuto, n
   const r = entry.reading;
   const facts = [
     ["状态", entry.status === "auto" && entry.auto ? `${STATUS_TEXT.auto}${entry.auto.confidence != null ? `（可信度 ${Math.round(entry.auto.confidence * 100)}%）` : ""}${entry.auto.at ? ` · ${formatTime(entry.auto.at)}` : ""}` : STATUS_TEXT[entry.status]],
-    r ? ["识别", `${valuesText(entry, { level: r.level, limit_break: r.limitBreak })}${r.stale ? "（旧扫描）" : ""}`] : entry.score != null ? ["识别", `持有 · 匹配 ${Math.round(entry.score * 100)}%`] : null,
-    r ? ["来源", `${r.frame.split("/").pop() || "—"}${r.date ? ` · 扫描 ${r.date}` : ""} · 可信度 ${entry.confidence > 0 ? `${Math.round(entry.confidence * 100)}%` : "未知"}`] : null,
+    r ? ["识别", `${valuesText(entry, { level: r.level, limit_break: r.limitBreak })}${r.stale ? "（较早扫描）" : ""}`] : entry.score != null ? ["识别", `持有 · 匹配 ${Math.round(entry.score * 100)}%`] : null,
+    r ? ["来源", `${r.date ? `扫描 ${r.date} · ` : ""}可信度 ${entry.confidence > 0 ? `${Math.round(entry.confidence * 100)}%` : "未知"}`] : null,
     entry.owned ? ["已保存", Object.keys(entry.current).length ? valuesText(entry, { level: entry.current.level ?? null, limit_break: entry.current.limit_break ?? null }) : "持有 · Lv/凸 未填"] : ["已保存", "未加入持有卡牌"],
+    gapText ? ["推荐器资料", gapText] : null,
   ].filter(Boolean);
   const primary = entry.owned && entry.status !== "pending" && entry.status !== "conflict" ? "保存" : "确认";
   const undo = entry.status === "auto" && onUndoAuto
