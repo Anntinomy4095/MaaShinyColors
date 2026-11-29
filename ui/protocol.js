@@ -945,7 +945,7 @@ export default {
           },
           "knowhow_scan": {
             "type": "object",
-            "description": "扫描ノウハウ状态：state（idle/running/stopping/finished）/ mode（calibrate/scan/newest）/ count（newest 的预计补读本数，实际按所持数）/ modes（宿主支持的模式）/ blocker / scrolls / books / frames / elapsed_s；结束后另含 outcome（calibrated/scanned/newest_read/library_up_to_date/needs_full_scan/partial/stopped/failed/uncertain）/ reason / scan_ready / grid_step_px / grid_step_rows / detail_step_px / books_read / grid_count / grid_complete / needs_review / imported / frames_folder（私有帧目录名，不含完整路径）/ finished_seq。不含截图。"
+            "description": "扫描ノウハウ状态：state（idle/running/stopping/finished）/ mode（calibrate/scan/newest）/ count（newest 的预计补读本数，实际按所持数）/ modes（宿主支持的模式）/ blocker / scrolls / books / frames / elapsed_s / resumable（同次会话未触碰可续扫）/ pending_resume（磁盘未完成全库扫描摘要：{books_read, owned_total, skipped, same_session} 或 null）；结束后另含 outcome（calibrated/scanned/newest_read/library_up_to_date/needs_full_scan/partial/stopped/failed/uncertain）/ reason / scan_ready / grid_step_px / grid_step_rows / detail_step_px / books_read / grid_count / grid_complete / needs_review / imported / frames_folder（私有帧目录名，不含完整路径）/ finished_seq。不含截图或路径。"
           },
           "run_live": {
             "type": [

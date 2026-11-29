@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.3",
-    "version": "0.1.3",
+    "title": "MaaShinyColors v0.1.4",
+    "version": "0.1.4",
     "interface_version": 2
   },
   "run_config": {

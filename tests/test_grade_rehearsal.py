@@ -174,3 +174,33 @@ class GradeRehearsalTests(unittest.TestCase):
         self.assertEqual(gt.difficulty_reasons(config, "Normal", observed, gt.ONE_RIGHT, (20, 20), (20, 20)), [])
         self.assertIn("title_not_grade_fes", gt.difficulty_reasons(gt.GradeConfig(), "Normal", observed,
                                                                 gt.ONE_RIGHT, (20, 20), (20, 20)))
+
+    def test_mode_buttons_keep_ocr_fallback_for_mission_bubble(self):
+        nodes = json.loads((ROOT / "assets/resource/base/pipeline/grade.json").read_text(encoding="utf-8"))
+        for key, label in (("Rehearsal", "リハーサル"), ("Grade", "グレード")):
+            anchor = nodes[f"SC.Grade.Anchor.Mode.{key}"]
+            self.assertEqual(anchor["recognition"], "Or")
+            self.assertEqual(anchor["any_of"], [f"SC.Grade.Anchor.Mode.{key}.Template", f"SC.Grade.Anchor.Mode.{key}.Ocr"])
+            self.assertEqual(nodes[f"SC.Grade.Anchor.Mode.{key}.Template"]["threshold"], 0.95)
+            self.assertEqual(nodes[f"SC.Grade.Anchor.Mode.{key}.TemplateRelaxed"]["threshold"], 0.82)
+            self.assertEqual(nodes[f"SC.Grade.Anchor.Mode.{key}.Label"]["expected"], [label])
+
+    @unittest.skipUnless(
+        maa_ready(
+            "dev_assets/private/work/issues/20261129-1/failures/20261129T054052494396Z.png",
+            "dev_assets/private/work/issues/20261129-1/failures/20261129T053732005246Z.png",
+            "dev_assets/private/work/issues/20261129-1/failures/20261129T053420428652Z.png",
+        ),
+        "需要 2026-11-29 公开 issue #1 失败截图与私有模板包",
+    )
+    def test_issue_20261129_bubble_overlapped_mode_menu_hits_only_mode_guard(self):
+        probe = NodeProbe()
+        pos = "dev_assets/private/work/issues/20261129-1/failures/20261129T054052494396Z.png"
+        self.assertTrue(probe.hits(pos, "SC.Grade.Anchor.Mode.Rehearsal"))
+        self.assertTrue(probe.hits(pos, "SC.Grade.Anchor.Mode.Grade"))
+        self.assertTrue(probe.hits(pos, "SC.Grade.Mode.Guard"))
+        for neg in (
+            "dev_assets/private/work/issues/20261129-1/failures/20261129T053732005246Z.png",
+            "dev_assets/private/work/issues/20261129-1/failures/20261129T053420428652Z.png",
+        ):
+            self.assertFalse(probe.hits(neg, "SC.Grade.Mode.Guard"))

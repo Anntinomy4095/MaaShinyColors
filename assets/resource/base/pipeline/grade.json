@@ -142,7 +142,7 @@
         "method": 4,
         "connected": false
     },
-    "SC.Grade.Anchor.Mode.Rehearsal": {
+    "SC.Grade.Anchor.Mode.Rehearsal.Template": {
         "recognition": "TemplateMatch",
         "template": "native/grade_mode/rehearsal_button.png",
         "roi": [
@@ -153,6 +153,45 @@
         ],
         "threshold": 0.95,
         "method": 5
+    },
+    "SC.Grade.Anchor.Mode.Rehearsal.TemplateRelaxed": {
+        "recognition": "TemplateMatch",
+        "template": "native/grade_mode/rehearsal_button.png",
+        "roi": [
+            912,
+            378,
+            150,
+            150
+        ],
+        "threshold": 0.82,
+        "method": 5
+    },
+    "SC.Grade.Anchor.Mode.Rehearsal.Label": {
+        "recognition": "OCR",
+        "roi": [
+            912,
+            460,
+            150,
+            68
+        ],
+        "expected": [
+            "リハーサル"
+        ],
+        "threshold": 0.8
+    },
+    "SC.Grade.Anchor.Mode.Rehearsal.Ocr": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Anchor.Mode.Rehearsal.TemplateRelaxed",
+            "SC.Grade.Anchor.Mode.Rehearsal.Label"
+        ]
+    },
+    "SC.Grade.Anchor.Mode.Rehearsal": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Grade.Anchor.Mode.Rehearsal.Template",
+            "SC.Grade.Anchor.Mode.Rehearsal.Ocr"
+        ]
     },
     "SC.Grade.Anchor.Rehearsal.Title": {
         "recognition": "TemplateMatch",
@@ -166,7 +205,7 @@
         "threshold": 0.95,
         "method": 5
     },
-    "SC.Grade.Anchor.Mode.Grade": {
+    "SC.Grade.Anchor.Mode.Grade.Template": {
         "recognition": "TemplateMatch",
         "template": "native/grade_mode/grade_button.png",
         "roi": [
@@ -177,6 +216,45 @@
         ],
         "threshold": 0.95,
         "method": 5
+    },
+    "SC.Grade.Anchor.Mode.Grade.TemplateRelaxed": {
+        "recognition": "TemplateMatch",
+        "template": "native/grade_mode/grade_button.png",
+        "roi": [
+            1092,
+            378,
+            150,
+            150
+        ],
+        "threshold": 0.82,
+        "method": 5
+    },
+    "SC.Grade.Anchor.Mode.Grade.Label": {
+        "recognition": "OCR",
+        "roi": [
+            1092,
+            435,
+            150,
+            60
+        ],
+        "expected": [
+            "グレード"
+        ],
+        "threshold": 0.8
+    },
+    "SC.Grade.Anchor.Mode.Grade.Ocr": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Anchor.Mode.Grade.TemplateRelaxed",
+            "SC.Grade.Anchor.Mode.Grade.Label"
+        ]
+    },
+    "SC.Grade.Anchor.Mode.Grade": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Grade.Anchor.Mode.Grade.Template",
+            "SC.Grade.Anchor.Mode.Grade.Ocr"
+        ]
     },
     "SC.Grade.Anchor.Unit.Title": {
         "recognition": "TemplateMatch",

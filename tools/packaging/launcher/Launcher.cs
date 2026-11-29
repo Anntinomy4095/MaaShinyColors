@@ -317,12 +317,14 @@ internal static class Launcher
         catch (Exception exception)
         {
             message = exception.Message;
+            bool restored = true;
             foreach (string relative in saved)
             {
-                try { Replace(Path.Combine(root, relative), Path.Combine(backup, relative)); } catch (Exception) { }
+                try { Replace(Path.Combine(root, relative), Path.Combine(backup, relative)); } catch (Exception) { restored = false; }
             }
             foreach (string relative in created) { TryDelete(Path.Combine(root, relative)); }
             TryDeleteTree(staged);
+            if (restored) { TryDeleteTree(backup); }
             WriteUpdateResult(dir, false, to, message, 0);
             return -1;
         }

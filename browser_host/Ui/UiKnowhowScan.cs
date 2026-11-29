@@ -68,6 +68,10 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     private string? _scanId;
     private string? _resumeActivity;
     private int _newestCount;
+    private string? _pendingResumeStamp;
+    private PendingResumeSummary? _pendingResumeCache;
+
+    private readonly record struct PendingResumeSummary(int BooksRead, int? OwnedTotal, int Skipped);
 
     [GeneratedRegex("^[A-Za-z0-9_:.,-]{1,80}$")] private static partial Regex ReasonCode();
 
@@ -297,6 +301,75 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     private bool Resumable => !Active && _continueAtMs is null && _scanId is not null && _resumeActivity is not null
         && InputActivity(_hostStatus?.Invoke()) == _resumeActivity;
 
+    private PendingResumeSummary? ReadPendingResume()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(_framesRoot);
+            if (!dir.Exists) { _pendingResumeStamp = null; _pendingResumeCache = null; return null; }
+            var files = dir.EnumerateFiles("knowhow-scan-*.json").OrderByDescending(f => f.Name, StringComparer.Ordinal).ToList();
+            var stamp = string.Join("|", files.Select(f => $"{f.Name}:{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
+            if (stamp == _pendingResumeStamp) { return _pendingResumeCache; }
+
+            var newestComplete = files.Where(f => !f.Name.EndsWith("-partial.json", StringComparison.Ordinal)).Select(f => f.Name).FirstOrDefault() ?? "";
+            var prefixLen = "knowhow-scan-yyyyMMddTHHmmssZ".Length;
+            var completePrefix = newestComplete.Length >= prefixLen ? newestComplete[..prefixLen] : newestComplete;
+            var candidates = new List<(string Name, int BooksRead, int? OwnedTotal, int Skipped)>();
+            foreach (var file in files)
+            {
+                if (!file.Name.EndsWith("-partial.json", StringComparison.Ordinal)) { continue; }
+                var partialPrefix = file.Name.Length >= prefixLen ? file.Name[..prefixLen] : file.Name;
+                if (completePrefix.Length > 0 && string.CompareOrdinal(partialPrefix, completePrefix) < 0) { break; }
+                if (file.Length <= 0 || file.Length > 16 * 1024 * 1024) { continue; }
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) { continue; }
+                    if (!root.TryGetProperty("partial", out var p) || p.ValueKind != JsonValueKind.True) { continue; }
+                    if (root.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String && m.GetString() != "full") { continue; }
+                    if (!root.TryGetProperty("scan_id", out var sid) || sid.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(sid.GetString())) { continue; }
+                    var booksRead = 0;
+                    if (root.TryGetProperty("books_complete", out var bc) && bc.ValueKind == JsonValueKind.Number && bc.TryGetInt32(out var n))
+                    { booksRead = n; }
+                    else if (root.TryGetProperty("books", out var bs) && bs.ValueKind == JsonValueKind.Array)
+                    { booksRead = bs.GetArrayLength(); }
+                    if (booksRead <= 0) { continue; }
+                    int? ownedTotal = root.TryGetProperty("owned_total", out var ot) && ot.ValueKind == JsonValueKind.Number && ot.TryGetInt32(out var ov) ? ov : null;
+                    var skipped = root.TryGetProperty("skipped", out var sk) && sk.ValueKind == JsonValueKind.Object ? sk.EnumerateObject().Count() : 0;
+                    candidates.Add((file.Name, booksRead, ownedTotal, skipped));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+            PendingResumeSummary? chosen = null;
+            if (candidates.Count > 0)
+            {
+                var targetOwned = candidates[0].OwnedTotal;
+                var picked = candidates.Where(c => c.OwnedTotal == targetOwned).OrderByDescending(c => c.BooksRead).ThenByDescending(c => c.Name, StringComparer.Ordinal).First();
+                chosen = new PendingResumeSummary(picked.BooksRead, picked.OwnedTotal, picked.Skipped);
+            }
+            _pendingResumeStamp = stamp;
+            _pendingResumeCache = chosen;
+            return chosen;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private JsonObject? PendingResume()
+    {
+        var summary = ReadPendingResume();
+        if (summary is not { } s) { return null; }
+        var obj = new JsonObject
+        {
+            ["books_read"] = s.BooksRead,
+            ["skipped"] = s.Skipped,
+            ["same_session"] = Resumable,
+        };
+        if (s.OwnedTotal is int owned) { obj["owned_total"] = owned; }
+        else { obj["owned_total"] = null; }
+        return obj;
+    }
+
     public JsonObject Status()
     {
         var run = _run;
@@ -323,6 +396,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         }
         if (_scanAll && run is null) { status["mode"] = "scan"; }
         status["resumable"] = Resumable;
+        status["pending_resume"] = PendingResume();
         return status;
     }
 
@@ -387,6 +461,8 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
 
     private void Finalize(Run run)
     {
+        _pendingResumeStamp = null;
+        _pendingResumeCache = null;
         run.Finalized = true;
         CountFrames(run);
         var result = ReadResult(run, run.Process!.ExitCode);

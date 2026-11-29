@@ -57,6 +57,7 @@ export const REASON_TEXT = {
   topup_misaligned: "最新的书与上次补读的对不上",
   sync_broken: "上次补读没对上",
   nothing_pending: "书库还没读全，请读取书库",
+  resume_anchor_mismatch: "续扫抽检发现书库有变动，已暂停以防数据错位",
   halted: "扫描已停止（原因见运行记录）",
 };
 
@@ -112,16 +113,31 @@ export const CONFIRM_LINES = {
 
 const newestCount = (count) => (Number.isInteger(count) && count >= 1 && count <= NEWEST_MAX ? count : 0);
 
+const resumeProgressLabel = (pendingResume) => {
+  if (!pendingResume || !Number.isInteger(pendingResume.books_read) || pendingResume.books_read <= 0) return "";
+  return Number.isInteger(pendingResume.owned_total) && pendingResume.owned_total > 0
+    ? `${pendingResume.books_read} / ${pendingResume.owned_total}`
+    : `${pendingResume.books_read}`;
+};
+
 /** Modal confirmation with the mode choice; onConfirm(mode) runs only from the 开始 button. `count` (1–10) adds 补读新书. */
-export function openKnowhowScanConfirm({ onConfirm, mode = "scan", count = 0 } = {}) {
+export function openKnowhowScanConfirm({ onConfirm, mode = "scan", count = 0, pendingResume = null } = {}) {
   if (typeof document === "undefined" || typeof document.createElement("dialog").showModal !== "function") return null;
   const n = newestCount(count);
+  const progress = resumeProgressLabel(pendingResume);
   const modes = MODES.map(([key, label]) => [key, key === "newest" && n ? `${label}（约 ${n} 本）` : label]);
   let chosen = modes.some(([k]) => k === mode) ? mode : "scan";
   const dialog = h("dialog", { class: "dialog card-scan-dialog", "aria-labelledby": "knowhow-scan-confirm-title" });
   const close = () => { dialog.close(); dialog.remove(); };
   const lines = h("ul", { class: "card-scan-lines" });
-  const fill = () => { lines.replaceChildren(...CONFIRM_LINES[chosen].map((line) => h("li", { class: "small" }, jaText(line)))); };
+  const fill = () => {
+    const extra = progress
+      ? [chosen === "newest"
+        ? `发现未完成的扫描（已读 ${progress} 本），无完整书库时将从断点续扫`
+        : `发现未完成的扫描（已读 ${progress} 本），本次将核对并从断点续扫`]
+      : [];
+    lines.replaceChildren(...[...extra, ...CONFIRM_LINES[chosen]].map((line) => h("li", { class: "small" }, jaText(line))));
+  };
   const radios = h("div", { class: "kh-scan-modes", role: "radiogroup", "aria-label": "扫描模式" },
     modes.map(([key, label]) => h("label", { class: "small" },
       h("input", { type: "radio", name: "knowhow-scan-mode", value: key, checked: key === chosen ? "" : null,
@@ -168,6 +184,11 @@ export function updateKnowhowScanProgress(root, scan) {
 
 /** Last-result note (plain text; calibration reports the measured steps, a scan its coverage and review count). */
 export function knowhowScanResultNote(scan) {
+  const pending = resumeProgressLabel(scan?.pending_resume);
+  if (scan?.state === "idle" && pending) {
+    return h("p", { class: "card-scan-note small tone-warning", role: "status", dataset: { knowhowScanNote: "pending_resume" } },
+      jaText(`上次扫描未完成（已读 ${pending} 本），再次扫描将从断点继续。`));
+  }
   if (!scan || scan.state !== "finished") return null;
   const reason = reasonText(scan.reason);
   let text;

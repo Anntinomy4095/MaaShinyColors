@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace MaaShinyColors.BrowserHost.Ui;
 
 /// <summary>
-/// 设置 → 更新 → 「下载更新」 / 「重启并更新」 (2026-11-27). After 检查更新 found a newer release of the same repo, the
+/// 设置 → 更新 → 「下载更新」 / 「重启并更新」. After 检查更新 found a newer release of the same repo, the
 /// player's click downloads that release's MaaShinyColors-update.zip (every earlier release it lists in "from"), or else
 /// its full MaaShinyColors.zip, checks GitHub's SHA-256 when given and every file's SHA-256 from
 /// the zip's own list, and stages only the files that differ under dev_assets/private/update/staged/ (ready.txt last).
@@ -121,34 +121,41 @@ internal sealed partial class UiSupport
         if (Directory.Exists(downloads)) { Directory.Delete(downloads, true); }
         Directory.CreateDirectory(downloads);
         var file = Path.Combine(downloads, "update.zip");
-        using (var download = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+        try
         {
-            if (!download.IsSuccessStatusCode) { throw new InvalidDataException($"http_{(int)download.StatusCode}"); }
-            await using var source = await download.Content.ReadAsStreamAsync().ConfigureAwait(false);
-            await using var sink = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-            var buffer = new byte[1 << 16];
-            long total = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+            using (var download = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
             {
-                total += read;
-                if (total > size) { throw new InvalidDataException("asset_size"); }
-                await sink.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
-                lock (_gate) { _update["bytes"] = total; _update["total"] = size; }
+                if (!download.IsSuccessStatusCode) { throw new InvalidDataException($"http_{(int)download.StatusCode}"); }
+                await using var source = await download.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                await using var sink = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
+                var buffer = new byte[1 << 16];
+                long total = 0;
+                int read;
+                while ((read = await source.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > size) { throw new InvalidDataException("asset_size"); }
+                    await sink.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+                    lock (_gate) { _update["bytes"] = total; _update["total"] = size; }
+                }
+                if (total != size) { throw new InvalidDataException("asset_size"); }
             }
-            if (total != size) { throw new InvalidDataException("asset_size"); }
+            if ((string?)asset["digest"] is { } digest && digest.StartsWith("sha256:", StringComparison.Ordinal)
+                && !string.Equals(digest[7..], FileSha(file), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("digest");
+            }
+            lock (_gate) { _update["state"] = "staging"; }
+            var staged = Stage(_root, file, current, target);
+            staged["state"] = "ready";
+            staged["asset"] = (string?)asset["name"];
+            return staged;
         }
-        if ((string?)asset["digest"] is { } digest && digest.StartsWith("sha256:", StringComparison.Ordinal)
-            && !string.Equals(digest[7..], FileSha(file), StringComparison.OrdinalIgnoreCase))
+        finally
         {
-            throw new InvalidDataException("digest");
+            try { if (Directory.Exists(downloads)) { Directory.Delete(downloads, true); } }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         }
-        lock (_gate) { _update["state"] = "staging"; }
-        var staged = Stage(_root, file, current, target);
-        Directory.Delete(downloads, true);
-        staged["state"] = "ready";
-        staged["asset"] = (string?)asset["name"];
-        return staged;
     }
 
     private (JsonObject?, string?) RestartForUpdate()
@@ -242,20 +249,29 @@ internal sealed partial class UiSupport
         }
 
         var lines = new List<string> { $"to\t{target}", $"from\t{current}" };
-        foreach (var (relative, sha) in stage.OrderBy(p => p.Key, StringComparer.Ordinal))
+        try
         {
-            if (!entries.TryGetValue(relative, out var entry)) { throw new InvalidDataException("file_missing"); }
-            var path = Path.Combine(staged, "files", relative.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            entry.ExtractToFile(path, overwrite: true);
-            if (FileSha(path) != sha) { throw new InvalidDataException("file_hash"); }
-            lines.Add($"file\t{relative}\t{sha}");
+            foreach (var (relative, sha) in stage.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (!entries.TryGetValue(relative, out var entry)) { throw new InvalidDataException("file_missing"); }
+                var path = Path.Combine(staged, "files", relative.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path, overwrite: true);
+                if (FileSha(path) != sha) { throw new InvalidDataException("file_hash"); }
+                lines.Add($"file\t{relative}\t{sha}");
+            }
+            lines.AddRange(removed.Select(r => $"remove\t{r}"));
+            lines.Add("end");
+            Directory.CreateDirectory(staged);
+            File.WriteAllText(Path.Combine(staged, "ready.txt"), string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+            return new JsonObject { ["to"] = target, ["files"] = stage.Count, ["removed"] = removed.Count };
         }
-        lines.AddRange(removed.Select(r => $"remove\t{r}"));
-        lines.Add("end");
-        Directory.CreateDirectory(staged);
-        File.WriteAllText(Path.Combine(staged, "ready.txt"), string.Join("\n", lines) + "\n", new UTF8Encoding(false));
-        return new JsonObject { ["to"] = target, ["files"] = stage.Count, ["removed"] = removed.Count };
+        catch
+        {
+            try { if (Directory.Exists(staged)) { Directory.Delete(staged, true); } }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     private static string FileShaOf(ZipArchiveEntry entry)

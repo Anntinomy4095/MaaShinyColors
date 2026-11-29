@@ -212,6 +212,24 @@ console.log(JSON.stringify({ topupText, noneText: none.textContent, ok: m.openLi
         self.assertEqual(out["calls"], [["newest", 2], ["scan", 0], ["confirm", "newest"]])
         self.assertIn("补读新书（约 2 本）", out["confirmText"])
 
+    def test_pending_resume_shows_in_confirm_and_idle_note(self):
+        out = node("""
+const proto = Object.getPrototypeOf(document.createElement("x"));
+proto.showModal = function () {}; proto.close = function () {}; proto.remove = function () {};
+const confirm = m.openKnowhowScanConfirm({ mode: "scan", pendingResume: { books_read: 120, owned_total: 508 } });
+const idleWithResume = m.knowhowScanResultNote({ state: "idle", pending_resume: { books_read: 120, owned_total: 508 } });
+const idleEmpty = m.knowhowScanResultNote({ state: "idle", pending_resume: null });
+console.log(JSON.stringify({
+  confirmText: confirm.textContent,
+  idleText: idleWithResume ? idleWithResume.textContent : null,
+  idleEmpty,
+}));""")
+        self.assertIn("120 / 508", out["confirmText"])
+        self.assertIn("从断点续扫", out["confirmText"])
+        self.assertIn("120 / 508", out["idleText"])
+        self.assertIn("从断点继续", out["idleText"])
+        self.assertIsNone(out["idleEmpty"])
+
     def test_panel_uses_the_gate_and_app_sends_mode(self):
         panel = (ROOT / "ui" / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
         app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")

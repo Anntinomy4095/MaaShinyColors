@@ -20,6 +20,7 @@ import datetime as _dt
 import hashlib
 import json
 import logging
+import re
 import threading
 from pathlib import Path
 
@@ -36,6 +37,93 @@ from agent.core.task_actions import SINK, _params
 LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 RUN_DIR = ROOT / "dev_assets" / "private" / "knowhow-scan"
+
+
+_SCAN_PARTIAL_RE = re.compile(r"^knowhow-scan-(\d{8}T\d{6}Z)-partial\.json$")
+_SCAN_DIR_RE = re.compile(r"^scan-(\d{8}T\d{6}Z)$")
+
+
+def _parse_stamp(stamp: str) -> _dt.datetime | None:
+    try:
+        return _dt.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=_dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+def backfill_covers_from_frames(record: dict, run_dir: Path, record_path: Path | None = None) -> int:
+    """Populate missing ``grid['covers']`` from a legacy partial scan's saved ``scan-*/frame-*.png`` directory."""
+    if not isinstance(record, dict):
+        return 0
+    grid = record.get("grid")
+    if not isinstance(grid, dict) or not isinstance(grid.get("tiles"), list):
+        return 0
+    existing = grid.get("covers")
+    if isinstance(existing, list) and any(c is not None for c in existing):
+        return 0
+    tiles = grid["tiles"]
+    frames_dir: Path | None = None
+    raw_fd = record.get("frames_dir")
+    if raw_fd:
+        cand = Path(run_dir) / Path(str(raw_fd)).name
+        if cand.is_dir():
+            frames_dir = cand
+    if frames_dir is None and record_path is not None:
+        m = _SCAN_PARTIAL_RE.match(Path(record_path).name)
+        rec_dt = _parse_stamp(m.group(1)) if m else None
+        if rec_dt is not None and Path(run_dir).is_dir():
+            best: tuple[_dt.datetime, Path] | None = None
+            for sub in Path(run_dir).glob("scan-*"):
+                if not sub.is_dir():
+                    continue
+                dm = _SCAN_DIR_RE.match(sub.name)
+                dir_dt = _parse_stamp(dm.group(1)) if dm else None
+                if dir_dt is None:
+                    continue
+                delta = (rec_dt - dir_dt).total_seconds()
+                if 0 <= delta <= 7200 and (best is None or dir_dt > best[0]):
+                    best = (dir_dt, sub)
+            if best is not None:
+                frames_dir = best[1]
+    if frames_dir is None:
+        return 0
+    checkpoints: list[tuple[int, int, float]] = []
+    first_grid = next((e for e in (record.get("log") or ())
+                       if isinstance(e, dict) and e.get("phase") == "grid"
+                       and e.get("kind") in ("open_tile", "scroll_grid") and isinstance(e.get("frame"), int)), None)
+    if first_grid is not None:
+        checkpoints.append((first_grid["frame"], 0, 0.0))
+    for step in grid.get("step_log") or ():
+        if (isinstance(step, dict) and step.get("source") != "stalled"
+                and isinstance(step.get("frame"), int) and isinstance(step.get("n"), int)
+                and isinstance(step.get("offset"), (int, float))):
+            checkpoints.append((step["frame"], step["n"], float(step["offset"])))
+    if not checkpoints:
+        return 0
+    import numpy as np
+    from PIL import Image
+
+    covers: list[list[int] | None] = [None] * len(tiles)
+    filled = 0
+    for frame_num, n, offset in checkpoints:
+        frame_path = frames_dir / f"frame-{frame_num:04d}.png"
+        if not frame_path.is_file():
+            continue
+        with Image.open(frame_path) as im:
+            arr = np.asarray(im.convert("RGB"))
+        for row in kg.rows_for_offset(offset):
+            if not row.get("complete"):
+                continue
+            m_row = round((row["y_exact"] - kg.GRID_Y - offset) / kg.PITCH_Y)
+            for c in range(kg.COLS):
+                idx = (m_row + n) * kg.COLS + c
+                if 0 <= idx < len(tiles) and tiles[idx] is not None and covers[idx] is None:
+                    fp = kg.cover_fingerprint(arr, kg.tile_box_at(row["y"], c))
+                    if fp is not None:
+                        covers[idx] = fp
+                        filled += 1
+    if filled > 0:
+        grid["covers"] = covers
+    return filled
 
 
 def _image_digest(image) -> str:
@@ -171,6 +259,10 @@ class KnowhowScanRuntime:
                 path = self.latest_partial(scan_id) if resume_path == "latest" else (self.run_dir / Path(str(resume_path)).name)
                 if path is not None:                                          # private run records only
                     resume = json.loads(path.resolve().read_text(encoding="utf-8"))
+                    try:
+                        backfill_covers_from_frames(resume, self.run_dir, path)
+                    except Exception:
+                        LOGGER.warning("KnowhowScan cover backfill failed for %s", path.name, exc_info=True)
         except Exception as exc:
             self.report("config_invalid", error=str(exc)[:200])
             return False
@@ -188,21 +280,37 @@ class KnowhowScanRuntime:
 
     def latest_partial(self, scan_id=None):
         """Newest unfinished full scan newer than the last complete one (2026-11-28: any scan id; the session reuses a
-        saved book only where 所持数 and the grid tiles still match, knowhow_scan._resumed_book)."""
+        saved book only where 所持数 and the grid tiles still match, knowhow_scan._resumed_book). Skips empty partials
+        when an earlier unfinished scan with the same 所持数 already read books."""
         if not scan_id:
             return None
-        complete = [p.name for p in self.run_dir.glob("knowhow-scan-*.json") if not p.name.endswith("-partial.json")]
-        newest_complete = max(complete, default="")
+        complete_files = [p.name for p in self.run_dir.glob("knowhow-scan-*.json") if not p.name.endswith("-partial.json")]
+        newest_complete = max(complete_files, default="")
+        prefix_len = len("knowhow-scan-YYYYMMDDTHHMMSSZ")
+        candidates: list[tuple[Path, dict, int]] = []
         for path in sorted(self.run_dir.glob("knowhow-scan-*-partial.json"), reverse=True):
-            if path.name[:len("knowhow-scan-YYYYMMDDTHHMMSSZ")] < newest_complete[:len("knowhow-scan-YYYYMMDDTHHMMSSZ")]:
-                return None
+            if path.name[:prefix_len] < newest_complete[:prefix_len]:
+                break
             try:
                 record = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if isinstance(record, dict) and record.get("scan_id") and record.get("mode", "full") == "full":
-                return path
-        return None
+            if (isinstance(record, dict) and record.get("scan_id")
+                    and record.get("partial") is True and record.get("mode", "full") == "full"):
+                books = record.get("books") or ()
+                if isinstance(books, list) and books:
+                    done = sum(1 for b in books if isinstance(b, dict) and kb.KnowhowBookRecord.from_dict(b).complete)
+                elif isinstance(record.get("books_complete"), int):
+                    done = int(record["books_complete"])
+                else:
+                    done = 0
+                candidates.append((path, record, done))
+        non_empty = [c for c in candidates if c[2] > 0]
+        if non_empty:
+            target_owned = non_empty[0][1].get("owned_total")
+            same_owned = [c for c in non_empty if c[1].get("owned_total") == target_owned]
+            return max(same_owned, key=lambda c: (c[2], c[0].name))[0]
+        return candidates[0][0] if candidates else None
 
     def save_frame(self, rgb, number):
         """Private copy of every observed capture (calibration evidence / scan audit)."""
@@ -357,9 +465,11 @@ class KnowhowScanRuntime:
         newest = result.get("mode") == "newest"
         if newest:      # never a resume record of the full scan (always partial: only the top tiles in 獲得順)
             record = self.run_dir / f"knowhow-newest-{stamp}.json"
+            payload = result
         else:
             record = self.run_dir / f"knowhow-scan-{stamp}{'' if not result['partial'] else '-partial'}.json"
-        record.write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+            payload = {**result, "frames_dir": None if self.frames_dir is None else self.frames_dir.name}
+        record.write_text(json.dumps(payload, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         summary = None
         if self.write_inventory and (result["books"] or result["grid"]["count"] or result.get("topup")):
             inv = kb.load_inventory(self.inventory_path)

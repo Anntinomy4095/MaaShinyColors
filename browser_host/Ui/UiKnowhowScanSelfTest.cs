@@ -301,5 +301,23 @@ internal static partial class UiSelfTest
                     : (string?)second?["scan_id"] == (string?)first["scan_id"] && (string?)second?["resume_record"] == "latest"));
             supervisor.RequestStop();
         }
+
+        var restartFrames = Path.Combine(runs, "restart-frames");
+        Directory.CreateDirectory(restartFrames);
+        File.WriteAllText(Path.Combine(restartFrames, "knowhow-scan-20261129T010000Z-partial.json"),
+            """{"partial":true,"mode":"full","scan_id":"old-ver","owned_total":508,"books_complete":120,"skipped":{"7":"detail_overlap_lost"}}""");
+        File.WriteAllText(Path.Combine(restartFrames, "knowhow-scan-20261129T020000Z-partial.json"),
+            """{"partial":true,"mode":"full","scan_id":"empty-run","owned_total":508,"books_complete":0,"skipped":{}}""");
+        using (var restarted = new UiKnowhowScanSupervisor(fakeRepo, () => null, () => session, Child,
+            runsRoot: Path.Combine(runs, "disk-resume"), framesRoot: restartFrames, outputGameAssets: outAssets,
+            hostStatus: () => new JsonObject { ["manual_click_seq"] = 0L, ["run_window"] = 1L, ["clicks_this_run"] = 0L }))
+        {
+            var before = restarted.Status()["pending_resume"] as JsonObject;
+            File.WriteAllText(Path.Combine(restartFrames, "knowhow-scan-20261129T030000Z.json"), """{"partial":false}""");
+            var after = restarted.Status()["pending_resume"];
+            checks.Add(P, "disk_pending_resume_survives_restart",
+                before is not null && (int?)before["books_read"] == 120 && (int?)before["owned_total"] == 508
+                && (int?)before["skipped"] == 1 && (bool?)before["same_session"] == false && after is null);
+        }
     }
 }

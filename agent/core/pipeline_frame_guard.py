@@ -178,6 +178,13 @@ class PipelineFrameBinder:
             if (cookie is not None and cookie == (self.task_id, self.generation)
                     and self.batch_valid and frame is not None):
                 self.batch_frame = frame
+            elif (cookie is not None and cookie == (self.task_id, self.generation)
+                    and self.batch_valid and frame is None
+                    and not self.next_list_open and self.batch_frame is None and self.recognition is None):
+                self.generation += 1
+                self.await_capture = True
+                self.gate._log({"kind": "frame_guard", "result": "retry", "reason": "capture_failed_rearmed",
+                                "task_id": self.task_id})
             else:
                 self.batch_valid = False
 

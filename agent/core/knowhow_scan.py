@@ -557,8 +557,10 @@ class ScanSession:
         self.recovered_from: dict | None = None   # recoverable stop turned into a wind-down (RECOVERABLE_STOPS)
         self.skipped: dict[int, str] = {}         # grid index -> reason: book left unread this run (BOOK_SKIP_STOPS)
         self.skip_review: dict[int, dict] = {}    # scan-time clues for the unread slots
-        self.verify_pending: dict[int, dict] = {}  # grid index -> saved book to check on its first page (foreign resume)
+        self.verify_pending: dict[int, list[dict]] = {}  # grid index -> saved candidates to check on first page
         self.verified: list[int] = []             # books reused after the first-page check
+        self.covers: dict[int, list[int]] = {}    # absolute index -> compact cover fingerprint
+        self._unverified_resumed: list[int] = []  # fast-resumed under foreign verify=True awaiting next anchor
         self.log: list[dict] = []
         self.resume = self._load_resume(resume, self.scan_id)
         self.resume_valid_upto: int | None = None if self.resume is None else len(self.resume["tiles"])
@@ -573,6 +575,8 @@ class ScanSession:
         self.step_uses: collections.Counter = collections.Counter()
         self.settle = {"notch": 0, "still": 0, "holds": 0, "pace_holds": 0, "grid_holds": 0, "grid_pace_holds": 0,
                        "grid_notch": 0}
+        self.grid_notch_ok = True
+        self._last_scroll_notch = False
         self.detail_wheels: collections.deque = collections.deque()   # clock() of each detail wheel (pacing)
         self.grid_wheels = {"down": collections.deque(), "up": collections.deque()}   # per host action
         self.clock: Callable[[], float] = time.monotonic
@@ -587,26 +591,56 @@ class ScanSession:
         self.sig_field = "overlay" if n else "value"
 
     # -- resume
-    @staticmethod
-    def _load_resume(resume, current_scan_id):
+    VERIFY_ALL_MAX = 10
+    VERIFY_STRIDE = 25
+
+    @classmethod
+    def _load_resume(cls, resume, current_scan_id):
         """2026-11-28 (user: a stop must not mean reading from the top again): any unfinished full scan in the same sort
         is a positional cache, not only this scan id. A saved book is reused only while 所持数 and every grid tile
-        before and at its index match this run's grid (``_resumed_book``); the first difference ends the reuse."""
+        (and recorded cover fingerprint) before and at its index match this run's grid (``_resumed_book``); across
+        restarts (>10 saved books) spot-check anchors verify the prefix quickly instead of re-opening every book."""
         if (not current_scan_id or not isinstance(resume, Mapping) or not resume.get("scan_id")
                 or resume.get("partial") is not True or resume.get("mode", "full") != "full"
                 or (resume.get("grid") or {}).get("sort", kb.SORT_EVAL) != kb.SORT_EVAL
                 or not isinstance((resume.get("grid") or {}).get("tiles"), list)):
             return None
         tiles = [tuple(t) if isinstance(t, (list, tuple)) else None for t in resume["grid"]["tiles"]]
+        want_cover_len = kg.COVER_GRID * kg.COVER_GRID * 3
+        raw_covers = (resume.get("grid") or {}).get("covers")
+        covers = [([int(v) for v in c] if isinstance(c, (list, tuple)) and len(c) == want_cover_len else None)
+                  for c in (raw_covers if isinstance(raw_covers, list) else [])]
+        if len(covers) < len(tiles):
+            covers.extend([None] * (len(tiles) - len(covers)))
+        else:
+            covers = covers[:len(tiles)]
         books = {b["grid_index"]: dict(b) for b in resume.get("books") or ()
                  if isinstance(b, Mapping) and isinstance(b.get("grid_index"), int)}
         orig = resume.get("orig_sort") if resume.get("orig_sort") in RESTORABLE_SORTS else None
-        return {"tiles": tiles, "books": books, "review": kb.clean_scan_review(resume.get("review")),
+        verify = resume.get("scan_id") != current_scan_id
+        complete_ids = sorted(i for i, b in books.items()
+                              if 0 <= i < len(tiles) and kb.KnowhowBookRecord.from_dict(b).complete)
+        if not verify or not complete_ids:
+            verify_anchors: set[int] = set()
+        elif len(complete_ids) <= cls.VERIFY_ALL_MAX:
+            verify_anchors = set(complete_ids)
+        else:
+            complete_set = set(complete_ids)
+            verify_anchors = {complete_ids[0], complete_ids[-1]}
+            if len(complete_ids) >= 2:
+                verify_anchors.add(complete_ids[-2])
+            verify_anchors.update(complete_ids[k] for k in range(0, len(complete_ids), cls.VERIFY_STRIDE))
+            for i in complete_ids:
+                if (i > 0 and (i - 1) not in complete_set) or (i + 1 < complete_ids[-1] and (i + 1) not in complete_set):
+                    verify_anchors.add(i)
+        pool: dict[tuple, list[tuple[dict, list[int] | None]]] = {}
+        for i in complete_ids:
+            if tiles[i] is not None:
+                pool.setdefault(tiles[i], []).append((books[i], covers[i]))
+        return {"tiles": tiles, "covers": covers, "books": books, "review": kb.clean_scan_review(resume.get("review")),
                 "orig_sort": orig, "owned_total": resume.get("owned_total"),
-                "scan_id": resume.get("scan_id"),
-                # Another scan's record: a tile signature alone cannot tell two books apart, so each saved book is
-                # reused only after its opened first page matches it (``_first_page_matches``), never blindly.
-                "verify": resume.get("scan_id") != current_scan_id}
+                "scan_id": resume.get("scan_id"), "verify": verify,
+                "verify_anchors": verify_anchors, "pool": pool}
 
     def _resumed_book(self, index: int, sig) -> dict | None:
         if self.resume is None or self.resume_valid_upto is None or index >= self.resume_valid_upto:
@@ -618,26 +652,56 @@ class ScanSession:
         if saved[index] != sig or any(saved[i] != self.grid.get(i) for i in range(index)):
             self.resume_valid_upto = index          # everything from here on may have shifted
             return None
+        saved_covers = self.resume["covers"]
+        for i in range(index + 1):
+            live_cover, saved_cover = self.covers.get(i), saved_covers[i]
+            if live_cover is not None and saved_cover is not None and not kg.cover_matches(live_cover, saved_cover):
+                self.resume_valid_upto = i
+                return None
         book = self.resume["books"].get(index)
         return book if book and kb.KnowhowBookRecord.from_dict(book).complete else None
 
-    def _carried(self) -> tuple[list, dict]:
-        """Saved grid tiles / books past the end of this run's grid, kept in the new partial while every tile this run
-        saw matches the resume record (2026-10-23 live seg4: a run that stopped at index 20 wrote a 20-book partial
-        over the 59-book one, so the next "latest" resume would have re-read 39 books)."""
+    def _pool_candidates(self, index: int, sig) -> list[dict]:
+        """Candidate books from ``resume['pool']`` sharing tile signature & cover when prefix/owned_total shifted."""
+        if self.resume is None or sig is None:
+            return []
+        entries = self.resume.get("pool", {}).get(sig) or ()
+        if not entries:
+            return []
+        live_cover = self.covers.get(index)
+        out, seen_fps = [], set()
+        for book, saved_cover in entries:
+            if live_cover is not None and saved_cover is not None and not kg.cover_matches(live_cover, saved_cover):
+                continue
+            fp = kb.KnowhowBookRecord.from_dict(book).fingerprint
+            if fp in seen_fps:
+                continue
+            seen_fps.add(fp)
+            out.append(book)
+            if len(out) >= 8:
+                break
+        return out
+
+    def _carried(self) -> tuple[list, list, dict]:
+        """Saved grid tiles / covers / books past the end of this run's grid, kept in the new partial while every tile
+        this run saw matches the resume record (2026-10-23 live seg4: a run that stopped at index 20 wrote a 20-book
+        partial over the 59-book one, so the next "latest" resume would have re-read 39 books)."""
         if self.resume is None or self.resume_valid_upto is None or self.resume["owned_total"] != self.owned:
-            return [], {}
-        saved, seen = self.resume["tiles"], sorted(self.grid)
+            return [], [], {}
+        saved, saved_covers, seen = self.resume["tiles"], self.resume["covers"], sorted(self.grid)
         upto = min(self.resume_valid_upto, len(saved))
         if seen != list(range(len(seen))) or len(seen) >= upto or any(saved[i] != self.grid[i] for i in seen):
-            return [], {}
+            return [], [], {}
+        if any(self.covers.get(i) is not None and saved_covers[i] is not None
+               and not kg.cover_matches(self.covers[i], saved_covers[i]) for i in seen):
+            return [], [], {}
         books = {i: b for i, b in self.resume["books"].items() if len(seen) <= i < upto}
-        return list(saved[len(seen):upto]), books
+        return list(saved[len(seen):upto]), list(saved_covers[len(seen):upto]), books
 
     def _scan_review(self, tiles, books) -> list[dict]:
         review = dict(self.skip_review)
         saved = self.resume
-        if (not self.newest and saved and not saved["verify"] and saved["owned_total"] == self.owned
+        if (not self.newest and saved and (self.resume_valid_upto or 0) > 0 and saved["owned_total"] == self.owned
                 and sorted(self.grid) == list(range(len(self.grid)))):
             common = min(len(tiles), self.resume_valid_upto)
             for index in range(common):
@@ -884,12 +948,14 @@ class ScanSession:
         self.since_scroll += 1
         bar = read_thumb(image, GRID_BAR_X, GRID_TRACK)
         stalled = kg.settled(pre["image"], image) and (bar or {}).get("top") == (pre["bar"] or {}).get("top")
-        if not stalled and self._grid_notch(pre, image):
+        if self.grid_notch_ok and not stalled and self._grid_notch(pre, image):
             self.settle["grid_notch"] += 1
+            self._last_scroll_notch = True
             self.scroll_from = None
             self.scrolled = {"pre": pre["image"], "pre_bar": pre["bar"], "stalled": False, "direction": pre["direction"]}
             return None
         if self.since_scroll > 1 and kg.settled(self.last_image, image):
+            self._last_scroll_notch = False
             self.scroll_from = None
             self.scrolled = {"pre": pre["image"], "pre_bar": pre["bar"], "stalled": stalled,
                              "direction": pre["direction"]}
@@ -1222,6 +1288,8 @@ class ScanSession:
                     self.marks[index] = tile["marked"]
                 if row["complete"]:
                     self.screen_tiles[index] = tile
+                    if tile.get("cover") is not None:
+                        self.covers[index] = tile["cover"]
         values = [self.grid[i][0] for i in sorted(self.grid) if self.grid[i] is not None]
         if any(a < b for a, b in zip(values, values[1:])):
             return self._stop("grid_order_broken", "across_screens")
@@ -1240,13 +1308,18 @@ class ScanSession:
             if sig is None or index in self.books or index in self.skipped:
                 continue
             saved = self._resumed_book(index, sig)
-            if saved is not None and self.resume.get("verify"):
-                self.verify_pending[index] = saved
-                return self.screen_tiles[index], index
             if saved is not None:
+                if self.resume.get("verify") and index in self.resume.get("verify_anchors", ()):
+                    self.verify_pending[index] = [saved]
+                    return self.screen_tiles[index], index
                 self.books[index] = saved
                 self.resumed.append(index)
+                if self.resume.get("verify"):
+                    self._unverified_resumed.append(index)
                 continue
+            cands = self._pool_candidates(index, sig)
+            if cands:
+                self.verify_pending[index] = cands
             return self.screen_tiles[index], index
         return None
 
@@ -1464,15 +1537,54 @@ class ScanSession:
         return self._keep_hold("keep_protect_pending")
 
     # -- detail
+    def _match_post_notch_grid(self, rows, offset, index: int) -> tuple[int, dict[int, tuple]] | None:
+        """Recover from a small residual glide after the 1-frame _grid_notch shortcut."""
+        prev_pos = self.screen_n * kg.PITCH_Y - self.screen_offset
+        for n_cand in range(self.screen_n - 1, self.screen_n + 2):
+            if abs((n_cand * kg.PITCH_Y - offset) - prev_pos) > 24.0:
+                continue
+            now = self._row_map(rows, n_cand)
+            shared = set(now) & set(self.screen)
+            if not shared or index // COLS not in shared:
+                continue
+            mismatches = [k * COLS + c for k in shared for c in range(COLS) if now[k][c] != self.screen[k][c]]
+            checked = [(row["m"] + n_cand) * COLS + c for row in rows if row["complete"]
+                       for c, t in enumerate(row["tiles"]) if t.get("checked")]
+            if not mismatches or (mismatches == [index] and len(shared) * COLS - 1 >= 2 and checked == [index]):
+                return n_cand, now
+        return None
+
     def _on_detail(self, rows, offset, texts, image) -> Decision:
         d = self.detail
         n = self._still_n(offset)
+        if n is None and not d["pages"] and self._last_scroll_notch:
+            if self.last_image is not None and not kg.settled(self.last_image, image) and self.holds < self.options.max_holds:
+                return self._hold("grid_detail_settling")
+            matched = self._match_post_notch_grid(rows, offset, d["index"])
+            if matched is not None:
+                n, now = matched
+                self.grid_notch_ok = False
+                self._last_scroll_notch = False
+                self.screen_n, self.screen_offset = n, offset
+                self.log.append({"frame": self.frames, "phase": self.phase, "kind": "grid_notch_disabled",
+                                 "index": d["index"], "offset": offset})
         now = {} if n is None else self._row_map(rows, n)
         shared = set(now) & set(self.screen)
-        if n is None or d["index"] // COLS not in shared or any(now[k] != self.screen[k] for k in shared):
-            return self._stop("grid_changed_during_detail", f"index={d['index']}")
+        if n is None:
+            return self._stop("grid_changed_during_detail", f"index={d['index']}",
+                              f"offset_shifted:{self.screen_offset}->{offset}")
+        if d["index"] // COLS not in shared:
+            return self._stop("grid_changed_during_detail", f"index={d['index']}",
+                              f"row_missing:{d['index'] // COLS}")
         checked = [(row["m"] + n) * COLS + c for row in rows if row["complete"]
                    for c, t in enumerate(row["tiles"]) if t.get("checked")]
+        mismatches = [k * COLS + c for k in shared for c in range(COLS) if now[k][c] != self.screen[k][c]]
+        if mismatches:
+            if self.holds < min(self.options.max_holds, 2):
+                return self._hold("grid_detail_recheck")
+            if not (mismatches == [d["index"]] and len(shared) * COLS - 1 >= 2 and checked == [d["index"]]):
+                return self._stop("grid_changed_during_detail", f"index={d['index']}", f"tile_mismatch:{mismatches}")
+        self._last_scroll_notch = False
         if not checked and not d["pages"] and not d.get("reopened") and any(kb.DETAIL_EMPTY in t for t, _, _ in kb._tokens(texts)):
             # 2026-10-12 live (book 7): the open tap never ran (stale-frame refusal after a slow first observation) and the
             # next capture differed only by background animation. Nothing is selected and the panel is still empty, so the
@@ -1510,13 +1622,35 @@ class ScanSession:
             if key(page) == key(d["pages"][-1]) and (thumb or {}).get("top") == (d["thumb"] or {}).get("top"):
                 return self._stop("detail_stalled", f"index={d['index']}")
         if not d["pages"] and d.get("verify") is not None:
-            saved, d["verify"] = d["verify"], None
-            if _first_page_matches(saved, page):
-                self.books[d["index"]] = dict(saved)
+            raw_verify = d["verify"]
+            d["verify"] = None
+            cands = raw_verify if isinstance(raw_verify, list) else [raw_verify]
+            matched = next((b for b in cands if _first_page_matches(b, page)), None)
+            if matched is not None:
+                reused = {**matched, "grid_index": d["index"], "signature": list(self.grid[d["index"]])}
+                if d["index"] in self.marks:
+                    reused["marked"] = self.marks[d["index"]]
+                self.books[d["index"]] = reused
                 self.verified.append(d["index"])
+                if self.resume and d["index"] in self.resume.get("verify_anchors", ()):
+                    self._unverified_resumed.clear()
                 self.detail = None
                 return self._next_step()
             self.log.append({"frame": self.frames, "phase": self.phase, "kind": "resume_mismatch", "index": d["index"]})
+            if (self.resume and self.resume.get("verify") and d["index"] in self.resume.get("verify_anchors", ())
+                    and self.resume_valid_upto is not None and d["index"] < self.resume_valid_upto):
+                if self._unverified_resumed:
+                    evict = set(self._unverified_resumed)
+                    for idx in evict:
+                        self.books.pop(idx, None)
+                    self.resumed = [i for i in self.resumed if i not in evict]
+                    self._unverified_resumed.clear()
+                    self.resume_valid_upto = 0
+                    self.detail = None
+                    self.log.append({"frame": self.frames, "phase": self.phase,
+                                     "kind": "resume_anchor_mismatch", "index": d["index"]})
+                    return self._wind_down("resume_anchor_mismatch")
+                self.resume_valid_upto = d["index"]
         shift = None
         if d["pages"] and d.get("image") is not None:
             step = d.get("step", 60)
@@ -1592,10 +1726,11 @@ class ScanSession:
         grid_complete = bool(self.grid_end and contiguous and self.owned is not None and len(present) == self.owned)
         read = [i for i in present if i in self.books and kb.KnowhowBookRecord.from_dict(self.books[i]).complete]
         details_complete = grid_complete and len(read) == len(present)
-        carried_tiles, carried_books = ([], {}) if grid_complete else self._carried()
+        carried_tiles, carried_covers, carried_books = ([], [], {}) if grid_complete else self._carried()
         books = {**carried_books, **self.books}
         tiles = [list(self.grid[i]) if self.grid[i] is not None else None for i in sorted(self.grid)]
         tiles += [list(t) if t is not None else None for t in carried_tiles]
+        covers = [self.covers.get(i) for i in sorted(self.grid)] + list(carried_covers)
         complete_carried = sum(1 for b in carried_books.values() if kb.KnowhowBookRecord.from_dict(b).complete)
         basis = (f"{self.target_sort}▼降順，{self.grid_steps} 次滚动均逐帧定位行偏移并以已读格对位衔接，读到 {len(present)} 格"
                  f"{'' if self.owned is None else f'，所持数 {self.owned}'}；结束：{self.grid_end or '未到末尾'}")
@@ -1628,6 +1763,7 @@ class ScanSession:
                      "sort": self.target_sort, "step_log": list(self.step_log),
                      "direction": "desc",
                      "tiles": tiles,
+                     "covers": covers,
                      "marks": {str(i): v for i, v in sorted(self.marks.items())}},
             "books": [books[i] for i in sorted(books)],
             "log": list(self.log),

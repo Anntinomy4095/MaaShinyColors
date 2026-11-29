@@ -682,6 +682,96 @@ class ResumeTests(unittest.TestCase):
             self.fail(f"segments did not finish: {counts}")
         self.assertEqual(counts[-1], len(books))
 
+    def test_cross_restart_large_partial_fast_resumes_with_anchor_spot_checks(self):
+        books = kf.library(35, rows=5)
+        first = session(scan_id="before-update", **{**BIG, "max_books": 25})
+        kf.run(first, kf.Game(books))
+        saved = json.loads(json.dumps(first.result(), ensure_ascii=False))
+        self.assertEqual(len(saved["books"]), 25)
+        self.assertEqual(len(saved["grid"]["covers"]), 35)
+        game = kf.Game(books)
+        now = session(resume=saved, scan_id="after-update", **BIG)
+        kf.run(now, game)
+        result = now.result()
+        self.assertTrue(result["details_complete"])
+        self.assertLess(len(result["verified"]), 10)
+        self.assertGreater(len(result["resumed"]), 15)
+        self.assertLess(game.inputs.count("open_tile"), 20)
+        full = session(scan_id="ref", **BIG)
+        kf.run(full, kf.Game(books))
+        self.assertEqual([b["rows"] for b in result["books"]], [b["rows"] for b in full.result()["books"]])
+
+    def test_cross_restart_anchor_mismatch_evicts_unverified_window(self):
+        books = kf.library(35, rows=5)
+        first = session(scan_id="before-update", **{**BIG, "max_books": 28})
+        kf.run(first, kf.Game(books))
+        saved = json.loads(json.dumps(first.result(), ensure_ascii=False))
+        mutated = list(books)
+        orig25 = mutated[25]
+        mutated[25] = kf.Book(value=orig25.value,
+                              rows=[(f"替换{j}", lv) for j, (_, lv) in enumerate(orig25.rows)],
+                              protected=orig25.protected, marked=orig25.marked,
+                              title="【替换】偶像", stats=orig25.stats)
+        now = session(resume=saved, scan_id="after-update", **BIG)
+        kf.run(now, kf.Game(mutated))
+        result = now.result()
+        self.assertEqual(result["soft_reason"], "resume_anchor_mismatch")
+        self.assertFalse(result["details_complete"])
+        # Unverified window (1..24) must be evicted; only anchor 0 (verified) may remain in books.
+        self.assertEqual([b["grid_index"] for b in result["books"]], [0])
+        self.assertEqual(result["resumed"], [])
+
+    def test_cross_restart_cover_change_stops_fast_reuse_at_that_tile(self):
+        books = kf.library(35, rows=5)
+        first = session(scan_id="before-update", **{**BIG, "max_books": 25})
+        kf.run(first, kf.Game(books))
+        saved = json.loads(json.dumps(first.result(), ensure_ascii=False))
+        altered = list(books)
+        orig5 = altered[5]
+        altered[5] = kf.Book(value=orig5.value,
+                             rows=[(f"新书5x{j}", lv) for j, (_, lv) in enumerate(orig5.rows)],
+                             protected=orig5.protected, marked=orig5.marked,
+                             title="【改封】偶像", stats=orig5.stats)
+
+        class AlteredCoverGame(kf.Game):
+            def render(self):
+                frame = super().render()
+                if self.sort == kb.SORT_EVAL:
+                    tx = kg.column_x(5 % ks.COLS)
+                    ty = round(self.tile_top(5))
+                    if kg.VIEW_TOP <= ty and ty + kg.TILE <= kg.VIEW_BOTTOM:
+                        frame[ty + 32:ty + 72, tx + 35:tx + 75] = (20, 210, 30)
+                return frame
+
+        now = session(resume=saved, scan_id="after-update", **BIG)
+        kf.run(now, AlteredCoverGame(altered))
+        result = now.result()
+        self.assertTrue(result["details_complete"])
+        self.assertNotIn(5, result["resumed"])
+        self.assertNotIn(5, result["verified"])
+        self.assertEqual(result["books"][5]["title"], "【改封】偶像")
+        self.assertEqual(result["books"][5]["rows"][0]["name"], "新书5x0")
+
+    def test_owned_total_change_uses_first_page_verification_pool_without_detail_scrolls(self):
+        books = kf.library(12, rows=9)
+        first = session(scan_id="old", **{**BIG, "max_books": 8})
+        kf.run(first, kf.Game(books))
+        saved = json.loads(json.dumps(first.result(), ensure_ascii=False))
+        self.assertEqual(len(saved["books"]), 8)
+        updated = [kf.Book(value=2000, rows=[(f"最新{j}", 5) for j in range(9)], title="【最新】偶像")] + books
+        now = session(resume=saved, scan_id="new", **BIG)
+        out = kf.run(now, kf.Game(updated))
+        result = now.result()
+        self.assertTrue(result["details_complete"])
+        self.assertEqual(result["resumed"], [])
+        self.assertEqual(len(result["verified"]), 8)
+        full = session(scan_id="ref", **BIG)
+        full_out = kf.run(full, kf.Game(updated))
+        wheels_resumed = sum(1 for d in out if d.kind == "scroll_detail")
+        wheels_full = sum(1 for d in full_out if d.kind == "scroll_detail")
+        self.assertLess(wheels_resumed * 2, wheels_full)
+        self.assertEqual([b["rows"] for b in result["books"]], [b["rows"] for b in full.result()["books"]])
+
 
 class InventoryTests(unittest.TestCase):
     def test_complete_snapshot_removes_books_no_longer_owned(self):
@@ -1349,6 +1439,56 @@ class RuntimeTests(unittest.TestCase):
                                       {"config_nodes": ["SC.KnowhowScan.Config"]}))
         self.assertIsNone(self.rt.session.resume)
 
+    def test_latest_partial_skips_empty_and_prefers_most_books_for_same_owned_total(self):
+        self.rt.run_dir.mkdir(parents=True)
+        large = session(scan_id="large", max_books=3, max_inputs=100)
+        kf.run(large, kf.Game(kf.library(5)))
+        small = session(scan_id="small", max_books=1, max_inputs=100)
+        kf.run(small, kf.Game(kf.library(5)))
+        empty = session(scan_id="empty", details=False, max_inputs=100)
+        kf.run(empty, kf.Game(kf.library(5)))
+        p_large = self.rt.run_dir / "knowhow-scan-20261128T010000Z-partial.json"
+        p_small = self.rt.run_dir / "knowhow-scan-20261128T020000Z-partial.json"
+        p_empty = self.rt.run_dir / "knowhow-scan-20261128T030000Z-partial.json"
+        p_large.write_text(json.dumps({**large.result(), "partial": True}), encoding="utf-8")
+        p_small.write_text(json.dumps({**small.result(), "partial": True}), encoding="utf-8")
+        p_empty.write_text(json.dumps({**empty.result(), "partial": True, "books": [], "books_complete": 0}),
+                           encoding="utf-8")
+        self.assertEqual(self.rt.latest_partial("new-id"), p_large)
+        (self.rt.run_dir / "knowhow-scan-20261128T040000Z.json").write_text("{}", encoding="utf-8")
+        self.assertIsNone(self.rt.latest_partial("new-id"))
+
+    def test_legacy_partial_without_covers_backfills_from_saved_frames(self):
+        from PIL import Image
+
+        books = kf.library(6)
+        game = kf.Game(books)
+        prior = session(scan_id="legacy", **{**BIG, "max_books": 3})
+        frames = []
+        s = prior
+        for _ in range(100):
+            rgb = game.render()
+            d = s.observe(rgb)
+            frames.append((s.frames, rgb.copy()))
+            if d.kind in ("stop", "leave"):
+                break
+            if d.kind != "hold":
+                game.apply(d)
+        record = json.loads(json.dumps(s.result(), ensure_ascii=False))
+        record["grid"].pop("covers", None)
+        self.rt.run_dir.mkdir(parents=True)
+        frames_dir = self.rt.run_dir / "scan-20261128T010000Z"
+        frames_dir.mkdir()
+        for num, rgb in frames:
+            Image.fromarray(rgb).save(frames_dir / f"frame-{num:04d}.png")
+        p = self.rt.run_dir / "knowhow-scan-20261128T011000Z-partial.json"
+        p.write_text(json.dumps(record), encoding="utf-8")
+        self.assertTrue(self.rt.begin(_Context({"scan_id": "new", "resume_record": "latest", "max_inputs": 100}),
+                                      {"config_nodes": ["SC.KnowhowScan.Config"]}))
+        covers = self.rt.session.resume["covers"]
+        self.assertGreaterEqual(sum(1 for c in covers if c is not None), 5)
+        self.assertTrue(all(len(c) == kg.COVER_GRID * kg.COVER_GRID * 3 for c in covers if c is not None))
+
     def drive(self, game):
         """Mimic the Main next-list: the first matching Want node 'performs' its input on the fake game."""
         wants = [{"want": "open_sort"}, {"want": "pick_sort", "key": kb.SORT_EVAL}, {"want": "pick_sort", "key": "デフォルト"},
@@ -1998,6 +2138,72 @@ class LiveDriftReplayTests(unittest.TestCase):
         self.assertIn(last.reason, ("grid_overlap_lost", "grid_thumb_mismatch"))
         self.assertEqual(LIVE_FRAMES[game.i], 30)
         self.assertEqual(game.inputs.count("scroll_grid"), LIVE_FRAMES.index(30))   # no input after the mismatch
+
+
+class DetailGridResilienceTests(unittest.TestCase):
+    def test_post_notch_residual_glide_disables_notch_and_continues(self):
+        class GlideAfterNotch(kf.Game):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self._glided = False
+
+            def apply(self, d):
+                super().apply(d)
+                # First open_tile right after a grid scroll glides 6 px on the next render.
+                if d.kind == "open_tile" and self.inputs.count("scroll_grid") >= 1 and not self._glided:
+                    self._glided = True
+                    self.scroll_px += 6.0
+
+        game = GlideAfterNotch(kf.library(25), sort=kb.SORT_EVAL, grid_step_px=160)
+        s = session(**BIG)
+        out = kf.run(s, game)
+        self.assertEqual((out[-1].kind, out[-1].reason), ("leave", "grid_done"))
+        self.assertIsNone(s.result()["recovered_from"])
+        self.assertFalse(s.grid_notch_ok)
+        self.assertTrue(any(e.get("kind") == "grid_notch_disabled" for e in s.log))
+        self.assertEqual(len(s.result()["books"]), 25)
+
+    def test_clicked_tile_single_ocr_glitch_or_pink_border_does_not_abort(self):
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent):
+                class SelectedTileGlitch(kf.Game):
+                    def __init__(self, *args, **kwargs):
+                        super().__init__(*args, **kwargs)
+                        self._glitched = False
+
+                    def render(self):
+                        f = super().render()
+                        if self.selected == 0 and (persistent or not self._glitched):
+                            self._glitched = True
+                            top0 = min(t[1][1] for t in f.texts if t[0] == str(self.books[self.order[0]].value))
+                            f.texts = [
+                                (str(self.books[self.order[0]].value + 100), t[1], t[2])
+                                if t[0] == str(self.books[self.order[0]].value)
+                                and abs(t[1][1] - top0) < 4 and t[1][0] < 650
+                                else t
+                                for t in f.texts
+                            ]
+                        return f
+
+                game = SelectedTileGlitch(kf.library(8), sort=kb.SORT_EVAL)
+                s = session(**BIG)
+                out = kf.run(s, game)
+                self.assertEqual((out[-1].kind, out[-1].reason), ("leave", "grid_done"))
+                self.assertIsNone(s.result()["recovered_from"])
+                self.assertEqual(len(s.result()["books"]), 8)
+
+    def test_genuine_grid_shift_during_detail_still_recovers_with_reason(self):
+        class BigShift(kf.Game):
+            def apply(self, d):
+                super().apply(d)
+                if d.kind == "open_tile":
+                    self.scroll_px += 120.0
+
+        game = BigShift(kf.library(25), sort=kb.SORT_EVAL, grid_step_px=160)
+        s = session(**{**BIG, "recover_home": True})
+        out = kf.run(s, game)
+        self.assertEqual((out[-1].kind, out[-1].reason), ("leave", "recovered:grid_changed_during_detail"))
+        self.assertEqual(s.result()["recovered_from"]["reason"], "grid_changed_during_detail")
 
 
 if __name__ == "__main__":

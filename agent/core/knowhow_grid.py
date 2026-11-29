@@ -55,6 +55,9 @@ SLOT_X, SLOT_W, SLOT_H = 32, 44, 12         # rect relative to the column's tile
 SLOT_TOPS = (184, 254, 324, 394, 464, 534)  # 70 px lattice covering complete rows T∈[171, 513]
 SETTLE_ROI = (526, 171, 690, 481)           # grid content left of the scrollbar
 SETTLE_MAD = 0.5                            # live: static pairs 0.09–0.17, tile-selection change 0.92–1.8, scroll ≥ 11
+COVER_ROI = (30, 26, 48, 48)                # relative to tile_box: cover centre clear of マーク / ✓ / lock / overlay
+COVER_GRID = 4                              # 4x4 grid of 12x12 blocks -> 48 uint8 RGB means
+COVER_MAD_MAX = 12.0                        # live same-cover dy=±1 <= 4.84; distinct idols up to 65
 
 
 def column_x(col: int) -> int:
@@ -243,6 +246,33 @@ def tile_box_at(row_y: int, col: int) -> tuple[int, int, int, int]:
     return (column_x(col), int(row_y), TILE, TILE)
 
 
+def cover_fingerprint(image, tile_box) -> list[int] | None:
+    """Compact 4x4 RGB cover fingerprint (48 ints) inside COVER_ROI of a tile box, or None if unavailable/clipped."""
+    if image is None:
+        return None
+    import numpy as np
+
+    arr = np.asarray(image)
+    ox, oy, w, h = COVER_ROI
+    x0, y0 = int(tile_box[0]) + ox, int(tile_box[1]) + oy
+    if x0 < 0 or y0 < 0 or arr.ndim < 3 or arr.shape[2] < 3:
+        return None
+    crop = arr[y0:y0 + h, x0:x0 + w, :3]
+    if crop.shape != (h, w, 3):
+        return None
+    cell = h // COVER_GRID
+    grid = crop.astype(np.float32).reshape(COVER_GRID, cell, COVER_GRID, w // COVER_GRID, 3).mean(axis=(1, 3))
+    return np.clip(np.rint(grid), 0, 255).astype(np.uint8).flatten().tolist()
+
+
+def cover_matches(a, b, tol: float = COVER_MAD_MAX) -> bool:
+    """True when two 48-int cover fingerprints agree within mean absolute RGB difference ``tol``."""
+    want_len = COVER_GRID * COVER_GRID * 3
+    if not isinstance(a, Sequence) or not isinstance(b, Sequence) or len(a) != want_len or len(b) != want_len:
+        return False
+    return sum(abs(int(x) - int(y)) for x, y in zip(a, b)) / want_len <= tol
+
+
 def _rows_of(rows, readable: bool = False) -> list[dict]:
     if isinstance(rows, Mapping):
         if not rows.get("ok", True):
@@ -287,7 +317,9 @@ def parse_tiles_at(texts, image=None, rows=None, *, readable: bool = False) -> d
                                  "overlay": overlay,
                                  "value": int(values[0]) if len(values) == 1 and screen["eval_sorted"] else None,
                                  "lv5": lv5, "knowhow_count": count, "name": names[0] if len(names) == 1 else None,
-                                 "slot": slot_for(tile) if complete else None, **pixels})
+                                 "slot": slot_for(tile) if complete else None,
+                                 "cover": cover_fingerprint(image, tile) if complete and image is not None else None,
+                                 **pixels})
     vals = [t["value"] for t in out["tiles"] if t["value"] is not None]
     if screen["eval_sorted"] and vals:
         pairs = list(zip(vals, vals[1:]))
@@ -346,6 +378,7 @@ def settled(prev_image, image, threshold: float = SETTLE_MAD, roi=SETTLE_ROI) ->
     return mad is not None and mad <= threshold
 
 
-__all__ = ["PITCH_Y", "VIEW_TOP", "VIEW_BOTTOM", "SLOT_ACTIONS", "SLOT_TOPS", "locate_rows", "rows_for_offset",
-           "parse_tiles_at", "slot_for", "slot_rect", "safe_zone", "settled", "grid_mad", "pixel_pill_rows",
-           "ocr_pill_rows", "tile_box_at", "column_x"]
+__all__ = ["PITCH_Y", "VIEW_TOP", "VIEW_BOTTOM", "SLOT_ACTIONS", "SLOT_TOPS", "COVER_ROI", "COVER_GRID",
+           "COVER_MAD_MAX", "locate_rows", "rows_for_offset", "parse_tiles_at", "slot_for", "slot_rect",
+           "safe_zone", "settled", "grid_mad", "pixel_pill_rows", "ocr_pill_rows", "tile_box_at", "column_x",
+           "cover_fingerprint", "cover_matches"]

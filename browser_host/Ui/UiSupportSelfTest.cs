@@ -138,6 +138,7 @@ internal static partial class UiSelfTest
             && Refused("r4.zip", new() { ["ui/game-assets/c.png"] = "x", ["UPDATE_PATCH.json"] = patchFor("\"ui/game-assets/c.png\":\"" + Sha("x") + "\"") })
             && Refused("r5.zip", new() { ["UPDATE_PATCH.json"] = "{\"from\":\"0.1.1\",\"to\":\"0.1.2\",\"files\":{},\"removed\":[\"../x\"]}" })
             && Refused("r6.zip", new() { ["agent/a.py"] = "x" }));                                                                     // no list
+        checks.Add(P, "update_refusal_cleans_staged", !Directory.Exists(Path.Combine(root, "dev_assets", "private", "update", "staged")));
         checks.Add(P, "update_player_data_untouched", File.ReadAllText(Path.Combine(root, "agent", "a.py")) == "old a");
     }
 }

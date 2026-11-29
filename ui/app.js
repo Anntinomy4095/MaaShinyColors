@@ -669,7 +669,7 @@ async function main() {
       openLibrarySyncPrompt(sync, { newest, onRead: (mode, count) => {
         actions.setTab("knowhow");
         if (!knowhowScanGate(store.get().policy, store.get().host).ready) return;   // the page's button shows why
-        openKnowhowScanConfirm({ mode, count, onConfirm: (chosen) => actions.knowhowScanStart(chosen, chosen === "newest" ? count : 0) });
+        openKnowhowScanConfirm({ mode, count, pendingResume: store.get().host?.knowhow_scan?.pending_resume || null, onConfirm: (chosen) => actions.knowhowScanStart(chosen, chosen === "newest" ? count : 0) });
       } });
     },
     knowhowScanStop: async () => {

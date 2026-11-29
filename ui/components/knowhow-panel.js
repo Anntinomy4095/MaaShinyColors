@@ -390,7 +390,7 @@ ${searchRecipe(b, this.locate(b, ctx), [])}`).join("\n\n"), "kh-copy-trio"),
       ? knowhowScanProgress(hostScan, { onStop: () => actions.knowhowScanStop?.() })
       : h("button", { class: "btn btn-small", type: "button", disabled: gate.ready ? null : "", title: gateTitle(gate, state?.prefs?.developer === true),
         dataset: { focusKey, knowhowScan: gate.ready ? "ready" : gate.blocker ? "blocked" : "pending" },
-        onclick: () => openKnowhowScanConfirm({ mode: lastMode, onConfirm: (mode) => actions.knowhowScanStart?.(mode) }) }, gate.label);
+        onclick: () => openKnowhowScanConfirm({ mode: lastMode, pendingResume: hostScan?.pending_resume || null, onConfirm: (mode) => actions.knowhowScanStart?.(mode) }) }, gate.label);
     const dev = state?.prefs?.developer === true && gate.detail ? h("p", { class: "muted small kh-scan-dev", text: gate.detail }) : null;
     return h("div", { class: "kh-scan-control" }, control, dev, knowhowScanResultNote(hostScan));
   }

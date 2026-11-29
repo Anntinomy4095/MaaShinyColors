@@ -548,6 +548,76 @@ class PipelineFrameGuardIntegrationTests(unittest.TestCase):
         self.assert_blocked_with_repoll(h)
         self.assertTrue(any(msg == "Node.WaitFreezes.Starting" for msg, _ in h.events))
 
+    def test_transient_capture_failure_before_next_list_rearms_for_retry(self):
+        h = self.build()
+        calls = {"n": 0}
+        orig_screencap = h.bridge.screencap
+
+        def flaky_screencap():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("transient capture_failed")
+            return orig_screencap()
+
+        h.bridge.screencap = flaky_screencap
+        job = h.run()
+        self.assertTrue(job.succeeded)
+        self.assertGreaterEqual(calls["n"], 2)
+        self.assertEqual(len(h.sent), 1)
+        self.assertFalse(any(r.get("reason") == "recognition_frame_mismatch" for r in h.audit.rows))
+        self.assertTrue(any(r.get("reason") == "capture_failed_rearmed" for r in h.audit.rows))
+
+
+class PipelineFrameBinderCaptureTests(unittest.TestCase):
+    def test_capture_failure_rearms_only_before_valid_frame_or_next_list(self):
+        audit = MemoryAudit()
+        bridge = FakeBridge(png=PNG)
+        gate = wc.WebViewInputGate(
+            bridge, wc.RunConfig(True, frozenset({"popup"})),
+            {"pipeline": wc.Endpoint("pipeline", pipeline_session(TABLE))},
+            audit=audit, policy=POLICY_ON, decode=lambda blob: PIXELS.copy(),
+            action_table=TABLE, frame_guard_enabled=True,
+        )
+        binder = fg.PipelineFrameBinder.__new__(fg.PipelineFrameBinder)
+        binder.gate = gate
+        binder.nodes = {}
+        binder.lock = threading.RLock()
+        binder.task_id = 1
+        binder.task_thread = threading.get_ident()
+        binder.tasker = None
+        binder.generation = 0
+        binder.poisoned = False
+        binder._reset_batch(True)
+        gate.controller_worker_thread = threading.get_ident()
+
+        cookie = binder.capture_started("maa_custom_controller")
+        self.assertIsNotNone(cookie)
+        binder.capture_finished(cookie, None)
+        self.assertTrue(binder.await_capture)
+        self.assertTrue(binder.batch_valid)
+        self.assertFalse(binder.poisoned)
+        self.assertEqual(audit.rows[-1]["reason"], "capture_failed_rearmed")
+
+        cookie2 = binder.capture_started("maa_custom_controller")
+        self.assertIsNotNone(cookie2)
+        frame = object()
+        gate._frame = frame
+        binder.capture_finished(cookie2, frame)
+        self.assertIs(binder.batch_frame, frame)
+        self.assertTrue(binder.batch_valid)
+
+        # Any second capture after a valid frame must still invalidate the batch.
+        self.assertIsNone(binder.capture_started("maa_custom_controller"))
+        self.assertFalse(binder.batch_valid)
+
+        # A capture failure after NextList opened must invalidate rather than re-arm.
+        binder._reset_batch(True)
+        cookie3 = binder.capture_started("maa_custom_controller")
+        binder.next_list_open = True
+        binder.capture_finished(cookie3, None)
+        self.assertFalse(binder.await_capture)
+        self.assertFalse(binder.batch_valid)
+
 
 if __name__ == "__main__":
     unittest.main()
