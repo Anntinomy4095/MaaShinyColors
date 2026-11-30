@@ -69,7 +69,8 @@ def card_roi(roi, position):
 LIST_NAME_ROI = [38, 262, 256, 66]
 CONFIRM_NAME_ROI = [515, 228, 300, 62]
 CURRENCY_PROMPT_ROI = [410, 132, 460, 56]
-RESULT_SENTENCE_ROI = [400, 258, 480, 40]
+# Use the space between the result header and the balance panel. Long offer names can fill two lines.
+RESULT_SENTENCE_ROI = [362, 234, 556, 84]
 _COUNT = r"[0-9]{1,3}(?:,[0-9]{3})*"
 # name -> (crop, preprocessing kind, full-match pattern). Card fields are for position 1 and shift by 270 px.
 DIGIT_FIELDS = {
@@ -481,6 +482,7 @@ class ShopRun:
         self.notes = []
         self.plan = None                # set when a card is opened
         self.intent = None              # set when the exchange grant was issued
+        self.exchange_click_mark = None
         self.confirm_rejected = None
         self.bought = []                # ranks verified in this run
         self.pre_purchase_key = None    # visible list before the last verified purchase (refresh wait)

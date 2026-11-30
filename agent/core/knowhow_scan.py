@@ -1227,6 +1227,13 @@ class ScanSession:
             near = [(n, d) for n, d in cands if abs(d - shift["dy"]) <= GRID_SHIFT_TOL]
             px = near[0] if len(near) == 1 else None
         thumb = self._thumb_step(scrolled.get("pre_bar"), bar)
+        end_thumb = bool((scrolled.get("pre_bar") or {}).get("at_bottom") or (bar or {}).get("at_bottom"))
+        thumb_tol = GRID_THUMB_TOL
+        if not end_thumb and bar and self.owned:
+            travel = (GRID_TRACK[1] - GRID_TRACK[0]) - (bar["bottom"] - bar["top"] + 1)
+            content = max(0, -(-self.owned // COLS) - ROWS) * kg.PITCH_Y
+            if travel > 0 and content > 0:
+                thumb_tol = max(GRID_THUMB_TOL, min(2 * kg.PITCH_Y, content / travel * 6.0))
         note = {"step": self.grid_steps, "frame": self.frames, "offset": offset, "dy_px": shift["dy"],
                 "margin": shift["margin"], "pixel_n": None if px is None else px[0],
                 "thumb_px": None if thumb is None else round(thumb, 1), "candidates": [n for n, _ in sig_ok]}
@@ -1239,7 +1246,7 @@ class ScanSession:
         else:
             return None, self._stop("grid_overlap_ambiguous", *[n for n, _ in sig_ok]), note
         note.update(n=chosen[0], d_px=round(chosen[1], 1), source=source)
-        if thumb is not None and abs(chosen[1] - thumb) > GRID_THUMB_TOL:
+        if thumb is not None and not end_thumb and abs(chosen[1] - thumb) > thumb_tol:
             return None, self._stop("grid_thumb_mismatch", f"step={self.grid_steps}", f"d={chosen[1]:.0f}",
                                     f"thumb={thumb:.0f}"), note
         return chosen[0], None, note
@@ -1255,11 +1262,7 @@ class ScanSession:
             self.grid_steps += 1
             if scrolled["stalled"]:
                 n = self.screen_n
-                at_end = bool(bar and bar["at_bottom"])
                 self.stall_resends = getattr(self, "stall_resends", 0) + 1
-                # 2026-11-28 fallback: a wheel that did not move the list short of its end is sent again (not the end)
-                if at_end or self.stall_resends > GRID_STALL_RESENDS:
-                    self.grid_end = "scrollbar_at_end" if at_end else "content_stopped"
                 self.step_log.append({"step": self.grid_steps, "frame": self.frames, "offset": offset, "n": n,
                                       "d_px": 0.0, "source": "stalled"})
             else:
@@ -1293,8 +1296,13 @@ class ScanSession:
         values = [self.grid[i][0] for i in sorted(self.grid) if self.grid[i] is not None]
         if any(a < b for a, b in zip(values, values[1:])):
             return self._stop("grid_order_broken", "across_screens")
-        if bar is not None and bar["at_bottom"] and not self.grid_end:
-            self.grid_end = "scrollbar_at_end"
+        at_bottom = bool(bar and bar["at_bottom"])
+        count_reached = self.owned is None or len(values) >= self.owned
+        # A short thumb can appear at the bottom one row early. If a wheel did not take, use the same
+        # bounded retries there until the number of observed books agrees with 所持数.
+        stall_limit = scrolled and scrolled["stalled"] and self.stall_resends > GRID_STALL_RESENDS
+        if not self.grid_end and ((at_bottom and count_reached) or stall_limit):
+            self.grid_end = "scrollbar_at_end" if at_bottom else "content_stopped"
         return None
 
     def _on_grid(self, rows, offset, bar, image) -> Decision:

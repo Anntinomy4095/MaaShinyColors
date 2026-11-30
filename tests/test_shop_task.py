@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 import shutil
+import time
 import unittest
 from pathlib import Path
 
@@ -313,6 +314,24 @@ class ReconcileAndDecideTests(unittest.TestCase):
                          ["result_sentence_mismatch"])
         self.assertEqual(st.check_result(None, good), ["no_pending_intent"])
 
+    def test_long_wrapped_exchange_receipt_stays_inside_the_reading_area(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from agent.core.shop_custom import Vision
+
+        name = st.item_name("healing_fruit_tart_5000")
+        first, second = name.split("(", 1)
+        lines = [SimpleNamespace(text=first, box=(487, 249, 306, 25), score=0.97),
+                 SimpleNamespace(text="(" + second + st.RESULT_SUFFIX, box=(466, 290, 348, 24), score=0.97)]
+        context = mock.Mock()
+        context.run_recognition_direct.return_value = SimpleNamespace(all_results=lines)
+        vision = Vision(context)
+        with mock.patch.object(vision, "digits", side_effect=["17673492", "610"]):
+            fields = vision.read_result(None)
+        intent = dict(PLAN, name=name, price=5000, money_before=17678492, item_before=609)
+        self.assertEqual(st.check_result(intent, fields), [])
+
 
 DAY27 = [("スキップチケット", 10), ("ゴールドトレーニングチケット", 10), ("ダンス基礎知識本", None)]
 
@@ -434,6 +453,35 @@ class SpendLogTests(unittest.TestCase):
         for name in ("SC.Shop.Premium.MoneyTab", "SC.Shop.OpenShop"):
             self.assertEqual(nodes[name]["max_hit"], 2)
 
+    def test_third_exchange_report_uses_only_this_click_attempt(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from agent.core.shop_custom import ShopRuntime
+        from agent.core.webview_controller import LiveSpendAuthority
+
+        history = [{"kind": "click", "action": st.SPEND_ACTION, "result": "sent"} for _ in range(2)]
+        authority = mock.Mock(wraps=LiveSpendAuthority(SimpleNamespace(history=history)))
+        authority.can_spend.return_value = True
+        authority.authorize.return_value = None
+        book = st.item_name("dance_book_500")
+        vision = mock.Mock()
+        vision.return_value.read_confirm.return_value = dict(
+            CONFIRM_FIELDS, name=book, required="500", money_after="17,677,992")
+        runtime = ShopRuntime(authority=authority, log_root=self.root, now=lambda: NOW, vision=vision)
+        config = st.ShopConfig.from_params({"buy_dance_book_500": True})
+
+        for sent, outcome, event in ((False, "spend_refused", "refused"), (True, "spend_uncertain", "uncertain")):
+            with self.subTest(sent=sent):
+                run = runtime.begin(config)
+                run.plan = dict(PLAN, rank=3, name=book, price=500)
+                self.assertTrue(runtime.check_confirm(None, None))
+                if sent:
+                    history.append({"kind": "click", "action": st.SPEND_ACTION, "result": "sent"})
+                runtime.report()  # The task can end without evaluating its normal error node.
+                self.assertEqual(run.outcome, outcome)
+                self.assertEqual((runtime.log.events()[-1]["event"], runtime.log.events()[-1]["rank"]), (event, 3))
+
 
 def frames_present():
     return all((ROOT / p).is_file() for p in (HOME, PREMIUM, LIST, CONFIRM, RESULT, MISSION_POPUP, AFTER_TWO,
@@ -520,6 +568,18 @@ class ShopReplayTests(unittest.TestCase):
         self.assertEqual((verified["money_after"], verified["items_after"]), (17678482, 610))
         self.assertEqual(task["node_trace"][-1], "SC.Shop.FinishClean")
         self.assertEqual(summary["real_input_attempts"], 0)
+
+    def test_mission_popup_after_exchange_still_requires_a_verified_receipt(self):
+        for following, outcome in (([RESULT, AFTER_RANK1, HOME], "bought"), ([AFTER_RANK1], "spend_uncertain")):
+            with self.subTest(outcome=outcome):
+                shutil.rmtree(self.log_root, ignore_errors=True)
+                summary = self.run_shop([LIST, CONFIRM, MISSION_POPUP, *following], option=ONLY_SKIP)
+                task, = summary["tasks"]
+                self.assertEqual(self.report(task)["outcome"], outcome)
+                self.assertEqual(task["simulated_actions"][:3],
+                                 ["shop-offer-open-1", "shop-exchange-confirm", "popup-mission-completed-ok"])
+                self.assertEqual(task["simulated_spends"], [["shop-exchange-confirm", "sent"]])
+                self.assertEqual(self.events()[-1]["event"], "verified" if outcome == "bought" else "uncertain")
 
     def test_default_ranks_buy_one_then_skip_by_reserve(self):
         # 17,678,492 on the list: rank 1 (10) leaves 17,678,482 >= the reserve, rank 2 would go below it.
@@ -682,7 +742,9 @@ class ShopLivePathTests(unittest.TestCase):
             raise unittest.SkipTest("私有回放数据不完整")
 
     def test_shop_spend_reaches_the_host_only_with_a_frame_bound_grant(self):
-        from agent.core import webview_controller as wc
+        from unittest.mock import patch
+
+        from agent.core import pipeline_frame_guard as fg, webview_controller as wc
 
         root = PRIVATE / "run_logs" / "_unittest_shop_live"
         shutil.rmtree(root, ignore_errors=True)
@@ -695,17 +757,31 @@ class ShopLivePathTests(unittest.TestCase):
                    "spend_secret": "07" * 32, "audit_root": str(PRIVATE / "run_logs"),
                    "limits": {"min_interval_ms": 800, "interval_jitter_max_ms": 600, "per_action_per_minute": 12,
                               "run_max": 600, "run_spend_max": 8, "grant_max_ttl_ms": 5000, "session_max_ms": 3_600_000}}
+        clock = lambda: time.monotonic() / 10  # Fixed frames, as in B5LivePathTests.
         gate = wc.WebViewInputGate(host, wc.RunConfig(True, frozenset(TABLE.families)),
                                    {"pipeline": wc.Endpoint("pipeline", session)},
-                                   wc.SpendGate(SPEND, max_per_action=3), wc.AuditLog(root), host.send, policy=RISK_POLICY)
-        summary = launcher.run({"tasks": [{"name": "Shop", "option": ONLY_SKIP}], "allow_spend": SPEND},
-                               live=True, gate=gate, policy=RISK_POLICY, summary_path=False, save_diagnostics=False,
-                               shop_options={"log_root": root, "now": lambda: NOW}, frame_guard_enabled=True)
+                                   wc.SpendGate(SPEND, max_per_action=3, clock=clock), wc.AuditLog(root), host.send,
+                                   policy=RISK_POLICY, clock=clock)
+        stale_capture = []
+        original_stale = fg.PipelineFrameBinder._batch_frame_stale
+
+        def stale_money_tab_once(binder):
+            if binder.recognition[1] == "SC.Shop.Premium.MoneyTab" and not stale_capture:
+                stale_capture.append(host.capture_seq)
+                return True
+            return original_stale(binder)
+
+        with patch.object(fg.PipelineFrameBinder, "_batch_frame_stale", stale_money_tab_once):
+            summary = launcher.run({"tasks": [{"name": "Shop", "option": ONLY_SKIP}], "allow_spend": SPEND},
+                                   live=True, gate=gate, policy=RISK_POLICY, summary_path=False, save_diagnostics=False,
+                                   shop_options={"log_root": root, "now": lambda: NOW}, frame_guard_enabled=True)
         task, = summary["tasks"]
         self.assertEqual(task["status"], "succeeded", task)
         actions = [r["action"] for r in host.requests]
         self.assertEqual(actions, ["home-shop", "shop-money-tab", "shop-offer-open-1", "shop-exchange-confirm",
                                    "shop-result-close", "nav-back", "popup-mission-completed-ok"])
+        self.assertEqual(len(stale_capture), 1)
+        self.assertGreater(host.requests[1]["capture_seq"], stale_capture[0])
         spend, = [r for r in host.requests if "spend_grant" in r]
         grant = spend["spend_grant"]
         self.assertEqual((spend["action"], grant["action"], grant["frame_sha256"], grant["nonce"]),
@@ -730,9 +806,10 @@ class ShopLivePathTests(unittest.TestCase):
                    "spend_secret": "07" * 32, "audit_root": str(PRIVATE / "run_logs"),
                    "limits": {"min_interval_ms": 800, "interval_jitter_max_ms": 600, "per_action_per_minute": 12,
                               "run_max": 600, "run_spend_max": 8, "grant_max_ttl_ms": 5000, "session_max_ms": 3_600_000}}
+        clock = lambda: time.monotonic() / 10
         gate = wc.WebViewInputGate(host, wc.RunConfig(True, frozenset(TABLE.families)),
                                    {"pipeline": wc.Endpoint("pipeline", session)}, wc.SpendGate(), wc.AuditLog(root),
-                                   host.send, policy=RISK_POLICY)
+                                   host.send, policy=RISK_POLICY, clock=clock)
         summary = launcher.run({"tasks": [{"name": "Shop", "option": ONLY_SKIP}]}, live=True, gate=gate,
                                policy=RISK_POLICY, summary_path=False, save_diagnostics=False,
                                shop_options={"log_root": root, "now": lambda: NOW}, frame_guard_enabled=True)

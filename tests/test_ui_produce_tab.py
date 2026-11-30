@@ -212,6 +212,22 @@ console.log(JSON.stringify([
 """)
         self.assertEqual(out, ["当前无 Halo 专属目标词条"] * 3 + [""] * 4)
 
+    def test_wing_run_view_renders_without_live_problems_reference_error(self):
+        out = run_js("""
+globalThis.HTMLElement ??= class {}; globalThis.customElements ??= { define() {}, get() {} };
+const P = await import('./ui/components/wing-panel.js');
+const actions = { startWing() {}, stopRun() {} };
+const entry = { name: 'AutoProduce', enabled: true, option: { 'ProduceP卡': '1030010010' } };
+const normal = P.wingRunView(state({ tasks: [entry] }, { host: { platform: 'windows', live: { connected: false } } }), actions);
+const dev = P.wingRunView(state({ tasks: [entry] }, { prefs: { developer: true }, runMode: 'offline_replay' }), actions);
+const active = P.wingRunView(state({ tasks: [entry] }, { run: { active: true, mode: 'supervised_wing', tasks: ['AutoProduce'] } }), actions);
+console.log(JSON.stringify({ normal: normal.textContent, dev: dev.textContent, active: active.textContent }));
+""", dom=True)
+        self.assertIn("未连接", out["normal"])
+        self.assertIn("开始", out["normal"])
+        self.assertIn("开始", out["dev"])
+        self.assertIn("停止", out["active"])
+
 
 class CopyAuditTests(unittest.TestCase):
     """2026-10-13 copy audit: summary facts, per-choice notes, inactive settings, recommendation prerequisite and reason."""

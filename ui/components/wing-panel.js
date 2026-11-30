@@ -365,7 +365,7 @@ export function wingRunView(state, actions) {
     h("div", { class: "run-main" },
       h("div", { class: "run-summary" },
         h("div", { class: "run-summary-main" }, h("span", { class: "wing-run-dot", "aria-hidden": "true" }), h("span", { text: model.main })),
-        h("div", { class: "run-summary-sub" }, liveProblems(state, model.devRun).length || devMode(state) ? liveIndicator(state) : null, sub)),
+        h("div", { class: "run-summary-sub" }, liveStartProblems(state, model.devRun).length || devMode(state) ? liveIndicator(state) : null, sub)),
       button));
 }
 

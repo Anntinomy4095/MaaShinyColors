@@ -173,6 +173,8 @@ class ShopRuntime:
         run = self.run
         if run is None or run.reported:
             return
+        if run.phase == "awaiting_result":
+            self.spend_error()
         run.reported = True
         payload = run.summary()
         if self.sink is not None:
@@ -273,6 +275,7 @@ class ShopRuntime:
             self._log({"event": "refused", "rank": plan["rank"], "reason": refusal})
             run.confirm_rejected = ["spend_grant_refused:" + str(refusal)]
             return False
+        run.exchange_click_mark = self.authority.click_mark()
         run.intent, run.phase = intent, "awaiting_result"
         return True
 
@@ -320,17 +323,15 @@ class ShopRuntime:
 
     def spend_error(self):
         run = self.run
-        if run is None:
+        if run is None or run.phase != "awaiting_result":
             return
-        rank = (run.intent or run.plan or {}).get("rank")
-        outcome = self.authority.last_outcome(st.SPEND_ACTION) if self.authority is not None else None
-        if outcome == "denied":
+        rank = run.intent["rank"]
+        outcome = self.authority.clicks_since(run.exchange_click_mark)
+        if outcome == "not_sent":
             self._log({"event": "refused", "rank": rank, "reason": "click_denied_before_send"})
-            run.phase = "active"
             run.finish("spend_refused", "click_denied_before_send")
         else:
             self._log({"event": "uncertain", "rank": rank, "reason": "result_not_observed:" + str(outcome)})
-            run.phase = "active"
             run.finish("spend_uncertain", "result_not_observed")
 
     def abort(self):

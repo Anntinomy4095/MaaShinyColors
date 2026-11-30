@@ -239,10 +239,16 @@ class WingRun:
 
 
 
+def _team_changed(saved: dict, current: dict) -> bool:
+    """Check the known members; active supports have no required order in the game."""
+    return (saved.get("P") != current.get("P")
+            or any(card not in (current.get("S") or ()) for card in saved.get("S") or ())
+            or bool(saved.get("guest") and saved.get("guest") != current.get("guest")))
+
+
 def context_changed(saved: dict, current: dict) -> bool:
-    """A resumed Produce's settings differ: another team or difficulty, or a known Lv/凸 that is now different.
-    Values unknown at the start (missing card or field) are not a change."""
-    if saved.get("team") != current.get("team") or saved.get("difficulty") != current.get("difficulty"):
+    """Detect changed difficulty, known team members or known Lv/凸. Unfilled values can be verified later."""
+    if saved.get("difficulty") != current.get("difficulty") or _team_changed(saved.get("team") or {}, current.get("team") or {}):
         return True
     before, now = saved.get("levels") or {}, current.get("levels") or {}
     for card, values in before.items():
@@ -437,11 +443,22 @@ class WingSession:
             if isinstance(context, dict) and context_changed(context, current):
                 raise ValueError("当前育成的编队或等级、凸数设置已变化，请恢复本局设置后继续")
             if isinstance(context, dict) and context != current:
-                # 2026-11-28: Lv/凸 that were unknown when the Produce started (no owned-card data) are filled in now;
-                # only a known value that differs is a change.
-                ident["verified_context"] = current
-                runtime.log.append({"event": "resume_context_completed", "levels": sorted(current.get("levels") or {})})
+                # 2026-11-28: Lv/凸 that were unknown when the Produce started (no owned-card data) are filled in now.
+                # Added team members require the recorded formation or a read-only check at the first Hub.
+                observed = data.get("team_observed")
+                if (isinstance(observed, dict) and len(observed.get("S") or ()) == 4 and observed.get("guest")
+                        and _team_changed(current["team"], observed)):
+                    raise ValueError("当前育成的已读编队与设置不一致，请恢复本局编队后继续")
+                if (not _team_changed(current["team"], context.get("team") or {})
+                        or (isinstance(observed, dict) and not _team_changed(current["team"], observed))):
+                    ident["verified_context"] = current
+                    runtime.log.append({"event": "resume_context_completed", "levels": sorted(current.get("levels") or {})})
+                else:
+                    runtime.resume_team_completion_pending = True
+                    runtime.log.append({"event": "resume_context_team_pending_verify"})
         runtime.memory.restore(data)
+        if runtime.memory.team_observed is not None:
+            runtime.apply_observed_team(runtime.memory.team_observed, source="checkpoint")
         runtime.memory.segment_resumed = ident is not None
         sp = runtime.memory.sp_session
         if isinstance(sp, dict) and sp.get("learning") is None:

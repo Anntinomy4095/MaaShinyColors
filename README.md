@@ -13,7 +13,7 @@
 
 </div>
 
-基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)。游戏运行在程序自带的窗口中，任务在右侧面板选择。当前为 0.1.5 测试版，游戏更新后部分页面可能需要适配。
+基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)。游戏运行在程序自带的窗口中，任务在右侧面板选择。当前为 0.1.6 测试版，游戏更新后部分页面可能需要适配。
 
 ## 下载与使用
 

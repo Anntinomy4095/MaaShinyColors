@@ -788,9 +788,9 @@ LIVE_TOOLTIP_ROI = (300, 400, 680, 210)                       # selected card to
 LIVE_EXCELLENT_BAND = (135, 65, 662, 20)                       # x offset in the slot, width, lowered y, height
 LIVE_EXCELLENT_LIFT = 30
 LIVE_EXCELLENT_MIN_PIXELS = 10
-LIVE_SPECIAL_BOX = (120, 95, 580, 135)                         # green-sparkle card icon: x offset, width, y, height
-LIVE_SPECIAL_MIN_PIXELS = 300                                  # live 2026-10-15: 959 green px on the lowered card
-LIVE_SPECIAL_RAISED_Y = 645                                    # icon centroid above this y = selected (lowered 660)
+LIVE_SPECIAL_BOX = (120, 95, 580, 100)                         # green-sparkle card icon: y<680 excludes y>=685 bottom green glow (2026-11-30)
+LIVE_SPECIAL_MIN_PIXELS = 300                                  # live 2026-10-15: 748 green px lowered; 2026-11-30: 941 raised / 736 lowered
+LIVE_SPECIAL_RAISED_Y = 640                                    # icon centroid above this y = selected (raised ~627, lowered ~652)
 LIVE_EXCELLENT_TEXT_RAISED_Y = 650                             # OCR 「Excellent」 above this y = selected card
 LIVE_RANKING_PANEL = (860, 340)                                # x >= / y < : rivals' 「Good」/「Perfect」 labels
 _JUDGE_RGB = {"Vo": lambda r, g, b: (r > 200) & (g < 110) & (b > 60) & (b < 170),

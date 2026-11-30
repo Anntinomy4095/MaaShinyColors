@@ -1294,7 +1294,7 @@ class RunMemory:
 
     SNAPSHOT_KEYS = ("strategy", "goal", "wins", "promise", "wing_won", "true_end_seen", "target_unit", "live_mode",
                      "cheer", "sp_context", "live_trend", "stat_caps", "lesson_probe", "live_cards", "produce",
-                     "live_special", "numbers", "giveup", "halo_facts")
+                     "live_special", "numbers", "giveup", "halo_facts", "team_observed")
 
     def snapshot(self) -> dict:
         """Facts that survive a segment boundary (attach resume); never a pending click plan. ``sp_context`` (live
@@ -1407,6 +1407,13 @@ class RunMemory:
                                         and produce.get("source") in ("start", "attach")):
             raise ValueError("produce 格式无效")
         self.produce = dict(produce) if produce else None
+        obs = data.get("team_observed")
+        if obs is not None and not (
+                isinstance(obs, Mapping) and isinstance(obs.get("P"), str)
+                and isinstance(obs.get("S"), list) and all(isinstance(c, str) for c in obs["S"])
+                and (obs.get("guest") is None or isinstance(obs.get("guest"), str))):
+            raise ValueError("team_observed 格式无效")
+        self.team_observed = {"P": obs["P"], "S": list(obs["S"]), "guest": obs.get("guest")} if obs else None
         special = data.get("live_special")
         if special is not None:
             from agent.core import wing_special as wsp
@@ -1436,7 +1443,7 @@ class RunMemory:
                      "auditions_seen", "entered_audition", "end", "last_sp", "final_sp_checked", "last_stats",
                      "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured", "live_fallback", "live_step_resets",
                      "room_previews", "reward_review", "produce", "segment_resumed", "resume_info", "live_special",
-                     "numbers", "giveup", "halo", "halo_state", "halo_facts")
+                     "numbers", "giveup", "halo", "halo_state", "halo_facts", "team_observed")
 
     def reset_for_new_produce(self) -> None:
         """Forget every fact of a previous Produce (dataclass defaults); configuration fields stay."""
@@ -1538,6 +1545,8 @@ class WingNavRuntime:
         self.state_unread_waits = 0         # consecutive Hub/Schedule frames whose week state did not read
         self.acts = 0
         self.log: list[dict] = []
+        self._last_start_unit_team: dict | None = None
+        self.resume_team_completion_pending = False
         self.end_payload: dict | None = None   # produce_end.summary_payload of the end handover/finish (UI result view)
         self._last_intent: tuple | None = None
         self._repeat = 0
@@ -1598,6 +1607,17 @@ class WingNavRuntime:
         if rule is None:
             return _wait("unknown_screen")
         readings = dict(readings or {})
+        if self.resume_team_completion_pending and self._resume_team_needed():
+            if screen == "UnitCheck":
+                self._resume_team_tried = True
+                self._unit_check_tried = True
+            elif screen in ("Hub", "HubSemiFinal", "HubFinal", "HaloHub"):
+                return self._resume_team_gate(screen)
+            elif screen == "Schedule":
+                return _click("page_return", "resume_team_return_to_hub", expect=("Hub", "HubBanner", "Loading"))
+            elif (rule.kind in ("decide", "fixed") and screen != "ResumeDialog"
+                  and not (screen == "Home" and readings.get("home_produce_resume_label") is True)):
+                return _stop("resume_team_unverified", text="请打开育成的「ユニット確認」核对编队后继续", screen=screen)
         if screen == "Loading" and self.memory.halo_setup:
             self.memory.halo_setup["loaded"] = True      # say "Halo" book page: おまかせ編成 loads its pick
         gate = self._settings_gate(screen, readings)
@@ -1959,6 +1979,7 @@ class WingNavRuntime:
         self.log.append({"event": "resume_team_check", **info})
         if check.get("verdict") == "match":
             m.produce = {**m.produce, "team_verified": True, "verified_context": self.resume_context()}
+            self.resume_team_completion_pending = False
             return None
         reason = "resume_team_mismatch" if check.get("verdict") == "mismatch" else "resume_team_unverified"
         return _stop(reason, resume_team=info)
@@ -1980,6 +2001,9 @@ class WingNavRuntime:
                      "run_id": run_id or f"attach-{stamp}", "started_at": stamp if source == "start" else None,
                      "source": source, "scenario": self.scenario()}
         if source == "start":
+            obs, self._last_start_unit_team = self._last_start_unit_team, None
+            if obs is not None and obs["P"] == m.team_slots.get("P"):
+                self.apply_observed_team(obs, source="unit_select")
             m.produce["verified_context"] = self.resume_context()
         self.log.append({"event": "produce_identity", **m.produce})
         return m.produce
@@ -2247,6 +2271,24 @@ class WingNavRuntime:
             self._library = _load_library_cards()
         return self._library
 
+    def apply_observed_team(self, team: dict, *, source: str) -> None:
+        """Use the observed team for support identity and scoring, including after a checkpoint is restored."""
+        m = self.memory
+        m.team_observed = team
+        config = m.team_slots or {}
+        same = (config.get("P") == team["P"] and sorted(config.get("S") or []) == sorted(team["S"])
+                and config.get("guest") == team["guest"])
+        if config and not same:
+            self.log.append({"event": "team_observed_differs", "config": dict(config), "observed": team})
+        if not same or self.policy_params.get("score_team") is None:
+            from agent.core.wing_team_profile import build_team_profile
+            built = build_team_profile({"p_card": team["P"], "s_cards": list(team["S"]), "guest": team["guest"]},
+                                       getattr(self, "owned_cards", None))
+            if built.profile.supports:
+                self.policy_params["score_team"] = built.profile
+                self.profile_report = {"complete": built.complete, "unknowns": list(built.unknowns),
+                                       "sources": dict(built.sources), "source": source}
+
     def _observe_supports(self, screen: str, r: Mapping[str, Any]) -> None:
         """Read-only pages: ユニット確認 -> the formed team (and its TeamProfile when the config has none or differs);
         発動中スキル -> face references of the entries whose active skills name exactly one team support."""
@@ -2262,22 +2304,8 @@ class WingNavRuntime:
                     team = {"P": m.team_slots.get("P"), "S": list(m.team_slots.get("S") or ()),
                             "guest": m.team_slots.get("guest")}
             self.log.append({"event": "team_observed", "team": team})
-            if team is None:
-                return
-            m.team_observed = team
-            config = m.team_slots or {}
-            same = (config.get("P") == team["P"] and sorted(config.get("S") or []) == sorted(team["S"])
-                    and config.get("guest") == team["guest"])
-            if config and not same:
-                self.log.append({"event": "team_observed_differs", "config": dict(config), "observed": team})
-            if not same or self.policy_params.get("score_team") is None:
-                from agent.core.wing_team_profile import build_team_profile
-                built = build_team_profile({"p_card": team["P"], "s_cards": list(team["S"]), "guest": team["guest"]},
-                                           getattr(self, "owned_cards", None))
-                if built.profile.supports:
-                    self.policy_params["score_team"] = built.profile
-                    self.profile_report = {"complete": built.complete, "unknowns": list(built.unknowns),
-                                           "sources": dict(built.sources), "source": "unit_check"}
+            if team is not None:
+                self.apply_observed_team(team, source="unit_check")
             return
         if screen == "ActiveSkills":
             data = r.get("active_skills") or {}
@@ -2774,7 +2802,10 @@ class WingNavRuntime:
     def _skill_catalog(self) -> dict:
         """The team's Live-skill catalog (wing_skill_catalog), rebuilt when the team or the panel-read skills change."""
         m = self.memory
-        team = (((m.produce or {}).get("verified_context") or {}).get("team") or m.team_observed or m.team_slots or {})
+        verified = ((m.produce or {}).get("verified_context") or {}).get("team")
+        observed = m.team_observed or {}
+        team = (observed if len(observed.get("S") or ()) == 4 and observed.get("guest")
+                else verified or observed or m.team_slots or {})
         ids = tuple(str(c) for c in (team.get("P"), *(team.get("S") or ()), team.get("guest")) if c)
         key = (ids, json.dumps(m.live_skills or [], sort_keys=True, ensure_ascii=False, default=str))
         if getattr(self, "_catalog_key", None) != key:
@@ -4917,6 +4948,7 @@ class WingNavRuntime:
         2026-10-05). On-screen card identity needs avatar templates (not captured), so a correct unit still stops
         with ``team_fingerprint_unverified`` until the fingerprint reader exists."""
         m = self.memory
+        self._last_start_unit_team = None
         target = m.target_unit
         if target is None and self.options.unit_search and m.team_slots and m.unit_search is None:
             m.unit_search = {"checked": {}, "taps": 0}
@@ -5158,6 +5190,7 @@ class WingNavRuntime:
     def _log_unit_cards(self, r: Mapping[str, Any], unit, check: Mapping[str, Any]) -> None:
         """Decision-log event ``unit_cards`` (2026-10-11 UI team snapshot, tools/ui_wing.py): the accepted card id per
         ユニット編成 slot of the unit Maa is about to use (None = not read with confidence) and the verdict. Read-only."""
+        self._last_start_unit_team = None
         cards = r.get("unit_cards")
         if not isinstance(cards, Mapping):
             return
@@ -5168,6 +5201,9 @@ class WingNavRuntime:
             slots[slot] = reading["card_id"] if ok else None
         self.log.append({"event": "unit_cards", "unit": unit, "cards": slots, "verdict": check.get("verdict"),
                          "slots": dict(check.get("slots") or {})})
+        if check.get("verdict") == "match":
+            from agent.core.wing_support_id import team_from_unit_cards
+            self._last_start_unit_team = team_from_unit_cards(cards)
 
     def _unit_fingerprint(self, r: Mapping[str, Any]) -> dict:
         """Verdict of the unit on screen against the configured team (``wing_unit_check.compare``)."""

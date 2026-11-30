@@ -172,6 +172,89 @@ class ResumeContextTests(unittest.TestCase):
         self.assertTrue(context_changed(saved, {**now, "difficulty": "hard"}))
         self.assertTrue(context_changed(saved, {**now, "team": {**team, "guest": "x"}}))
 
+    def test_filled_empty_support_snapshot_is_not_a_change(self):
+        from agent.core.wing_custom import context_changed
+        saved = {"team": {"P": "p", "S": [], "guest": None}, "difficulty": "middle", "levels": {}}
+        now = {"team": {"P": "p", "S": ["a", "b", "c", "d"], "guest": "g"}, "difficulty": "middle", "levels": {}}
+        self.assertFalse(context_changed(saved, now))
+        self.assertTrue(context_changed(saved, {**now, "team": {**now["team"], "P": "other"}}))
+        self.assertTrue(context_changed(now, {**now, "team": {**now["team"], "S": ["a", "b", "c", "z"]}}))
+        partial = {**saved, "team": {**saved["team"], "S": ["c"]}}
+        self.assertFalse(context_changed(partial, now))
+        self.assertTrue(context_changed(partial, {**now, "team": {**now["team"], "S": ["a", "b", "d", "z"]}}))
+        self.assertFalse(context_changed(now, {**now, "team": {**now["team"], "S": ["d", "c", "b", "a"]}}))
+
+    def test_restore_memory_allows_filled_snapshot_and_gates_when_unobserved(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from agent.core import produce_config as pc, wing_custom as wcu, wing_nav as nav
+        p, s, g = "1030010010", ["2040170060", "2050250010", "2040200070", "2040260070"], "2040910010"
+        context = {"team": {"P": p, "S": [s[1]], "guest": None}, "difficulty": "middle", "levels": {p: {"level": 60}}}
+        saved_ident = {"p_card": p, "difficulty": "middle", "run_id": "r1", "source": "start", "scenario": "wing",
+                       "verified_context": context}
+        mem_data = {"produce": saved_ident, "wins": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            mem_path = Path(tmp) / "memory.json"
+            mem_path.write_text(json.dumps(mem_data), encoding="utf-8")
+            cfg = pc.ProduceConfig.from_dict({**pc.default_config("true_end"), "difficulty": "middle",
+                                               "team": {"mode": "manual", "p_card": p, "s_cards": s, "guest": g, "primary_stat": "Vo"}})
+            sess = wcu.WingSession()
+            rt = nav.WingNavRuntime.from_produce_config(cfg, options=nav.RunOptions(mode="attach", verify_resume=True))
+            sess._restore_memory(rt, mem_path)
+            self.assertTrue(rt._resume_team_needed())
+            self.assertEqual(rt.memory.produce["verified_context"], context)
+            self.assertEqual(rt.decide("Live").reason, "resume_team_unverified")
+            self.assertEqual(rt.decide("Schedule").intent, "page_return")
+            cards = {slot: {"status": "accepted", "card_id": card} for slot, card in
+                     zip(("P", "S1", "S2", "S3", "S4", "guest"), (p, *s, g))}
+            self.assertEqual(rt.decide("UnitCheck", {"unit_cards": cards}).intent, "page_return")
+            self.assertFalse(rt._resume_team_needed())
+            # When team_observed matches current team, verified_context completes immediately without rechecking UnitCheck.
+            mem_path.write_text(json.dumps({**mem_data, "team_observed": {"P": p, "S": list(reversed(s)), "guest": g}}),
+                                encoding="utf-8")
+            rt2 = nav.WingNavRuntime.from_produce_config(cfg, options=nav.RunOptions(mode="attach", verify_resume=True))
+            sess._restore_memory(rt2, mem_path)
+            self.assertFalse(rt2._resume_team_needed())
+            wrong_team = {"P": p, "S": s, "guest": "2040040090"}
+            mem_path.write_text(json.dumps({**mem_data, "team_observed": wrong_team}), encoding="utf-8")
+            rt3 = nav.WingNavRuntime.from_produce_config(cfg, options=nav.RunOptions(mode="attach", verify_resume=True))
+            with self.assertRaisesRegex(ValueError, "已读编队与设置不一致"):
+                sess._restore_memory(rt3, mem_path)
+
+    def test_adopt_identity_records_observed_start_unit_cards(self):
+        from agent.core import wing_nav as nav
+        from agent.core import wing_skill_catalog, wing_team_profile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        rt = nav.WingNavRuntime(nav.RunMemory(team_slots={"P": "1030010010", "S": [], "guest": None}, target_unit=5),
+                                options=nav.RunOptions(mode="start"))
+        unit_cards = {k: {"status": "accepted", "card_id": v} for k, v in (
+            ("P", "1030010010"), ("S1", "2040170060"), ("S2", "2050250010"),
+            ("S3", "2040200070"), ("S4", "2040260070"), ("guest", "2040910010"))}
+        readings = {"unit_cards": unit_cards, "unit_index": 5}
+        self.assertEqual(rt._decide_unit(readings).intent, "unit_next")
+        profile = SimpleNamespace(supports={unit_cards["S1"]["card_id"]: object()})
+        built = SimpleNamespace(profile=profile, complete=True, unknowns=[], sources={})
+        with patch.object(wing_team_profile, "build_team_profile", return_value=built):
+            rt.adopt_identity("start")
+        self.assertIs(rt.policy_params["score_team"], profile)
+        self.assertEqual(rt.memory.team_observed, {
+            "P": "1030010010",
+            "S": ["2040170060", "2050250010", "2040200070", "2040260070"],
+            "guest": "2040910010",
+        })
+        with patch.object(wing_skill_catalog, "build_catalog", return_value={}) as catalog:
+            rt._skill_catalog()
+        self.assertEqual(catalog.call_args.args[0], tuple(c["card_id"] for c in unit_cards.values()))
+
+        other_run = nav.WingNavRuntime(nav.RunMemory(team_slots=rt.memory.team_slots, target_unit=5), options=rt.options)
+        self.assertEqual(other_run._decide_unit(readings).intent, "unit_next")
+        partial = {**readings, "unit_cards": {"P": unit_cards["P"]}}
+        self.assertEqual(other_run._decide_unit(partial).intent, "unit_next")
+        other_run.adopt_identity("start")
+        self.assertIsNone(other_run.memory.team_observed)
+
 
 class SupportLimitTests(unittest.TestCase):
     def test_replacement_beyond_the_limit_is_allowed(self):

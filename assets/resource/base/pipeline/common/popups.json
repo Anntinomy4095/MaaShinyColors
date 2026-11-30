@@ -307,7 +307,8 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Shop.Result.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0

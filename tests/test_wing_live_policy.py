@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from agent.core import wing_live_policy as wlp
 
@@ -122,9 +123,60 @@ class StarterCardTests(unittest.TestCase):
         raised = np.roll(image, -30, axis=0)
         self.assertTrue(wsc.live_hand(down, raised)[2]["raised"])
 
+    def test_bottom_green_glow_ignored_on_raised_and_non_special_cards(self):
+        import numpy as np
+        from agent.core import wing_screen as wsc
+        image = np.full((720, 1280, 3), (250, 200, 230), dtype=np.uint8)
+        # Green stage glow at y=689..705 must neither drag raised centroid below threshold nor look like Other.
+        image[689:706, 310 + 120:310 + 215] = (60, 210, 120)
+        image[689:706, 540 + 120:540 + 215] = (60, 210, 120)
+        image[605:645, 310 + 120:310 + 205] = (60, 210, 120)  # raised green sparkle icon (~625) in slot 1
+        self.assertIs(wsc._special_card_pixels(image, 310), True)
+        self.assertIsNone(wsc._special_card_pixels(image, 540))
+
     def test_policy_never_plays_it(self):
         hand = [{"slot": 1, "attribute": "Vo"}, {"slot": 2, "attribute": "Vo"}]
         self.assertNotIn(3, [wlp.choose_card(hand, "Vo", {"Vo": 300})["slot"]])
+
+    def test_plan_turn_never_overrides_other_or_mismatched_attr_with_portrait_cache(self):
+        sig = [100] * 72
+        readings = {
+            "live_phase": "select_card",
+            "selected_card": None,
+            "hand_sigs": [sig, sig, [200] * 72],
+            "live_state": {
+                "options": [{"id": "card1", "attribute": "Other"}, {"id": "card2", "attribute": "Da"},
+                            {"id": "card3", "attribute": "Vi"}],
+                "judges": [{"attribute": "Vo", "trend_rank": 3, "left": False},
+                           {"attribute": "Da", "trend_rank": 1, "left": True},
+                           {"attribute": "Vi", "trend_rank": 2, "left": False}],
+            },
+        }
+        mem = SimpleNamespace(live_step=None, live_cards={
+            "c1": {"sig": sig, "name": "Visual6倍", "attribute": "Vi", "multiplier": 6.0},
+            "c2": {"sig": [200] * 72, "name": "Vocal1倍", "attribute": "Vo", "multiplier": 1.0},
+        })
+        plan = wlp.plan_turn(readings, mem, primary="Vo", estimate=None, stats={"Vo": 500, "Da": 300, "Vi": 300})
+        self.assertEqual(plan["action"], "card")
+        self.assertEqual(plan["slot"], 3)  # never card1 (Other) and ignores card3 cache with wrong attr (Vo vs Vi)
+
+    def test_resume_with_recovery_card_already_selected(self):
+        readings = {
+            "live_phase": "select_judge", "selected_card": 1,
+            "tooltip": {"name": "メンタルキュアI", "multiplier": 1.0},
+            "live_state": {"options": [{"id": "card1", "attribute": "Other"}, {"id": "card2", "attribute": "Da"},
+                                       {"id": "card3", "attribute": "Vi"}], "judges": judges()},
+        }
+        mem = SimpleNamespace(live_step={"inspected": [1]}, live_cards={})
+        plan = wlp.plan_turn(readings, mem, primary="Da", estimate=None, stats={"Da": 300, "Vi": 300})
+        self.assertEqual((plan["action"], plan["slot"], plan["switch"]), ("card", 2, True))
+        self.assertFalse(mem.live_cards)
+
+        # A fallback hand can lack the raised card's icon even though its tooltip OCR returned a multiplier.
+        readings["live_state"]["options"][0]["attribute"] = None
+        mem.live_fallback = True
+        plan = wlp.plan_turn(readings, mem, primary="Da", estimate=None, stats={"Da": 300, "Vi": 300})
+        self.assertEqual((plan["action"], plan["reason"]), ("stop", "live_selected_card_unread"))
 
     @unittest.skipUnless(FRAME.is_file(), "private live frame absent")
     def test_live_frame(self):

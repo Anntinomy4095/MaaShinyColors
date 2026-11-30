@@ -337,12 +337,20 @@ def plan_turn(readings: Mapping[str, Any], memory: Any, *, primary: str | None, 
         attr = labels.get(f"card{slot}")
         if attr is None:
             continue
+        if attr == OTHER:
+            hand.append({"slot": slot, "attribute": OTHER, "multiplier": None, "appeal": None, "buff": None})
+            continue
         sig = (step.get("sigs") or [None] * 3)[slot - 1] if phase == "select_judge" else sigs[slot - 1]
-        info = reads.get(str(slot)) or lookup(cards, sig) or {}
+        info = reads.get(str(slot))
+        if not info and slot - 1 not in shared:
+            cached = lookup(cards, sig)
+            if isinstance(cached, Mapping) and cached.get("attribute") == attr:
+                info = cached
         if not info and portraits and slot - 1 not in shared:
             # 2026-10-29: a card seen in an earlier Produce (portrait + attribute icon, wing_hand_cache): no inspect tap
             from agent.core import wing_hand_cache as whc
             info = whc.match(portraits, sig, attr) or {}
+        info = info or {}
         card_attr = attr if attr == ALL else (info.get("attribute") or attr)
         hand.append({"slot": slot, "attribute": card_attr, "multiplier": info.get("multiplier"),
                      "appeal": None, "buff": None})
@@ -369,10 +377,19 @@ def plan_turn(readings: Mapping[str, Any], memory: Any, *, primary: str | None, 
         selected = readings.get("selected_card")
         if selected not in (1, 2, 3):
             return {"action": "stop", "reason": "live_selected_card_unread"}
+        card = next((c for c in hand if c["slot"] == selected), None)
+        if card is None:
+            # An attached turn can already have a recovery card raised. Switch to an attack card through
+            # the normal bounded switch path. With an unread icon, wait for the existing re-read instead.
+            if labels.get(f"card{selected}") == OTHER and (step.get("switches") or 0) <= MAX_SWITCHES:
+                choice = choose_card(hand, target["attribute"], stats, inspected=step.get("inspected") or ())
+                if choice["action"] == "select":
+                    return {"action": "card", "slot": choice["slot"], "target": target, "switch": True,
+                            "reads": reads, "reason": "switch_from_recovery_card"}
+            return {"action": "stop", "reason": "live_selected_card_unread"}
         tip = readings.get("tooltip") if isinstance(readings.get("tooltip"), Mapping) else {}
         tip = catalog_tooltip(tip, catalog)
         if tip.get("multiplier") is not None:
-            card = next(c for c in hand if c["slot"] == selected)
             card.update({k: tip[k] for k in ("multiplier", "appeal", "buff") if tip.get(k) is not None})
             if tip.get("attribute") in CARD_ATTRIBUTES and card["attribute"] != ALL:
                 card["attribute"] = tip["attribute"]        # the hand's 「Excellent」 icon outranks a tooltip label

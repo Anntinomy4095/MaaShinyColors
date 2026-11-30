@@ -693,6 +693,7 @@
         "next": [
             "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait",
+            "[JumpBack]SC.Shop.Premium.OpenMoney",
             "[JumpBack]SC.Shop.Result.Close",
             "[JumpBack]SC.Shop.Confirm.Exchange",
             "[JumpBack]SC.Shop.Confirm.Cancel",
@@ -702,7 +703,6 @@
             "[JumpBack]SC.Shop.List.Open2",
             "[JumpBack]SC.Shop.List.Open3",
             "[JumpBack]SC.Shop.List.Hold",
-            "[JumpBack]SC.Shop.Premium.MoneyTab",
             "SC.Resource.Observe.Home",
             "[JumpBack]SC.Shop.AtHome",
             "[JumpBack]SC.Nav.BackOne"
@@ -833,6 +833,24 @@
         ],
         "pre_delay": 0,
         "post_delay": 0
+    },
+    "SC.Shop.Premium.OpenMoney": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Shop.Premium.Guard",
+            "SC.Shop.State.Active"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 10000,
+        "next": [
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait",
+            "SC.Shop.Premium.MoneyTab"
+        ],
+        "on_error": [
+            "SC.Shop.Abort"
+        ]
     },
     "SC.Shop.Premium.MoneyTab": {
         "enabled": false,
@@ -996,7 +1014,8 @@
         "max_hit": 3,
         "timeout": 15000,
         "next": [
-            "SC.Shop.Confirm.Sent"
+            "SC.Shop.Confirm.Sent",
+            "[JumpBack]SC.Popup.MissionCompleted.Close"
         ],
         "on_error": [
             "SC.Shop.SpendError"

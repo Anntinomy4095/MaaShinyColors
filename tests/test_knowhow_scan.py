@@ -2215,5 +2215,65 @@ class DetailGridResilienceTests(unittest.TestCase):
         self.assertEqual(s.result()["recovered_from"]["reason"], "grid_changed_during_detail")
 
 
+class BottomAndThumbTests(unittest.TestCase):
+    def test_early_at_bottom_still_scrolls_to_read_remaining_books(self):
+        class EarlyBottomThumb(kf.Game):
+            missed_wheel = False
+
+            def apply(self, d):
+                if d.kind == "scroll_grid" and d.direction == "down" and not self.missed_wheel \
+                        and self.max_scroll - kg.PITCH_Y - 5 <= self.scroll_px < self.max_scroll:
+                    self.inputs.append(d.kind)
+                    self.missed_wheel = True
+                    return
+                super().apply(d)
+
+            def render(self):
+                f = super().render()
+                if self.scroll_px >= self.max_scroll - kg.PITCH_Y - 5:
+                    # Simulate a short scrollbar thumb hitting bottom tolerance 1 row early.
+                    kf._fill(f, (ks.GRID_BAR_X - 3, ks.GRID_TRACK[0], 7, ks.GRID_TRACK[1] - ks.GRID_TRACK[0] + 1), kf.DARK)
+                    kf._fill(f, (ks.GRID_BAR_X - 3, ks.GRID_TRACK[1] - 16, 7, 16), (252, 252, 252))
+                return f
+
+        game = EarlyBottomThumb(kf.library(30), sort=kb.SORT_EVAL, grid_step_px=159.5)
+        s = session(**BIG)
+        out = kf.run(s, game)
+        r = s.result()
+        self.assertEqual((out[-1].kind, out[-1].reason), ("leave", "grid_done"))
+        self.assertTrue(game.missed_wheel)
+        self.assertTrue(r["grid_complete"])
+        self.assertEqual(len(r["books"]), 30)
+
+    def test_true_bottom_with_higher_owned_retries_then_reports_incomplete(self):
+        game = kf.Game(kf.library(20), sort=kb.SORT_EVAL, grid_step_px=159.5, owned=25)
+        s = session(details=False, **BIG)
+        out = kf.run(s, game)
+        r = s.result()
+        self.assertEqual((out[-1].kind, out[-1].reason), ("leave", "grid_done"))
+        self.assertEqual(r["grid"]["end"], "scrollbar_at_end")
+        self.assertEqual(s.stall_resends, ks.GRID_STALL_RESENDS + 1)
+        self.assertEqual(r["grid"]["count"], 20)
+        self.assertFalse(r["grid_complete"])
+
+    def test_large_library_quantized_thumb_step_zero_does_not_abort(self):
+        # 500 books: 1 px of thumb travel is ~34 px of content, so a valid 1-row step can read thumb=0 px.
+        s = session(details=False, **BIG)
+        s.owned = 500
+        s.screen_n, s.screen_offset = 10, 0.0
+        s.grid = {i: (1000 - i, 1, 5, False) for i in range(10 * ks.COLS, 13 * ks.COLS)}
+        rows = [{"m": 0, "sigs": tuple((1000 - (11 * ks.COLS + c), 1, 5, False) for c in range(ks.COLS)), "complete": True, "tiles": [{}] * ks.COLS},
+                {"m": 1, "sigs": tuple((1000 - (12 * ks.COLS + c), 1, 5, False) for c in range(ks.COLS)), "complete": True, "tiles": [{}] * ks.COLS},
+                {"m": 2, "sigs": tuple((900 - c, 1, 5, False) for c in range(ks.COLS)), "complete": True, "tiles": [{}] * ks.COLS}]
+        pre_bar = {"top": 230, "bottom": 244, "at_top": False, "at_bottom": False}
+        bar = {"top": 230, "bottom": 244, "at_top": False, "at_bottom": False}
+        from unittest import mock
+        with mock.patch("agent.core.knowhow_calibrate.vertical_shift", return_value={"moved": True, "dy": 157.5, "margin": 2.0}):
+            n, stopped, note = s._place(rows, 0.0, kf.np.zeros((720, 1280, 3), dtype=kf.np.uint8),
+                                        {"pre": kf.np.zeros((720, 1280, 3), dtype=kf.np.uint8), "pre_bar": pre_bar}, bar)
+        self.assertEqual((n, stopped), (11, None))
+        self.assertEqual(note["thumb_px"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
