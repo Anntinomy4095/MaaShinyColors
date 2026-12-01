@@ -4564,6 +4564,15 @@
             "nodes": ["SC.Wing.Click.Reward.reward_ok", "SC.Wing.Click.RewardDetail.reward_ok"]
         },
         {
+            "id": "wing-trust-level-max-next",
+            "family": "wing-end",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1043, 614, 30, 27],
+            "source": "wing_nav.TARGETS[trust_level_max_next] (full-screen trust Lv.10, advance arrow visible in all three 2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)",
+            "nodes": ["SC.Wing.Click.TrustLevelMax.trust_level_max_next"]
+        },
+        {
             "id": "wing-reward-tab-ex",
             "family": "wing-end",
             "consuming": false,

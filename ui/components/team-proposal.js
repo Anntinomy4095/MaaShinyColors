@@ -452,7 +452,7 @@ export const RECOMMEND_HELP = [
   "以所选 P 偶像为目标，搜索 4 张 S 卡 + Guest，同一偶像只出现一次。",
   "主属性为「自动」时按 P 卡特长估算 32 周成长（主属性、Me、SP、可学技能、50 万粉丝路线），取评分最高的一队。",
   "数据相同时结果相同；「重新推荐」按当前持有卡与主属性重新计算。",
-  "评分是估计值。开新局时 Maa 把所选ユニット改成这套编队。",
+  "评分是估计值。开新局时 Maa 把所选编队改成这套编队。",
 ];
 
 /** 「待确认」 tooltip: what the recommendation assumed (null when it assumed nothing). Pure. */
@@ -461,7 +461,7 @@ export function confirmHint(proposal) {
   const parts = [];
   if (proposal.assume?.lb4_cap) parts.push("未填凸数按4凸，未填等级按该凸上限；保留已填写值");
   if (proposal.assume?.p_te_eligible) parts.push("P 的 TE 资格未知，按有 TE 计算");
-  return `推荐是估算${parts.length ? `（${parts.join("；")}）` : ""}；点开始即按这套编队改写所选ユニット`;
+  return `推荐是估算${parts.length ? `（${parts.join("；")}）` : ""}；点开始即按这套编队改写所选编队`;
 }
 
 /**
@@ -510,7 +510,7 @@ export function proposalChanges(state, note, slots, proposal) {
   const bySlot = { P: proposal.p_card, S1: proposal.s_cards[0], S2: proposal.s_cards[1], S3: proposal.s_cards[2], S4: proposal.s_cards[3], guest: proposal.guest };
   const changes = {};
   for (const slot of slots) {
-    if (!(slot.slot in bySlot)) continue;  // mode / ユニット / 自动找 members of the 编队 group
+    if (!(slot.slot in bySlot)) continue;  // mode / 编队 / 自动找 members of the 编队 group
     changes[slot.key] = bySlot[slot.slot];
   }
   const cases = state.schema.options[note.mode_option]?.cases || [];

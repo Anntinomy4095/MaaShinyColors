@@ -301,6 +301,16 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     private bool Resumable => !Active && _continueAtMs is null && _scanId is not null && _resumeActivity is not null
         && InputActivity(_hostStatus?.Invoke()) == _resumeActivity;
 
+    internal void InvalidateResume()
+    {
+        _last = null;
+        _scanAll = false;
+        _scanId = null;
+        _resumeActivity = null;
+        _pendingResumeStamp = null;
+        _pendingResumeCache = null;
+    }
+
     private PendingResumeSummary? ReadPendingResume()
     {
         try
@@ -327,7 +337,8 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
                     var root = doc.RootElement;
                     if (root.ValueKind != JsonValueKind.Object) { continue; }
                     if (!root.TryGetProperty("partial", out var p) || p.ValueKind != JsonValueKind.True) { continue; }
-                    if (root.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String && m.GetString() != "full") { continue; }
+                    if (root.TryGetProperty("mode", out var m)
+                        && (m.ValueKind != JsonValueKind.String || m.GetString() != "full")) { continue; }
                     if (!root.TryGetProperty("scan_id", out var sid) || sid.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(sid.GetString())) { continue; }
                     var booksRead = 0;
                     if (root.TryGetProperty("books_complete", out var bc) && bc.ValueKind == JsonValueKind.Number && bc.TryGetInt32(out var n))

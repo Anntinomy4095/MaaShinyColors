@@ -8,7 +8,7 @@
 // stays visible under the control, and a note starting with 暂不可用 locks the control with a 「未开放」 tag.
 import { h, icon, clear, jaText, nextId, focusAfterRender } from "./dom.js";
 import { choiceChips, listPicker, unitPicker } from "./choice.js";
-import { optionLabel, caseLabel, visibleCases, optionNote, groupNote } from "./display.js";
+import { optionLabel, caseLabel, visibleCases, optionNote, groupNote, teamDisplayText } from "./display.js";
 import { cardArt, itemIcon, itemKeyFor, itemSpec } from "./game-assets.js";
 import { pickerButton, openItemPicker, groupSummary } from "./card-picker.js";
 import { trainingCardButton, openTrainingCardPicker, trainingCardWarnings } from "./team-picker.js";
@@ -72,7 +72,8 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
   const item = itemSpec(state, note.item || (spec.type === "switch" ? itemKeyFor(key) : null));
   // The value's consequence (keep_cases / keep) joins the tooltip, no visible line
   const keepText = keptNote(note, value ?? spec.default_case);
-  const tip = [keepText, split.tip, spec.description].filter(Boolean).join("\n") || null;
+  const description = key === "Match编队" ? spec.description?.replace("按「おまかせ編成」补满", "自动补齐") : spec.description;
+  const tip = teamDisplayText([keepText, split.tip, description].filter(Boolean).join("\n")) || null;
   const labelRow = h("div", { class: "field-label-row", title: tip },
     item ? itemIcon(item, { size: 20, label: "" }) : null,
     h(labelTag, { class: "field-label", for: labelTag === "label" ? id : null, id: `${id}-label` }, jaText(optionLabel(state, key))),
@@ -132,15 +133,14 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
         }, jaText(caseLabel(state, key, c.name)));
       }));
   } else if (kind === "units") {
-    // annotations `control: "unit_grid"`: compact ◀ ユニットN ▶ bar + click-to-open 1–10 / 11–20 grid;
-    // `overwrite_when` ({sibling option: case}) adds the same 「将覆盖ユニットN」 badge.
+    // `unit_grid` uses the number picker; `overwrite_when` marks the team that will be replaced.
     const shown = value ?? spec.default_case;
     const picker = unitPicker({ options: cases.map((c) => [c.name, unitDigits(c.name), caseLabel(state, key, c.name)]), value: shown,
       onPick: onChange, focusKey, labelledBy: `${id}-label`, disabled });
     const rule = note.overwrite_when;
     const overwrite = rule && Object.entries(rule).every(([k, v]) => (siblings?.[k] ?? state.schema.options[k]?.default_case) === v);
     control = h("div", { class: "unit-grid" }, picker,
-      overwrite ? h("span", { class: "team-overwrite", role: "note" }, `将覆盖ユニット${unitDigits(shown)}`) : null);
+      overwrite ? h("span", { class: "team-overwrite", role: "note" }, `将覆盖${caseLabel(state, key, shown)}`) : null);
   } else if (kind === "chips") {
     control = choiceChips({ options: cases.map((c) => [c.name, caseLabel(state, key, c.name), (note.hints || {})[c.name]]), value,
       onPick: onChange, focusKey, labelledBy: `${id}-label`, disabled });

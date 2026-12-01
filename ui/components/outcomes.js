@@ -2,6 +2,7 @@
 // Display only: the host decides the status; an unknown code or an already-Chinese reason is shown unchanged.
 // U21: codes read as 发生了什么；是否已消耗；下一步 wherever the agent knows it.
 // The host forwards filtered task outcomes as reasons in both live updates and persisted results.
+import { teamDisplayText } from "./display.js";
 
 export const TRAINING_OUTCOME_TEXT = {
   trained: "已用 1 张铜训练券完成训练",
@@ -95,27 +96,27 @@ export const OUTCOME_TEXT = {
   unknown_or_unhandled_state: "停在不认识的画面：请在游戏里回到首页后再开始",
   weekly_count_unknown: "读不清周常「3 人誕生」的完成数，未开局：请在周常页面核对后再开始",
   // W.I.N.G. setup (wing_nav stop reasons)
-  team_not_found_in_units: "ユニット1–20 里没找到要用的编队，已停止；未消耗；请先在游戏里编好这套编队，或更换 P 偶像",
-  team_fingerprint_mismatch: "所选ユニット与要用的编队不符，已停止；未消耗；在游戏里改过编队就点「改过编队？只核对 P」",
-  team_fingerprint_unverified: "所选ユニット的卡读不清，已停止；未消耗；请确认没有空位后再开始",
+  team_not_found_in_units: "编队 1–20 里没找到要用的编队，已停止；未消耗；请先在游戏里编好这套编队，或更换 P 偶像",
+  team_fingerprint_mismatch: "所选编队与要用的编队不符，已停止；未消耗；在游戏里改过编队就点「改过编队？只核对 P」",
+  team_fingerprint_unverified: "所选编队的卡读不清，已停止；未消耗；请确认没有空位后再开始",
   team_duplicate_idol: "编队里有重复偶像，已停止；未消耗",
   unit_search_budget: "查找编队次数用完，已停止；未消耗",
-  unit_page_mismatch: "ユニット页码读取不一致，已停止；未消耗",
-  team_edit_not_automated: "出现了换卡画面，已停止；未消耗；请回到ユニット編成后再开始",
+  unit_page_mismatch: "编队页码读取不一致，已停止；未消耗",
+  team_edit_not_automated: "出现了换卡画面，已停止；未消耗；请回到编队设置后再开始",
   picker_sort_not_automated: "选卡列表开着排序窗口，已停止；未消耗；关掉后再开始",
   // 选卡列表按属性排序 (wing_team_edit picker sort, 2026-10-14)
-  picker_sort_popup_unknown: "排序窗口读不清，已停止；未消耗；ユニット未改动。关掉排序窗口后再开始",
+  picker_sort_popup_unknown: "排序窗口读不清，已停止；未消耗；编队未改动。关掉排序窗口后再开始",
   picker_sort_unverified: "排序后列表顺序没确认，已停止；未消耗；请在游戏里核对排序后再开始",
   picker_sort_key_unconfirmed: "点了排序项但没选中，已停止；未消耗；关掉排序窗口后再开始",
   picker_sort_apply_unconfirmed: "点了「決定」排序窗口没关，已停止；未消耗；关掉后再开始",
   // 推荐编队: Maa edits the chosen unit (wing_team_edit; 2026-10-14). 「_partial」 = earlier slots were already changed.
-  team_rules_violated: "推荐编队不符合编队规则（重复偶像或 Guest 未持有），已停止；未消耗；ユニット未改动",
-  team_edit_card_not_in_list: "推荐的卡不在选卡列表里，已停止；未消耗；ユニット未改动。请更新持有卡后重新推荐",
-  team_edit_card_not_in_list_partial: "推荐的 P 卡不在选卡列表里，已停止；未消耗；ユニット里已换的卡保留",
-  team_edit_tile_not_enabled: "推荐的卡不在选卡列表第一页，已停止；未消耗；ユニット未改动",
-  team_edit_tile_not_enabled_partial: "推荐的 P 卡不在选卡列表第一页，已停止；未消耗；ユニット里已换的卡保留",
-  team_edit_scroll_not_enabled: "推荐的卡不在选卡列表第一页，已停止；未消耗；ユニット未改动",
-  team_edit_scroll_not_enabled_partial: "推荐的 P 卡不在选卡列表第一页，已停止；未消耗；ユニット里已换的卡保留",
+  team_rules_violated: "推荐编队不符合编队规则（重复偶像或 Guest 未持有），已停止；未消耗；编队未改动",
+  team_edit_card_not_in_list: "推荐的卡不在选卡列表里，已停止；未消耗；编队未改动。请更新持有卡后重新推荐",
+  team_edit_card_not_in_list_partial: "推荐的 P 卡不在选卡列表里，已停止；未消耗；编队里已换的卡保留",
+  team_edit_tile_not_enabled: "推荐的卡不在选卡列表第一页，已停止；未消耗；编队未改动",
+  team_edit_tile_not_enabled_partial: "推荐的 P 卡不在选卡列表第一页，已停止；未消耗；编队里已换的卡保留",
+  team_edit_scroll_not_enabled: "推荐的卡不在选卡列表第一页，已停止；未消耗；编队未改动",
+  team_edit_scroll_not_enabled_partial: "推荐的 P 卡不在选卡列表第一页，已停止；未消耗；编队里已换的卡保留",
   team_edit_tile_misaligned: "选卡列表停在卡与卡之间，已停止；未消耗",
   team_edit_tile_ambiguous: "选卡列表里同一张卡出现两次，已停止；未消耗",
   team_edit_scroll_budget: "选卡列表翻找次数用完，已停止；未消耗",
@@ -124,18 +125,18 @@ export const OUTCOME_TEXT = {
   team_edit_picker_unread: "选卡列表读不清，已停止；未消耗",
   team_edit_picker_kind: "打开的选卡列表与要换的位置不符，已停止；未消耗",
   team_edit_picker_not_opened: "选卡列表没有打开，已停止；未消耗",
-  team_edit_pick_unconfirmed: "点卡后仍在选卡列表，已停止；未消耗；请在游戏里核对ユニット",
-  team_edit_slot_unverified: "换卡后读到的卡不对，已停止；未消耗；请在游戏里核对ユニット",
-  team_edit_slot_unread: "ユニット里有卡读不清，已停止；未消耗",
-  team_edit_slot_blank: "ユニット有空位或一直在加载，已停止；未消耗",
-  team_edit_slot_repeat: "同一位置要换第二次，已停止；未消耗；请在游戏里核对ユニット",
-  team_edit_idol_in_other_slot: "推荐的偶像已在ユニット的另一个位置，已停止；未消耗；请在游戏里核对ユニット",
+  team_edit_pick_unconfirmed: "点卡后仍在选卡列表，已停止；未消耗；请在游戏里核对编队",
+  team_edit_slot_unverified: "换卡后读到的卡不对，已停止；未消耗；请在游戏里核对编队",
+  team_edit_slot_unread: "编队里有卡读不清，已停止；未消耗",
+  team_edit_slot_blank: "编队有空位或一直在加载，已停止；未消耗",
+  team_edit_slot_repeat: "同一位置要换第二次，已停止；未消耗；请在游戏里核对编队",
+  team_edit_idol_in_other_slot: "推荐的偶像已在编队的另一个位置，已停止；未消耗；请在游戏里核对编队",
   team_edit_budget: "换卡次数用完，已停止；未消耗",
-  team_edit_unverified: "改完后整队核对不一致，已停止；未消耗；请在游戏里核对ユニット",
-  team_edit_done: "自动编队已写入ユニット；未消耗",
-  team_edit_state_missing: "换卡记录丢失，已停止；未消耗；请在游戏里核对ユニット",
-  unit_back_no_effect: "点「←」后仍在ユニット編成，已停止；未消耗；ユニット已改好",
-  unit_back_unexpected_screen: "离开ユニット編成后画面不对，已停止；未消耗；请看游戏画面",
+  team_edit_unverified: "改完后整队核对不一致，已停止；未消耗；请在游戏里核对编队",
+  team_edit_done: "已应用推荐编队，未消耗",
+  team_edit_state_missing: "换卡记录丢失，已停止；未消耗；请在游戏里核对编队",
+  unit_back_no_effect: "点「←」后仍在编队设置，已停止；未消耗；编队已改好",
+  unit_back_unexpected_screen: "离开编队设置后画面不对，已停止；未消耗；请看游戏画面",
   click_unavailable: "需要的按钮当前不可用，已停止；未消耗",
   wait_stalled: "画面长时间未变化，已停止",
   // Shop
@@ -155,7 +156,7 @@ export const OUTCOME_TEXT = {
   rehearsal_not_sampled: "彩排画面无样本，未运行；未消耗",
   bulk_not_sampled: "「まとめて消費」画面无样本，未运行；未消耗",
   difficulty_mismatch: "难度画面与所选难度不符，已停止；未消耗；请检查难度设置",
-  unexpected_unit: "出现无法识别的参加ユニット画面，已停止；未消耗；回到 Fes 页面后再运行",
+  unexpected_unit: "出现无法识别的参赛编队画面，已停止；未消耗；回到 Fes 页面后再运行",
   unexpected_tension_decided: "テンション已被决定（不是本次选择），已停止；可能已消耗参加权，请在游戏中核对",
   unexpected_fes_resume: "出现「继续上次 Fes」，已停止；请先在游戏里处理",
   fes_resume_pending: "游戏里有未完成的 Fes，未开始新的一局；未消耗；请先在游戏里处理",
@@ -165,7 +166,7 @@ export const OUTCOME_TEXT = {
   stage_reward_unverified: "关卡奖励表未核实，未跳过；未消耗",
   attribute_stage_unavailable: "进度里没有该属性的道具关卡，未跳过；未消耗",
   latest_attribute_not_skippable: "该属性最新一关不能跳过，已停止；未消耗；不改选旧关",
-  unit_mismatch: "参加ユニット核对不符，已返回；未消耗",
+  unit_mismatch: "参赛编队核对不符，已返回；未消耗",
   unit_choice_failed: "没能切到所选编队，已停止；未消耗；请在游戏里核对",
   unit_choice_not_enabled: "编队选择尚未开放，已返回；未消耗；请把「编队」设为当前编队",
   tension_uncertain: "テンション決定结果不确定；请在游戏中核对是否已开演",
@@ -215,11 +216,11 @@ export const OUTCOME_TEXT = {
   collected_and_dispatched: "已收取并派出",
   collected_and_redispatched: "已收取并再营业",
   collected_dispatch_disabled: "已收取；空槽保留（一括営業 未开启）",
-  team_not_configured: "未填写营业队伍，未派出；请在任务设置里填写队伍",
+  team_not_configured: "未填写营业编队，未派出；请在任务设置里填写编队",
   dispatch_confirm_not_enabled: "派出确认核对一致，但确认按钮不可用；未派出",
-  dispatch_binding_mismatch: "派出确认与所选营业、队伍或 12 小时不符，未确认；未派出",
-  dispatched_binding_unverified: "游戏未经确认直接派出，队伍和时长未核对；请在游戏中核对",
-  redispatch_binding_mismatch: "再营业的营业、队伍或时长与设置不符，未确认；请在游戏中核对",
+  dispatch_binding_mismatch: "派出确认与所选营业、编队或 12 小时不符，未确认；未派出",
+  dispatched_binding_unverified: "游戏未经确认直接派出，编队和时长未核对；请在游戏中核对",
+  redispatch_binding_mismatch: "再营业的营业、编队或时长与设置不符，未确认；请在游戏中核对",
   business_error_uncertain: "营业出错（如 1012），结果不确定，已停止；请在游戏中核对营业状态",
   uncertain_result_today: "有不确定的结果，已停止；请在游戏中核对营业状态",
   uncertain_slot_today: "该槽位结果不确定，已停止；请在游戏中核对营业状态",
@@ -247,8 +248,8 @@ export const OUTCOME_TEXT = {
   reward_unstable: "报酬画面不稳定，已停止；请在游戏中核对",
   reward_unverified: "无法确认报酬画面，已停止；请在游戏中核对",
   reward_ok_no_effect: "按了报酬的 OK 但画面没变，已停止；请在游戏中核对",
-  select_unstable: "选择队伍的画面不稳定，已停止；未派出",
-  select_back_unverified: "选择队伍后未确认返回，已停止；请在游戏中核对",
+  select_unstable: "选择编队的画面不稳定，已停止；未派出",
+  select_back_unverified: "选择编队后未确认返回，已停止；请在游戏中核对",
   work_report_on_screen: "营业报告未关闭，已停止；请在游戏里关闭",
   log_failed: "运行记录写入失败；请先在游戏中核对再运行，避免重复",
   // 只读取资源
@@ -298,9 +299,9 @@ export const WING_OUTCOME_TEXT = {
   produce_scenario_not_wing: "当前剧本不是 W.I.N.G.；请在游戏里切换后再开始；未开局",
   target_unit_invalid: "编队槽位设置无效；请在任务设置里重选；未消耗",
   team_rules_violated: "编队不符合规则（偶像重复或卡位不全）；请调整编队；未消耗",
-  unit_count_unexpected: "ユニット数量与预期不同，已停止；未消耗",
-  unit_page_unread: "ユニット页读不清，已停止；未消耗",
-  unit_index_unread: "ユニット编号读不清，已停止；未消耗",
+  unit_count_unexpected: "编队数量与预期不同，已停止；未消耗",
+  unit_page_unread: "编队页读不清，已停止；未消耗",
+  unit_index_unread: "编队编号读不清，已停止；未消耗",
   minigame_not_automated: "停在大富豪画面，已停止；在游戏里打完或退出后再开始；未开局",
   minigame_lead_requires_user: "大富豪轮到己方先出牌（Maa 只会 パス）；在游戏里打完后再开始；未开局",
   minigame_too_long: "大富豪回合过多，已停止；在游戏里打完后再开始；未开局",
@@ -314,9 +315,9 @@ export const WING_OUTCOME_TEXT = {
   home_label_unread: "首页按钮读不清，已停止；回到首页后再开始；未开局",
   home_produce_no_effect: "点了「プロデュース」画面没变，已停止；未开局",
   home_resume_no_effect: "点了「プロデュース中」画面没变，已停止；未消耗",
-  team_edit_confirm_repeat: "同一偶像确认框又出现，已停止；未消耗；请在游戏里核对ユニット",
-  team_edit_confirm_unexpected: "换卡时出现没见过的确认框，已停止；未消耗；请在游戏里核对ユニット",
-  team_edit_no_step: "换卡无法继续，已停止；未消耗；请在游戏里核对ユニット",
+  team_edit_confirm_repeat: "同一偶像确认框又出现，已停止；未消耗；请在游戏里核对编队",
+  team_edit_confirm_unexpected: "换卡时出现没见过的确认框，已停止；未消耗；请在游戏里核对编队",
+  team_edit_no_step: "换卡无法继续，已停止；未消耗；请在游戏里核对编队",
   sp_learn_unconfirmed: "学技能结果未确认，已停止；在游戏里核对后点开始续跑",
   abandon_dialog_not_automated: "出现放弃育成的确认框，Maa 不处理；请在游戏里选择",
   abandon_dialog_unread: "放弃确认框没读到长按提示或按钮，已停止；请在游戏里选择",
@@ -406,6 +407,8 @@ export const WING_OUTCOME_TEXT = {
   produce_end_review: "育成已结束，结果已显示；请在游戏里确认奖励",
   produce_end_destructive_dialog: "结算出现会丢弃内容的窗口，已停止；需在游戏里决定",
   produce_end_gate_unknown: "结算画面无法确认，已停止；请看游戏画面",
+  produce_end_home_unverified: "已到首页，请在游戏里核对本局育成是否结束",
+  trust_level_max_unconfirmed: "信赖度页面仍未跳转，请在游戏里继续结算",
   fes_birth_without_evaluation: "没读到 Fes 偶像评价，已停止；请看游戏画面",
   // 周安排、试镜、事件
   option_not_on_screen: "本周计划的行动不在当前画面的选项里，已停止；请看游戏画面后点开始续跑",
@@ -481,7 +484,7 @@ const WING_RUNTIME_TEXT = {
   reward_item_unconfirmed: "点了报酬里的ノウハウブック但没选中，已停止；请在游戏里手动查看报酬",
   reward_protect_unconfirmed: "点了保護但没确认生效，已停止；请在游戏里核对该书是否已保护",
   reward_reroll_unconfirmed: "再抽選的结果不确定（体力可能已消耗），已停止；请在游戏里核对体力和报酬",
-  team_edit_done_slot_vacated: "换卡后已换好的位置变成空位，已停止；未消耗；请在游戏里核对ユニット",
+  team_edit_done_slot_vacated: "换卡后已换好的位置变成空位，已停止；未消耗；请在游戏里核对编队",
   picker_offset_unread: "选卡列表的滚动位置读不清，已停止；未消耗",
 };
 // A W.I.N.G. stop whose detail decides the next step (``code:detail``).
@@ -498,11 +501,11 @@ const WING_DETAIL_TEXT = {
 // Safety net for a stop code with no text above: plain advice first, the code last so the player can report it.
 const WING_FALLBACK = (code, detail) => `W.I.N.G. 已停止，请看游戏画面，处理后点开始续跑（代码 ${code}${detail ? `：${detail}` : ""}）`;
 
-/** Chinese text for an outcome code (``code`` or ``code: details``); anything else is returned unchanged. */
+/** Chinese text for an outcome code (``code`` or ``code: details``) or a message from the host. */
 export function outcomeText(reason, task = null) {
   if (typeof reason !== "string" || !reason) return reason;
   const match = /^([a-z][a-z0-9_]*)(?:[:：]\s*(.*))?$/.exec(reason.trim());
-  if (!match) return reason;
+  if (!match) return teamDisplayText(reason);
   if (task === "Shop" && match[1] === "skipped_rules" && match[2]) {
     const reasons = match[2].split(",").map((code) => code.trim());
     if (reasons.every((code) => Object.prototype.hasOwnProperty.call(SHOP_SKIP_TEXT, code))) {
@@ -514,6 +517,7 @@ export function outcomeText(reason, task = null) {
   const taskText = task === "Training" ? TRAINING_OUTCOME_TEXT : task === "AutoProduce" ? { ...WING_OUTCOME_TEXT, ...WING_RUNTIME_TEXT }
     : Object.prototype.hasOwnProperty.call(CLAIM_OUTCOME_TEXT, task) ? CLAIM_OUTCOME_TEXT[task] : null;
   const text = (taskText && own(taskText)) || own(OUTCOME_TEXT);
-  if (!text) return task === "AutoProduce" ? WING_FALLBACK(match[1], match[2]) : reason;
-  return match[2] ? `${text}（${match[2]}）` : text;
+  const detail = teamDisplayText(match[2]);
+  if (!text) return task === "AutoProduce" ? WING_FALLBACK(match[1], detail) : teamDisplayText(reason);
+  return detail ? `${text}（${detail}）` : text;
 }

@@ -1,4 +1,4 @@
-"""Recorded small skill-panel view; fixed slots, no inferred drag coordinates."""
+"""Read centered skill panels and detect a whole-step shift for guarded re-entry."""
 from __future__ import annotations
 
 from agent.core import wing_skill_panel as panel
@@ -56,12 +56,62 @@ def action_intent(slot):
 SMALL_INTENTS = {action_intent(slot): slot for slot in SMALL_SLOTS}
 
 
-def read_panel(nodes):
-    """Default view or #625's stable centred small view; shifted/transition frames stay unreadable."""
+def _portrait_cluster(image, shift, offset):
+    """Check the six circular portrait rims around the center in the recorded middle zoom."""
+    if image is None or image.shape[:2] != (720, 1280):
+        return False
+    import numpy as np
+
+    yy, xx = np.ogrid[-34:35, -34:35]
+    radius2 = xx * xx + yy * yy
+    inside = (18 ** 2 <= radius2) & (radius2 < 22 ** 2)
+    rim = (26 ** 2 <= radius2) & (radius2 < 29 ** 2)
+    outside = (32 ** 2 <= radius2) & (radius2 < 34 ** 2)
+    cx, cy = panel.slot_label((shift[0], 1 + shift[1]))
+    cx, cy = cx + offset[0], cy + offset[1] - 32
+    matches = 0
+    for dx, dy in ((-36, -63), (36, -63), (-73, 0), (73, 0), (-36, 63), (36, 63)):
+        x, y = round(cx + dx), round(cy + dy)
+        if not (34 <= x < 1246 and 34 <= y < 686):
+            continue
+        bright = image[y - 34:y + 35, x - 34:x + 35, :3].min(axis=2)
+        edge = np.median(bright[rim])
+        if edge >= 228 and edge >= np.median(bright[inside]) + 20 and edge >= np.median(bright[outside]) + 10:
+            matches += 1
+    return matches >= 4
+
+
+def _shifted_middle(nodes, image, result):
+    """Identify a whole-step translation from the inner ring, the board shape and the portrait rims."""
+    at = panel.label_lattice(nodes)
+    candidates = {(i - a, k - b) for (i, k), n in at.items() if n.get("cost") in panel.INNER_RING_COSTS
+                  for a, b in panel.INNER_RING}
+    found = []
+    for i, k in sorted(candidates - {(0, 0)}):
+        board = {(a - i, b - k): n for (a, b), n in at.items()}
+        if any(panel.hex_distance(s) < 2 for s in board):
+            continue
+        if not panel.valid_inner_ring(board, minimum=4):
+            continue
+        if sum(panel.slot_position(s) is not None for s in board) < panel.CANONICAL_MIN_SHARE * len(nodes):
+            continue
+        if _portrait_cluster(image, (i, k), result["offset"]):
+            found.append(((i, k), board))
+    if len(found) != 1:
+        return result
+    shift, board = found[0]
+    return {**result, "view": "shifted", "reason": "middle_view_shifted", "shift": shift,
+            "shifted_ring": panel.inner_costs(board)}
+
+
+def read_panel(nodes, image=None):
+    """Read standard or small slots, or report a uniquely located shifted middle view."""
+    nodes = [n for n in nodes or () if n.get("label")]
     result = panel.read_panel(nodes)
     if result["canonical"]:
         return {**result, "view": "canonical"}
-    nodes = [n for n in nodes or () if n.get("label")]
+    if result["reason"] == "inner_ring_mismatch" and image is not None:
+        return _shifted_middle(nodes, image, result)
     widths = sorted(n["label"][2] for n in nodes)
     if len(nodes) < panel.CANONICAL_MIN_LABELS or not 34 <= widths[len(widths) // 2] <= 43:
         return result
@@ -84,9 +134,9 @@ def read_panel(nodes):
     result["offset"] = tuple(round(v, 1) for v in offset)
     if any(abs(v) > 4 for v in offset):
         return {**result, "reason": "small_view_shifted"}
-    ring = [matched.get(s) for s in panel.INNER_RING]
-    if sum(n is not None and n.get("cost") in panel.INNER_RING_COSTS for n in ring) < 3 or any(
-            n is not None and n.get("cost") is not None and n.get("cost") not in panel.INNER_RING_COSTS for n in ring):
+    ring = {s: n for s, n in matched.items() if n.get("cost") is not None}
+    result["ring"] = panel.inner_costs(ring)
+    if not panel.valid_inner_ring(ring, minimum=3):
         return {**result, "reason": "inner_ring_mismatch"}
     return {**result, "canonical": True, "reason": "", "slots": {
         panel.slot_intent(s): {"slot": list(s), "cost": n.get("cost"), "state": n.get("state"),

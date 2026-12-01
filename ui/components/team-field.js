@@ -183,16 +183,16 @@ const ALTS_OPEN = new Set();   // focus keys whose 「其他推荐」 list is op
 
 const CONFIDENCE = (c) => (c == null ? "—" : c >= 0.7 ? "高" : c >= 0.4 ? "中" : "低");
 
-/** ユニット1–20 (both pages verified 2026-10-13): compact stepper + click-to-open grid. */
+/** 编队 1–20 (both pages verified 2026-10-13): compact stepper + click-to-open grid. */
 function unitChips(state, key, value, { disabled, focusKey, label, onPick }) {
   const cases = state.schema.options[key]?.cases || [];
   return unitPicker({ options: cases.map((c) => [c.name, String(unitNumber(c.name) ?? caseLabel(state, key, c.name)), caseLabel(state, key, c.name)]),
     value: value ?? state.schema.options[key]?.default_case, onPick, focusKey, label, disabled });
 }
 
-export const TEAM_MODES = [["unit", "指定ユニット"], ["recommend", "推荐编队"]];
+export const TEAM_MODES = [["unit", "指定编队"], ["recommend", "推荐编队"]];
 
-/** 编队来源 segmented control (two values; 「自动查找编队」 is a switch under 指定ユニット); `why` = {mode: reason}. */
+/** 编队来源 segmented control (two values; 「自动查找编队」 is a switch under 指定编队); `why` = {mode: reason}. */
 function modeControl({ mode, disabled, why, focusKey, onPick }) {
   mode = mode === "search" ? "unit" : mode;
   return h("div", { class: "segmented text-seg team-mode", role: "radiogroup", "aria-label": "编队来源" }, TEAM_MODES.map(([key, text]) => {
@@ -207,16 +207,16 @@ function modeControl({ mode, disabled, why, focusKey, onPick }) {
  * snapshot check is off) and where the S/Guest come from (the unit and the read date of the saved snapshot).
  */
 export function verifyText(snapshot, { check = true } = {}) {
-  const from = `ユニット${snapshot.unit} · ${snapshotWhen(snapshot) || "已读取"}`;
+  const from = `编队 ${snapshot.unit} · ${snapshotWhen(snapshot) || "已读取"}`;
   return check ? `P + S1–S4 + Guest · ${from}` : `本次只核对 P · ${from}`;
 }
 
 /** One-line description of what 开始 will do with the team, per source. */
 export function modeHint(mode, { unit = null, snapshot = false, check = true } = {}) {
-  if (mode === "recommend") return `开新局时把ユニット${unit || "?"} 改成这套推荐编队（覆盖原编队），核对一致后开始。`;
+  if (mode === "recommend") return `开新局时把编队 ${unit || "?"} 改成这套推荐编队（覆盖原编队），核对一致后开始。`;
   const full = snapshot && check;
-  if (mode === "search") return `开始后在ユニット1–20 里找${full ? "这套游戏内编队" : "含此 P 偶像的编队"}，找不到就停止。`;
-  return `开始后核对ユニット${unit || "?"} 的 ${full ? "P 和 S/Guest" : "P 偶像"}，不符就停止。`;
+  if (mode === "search") return `开始后在编队 1–20 里找${full ? "这套游戏内编队" : "含此 P 偶像的编队"}，找不到就停止。`;
+  return `开始后核对编队 ${unit || "?"} 的 ${full ? "P 和 S/Guest" : "P 偶像"}，不符就停止。`;
 }
 
 /** Labelled row: the label and the first line of the value share one row height (team.css); card strips go below. */
@@ -339,16 +339,16 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     parts.push(modeLine, pRow);
     const unitValue = values[roles.unit] ?? state.schema.options[roles.unit]?.default_case;
     const unitNo = unitNumber(unitValue);
-    const unitLine = line("ユニット", unitChips(state, roles.unit, values[roles.unit], { disabled, focusKey: `${focusKey}:unit`, label: "ユニット",
-      onPick: (v) => onChange({ [roles.unit]: v }) }), auto && unitNo ? h("span", { class: "team-overwrite", role: "note" }, `将覆盖ユニット${unitNo}`) : null);
+    const unitLine = line("编队", unitChips(state, roles.unit, values[roles.unit], { disabled, focusKey: `${focusKey}:unit`, label: "编队",
+      onPick: (v) => onChange({ [roles.unit]: v }) }), auto && unitNo ? h("span", { class: "team-overwrite", role: "note" }, `将覆盖编队 ${unitNo}`) : null);
     parts.push(unitLine);
     if (!auto && roles.search) {
       const on = values[roles.search] === "Yes";
       parts.push(line("自动查找编队", h("button", {
         class: `toggle${on ? " is-on" : ""}`, type: "button", role: "switch", "aria-checked": String(on), "aria-label": "自动查找编队",
-        disabled, dataset: { focusKey: `${focusKey}:search` }, title: "开新局时在ユニット1–20 里找含此 P 偶像的编队",
+        disabled, dataset: { focusKey: `${focusKey}:search` }, title: "开新局时在编队 1–20 里找含此 P 偶像的编队",
         onclick: () => onChange({ [roles.search]: on ? "No" : "Yes" }) }, h("span", { class: "toggle-track" }, h("span", { class: "toggle-thumb" }))),
-      valueText(on ? "从ユニット1–20 里找" : "只用所选ユニット")));
+      valueText(on ? "从编队 1–20 里找" : "只用所选编队")));
     }
     const team = check.team;
     const checkSnap = values[roles.snapcheck] !== "No";
@@ -430,7 +430,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
   };
   const proposalStale = () => autoProposalStale(proposal, wanted().stat, ownedCards(state), wanted().pCard);
   const maybeAutoPropose = () => {
-    if (fieldCheck(state, note, values).mode !== "recommend") return;     // 指定ユニット: no recommendation at all
+    if (fieldCheck(state, note, values).mode !== "recommend") return;     // 指定编队: no recommendation at all
     const want = wanted();
     const owned = ownedCards(state);
     const key = `${want.pCard}:${want.stat}:${ownedFingerprint(owned)}`;
@@ -567,7 +567,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
         styleTag(c),
         tieTag(all, c),
         h("button", { class: "btn btn-small", type: "button", disabled: disabled || busy, dataset: { focusKey: `${focusKey}:alt-${i}` },
-          title: "改用这套编队；点开始时按它改写所选ユニット", onclick: () => { toggleAlts(false); useCandidate(c); } }, "使用这队")),
+          title: "改用这套编队；点开始时按它改写所选编队", onclick: () => { toggleAlts(false); useCandidate(c); } }, "使用这队")),
       proposalStrip(c, owned, `${focusKey}:alt-${i}`, `${c.label || "备选"}（只读）`),
       traitLines(c),
       c.reasons.length ? h("details", { class: "team-why" }, h("summary", { class: "small" }, "理由"),

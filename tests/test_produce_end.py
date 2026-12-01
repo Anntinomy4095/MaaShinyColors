@@ -286,6 +286,60 @@ class GateTests(unittest.TestCase):
         nav = (ROOT / "agent/core/wing_nav.py").read_text(encoding="utf-8")
         self.assertNotRegex(nav, r"(売却|移籍|削除)_?(ok|confirm)")
 
+    def test_trust_level_max_resumes_settlement_without_losing_reward_or_repeating_click(self):
+        import json
+        from agent.core import wing_nav as nav
+
+        opts = nav.RunOptions(mode="start", from_home=True, input_enabled=True)
+        rt = nav.WingNavRuntime(options=opts, params={"end": {"read": False, "press_ok": True}})
+        rt.begin()
+        rt.decide("Evaluation", {"final_fans": 256000})
+        rt.decide("ClearReward", {"trust_level": 9, "rewards": ["reward"]})
+        rt.memory.reward_review = {
+            "done": True, "pending": None, "ingested": True, "rerolls": 1,
+            "books": {0: {"title": "book", "rows": [{"name": "knowhow", "level": 5}], "protected": True}},
+            "ex": [{"name": "skill", "tier": "gold"}],
+        }
+        reward = rt.decide("Reward")
+        self.assertEqual(reward.intent, "reward_ok")
+        self.assertEqual(rt.act("Reward", reward), (True, "sent"))
+        self.assertIn("TrustLevelMax", rt.expect_screens(nav.RULES["Reward"].expect))
+
+        def resume(prior):
+            mem = nav.RunMemory()
+            mem.restore(json.loads(json.dumps(prior.memory.snapshot(), ensure_ascii=False)))
+            new = nav.WingNavRuntime(mem, options=opts)
+            new.begin()
+            return new
+
+        restored = resume(rt)
+        advance = restored.decide("TrustLevelMax")
+        self.assertEqual(advance.intent, "trust_level_max_next")
+        self.assertNotIn(advance.intent, nav.CONSUMING_INTENTS)
+        self.assertEqual(restored.act("TrustLevelMax", advance), (True, "sent"))
+        self.assertEqual(restored.decide("TrustLevelMax").reason, "trust_level_max_unconfirmed")
+        expected = restored.expect_screens(nav.RULES["TrustLevelMax"].expect)
+        self.assertIn("Home", expected)
+        self.assertNotIn("TrustLevelMax", expected)
+        self.assertNotIn("Reward", expected)
+
+        after_click = resume(restored)
+        self.assertEqual(after_click.decide("TrustLevelMax").reason, "trust_level_max_unconfirmed")
+        self.assertEqual(after_click.decide("Home").reason, "produce_end_home_unverified")
+        self.assertEqual(after_click.decide("Home", {"home_produce_resume_label": True}).action, "stop")
+        finish = after_click.decide("Home", {"home_produce_label": True})
+        self.assertEqual((finish.action, finish.reason), ("finish", "produce_finished_home"))
+        result = finish.detail["payload"]["summary"]
+        self.assertEqual(result["trust_level"], 10)
+        self.assertEqual(result["rewards"], ["reward"])
+        self.assertEqual(result["knowhow_books"][0]["name"], "book")
+        self.assertTrue(result["knowhow_books"][0]["protected"])
+        self.assertEqual(result["ex_skills"][0]["name"], "skill")
+        self.assertEqual(result["reward_review"]["rerolls"], 1)
+        self.assertTrue(after_click.memory.reward_review["ingested"])
+        self.assertFalse(after_click.memory.start_attempted)
+        self.assertEqual(after_click.acts, 0)
+
 
 class UiStaticTests(unittest.TestCase):
     def test_dialog_has_no_destructive_button(self):

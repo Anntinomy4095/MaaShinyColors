@@ -97,6 +97,8 @@ internal sealed class UiCardLibrary : IDisposable
     /// folder, or one whose dev_assets were copied from another PC (last-update.json says "checked"), has none.</summary>
     internal bool AssetsMissing => !File.Exists(Path.Combine(_repoRoot, "ui", "game-assets", "manifest.json"));
 
+    internal bool DetailsPending { get { lock (_gate) { return Number(_last?["remaining_cards"]) > 0; } } }
+
     /// <summary>2026-11-23: the updater fetches images first; once it moves on to the card details the icons are
     /// published and an owned-card scan may start beside the (slow, network-only) details download.</summary>
     internal bool IconsReady

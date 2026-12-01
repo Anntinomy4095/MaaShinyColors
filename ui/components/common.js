@@ -101,8 +101,11 @@ export function toast(message, tone = "neutral", options = {}) {
   if (action) {
     item.append(h("button", { class: "btn btn-small btn-text toast-action", type: "button", onclick: () => { dismiss(); action.onclick(); } }, action.label));
   }
+  if (options.dismissible) {
+    item.append(h("button", { class: "btn btn-small btn-text toast-action", type: "button", onclick: dismiss }, "稍后"));
+  }
   toastHost.append(item);
-  setTimeout(dismiss, lifetime);
+  if (!options.dismissible) setTimeout(dismiss, lifetime);
 }
 
 /**

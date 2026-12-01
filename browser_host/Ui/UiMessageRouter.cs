@@ -111,7 +111,9 @@ internal sealed class UiMessageRouter
     internal Func<bool?, string?, JsonObject?>? WindowBackgroundOptions { get; set; }
     /// <summary>设置 → 存储 (storage.status / storage.clean / storage.auto): set by the game dock; null = not available.</summary>
     internal UiStorage? Storage { get; set; }
+    internal Func<(int Moved, string? Error)>? ResetKnowhow { get; set; }
     internal UiSupport? Support { get; set; }
+    internal UiStartupCheck? Startup { get; set; }
     /// <summary>设置 → 外观 面板位置 (window.layout, 2026-10-16; detached 2026-10-25): right / left / detached → applied side; null without a game window.</summary>
     internal Func<string, string?>? WindowLayout { get; set; }
     /// <summary>Current panel side (right / left / detached) for status.update.window_layout (null without a game window).</summary>
@@ -166,7 +168,11 @@ internal sealed class UiMessageRouter
         switch (command)
         {
             case "ui.ready":
-                AfterCardRefresh(null);   // the panel reads the card list: refresh the library when stale (background)
+                if (Startup is not null)
+                {
+                    var channel = (string?)_profiles.Load()["prefs"]?["update_channel"] == "beta" ? "beta" : "stable";
+                    Startup.Start(channel, (bool?)_hostStatus?.Invoke()["recognition_ready"] == true);
+                }
                 return Reply(source, id, command, new JsonObject { ["protocol_version"] = 1, ["host"] = _hostKind }, null);
             case "schema.get":
                 return Reply(source, id, command, new JsonObject
@@ -310,6 +316,11 @@ internal sealed class UiMessageRouter
             case "storage.clean":
             case "storage.auto":
                 return StorageCommand(source, id, command, parameters);
+            case "knowhow.scan.reset":
+                if (ResetKnowhow is null) { return Reply(source, id, command, null, "需要打开游戏窗口后才能清空书库。"); }
+                var reset = ResetKnowhow();
+                EmitStatus();
+                return Reply(source, id, command, reset.Error is null ? new JsonObject { ["backed_up"] = reset.Moved } : null, reset.Error);
             case "window.layout":
                 if (WindowLayout is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
                 var side = parameters.GetProperty("panel_side").GetString();
@@ -578,7 +589,9 @@ internal sealed class UiMessageRouter
         {
             case "storage.status":
                 var refresh = parameters.TryGetProperty("refresh", out var r) && r.ValueKind == JsonValueKind.True;
-                return Reply(source, id, command, new JsonObject { ["storage"] = Storage.Status(refresh) }, null);
+                var storage = Storage.Status(refresh);
+                storage["knowhow_reset"] = ResetKnowhow is not null;
+                return Reply(source, id, command, new JsonObject { ["storage"] = storage }, null);
             case "storage.clean":
                 var refusal = Storage.Clean(parameters.GetProperty("category").GetString()!);
                 EmitStatus();
@@ -688,8 +701,14 @@ internal sealed class UiMessageRouter
             if (_teamPropose is not null) { status["team_propose"] = _teamPropose.Status(); }
             if (CardLibrary is not null) { status["card_library"] = CardLibrary.Status(); }
             if (AssetSync is not null) { status["game_assets"] = AssetSync.Status(); }
-            if (Storage is not null) { status["storage"] = Storage.Snapshot(); }
+            if (Storage is not null)
+            {
+                var storage = Storage.Snapshot();
+                storage["knowhow_reset"] = ResetKnowhow is not null;
+                status["storage"] = storage;
+            }
             if (Support is not null) { status["support"] = Support.Snapshot(); }
+            if (Startup is not null) { status["startup_check"] = Startup.Snapshot(); }
             if (PanelSide is not null) { status["window_layout"] = new JsonObject { ["panel_side"] = PanelSide(), ["supported"] = true }; }
             if (_devTools is not null)
             {

@@ -10,6 +10,7 @@ from agent.core import produce_config as pc
 from agent.core import wing_nav as nav
 from agent.core import wing_skill_panel as wsp
 from agent.core import wing_sp
+from agent.core import wing_sp_view as wsv
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO2 = ROOT / "dev_assets/private/recordings/wing-demo2-20261006-0106-02/index.jsonl"
@@ -69,6 +70,13 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(wsp.read_panel(three + [centre])["reason"], "inner_ring_mismatch")
         two = [n for n, slot in zip(panel_nodes(), wsp.SLOTS) if slot not in wsp.INNER_RING[:4]]
         self.assertEqual(wsp.read_panel(two)["reason"], "inner_ring_mismatch")
+
+    def test_centered_panel_accepts_fifteen_sp(self):
+        # Issue #1: the left inner node costs 15 SP on an otherwise centered panel.
+        costs = {slot: (cost, "open") for slot, cost in zip(wsp.INNER_RING, (20, 20, 15, 20, 20, 10))}
+        panel = wsp.read_panel(panel_nodes(costs, w=52))
+        self.assertTrue(panel["canonical"], panel["reason"])
+        self.assertEqual(panel["slots"][wsp.slot_intent(wsp.INNER_RING[2])]["cost"], 15)
 
 
 class ParserTests(unittest.TestCase):
@@ -193,6 +201,42 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(rt.memory.pending, "spend_sp")
         self.assertEqual(rt.decide("Hub").intent, "hub_review")
         return rt
+
+    def test_shifted_view_reenters_once_without_reusing_selection(self):
+        bad = {"sp": 86, "panel": {"canonical": False, "view": "shifted", "shift": (3, -3),
+                                    "reason": "middle_view_shifted", "shifted_ring": [20] * 6}}
+        good = review(86, open_slots=("skill_node_c08_r06",))
+        for recovers in (True, False):
+            with self.subTest(recovers=recovers):
+                rt = self.open_session()
+                session = rt.memory.sp_session
+                session.update(owned="unread", last_tap="skill_node_c08_r06", slots_seen=good["panel"]["slots"],
+                               selected={"intent": "skill_node_c08_r06"})
+                self.assertEqual(rt.decide("Review", bad).action, "wait")
+                result = rt.decide("Review", bad)
+                self.assertEqual((result.intent, result.reason), ("page_return", "sp_panel_reenter"))
+                self.assertEqual(result.detail["panel"]["shifted_ring"], [20] * 6)
+                self.assertEqual((session["last_tap"], session["slots_seen"]), (None, {}))
+                self.assertNotIn("selected", session)
+                self.assertEqual(rt.decide("Hub").intent, "hub_review")
+                if recovers:
+                    result = rt.decide("Review", good)
+                    self.assertEqual((result.intent, result.reason), ("skill_node_c08_r06", "sp_inspect"))
+                else:
+                    for _ in range(nav.SP_UNSTABLE_WAITS):
+                        self.assertEqual(rt.decide("Review", bad).action, "wait")
+                    result = rt.decide("Review", bad)
+                    self.assertEqual((result.intent, result.reason), ("page_return", "sp_panel_unreadable_skip"))
+                    self.assertIsNone(rt.memory.sp_session)
+
+    def test_shifted_view_with_pending_learn_does_not_reenter(self):
+        rt = self.open_session()
+        rt.memory.sp_session["learning"] = {"sp_before": 86, "cost": 20, "confirmed": True}
+        bad = {"sp": 86, "panel": {"canonical": False, "view": "shifted", "shift": (3, -3)}}
+        for _ in range(nav.SP_UNSTABLE_WAITS):
+            self.assertEqual(rt.decide("Review", bad).action, "wait")
+        result = rt.decide("Review", bad)
+        self.assertEqual((result.action, result.reason), ("stop", "sp_panel_unreadable"))
 
     def test_full_session_learns_in_tier_order_and_ends_once(self):
         rt = self.open_session()
@@ -383,10 +427,30 @@ class NativeFrameTests(unittest.TestCase):
                 panel = self.read(demo, ocr, seq, "Review")["panel"]
                 self.assertTrue(panel["canonical"], panel["reason"])
                 self.assertGreaterEqual(len(panel["slots"]), 25)
-        self.assertEqual(self.read(DEMO3, OCR3, 386, "Review")["panel"]["reason"], "inner_ring_mismatch")
         self.assertFalse(self.read(DEMO3, OCR3, 424, "Review")["panel"]["canonical"])      # max zoom
         p_skill = self.read(DEMO3, OCR3, 491, "Review")["panel"]["slots"]["skill_node_c08_r06"]
         self.assertEqual((p_skill["cost"], p_skill["state"], p_skill["petal"]), (0, "learned", "top_right"))
+
+    def test_shifted_native_frame_has_unique_center_and_no_click_targets(self):
+        readings = self.read(DEMO3, OCR3, 386, "Review")
+        shifted = readings["panel"]
+        self.assertEqual((shifted.get("view"), shifted.get("shift")), ("shifted", (3, -3)))
+        self.assertEqual(shifted["shifted_ring"], [20] * 6)
+        self.assertEqual((shifted["canonical"], shifted["slots"]), (False, {}))
+        _, normal = self.frame(DEMO3, OCR3, 491)
+        failed = wsv.read_panel(readings["skill_nodes"], normal)
+        self.assertEqual(failed["reason"], "inner_ring_mismatch")
+        rt = runtime(week=audition_week)
+        rt.memory.auditions_seen = {"key": [1, 4], "pages": [], "trend": None, "done": True}
+        self.assertEqual(rt.decide("Schedule", WEEK).reason, "spend_sp_auto")
+        rt.memory.sp_session["owned"] = "unread"
+        self.assertEqual(rt.decide("Review", readings).action, "wait")
+        self.assertEqual(rt.decide("Review", readings).intent, "page_return")
+        self.assertEqual(rt.decide("Hub").intent, "hub_review")
+        centered = self.read(DEMO3, OCR3, 491, "Review")
+        resumed = rt.decide("Review", centered)
+        self.assertIn(resumed.intent, centered["panel"]["slots"])
+        self.assertEqual(resumed.reason, "sp_inspect")
 
     def test_info_bar_and_dialogs(self):
         r = self.read(DEMO3, OCR3, 397, "Review")

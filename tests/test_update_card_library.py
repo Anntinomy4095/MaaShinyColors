@@ -394,5 +394,20 @@ class CardLibraryUpdateTest(unittest.TestCase):
         imp.check_url(imp.API_BASE + "/info/idolInfo?idolId=1")
 
 
+    def test_startup_probe_compares_hashes_without_writing_or_fetching_details(self):
+        catalog = self.root / "catalog.json"
+        update.write_json(catalog, [CARD])
+        before = {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        for card, expected in ((CARD, "current"), ({**CARD, "cardHash": "h2"}, "update_available")):
+            with self.subTest(expected=expected):
+                responses = iter([(200, {}, b""),
+                                  (200, {"Content-Type": "application/json"}, b'[{"idolId":1}]'),
+                                  (200, {"Content-Type": "application/json"}, json.dumps({"cardLists": [card]}).encode())])
+                client = imp.Importer(self.root, transport=lambda *_: next(responses), sleep=lambda _: None, clock=lambda: 0)
+                self.assertEqual(update.check_catalog(self.root, client), expected)
+                self.assertEqual(client.requests, 3)
+                self.assertEqual({p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -146,8 +146,18 @@ export function optionNote(state, key) {
   return state.annotations.options?.[key] || {};
 }
 
+/** Localize team terms in display text without changing option values or game text used for recognition. */
+export function teamDisplayText(text) {
+  return typeof text === "string" ? text
+    .replace(/(?:コラボフェス|マッチライブ)?ユニット編成/g, "编队设置")
+    .replace(/参加ユニット/g, "参赛编队")
+    .replace(/フェスユニット/g, "Fes 编队")
+    .replace(/ユニット\s*([0-9０-９]+)/g, "编队 $1")
+    .replace(/ユニット(?![\u3040-\u30ff])/g, "编队") : text;
+}
+
 export function optionLabel(state, key) {
-  return optionNote(state, key).label || state.schema.options[key]?.label || key;
+  return teamDisplayText(optionNote(state, key).label || state.schema.options[key]?.label || key);
 }
 
 export function caseLabel(state, key, value) {
@@ -158,7 +168,8 @@ export function caseLabel(state, key, value) {
     const art = anyCardArt(value);
     return art ? `${art.idol}${art.title ? `【${art.title}】` : ""}` : value;
   }
-  return optionNote(state, key).cases?.[value] || value || "—";
+  const label = optionNote(state, key).cases?.[value] || value || "—";
+  return /^(?:指定)?ユニット(?:[0-9０-９]+)?$/.test(label) ? teamDisplayText(label) : label;
 }
 
 /** Cases offered in the main UI; developer-only cases appear only with 开发者选项 (and the current value always). */

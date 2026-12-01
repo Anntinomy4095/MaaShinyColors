@@ -77,7 +77,7 @@ export function listPicker({ items, value, onPick, focusKey, label, placeholder 
 const UNIT_OPEN = new Set();        // focus keys of expanded unitPicker grids
 
 /**
- * Compact ユニット1–20 picker: [当前?] + [◀ ユニットN ▶] bar that opens an in-flow 1–10 / 11–20 grid on tap.
+ * Compact team picker: [当前?] + [◀ 编队 N ▶] bar that opens an in-flow 1–10 / 11–20 grid on tap.
  * options = [[value, shortText, fullTitle?]].
  */
 export function unitPicker({ options, value, onPick, focusKey, label = null, labelledBy = null, disabled = false, cls = "" }) {
@@ -91,7 +91,7 @@ export function unitPicker({ options, value, onPick, focusKey, label = null, lab
     root.classList.toggle("is-open", open);
     const curIdx = numbered.findIndex(([v]) => v === value);
     const cur = curIdx >= 0 ? numbered[curIdx] : null;
-    const triggerText = cur ? (cur[2] || `ユニット${cur[1]}`) : "选编队";
+    const triggerText = cur ? (cur[2] || `编队 ${cur[1]}`) : "选编队";
     const pick = (v) => {
       UNIT_OPEN.delete(focusKey);
       if (v === value) { paint(); return; }
@@ -116,7 +116,7 @@ export function unitPicker({ options, value, onPick, focusKey, label = null, lab
     const trigger = h("button", {
       type: "button", class: `unit-picker-trigger${cur ? "" : " is-empty"}`, disabled,
       "aria-expanded": String(open), "aria-label": label, "aria-labelledby": labelledBy,
-      title: cur ? (cur[2] || cur[0]) : "展开编队列表", dataset: { focusKey },
+      title: cur ? triggerText : "展开编队列表", dataset: { focusKey },
       onclick: () => { if (open) UNIT_OPEN.delete(focusKey); else UNIT_OPEN.add(focusKey); paint(); },
     }, h("span", { class: "unit-picker-val" }, textNode(triggerText)), icon("chevron", { size: 16, cls: "unit-picker-chev" }));
     root.append(h("div", { class: "unit-picker-row" }, ...quickBtns,

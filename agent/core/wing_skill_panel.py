@@ -61,7 +61,7 @@ SLOTS: tuple[tuple[int, int], ...] = (
     (-4, 7), (-2, 7),
 )
 INNER_RING = ((-1, -2), (1, -2), (-2, 1), (2, 1), (-1, 4), (1, 4))
-INNER_RING_COSTS = (0, 10, 20)
+INNER_RING_COSTS = (0, 10, 15, 20)
 # Label slots under the seven avatars: never labelled in the canonical view, labelled in any view panned by lattice steps.
 CENTRE_SLOTS = ((0, -1), (-1, 0), (1, 0), (0, 1), (-1, 2), (1, 2))
 PETALS = ("top_right", "right", "bottom_right", "bottom_left", "left", "top_left")
@@ -231,6 +231,32 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", "", text or "")
 
 
+def label_lattice(nodes, residuals=None):
+    matched = {}
+    for node in nodes:
+        x, y, w, h = node["label"]
+        cx, cy = x + w / 2, y + h / 2
+        i = round((cx - LATTICE_X0) / LATTICE_DX)
+        k = round((cy - LATTICE_Y0) / LATTICE_DY)
+        lx, ly = slot_label((i, k))
+        if (i + k) % 2 == 1 and abs(cx - lx) <= LATTICE_TOLERANCE and abs(cy - ly) <= LATTICE_TOLERANCE:
+            if (i, k) not in matched:
+                matched[(i, k)] = node
+                if residuals is not None:
+                    residuals[0].append(cx - lx)
+                    residuals[1].append(cy - ly)
+    return matched
+
+
+def inner_costs(slots):
+    return [(slots.get(slot) or {}).get("cost") for slot in INNER_RING]
+
+
+def valid_inner_ring(slots, minimum):
+    ring = [slots[slot].get("cost") for slot in INNER_RING if slot in slots]
+    return len(ring) >= minimum and all(cost in INNER_RING_COSTS for cost in ring)
+
+
 def read_panel(nodes: Iterable[Mapping]) -> dict:
     """Map ``wing_screen.skill_nodes`` labels onto the canonical slots.
 
@@ -248,19 +274,11 @@ def read_panel(nodes: Iterable[Mapping]) -> dict:
     if not LABEL_WIDTH_RANGE[0] <= width <= LABEL_WIDTH_RANGE[1]:
         out["reason"] = "zoom_not_canonical"
         return out
-    matched, dxs, dys = [], [], []
-    for node in nodes:
-        x, y, w, h = node["label"]
-        cx, cy = x + w / 2, y + h / 2
-        i = round((cx - LATTICE_X0) / LATTICE_DX)
-        k = round((cy - LATTICE_Y0) / LATTICE_DY)
-        lx, ly = slot_label((i, k))
-        if (i + k) % 2 == 1 and abs(cx - lx) <= LATTICE_TOLERANCE and abs(cy - ly) <= LATTICE_TOLERANCE:
-            matched.append(((i, k), node))
-            dxs.append(cx - lx)
-            dys.append(cy - ly)
-    out["on_lattice"] = len(matched)
-    if len(matched) < CANONICAL_MIN_SHARE * len(nodes):
+    dxs, dys = [], []
+    at = label_lattice(nodes, (dxs, dys))
+    out["on_lattice"] = len(at)
+    out["ring"] = inner_costs(at)
+    if len(at) < CANONICAL_MIN_SHARE * len(nodes):
         out["reason"] = "off_lattice"
         return out
     dxs.sort(), dys.sort()
@@ -269,22 +287,19 @@ def read_panel(nodes: Iterable[Mapping]) -> dict:
     if abs(offset[0]) > 4 or abs(offset[1]) > 4:
         out["reason"] = "lattice_shifted"
         return out
-    # The lattice repeats: a view panned by whole lattice steps (third demo #386 during the entry slide, 2 rows
-    # lower) also fits it. The six inner-ring nodes around the avatars always cost 20 (0 once learned) on both teams'
+    # The lattice repeats: a view panned by whole lattice steps (third demo #386 during entry) also fits it.
+    # The six inner-ring nodes around the avatars always cost 20 (0 once learned) on both teams'
     # panels, so at least four of them (OCR misses an 「SP: 0」 now and then) must be read there, none with another cost.
     # 2026-10-14 live: support cards that cut SP costs by 10 (the new UR, 咲耶 Twilight) make an inner node cost 10,
-    # so the ring allows 0/10/20 (outer nodes cost >= 30 around it, which still rejects a panned view).
+    # so the ring also allows 10. Issue #1 (2026-12-01) shows a centered panel with a 15 SP inner node.
     # 2026-10-29 live (wing5b/wing6, S4 every SP session skipped): OCR missed three 「SP: 0」 ring labels on a learned
     # panel, so three are enough when no label sits on the avatars (a panned view has labels there).
-    at = {slot: node for slot, node in matched}
-    ring = [at.get(slot) for slot in INNER_RING]
     need = 3 if not any(slot in at for slot in CENTRE_SLOTS) else 4
-    if sum(1 for node in ring if node is not None and node.get("cost") in INNER_RING_COSTS) < need or any(
-            node is not None and node.get("cost") not in INNER_RING_COSTS for node in ring):
+    if not valid_inner_ring(at, need):
         out["reason"] = "inner_ring_mismatch"
         return out
     slots = {}
-    for slot, node in matched:
+    for slot, node in at.items():
         intent = slot_intent(slot)
         if slot in SLOTS and intent not in slots:
             slots[intent] = {"slot": list(slot), "cost": node.get("cost"), "state": node.get("state"),

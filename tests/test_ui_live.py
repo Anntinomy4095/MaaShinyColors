@@ -35,6 +35,15 @@ def snapshot(**over):
 
 @unittest.skipUnless(NODE, "node not installed")
 class LiveModelTests(unittest.TestCase):
+    def test_banner_translates_team_step_from_older_host(self):
+        out = run_node(
+            "const state = { host: { run_live: data.raw }, activeTab: 'tasks' };"
+            "const banner = m.liveBanner(state, {});"
+            "console.log(JSON.stringify([banner.textContent, data.raw.step]));",
+            {"raw": snapshot(step="核对参加ユニット · ユニット12")})
+        self.assertIn("核对参赛编队 · 编队 12", out[0])
+        self.assertEqual(out[1], "核对参加ユニット · ユニット12")
+
     def test_clean_live_validates_and_bounds(self):
         out = run_node("const c = m.cleanLive(data.raw); console.log(JSON.stringify({c, bad: m.cleanLive({version: 2}), none: m.cleanLive(null)}));",
                        {"raw": snapshot()})

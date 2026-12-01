@@ -43,7 +43,7 @@ STATS = ("vo", "da", "vi", "me")
 
 # End-flow screens (same names as wing_nav.END_FLOW) and what Maa may do on each.
 END_SCREENS = ("Evaluation", "FesBirth", "FesBirthConfirm", "TotalEval", "ClearReward", "Reward", "FesDetail",
-               "TrueEndCommu", "MissionPopup")
+               "TrustLevelMax", "TrueEndCommu", "MissionPopup")
 # Texts that mark a destructive / spending / storage dialog anywhere in the end flow -> hard stop for the user.
 # 売却 (sell knowhow book / Ex skill), 移籍 / 解放 / 削除 / 引退 (let a Fes idol go), 再抽選 (re-roll, costs 体力 30),
 # 上限 / 所持枠 / 枠拡張 (storage full or expansion; expansion costs jewels), ジュエル (paid currency).
@@ -78,6 +78,7 @@ READING_FIELDS = {
     "ClearReward": ("trust_level", "communication_level", "rewards"),
     "Reward": ("reward_tab", "ex_skills", "knowhow_books", "stamina"),
     "FesDetail": ("total_fans", "live_skills"),
+    "TrustLevelMax": (),
     "TrueEndCommu": (),
     "MissionPopup": ("mission_text",),
 }
@@ -295,6 +296,36 @@ class EndCollector:
     # Lists read from a scrolling page (獲得報酬 Exスキル): entries are merged over frames, duplicates dropped.
     MERGED = ("ex_skills", "knowhow_books")
 
+    def snapshot(self) -> dict:
+        values = {**self.values}
+        for key in self.MERGED:
+            if key in values:
+                values[key] = [dataclasses.asdict(item) for item in values[key]]
+        return {"scenario": self.scenario, "wing_won": self.wing_won, "true_end_seen": self.true_end_seen,
+                "values": values, "screens": list(self.screens), "conflicts": list(self.conflicts),
+                "finished": self.finished}
+
+    @classmethod
+    def restore(cls, data) -> "EndCollector":
+        if not (isinstance(data, Mapping) and isinstance(data.get("values"), Mapping)
+                and isinstance(data.get("screens"), list) and all(s in END_SCREENS for s in data["screens"])
+                and isinstance(data.get("conflicts"), list) and all(isinstance(c, str) for c in data["conflicts"])):
+            raise ValueError("育成结算记录格式无效")
+        out = cls(data.get("scenario", "wing"), data.get("wing_won"), data.get("true_end_seen", False))
+        out.screens, out.conflicts = list(data["screens"]), list(data["conflicts"])
+        out.finished = data.get("finished") is True
+        values = dict(data["values"])
+        if "ex_skills" in values:
+            values["ex_skills"] = tuple(ExSkill(**item) for item in values["ex_skills"])
+        if "knowhow_books" in values:
+            values["knowhow_books"] = tuple(KnowhowBook(**{**item, "rows": tuple(item["rows"])})
+                                            for item in values["knowhow_books"])
+        for key in ("live_skills", "rewards", "communication_level"):
+            if key in values:
+                values[key] = tuple(values[key])
+        out.values = values
+        return out
+
     def _put(self, key: str, value: Any) -> None:
         if value is None or value == () or value == {}:
             return
@@ -364,6 +395,9 @@ class EndCollector:
         elif screen == "FesDetail":
             self._put("total_fans", parse_int(r.get("total_fans")))
             self._put("live_skills", _texts(r.get("live_skills")))
+        elif screen == "TrustLevelMax":
+            # The dedicated screen guard requires Lv.10 inside this layout.
+            self._put("trust_level", 10)
         elif screen == "TrueEndCommu":
             self.true_end_seen = True
         elif screen == "MissionPopup":

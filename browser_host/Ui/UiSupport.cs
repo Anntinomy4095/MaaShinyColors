@@ -218,7 +218,7 @@ internal sealed partial class UiSupport
         return null;
     }
 
-    private (JsonObject?, string?) StartUpdateCheck(string channel)
+    internal (JsonObject?, string?) StartUpdateCheck(string channel)
     {
         var repo = Repo();
         if (repo is null) { return (null, "还没有设置发布地址，暂不能检查更新。"); }

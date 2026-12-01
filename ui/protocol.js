@@ -609,6 +609,33 @@ export default {
         }
       }
     },
+    "knowhow.scan.reset": {
+      "description": "确认后备份并清空本地书库、界面副本及可续扫的全库扫描记录。",
+      "params": {
+        "type": "object",
+        "required": [
+          "confirmed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "const": true
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "backed_up"
+        ],
+        "properties": {
+          "backed_up": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
     "storage.auto": {
       "description": "设置 → 存储「自动清理」：宿主把开关与保留天数（7/14/30）保存在自己的设置里（默认关闭）。开启后宿主在启动时和每次运行结束后，删除超过保留天数的已分类文件（规则同 storage.clean；cache 手牌识别不自动删除）。",
       "params": {
@@ -942,6 +969,10 @@ export default {
           "recognition_ready": {
             "type": "boolean",
             "description": "识别模板已安装（安装包的 assets/resource/recognition 或本机 dev_assets/private/resource_native 有 manifest.json）。false 时所有页面检查都会失败，界面提示重新解压完整安装包。"
+          },
+          "startup_check": {
+            "type": "object",
+            "description": "启动只读自检。识别资源为 ready/missing，卡目录为 checking/current/missing/update_available/unavailable，程序更新由 support.update 返回。"
           },
           "clicks_this_run": {
             "type": "integer"

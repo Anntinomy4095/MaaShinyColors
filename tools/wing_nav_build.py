@@ -72,6 +72,14 @@ ANCHORS = {
     "Promise.Broken": ocr([300, 500, 620, 120], [r"約束を守れなかった"]),
     "Commu.FastForwardOff": ocr([1068, 648, 92, 48], [r"^OFF$"]),
     "TotalEval.Title": ocr([100, 95, 450, 175], [r"(総|然|絵|縦)合評", r"合評価"]),  # #701 read 「然合評価」
+    # 2026-11-30 full-screen reward follow-up. PP-OCR v6 sometimes reads the title's "l" as "I" or "1".
+    "TrustLevelMax.Title": ocr([300, 395, 685, 150], [r"^信頼度\s*Leve[lI1]\s*MAX$"]),
+    "TrustLevelMax.LevelLabel": ocr([877, 170, 86, 60], [r"^Lv\.?$"]),
+    "TrustLevelMax.Level": ocr([944, 148, 135, 125], [r"^1[0O]$"]),
+    "TrustLevelMax.Advance": {
+        "recognition": "ColorMatch", "roi": [1043, 614, 30, 27], "lower": [65, 45, 67],
+        "upper": [125, 105, 129], "count": 145, "method": 4, "connected": False, "enabled": False,
+    },
     "TrueEnd.Badge": ocr([200, 15, 320, 90], [r"True ?End"]),
     # Second demo (2026-10-06): 大富豪 minigame pages, アイドルの応援 help,
     # support-idol detail, 発動中スキル popup, オプション, Produce item popup / use confirm / used, small skill-swap dialog.
@@ -418,6 +426,8 @@ SCREENS = {
     "BookSelect": ["BookSelect.Title", "BookSelect.Auto"],
     "FesBirthSkillDialog": ["FesBirth.SkillTitle", "FesBirth.SkillBody"],
     "ProduceEndCommu": ["EndCommu.Speaker", "EndCommu.Text"],
+    "TrustLevelMax": ["TrustLevelMax.Title", "TrustLevelMax.LevelLabel", "TrustLevelMax.Level",
+                      "TrustLevelMax.Advance"],
     "UnitEditDialog": {"any": [["UnitSwitch.Title", "UnitDialog.Cancel"], ["UnitCopyConfirm.Title"],
                                ["UnitCopyDone.Title"], ["AutoForm.Title", "AutoForm.Body"]]},
     "FesDetailPopup": {"any": [["FesMark.Title"], ["DeckDetail.Title"]]},
@@ -523,7 +533,8 @@ def build() -> dict:
                        else {"target": list(nav.TARGETS[intent][0])}),
                     "action": "Click", "pre_delay": 0, "post_delay": 200,
                    
-                    "max_hit": 1 if intent in ("fes_birth", "fes_birth_ok", *nav.CONSUMING_INTENTS) else 999,
+                    "max_hit": 1 if intent in ("fes_birth", "fes_birth_ok", "trust_level_max_next",
+                                               *nav.CONSUMING_INTENTS) else 999,
                     # on_error: the click was refused (gate/host) or no expected screen followed within the timeout;
                     # either way the result is not proven -> stop, never retry.
                     "timeout": 20000, "next": ["SC.Wing.After." + screen],
@@ -671,6 +682,9 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
                       "lattice, a node tap under the info-bar area opened that node's info)")
         elif intent in OPTIONS_READ_SOURCES:
             source = f"wing_nav.TARGETS[{intent}] ({OPTIONS_READ_SOURCES[intent]})"
+        elif intent == "trust_level_max_next":
+            source = (f"wing_nav.TARGETS[{intent}] (full-screen trust Lv.10, advance arrow visible in all three "
+                      "2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)")
         elif intent in ("giveup_open", "giveup_hold"):
             source = (f"wing_nav.TARGETS[{intent}] (say \"Halo\" H0 live frames 2026-11-01: Hub 「諦める ホームに戻る」 "
                       "tap pair 20261101T072141 r03c30 -> dialog; dialog 「諦める」 [735,440,165,75], long press only "

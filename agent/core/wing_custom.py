@@ -27,6 +27,7 @@ import logging
 import os
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.core import task_common as tc
@@ -304,6 +305,7 @@ class WingSession:
         self.unknown_dir = UNKNOWN_DIR if input_enabled else None   # live runs only; tests may set a temp dir
         self.unknown_saved: set[str] = set()
         self.ocr_eval_saved: set[str] = set()
+        self.sp_panel_samples: set[str] = set()
         self.number_events: list = []  # this decision's wing_numbers events (for the OCR evaluation sample)
         self.number_raw = None         # this decision's number fields as read, before wing_numbers
         self.numbers = wnum.NumberGuard()   # plausibility + two-capture agreement of the number readings
@@ -832,6 +834,23 @@ class WingSession:
         except Exception:   # diagnostics only: never blocks a run
             LOGGER.exception("saving an unknown W.I.N.G. frame failed")
 
+    def _keep_skipped_sp_panel(self, image, digest, decision) -> None:
+        if (decision.reason not in ("sp_panel_unreadable_skip", "sp_panel_unreadable")
+                or self.unknown_dir is None or type(self.authority).__name__ != "LiveSpendAuthority"
+                or digest in self.sp_panel_samples or len(self.sp_panel_samples) >= 3):
+            return
+        try:
+            from PIL import Image
+            folder = Path(self.unknown_dir).parent / "run_logs" / "diagnostics" / "failures"
+            folder.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            name = f"{stamp}-sp-panel.png"
+            Image.fromarray(image[:, :, ::-1].copy()).save(folder / name)
+            self.sp_panel_samples.add(digest)
+            self.runtime.log.append({"event": "sp_panel_sample_saved", "file": name})
+        except Exception:
+            LOGGER.exception("saving a skipped W.I.N.G. skill panel failed")
+
     def _note_frame(self, image):
         """Clock of the first W.I.N.G. recognition on this capture. The frame permit (frame_permit.MAX_AGE_S) counts
         from the capture, so a decision's age does too: on SC.Wing.On.Review the guards and Picks before the decision
@@ -1112,6 +1131,7 @@ class WingSession:
             decision = nav.NavDecision("stop", reason=f"decide_error:{type(exc).__name__}")
         self.decisions += 1
         self._keep_ocr_eval(image, digest, screen, decision, readings)
+        self._keep_skipped_sp_panel(image, digest, decision)
         rt.log.append({"event": "decide", "screen": screen, "decision": decision.to_dict(),
                        "seconds": round(self.clock() - started, 3), "laps": laps,
                        "readings": {k: v for k, v in readings.items() if k not in ("skill_nodes", "texts")}})

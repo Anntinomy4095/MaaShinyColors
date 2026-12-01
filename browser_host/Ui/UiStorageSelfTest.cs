@@ -17,7 +17,7 @@ internal static partial class UiSelfTest
     {
         const string P = "ST";
         var protocol = UiProtocol.LoadEmbedded();
-        checks.Add(P, "storage_commands_whitelisted", new[] { "storage.status", "storage.clean", "storage.auto" }.All(protocol.Commands.Contains));
+        checks.Add(P, "storage_commands_whitelisted", new[] { "storage.status", "storage.clean", "storage.auto", "knowhow.scan.reset" }.All(protocol.Commands.Contains));
 
         // ---- classification table (relative paths; no files needed)
         var expected = new (string Path, string? Category)[]
@@ -158,6 +158,55 @@ internal static partial class UiSelfTest
             && Ok(router.Handle(Home, Req("storage.auto", "{\"enabled\":true,\"days\":30}"))) && auto && days == 30);
         checks.Add(P, "router_legacy_videos_unmanaged", File.Exists(tenDays) && File.Exists(otherVideo));
         checks.Add(P, "protected_never_deleted_after_router", protectedFiles.All(File.Exists) && File.Exists(outsideFile));
+
+        var resetRepo = Path.Combine(output, "knowhow-reset");
+        var resetData = Path.Combine(resetRepo, "dev_assets", "private");
+        var resetOutput = Path.Combine(resetRepo, "host", "ui");
+        var inventory = Make("dev_assets/private/knowhow/inventory.json", 10, baseDir: resetRepo);
+        const string inventoryContents = """{"version":1,"books":[],"pending":[{"title":"new book"}]}""";
+        File.WriteAllText(inventory, inventoryContents);
+        var source = Make("ui/game-assets/knowhow.js", 11, baseDir: resetRepo);
+        var mirror = Make("game-assets/knowhow.js", 12, baseDir: resetOutput);
+        var resume = Make("knowhow-scan/knowhow-scan-20261129T020000Z-partial.json", 0, baseDir: resetData);
+        File.WriteAllText(resume, """{"partial":true,"mode":"full","scan_id":"evidence","books_complete":3}""");
+        var oldInvalid = Make("knowhow-scan/knowhow-scan-20261129T030000Z-partial.json", 0, baseDir: resetData);
+        File.WriteAllText(oldInvalid, """{"partial":true,"mode":null,"scan_id":"unusable","books_complete":5}""");
+        var diagnostic = Make("knowhow-scan/knowhow-scan-20261129T010000Z.json", 13, baseDir: resetData);
+        var profile = Make("ui/profile.json", 14, baseDir: resetData);
+        var reset = new UiKnowhowReset(resetRepo, resetOutput, () => busy is not null);
+        var sync = new UiGameAssetSync(resetRepo, Path.Combine(resetOutput, "game-assets"));
+        using var beforeScan = new UiKnowhowScanSupervisor(resetRepo, () => null, () => null);
+        checks.Add(P, "knowhow_reset_has_resume_evidence", (int?)beforeScan.Status()["pending_resume"]?["books_read"] == 3);
+        router.ResetKnowhow = () =>
+        {
+            var result = reset.Reset();
+            if (result.Error is null) { beforeScan.InvalidateResume(); sync.InvalidateKnowhow(); }
+            return result;
+        };
+        checks.Add(P, "knowhow_reset_requires_confirmation", !Ok(router.Handle(Home, Req("knowhow.scan.reset", "{}"))) && File.Exists(inventory));
+        busy = "knowhow_scan_active";
+        checks.Add(P, "knowhow_reset_refuses_active_writer", !Ok(router.Handle(Home, Req("knowhow.scan.reset", """{"confirmed":true}"""))) && File.Exists(inventory));
+        busy = null;
+        using (File.Open(mirror, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var refused = reset.Reset();
+            checks.Add(P, "knowhow_reset_rolls_back_on_locked_mirror", refused.Error is not null
+                && new[] { inventory, source, mirror, resume }.All(File.Exists));
+        }
+        var cleared = router.Handle(Home, Req("knowhow.scan.reset", """{"confirmed":true}"""));
+        using var afterScan = new UiKnowhowScanSupervisor(resetRepo, () => null, () => null);
+        checks.Add(P, "knowhow_reset_backs_up_all_scan_data", Ok(cleared) && (int?)JsonNode.Parse(cleared!)?["result"]?["backed_up"] == 4
+            && new[] { inventory, source, mirror, resume }.All(path => !File.Exists(path))
+            && Directory.EnumerateFiles(Path.Combine(resetData, "knowhow-reset-backups"), "*", SearchOption.AllDirectories).Count() == 4,
+            cleared);
+        checks.Add(P, "knowhow_reset_preserves_pending_books_in_backup",
+            Directory.EnumerateFiles(Path.Combine(resetData, "knowhow-reset-backups"), "inventory.json", SearchOption.AllDirectories)
+                .Any(path => File.ReadAllText(path) == inventoryContents));
+        checks.Add(P, "knowhow_reset_clears_resume_and_rendered_copy", sync.SyncNow().Count == 0
+            && (int?)sync.Status()["modules"]?["knowhow.js"] == 1
+            && beforeScan.Status()["pending_resume"] is null && afterScan.Status()["pending_resume"] is null);
+        checks.Add(P, "knowhow_reset_preserves_settings_and_diagnostics",
+            File.Exists(diagnostic) && File.Exists(profile) && File.Exists(oldInvalid));
 
         // ---- host prefs: missing key = off, retention default 14, invalid days fall back
         var prefsPath = Path.Combine(output, "storage-prefs.json");

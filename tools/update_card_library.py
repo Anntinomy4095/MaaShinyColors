@@ -44,10 +44,13 @@ def publish(source: Path, target: Path) -> None:
             time.sleep(0.1 * (attempt + 1))
 
 
-def fetch_catalog(client: imp.Importer, root: Path) -> dict[str, dict]:
+def fetch_catalog(client: imp.Importer, root: Path, *, save: bool = True) -> dict[str, dict]:
     """Full public catalogue, not the latest-per-idol tables. Cached indexes use ETag."""
     cache = root / "index-cache"
-    idols = client.fetch_index(f"{imp.API_BASE}/info/idolList", cache)
+    def fetch(url: str) -> Any:
+        return client.fetch_index(url, cache) if save else client.fetch_index(url, cache, save=False)
+
+    idols = fetch(f"{imp.API_BASE}/info/idolList")
     if not isinstance(idols, list) or not 1 <= len(idols) <= 200:
         raise imp.ImportRefused("偶像目录格式或数量异常")
     idol_ids = [row.get("idolId") for row in idols if isinstance(row, dict)]
@@ -56,22 +59,36 @@ def fetch_catalog(client: imp.Importer, root: Path) -> dict[str, dict]:
         raise imp.ImportRefused("偶像目录包含无效或重复 ID")
     rows = []
     for idol_id in idol_ids:
-        info = client.fetch_index(f"{imp.API_BASE}/info/idolInfo?idolId={idol_id}", cache)
+        info = fetch(f"{imp.API_BASE}/info/idolInfo?idolId={idol_id}")
         if not isinstance(info, dict) or not isinstance(info.get("cardLists"), list) or not info["cardLists"]:
             raise imp.ImportRefused(f"偶像 {idol_id} 的卡目录不完整")
         rows.extend(info["cardLists"])
-    # Reuse the existing exact ID/UUID conflict checks; never match names.
     catalog = root / "catalog.json"
     candidate = root / "catalog-candidate.json"
-    write_json(candidate, rows)
-    index = imp.load_index([candidate])
+    index = imp.index_cards([(rows, str(candidate))])
     if not index:
         raise imp.ImportRefused("卡目录中没有可用的精确 ID")
     if any(isinstance(row, dict) and str(row.get("cardType", ""))[:2] in ("P_", "S_")
            and row.get("enzaId") not in index for row in rows):
         raise imp.ImportRefused("部分 P/S 卡无法按精确 ID/UUID 读取，未替换目录")
-    publish(candidate, catalog)
+    if save:
+        write_json(candidate, rows)
+        publish(candidate, catalog)
     return index
+
+
+def check_catalog(root: Path, client: imp.Importer) -> str:
+    """Compare exact public catalogue versions without altering any local files."""
+    local = imp.load_index([root / "catalog.json"])
+    if not local:
+        return "missing"
+    remote = fetch_catalog(client, root, save=False)
+    return "current" if catalog_version(remote) == catalog_version(local) else "update_available"
+
+
+def catalog_version(index: dict[str, dict]) -> str:
+    rows = [(key, row["card_uuid"], row.get("card_hash")) for key, row in sorted(index.items())]
+    return sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
 
 
 def cached_cards(root: Path) -> dict[str, dict]:
@@ -105,10 +122,8 @@ def update_plan(index: dict[str, dict], previous: dict[str, dict]) -> dict:
               or old.get("card_uuid") != row["card_uuid"]):
             changed.append(card_id)
     # This is a catalogue fingerprint, not a claimed upstream release/tag version.
-    version_rows = [(key, row["card_uuid"], row.get("card_hash")) for key, row in sorted(index.items())]
-    version = sha256(json.dumps(version_rows, separators=(",", ":")).encode()).hexdigest()
     return {"source": imp.API_BASE, "source_repository": SOURCE_REPOSITORY,
-            "source_version": version, "previous_cards": len(previous), "catalog_cards": len(index),
+            "source_version": catalog_version(index), "previous_cards": len(previous), "catalog_cards": len(index),
             "added": added, "changed": changed, "absent_from_catalog": sorted(set(previous) - set(index)),
             "pending": added + changed}
 
@@ -282,7 +297,9 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fetch", action="store_true", help="读取公共目录并更新；默认只预览本地缓存")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fetch", action="store_true", help="读取公共目录并更新；默认只预览本地缓存")
+    mode.add_argument("--check-index", action="store_true", help="联网只核对公共目录版本，不写入文件或获取卡明细")
     parser.add_argument("--max-cards", type=int, default=100, help="每批最多获取的新增/变更卡明细（1–100，默认只运行一批）")
     parser.add_argument("--all", action="store_true", help="与 --fetch 同用，按每批上限完成本次目录的全部新增/变更卡")
     parser.add_argument("--progress-json", action="store_true", help="向 stderr 输出按阶段和批次的 JSON 进度")
@@ -294,6 +311,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--all 必须与 --fetch 同用")
     root = DEFAULT_ROOT
     try:
+        if args.check_index:
+            print_json({"state": check_catalog(root, imp.Importer(root))})
+            return 0
         if not args.fetch:
             catalog = root / "catalog.json"
             index = imp.load_index([catalog]) if catalog.is_file() else imp.load_index(imp.DEFAULT_INDEXES)

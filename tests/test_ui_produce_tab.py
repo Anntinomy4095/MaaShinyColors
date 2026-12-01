@@ -154,7 +154,7 @@ console.log(JSON.stringify({
 }));
 """, dom=True)
         self.assertEqual(out["scenario"], ["halo", "wing"])
-        self.assertEqual(out["summary"], [["book", "設定履歴"], ["p", "未选择"], ["team", "ユニット1"]])
+        self.assertEqual(out["summary"], [["book", "設定履歴"], ["p", "未选择"], ["team", "编队 1"]])
         self.assertEqual(out["fold"], "設定履歴")         # 掘书线 only since 2026-11-07: no route row
         self.assertIn("Halo带书", out["shown"])
         self.assertNotIn("Halo带书", out["wingShown"])
@@ -255,10 +255,10 @@ console.log(JSON.stringify({
 }));
 """, dom=True)
         # 2026-10-13 (user): no 开局 fact, no 「开始」 fold, no 开局方式 helpers (a run always resumes after the check or starts one)
-        self.assertEqual(out["summary"], [["目标", "True End"], ["主属性", "跟随 P 偶像"], ["P 偶像", "未选择"], ["编队", "ユニット1"]])
+        self.assertEqual(out["summary"], [["目标", "True End"], ["主属性", "跟随 P 偶像"], ["P 偶像", "未选择"], ["编队", "编队 1"]])
         self.assertNotIn("start", out["keys"])
         # 2026-10-14 (user): 推荐编队 overwrites the chosen unit; Maa picks the P card (not a missing user choice)
-        self.assertEqual(out["recSummary"][3], ["编队", "推荐编队 · 覆盖ユニット3", False])
+        self.assertEqual(out["recSummary"][3], ["编队", "推荐编队 · 覆盖编队 3", False])
         self.assertEqual(out["recSummary"][2], ["P 偶像", "推荐后显示", False])
         self.assertEqual(out["searchSummary"], "自动查找编队")
         self.assertEqual(out["folds"][0], "")
@@ -301,7 +301,7 @@ console.log(JSON.stringify({
         self.assertIn("本次开局前玩一局", out["low"])          # entry live-verified 2026-10-15
         self.assertEqual(out["high"], "推荐评分 90.0：本次不玩。")
         self.assertIn("无评分", out["none"])
-        self.assertEqual(out["unit"], "指定ユニット没有推荐评分：本次不玩。")
+        self.assertEqual(out["unit"], "指定编队没有推荐评分：本次不玩。")
         self.assertEqual((out["off"], out["always"]), ("", ""))
         self.assertEqual(out["auto"], {"play": True, "rating": 60})
         self.assertEqual(out["fold"], "事件选第 1 项 · 大富豪自动")

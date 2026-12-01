@@ -89,18 +89,19 @@ def _index_entries(payload: Any) -> Iterable[Mapping[str, Any]]:
 
 def load_index(paths: Iterable[Path]) -> dict[str, dict[str, Any]]:
     """Exact enzaId -> {card_uuid, kind, card_hash, name}; conflicting UUIDs are refused."""
+    return index_cards((json.loads(path.read_text(encoding="utf-8")), str(path)) for path in map(Path, paths) if path.is_file())
+
+
+def index_cards(sources: Iterable[tuple[Any, str]]) -> dict[str, dict[str, Any]]:
     index: dict[str, dict[str, Any]] = {}
-    for path in paths:
-        path = Path(path)
-        if not path.is_file():
-            continue
-        for entry in _index_entries(json.loads(path.read_text(encoding="utf-8"))):
+    for payload, source in sources:
+        for entry in _index_entries(payload):
             enza, uuid, ctype = entry.get("enzaId"), entry.get("cardUuid"), entry.get("cardType")
             if not (isinstance(enza, str) and ENZA_RE.match(enza) and isinstance(uuid, str)
                     and UUID_RE.match(uuid) and isinstance(ctype, str) and ctype[:2] in ("P_", "S_")):
                 continue
             row = dict(card_uuid=uuid, kind=ctype[0], card_type=ctype, card_hash=entry.get("cardHash"),
-                       name=entry.get("cardName"), index_file=str(path))
+                       name=entry.get("cardName"), index_file=source)
             old = index.get(enza)
             if old and (old["card_uuid"] != uuid or old["kind"] != row["kind"]):
                 raise ImportRefused(f"index conflict for {enza}: {old['card_uuid']} vs {uuid}")
@@ -239,13 +240,12 @@ class Importer:
             kept.append(e)
         return kept, int(old.get("requests") or 0)
 
-    def fetch_index(self, url: str, cache_dir: Path) -> Any:
+    def fetch_index(self, url: str, cache_dir: Path, *, save: bool = True) -> Any:
         """Read a small public index with the same robots, pacing and ETag policy as cards."""
         check_url(url)
         self._robots()
         if not self.robots.can_fetch(ROBOTS_AGENT, url):
             raise ImportRefused(f"robots.txt disallows {url}")
-        cache_dir.mkdir(parents=True, exist_ok=True)
         key = sha256(url.encode()).hexdigest()
         target, meta = cache_dir / f"{key}.json", cache_dir / f"{key}.meta.json"
         old = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
@@ -260,9 +260,11 @@ class Importer:
         if "json" not in headers.get("content-type", ""):
             raise ImportRefused(f"non-JSON index response: {url}")
         payload = json.loads(body.decode("utf-8"))
-        target.write_bytes(body)
-        meta.write_text(json.dumps({"url": url, "etag": headers.get("etag"),
-                                    "sha256": sha256(body).hexdigest()}, indent=2), encoding="utf-8")
+        if save:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(body)
+            meta.write_text(json.dumps({"url": url, "etag": headers.get("etag"),
+                                        "sha256": sha256(body).hexdigest()}, indent=2), encoding="utf-8")
         return payload
 
     def _write_manifest(self, entries: list[dict[str, Any]], previous_requests: int) -> dict[str, Any]:

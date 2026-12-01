@@ -102,7 +102,7 @@ export function minigameLine(state, entry, proposal = teamProposal()) {
   const team = { p_card: opt(state, entry, "ProduceP卡"), guest: opt(state, entry, "Produce客串"),
     s_cards: [1, 2, 3, 4].map((i) => opt(state, entry, `ProduceS卡${i}`)) };
   const { play, rating } = minigameAuto(proposal, team, recommend);
-  if (rating == null) return recommend ? "推荐编队无评分：本次不玩" : "指定ユニット没有推荐评分：本次不玩。";
+  if (rating == null) return recommend ? "推荐编队无评分：本次不玩" : "指定编队没有推荐评分：本次不玩。";
   const score = `推荐评分 ${rating.toFixed(1)}`;
   if (!play) return `${score}：本次不玩。`;
   return MINIGAME_ENTRY_VERIFIED ? `${score}，偏低：本次开局前玩一局。` : `${score}，偏低；首页入口未验证，本次不玩`;
@@ -115,7 +115,7 @@ export function wingSummary(state, entry) {
   const art = anyCardArt(p);
   const mode = teamCheck(state, WING_TASK, entry).mode;
   const unit = caseLabel(state, "Produce编队槽位", opt(state, entry, "Produce编队槽位"));
-  const team = { unit: unit || "指定ユニット", search: "自动查找编队", recommend: `推荐编队 · 覆盖${unit || "ユニット"}` }[mode];
+  const team = { unit: unit || "指定编队", search: "自动查找编队", recommend: `推荐编队 · 覆盖${unit || "编队"}` }[mode];
   const auto = mode === "recommend";
   const teamFacts = [
     { key: "p", label: "P 偶像", value: p ? (art?.idol || art?.idolEn || p) : auto ? "推荐后显示" : "未选择", missing: !p && !auto,

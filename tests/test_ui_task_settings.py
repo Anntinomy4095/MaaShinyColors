@@ -377,11 +377,11 @@ class UiControlTests(unittest.TestCase):
             " wing: vis({}), step: vis({ 'Auto核对剧本': 'S.T.E.P.' }) }));")
         self.assertIn("kind-units", out["kind"])
         self.assertEqual((out["collapsedExpanded"], out["collapsedText"], out["openExpanded"], out["afterPrevExpanded"]),
-                         ("false", "ユニット20", "true", "false"))
+                         ("false", "编队 20", "true", "false"))
         self.assertEqual(out["n"], 20)
-        self.assertEqual(out["on"], [["20", "ユニット20"]])
+        self.assertEqual(out["on"], [["20", "编队 20"]])
         self.assertEqual(out["picked"], ["ユニット19"])
-        self.assertEqual(out["badge"], "将覆盖ユニット20")
+        self.assertEqual(out["badge"], "将覆盖编队 20")
         self.assertTrue(out["noBadge"])
         self.assertFalse(out["select"])
         self.assertNotIn("Auto带书", out["wing"])
@@ -390,6 +390,28 @@ class UiControlTests(unittest.TestCase):
         weekly = json.loads((ROOT / "assets" / "tasks" / "weekly_produce.json").read_text(encoding="utf-8"))["option"]
         cases = [c["name"] for c in weekly["Auto育成方針"]["cases"]]
         self.assertEqual(cases, ["自动", "Vocal", "Dance", "Visual"])
+
+    def test_legacy_team_values_still_select_the_same_teams(self):
+        out = self.run_js(
+            "const { sanitizeProfile, profileToRunConfig } = await import('./ui/components/store.js');"
+            "const teams = [['AutoProduce', 'Produce编队槽位', 'unit20'], ['GradeFes', 'Grade编队', 'ユニット20'],"
+            " ['MatchSkip', 'Match编队', 'ユニット9'], ['CollaboFes', 'Collabo编队', 'ユニット8'],"
+            " ['WeeklyProduce', 'Auto编队', 'ユニット19'], ['WeeklyProduce', 'Auto编队来源', '指定ユニット']];"
+            "const tasks = [...new Set(teams.map(([name]) => name))].map((name) => ({ name, enabled: true,"
+            " option: Object.fromEntries(teams.filter(([t]) => t === name).map(([, key, value]) => [key, value])) }));"
+            "const profile = sanitizeProfile(schema, { schema_version: 1, tasks });"
+            "const sent = profileToRunConfig(schema, profile);"
+            "console.log(JSON.stringify(teams.map(([name, key]) => {"
+            " const saved = profile.tasks.find((task) => task.name === name).option[key];"
+            " return [saved, sent.tasks.find((task) => task.name === name).option[key], d.caseLabel(state, key, saved)]; })));")
+        self.assertEqual(out, [
+            ["unit20", "unit20", "编队 20"],
+            ["ユニット20", "ユニット20", "编队 20"],
+            ["ユニット9", "ユニット9", "编队 9"],
+            ["ユニット8", "ユニット8", "编队 8"],
+            ["ユニット19", "ユニット19", "编队 19"],
+            ["指定ユニット", "指定ユニット", "指定编队"],
+        ])
 
     def test_task_layouts_and_visible_settings(self):
         out = self.run_js(

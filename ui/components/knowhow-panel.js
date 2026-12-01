@@ -197,9 +197,14 @@ class KnowhowPanel extends HTMLElement {
       const demo = value.state.bridgeKind === "mock" && !view.localData;
       view.runKey = runKey;
       view.loading = Promise.all([loadKnowhowData({ demo, fresh: view.fresh }), loadExtras({ demo })]).then(([data, extras]) => {
+        view.loading = null;
+        if (runKey !== knowhowReloadKey(this._data.state)) {
+          view.fresh = true;
+          this.data = this._data;
+          return;
+        }
         view.data = data;
         view.extras = extras;
-        view.loading = null;
         // No library read yet: open where there is something to see (W.I.N.G. 新获得), else the intro with 读取书库.
         if (this.isConnected) this.render();
       });

@@ -1141,6 +1141,7 @@ def skill_node_counts(nodes: list[dict]) -> dict:
 
 
 END_SCREENS = ("Evaluation", "FesBirth", "FesBirthConfirm", "TotalEval", "ClearReward", "Reward", "RewardDetail",
+               "TrustLevelMax",
                "FesDetail", "TrueEndCommu", "MissionPopup", "EndDestructiveDialog")
 END_MODAL_SCREENS = ("FesBirthConfirm", "EndDestructiveDialog")
 
@@ -1769,7 +1770,7 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
             out["skill_node_counts"] = skill_node_counts(nodes) if nodes else None
             out["skill_learned"] = out["skill_node_counts"]["learned"] if nodes else None
             from agent.core import wing_sp_view
-            out["panel"] = wing_sp_view.read_panel(nodes)
+            out["panel"] = wing_sp_view.read_panel(nodes, frame.image)
         if screen == "Owned":
             out["owned"] = parse_owned_stats(T("SC.Wing.Read.Owned.Stats"))
         if screen == "ReplaceConfirm":

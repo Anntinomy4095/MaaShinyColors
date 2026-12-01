@@ -530,7 +530,7 @@ class TeamRulesJsTests(unittest.TestCase):
                          ("recommend", "recommend", []))
         # the overwrite is said by the 「将覆盖ユニットN」 tag and the mode hint only (2026-10-14 polish), not a note/checklist
         self.assertFalse(any("覆盖" in n for n in out["recAdoptedNoFile"]["notes"]))
-        self.assertIn("ユニット4", out["recAdoptedNoFile"]["texts"])
+        self.assertIn("编队 4", out["recAdoptedNoFile"]["texts"])
         self.assertEqual(out["recPending"]["errors"], ["推荐更新中"])
         self.assertEqual(out["recAdopted"]["errors"], [])
         self.assertTrue(all(out["recAdopted"]["ok"]))
@@ -538,14 +538,14 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertIn("Guest 不在持有卡牌中", out["recNotOwned"]["errors"])
         self.assertEqual(out["recAutoOld"]["errors"], ["推荐编队未生成"])   # an old 「Maa picks P」 proposal is not for this P
         # (m) no recommendation
-        self.assertEqual(out["recNone"]["errors"], ["暂无推荐：改用指定ユニット"])
+        self.assertEqual(out["recNone"]["errors"], ["暂无推荐：改用指定编队"])
         # (h) empty owned list; a snapshot Guest missing from 持有卡牌 is only a note (it was read from the game)
         self.assertIn("持有卡牌为空：需在「资源」页扫描", out["emptyOwned"]["errors"])
         self.assertEqual(out["snapGuestNotOwned"]["errors"], [])
         self.assertTrue(any("资源" in n for n in out["snapGuestNotOwned"]["notes"]))
-        self.assertEqual(out["hints"], ["开始后核对ユニット7 的 P 和 S/Guest，不符就停止。", "开始后核对ユニット7 的 P 偶像，不符就停止。",
-                                        "开始后在ユニット1–20 里找含此 P 偶像的编队，找不到就停止。",
-                                        "开新局时把ユニット3 改成这套推荐编队（覆盖原编队），核对一致后开始。"])
+        self.assertEqual(out["hints"], ["开始后核对编队 7 的 P 和 S/Guest，不符就停止。", "开始后核对编队 7 的 P 偶像，不符就停止。",
+                                        "开始后在编队 1–20 里找含此 P 偶像的编队，找不到就停止。",
+                                        "开新局时把编队 3 改成这套推荐编队（覆盖原编队），核对一致后开始。"])
 
     def test_recommend_alternatives_and_outdated_key(self):
         """推荐编队 UX: at most two real alternatives (stable id, distinct
@@ -702,7 +702,7 @@ class TeamRulesJsTests(unittest.TestCase):
             "unit.pick('推荐编队');"
             "const search = await render({ ProduceP卡: P, Produce找编队: 'Yes' });"
             "const recommend = await render({ ProduceP卡: P, Produce编队方式: '自动编队', Produce编队槽位: 'unit6' });"
-            "recommend.pick('指定ユニット');"
+            "recommend.pick('指定编队');"
             "const snapOff = await render({ ProduceP卡: P, Produce核对上次编队: 'No' });"
             "setTeamProposal({ version: 1, status: 'rejected', requested_p_card: P, proposal: null });"
             "const none = await render({ ProduceP卡: P });"
@@ -722,7 +722,7 @@ class TeamRulesJsTests(unittest.TestCase):
                  "ProduceS卡4": "2060060020", "Produce客串": "2070070020"}
         clear = {k: "" for k in adopt if k != "ProduceP卡"}
         unit = out["unit"]
-        self.assertEqual([s[:3] for s in unit["seg"]], [["指定ユニット", "true", False], ["推荐编队", "false", False]])
+        self.assertEqual([s[:3] for s in unit["seg"]], [["指定编队", "true", False], ["推荐编队", "false", False]])
         self.assertEqual((unit["selects"], unit["sw"]), (0, ["false"]))
         self.assertEqual(len(unit["units"]), 20)
         self.assertEqual([u for u in unit["units"] if u[1] == "true"], [["1", "true"]])   # default ユニット1
@@ -730,8 +730,8 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertIn("更换 P 偶像", unit["buttons"])
         self.assertIn("改为只核对 P", unit["buttons"])               # 2026-10-26: reads as a button, not a status
         self.assertIn("将核对", unit["text"])
-        self.assertIn("P + S1–S4 + Guest · ユニット1 · 10-10 读取", unit["text"])   # what 开始 compares, with the snapshot's unit and read date
-        self.assertIn("开始后核对ユニット1 的 P 和 S/Guest，不符就停止。", unit["tips"])  # 2026-10-24: a tooltip
+        self.assertIn("P + S1–S4 + Guest · 编队 1 · 10-10 读取", unit["text"])   # what 开始 compares, with the snapshot's unit and read date
+        self.assertIn("开始后核对编队 1 的 P 和 S/Guest，不符就停止。", unit["tips"])  # 2026-10-24: a tooltip
         self.assertNotIn("推荐理由", unit["text"])                          # no recommendation in 指定ユニット
         self.assertNotIn("重新推荐", unit["buttons"])
         self.assertEqual(unit["changes"], [{"Produce找编队": "Yes"}, {"Produce编队方式": "自动编队", **adopt}])
@@ -743,17 +743,17 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertEqual(rec_out["seg"][1][1], "true")
         self.assertEqual(rec_out["sw"], [])                                  # 自动查找编队 only under 指定ユニット
         self.assertNotIn("将核对", rec_out["text"])
-        self.assertIn("将覆盖ユニット6", rec_out["text"])
+        self.assertIn("将覆盖编队 6", rec_out["text"])
         self.assertIn("估算", rec_out["text"])                               # 2026-10-26: needs_confirmation is said on the tag, not only in its tooltip
         self.assertIn("P 偶像", rec_out["text"])
         self.assertIn("更换 P 偶像", rec_out["buttons"])                     # 2026-10-14 user: the player picks the P
         self.assertNotIn("比较了", rec_out["text"])
-        self.assertIn("开新局时把ユニット6 改成这套推荐编队", rec_out["tips"])
+        self.assertIn("开新局时把编队 6 改成这套推荐编队", rec_out["tips"])
         # first the adoption of P/S/Guest (microtask), then leaving 推荐编队 clears S/Guest again
         self.assertEqual(rec_out["changes"], [adopt, {"Produce编队方式": "指定编队", **clear}])
-        self.assertIn("本次只核对 P · ユニット1 · 10-10 读取", out["snapOff"]["text"])
+        self.assertIn("本次只核对 P · 编队 1 · 10-10 读取", out["snapOff"]["text"])
         self.assertIn("恢复核对 S/Guest", out["snapOff"]["buttons"])
-        self.assertIn("开始后核对ユニット1 的 P 偶像，不符就停止。", out["snapOff"]["tips"])
+        self.assertIn("开始后核对编队 1 的 P 偶像，不符就停止。", out["snapOff"]["tips"])
         self.assertEqual(out["none"]["seg"][1][2:], [True, "暂无推荐"])     # (m) no recommendation
         self.assertNotIn("暂无推荐", out["none"]["text"])
         self.assertNotIn("将核对", out["noSnap"]["text"])  # 2026-10-24: no placeholder row before the first read

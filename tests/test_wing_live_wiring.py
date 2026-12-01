@@ -113,6 +113,29 @@ class SessionTests(unittest.TestCase):
         s._keep_unknown(blank, wcu._digest(blank))        # a fade/loading frame: too little text
         self.assertEqual(len(list(Path(tmp).rglob("*.png"))), 1)
 
+    def test_skipped_skill_panel_goes_in_issue_report_screenshot_folder(self):
+        from tempfile import TemporaryDirectory
+
+        import numpy as np
+
+        session = self.session(input_enabled=True)
+        image = np.zeros((720, 1280, 3), np.uint8)
+        with TemporaryDirectory() as tmp:
+            session.unknown_dir = Path(tmp) / "wing_unknown"
+            folder = Path(tmp) / "run_logs" / "diagnostics" / "failures"
+            skipped = nav._click("page_return", "sp_panel_unreadable_skip")
+            session._keep_skipped_sp_panel(image, "offline", skipped)
+            self.assertFalse(folder.exists())
+            session.authority = type("LiveSpendAuthority", (), {})()
+            session._keep_skipped_sp_panel(image, "wait", nav._wait("sp_panel_settling"))
+            self.assertFalse(folder.exists())
+            session._keep_skipped_sp_panel(image, "same", skipped)
+            session._keep_skipped_sp_panel(image, "same", skipped)
+            self.assertEqual(len(list(folder.glob("*-sp-panel.png"))), 1)
+            for digest in ("second", "third", "fourth"):
+                session._keep_skipped_sp_panel(image, digest, skipped)
+            self.assertEqual(len(list(folder.glob("*-sp-panel.png"))), 3)
+
     def test_launcher_only_removes_pre_delay_in_timed_mode(self):
         """2026-10-15: timed mode is the default (the sleep-aligned path landed Normal live)."""
         from tools.run_tasks import wing_plan

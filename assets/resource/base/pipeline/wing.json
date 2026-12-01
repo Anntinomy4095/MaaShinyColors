@@ -252,6 +252,71 @@
         "threshold": 0.5,
         "enabled": false
     },
+    "SC.Wing.Anchor.TrustLevelMax.Title": {
+        "recognition": "OCR",
+        "roi": [
+            300,
+            395,
+            685,
+            150
+        ],
+        "expected": [
+            "^信頼度\\s*Leve[lI1]\\s*MAX$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.TrustLevelMax.LevelLabel": {
+        "recognition": "OCR",
+        "roi": [
+            877,
+            170,
+            86,
+            60
+        ],
+        "expected": [
+            "^Lv\\.?$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.TrustLevelMax.Level": {
+        "recognition": "OCR",
+        "roi": [
+            944,
+            148,
+            135,
+            125
+        ],
+        "expected": [
+            "^1[0O]$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.TrustLevelMax.Advance": {
+        "recognition": "ColorMatch",
+        "roi": [
+            1043,
+            614,
+            30,
+            27
+        ],
+        "lower": [
+            65,
+            45,
+            67
+        ],
+        "upper": [
+            125,
+            105,
+            129
+        ],
+        "count": 145,
+        "method": 4,
+        "connected": false,
+        "enabled": false
+    },
     "SC.Wing.Anchor.TrueEnd.Badge": {
         "recognition": "OCR",
         "roi": [
@@ -3362,6 +3427,16 @@
         ],
         "enabled": false
     },
+    "SC.Wing.Screen.TrustLevelMax": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.TrustLevelMax.Title",
+            "SC.Wing.Anchor.TrustLevelMax.LevelLabel",
+            "SC.Wing.Anchor.TrustLevelMax.Level",
+            "SC.Wing.Anchor.TrustLevelMax.Advance"
+        ],
+        "enabled": false
+    },
     "SC.Wing.Variant.UnitEditDialog.1": {
         "recognition": "And",
         "all_of": [
@@ -3578,6 +3653,7 @@
             "SC.Wing.On.Reward",
             "SC.Wing.On.RewardDetail",
             "SC.Wing.On.FesDetail",
+            "SC.Wing.On.TrustLevelMax",
             "SC.Wing.On.ProduceEndCommu",
             "SC.Wing.On.AuditionLocked",
             "SC.Wing.On.SupportSkillCutIn",
@@ -3731,6 +3807,7 @@
             "SC.Wing.On.Reward",
             "SC.Wing.On.RewardDetail",
             "SC.Wing.On.FesDetail",
+            "SC.Wing.On.TrustLevelMax",
             "SC.Wing.On.ProduceEndCommu",
             "SC.Wing.On.AuditionLocked",
             "SC.Wing.On.SupportSkillCutIn",
@@ -10958,6 +11035,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -13384,6 +13462,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -13547,6 +13626,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -13687,6 +13767,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -13826,6 +13907,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -13966,6 +14048,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -14386,6 +14469,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -14814,6 +14898,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -14962,6 +15047,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -15043,6 +15129,137 @@
         ],
         "enabled": false
     },
+    "SC.Wing.State.Round.TrustLevelMax": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "TrustLevelMax"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.TrustLevelMax.trust_level_max_next": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "TrustLevelMax",
+            "intent": "trust_level_max_next"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.TrustLevelMax.trust_level_max_next": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.TrustLevelMax.trust_level_max_next",
+            "SC.Wing.Screen.TrustLevelMax",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            1043,
+            614,
+            30,
+            27
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 1,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.TrustLevelMax"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.TrustLevelMax": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "FesDetail",
+                "TrueEndCommu",
+                "ProduceEndCommu",
+                "MissionPopup",
+                "Home",
+                "Loading",
+                "EndDestructiveDialog"
+            ]
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.TrustLevelMax": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Expect.TrustLevelMax",
+            "SC.Wing.State.Progress"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Held.TrustLevelMax": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "held",
+            "screen": "TrustLevelMax"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.TrustLevelMax": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.State.Held.TrustLevelMax",
+            "SC.Wing.Screen.TrustLevelMax"
+        ],
+        "action": "Custom",
+        "custom_action": "SC.Wing.Stop",
+        "custom_action_param": {
+            "screen": "TrustLevelMax",
+            "reason": "no_decision"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Is.TrustLevelMax": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "TrustLevelMax"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.TrustLevelMax": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.TrustLevelMax",
+            "SC.Wing.State.Round.TrustLevelMax"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.TrustLevelMax.trust_level_max_next",
+            "SC.Wing.Hold.TrustLevelMax",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
     "SC.Wing.State.Round.ProduceEndCommu": {
         "recognition": "Custom",
         "custom_recognition": "SC.Wing.State",
@@ -15102,6 +15319,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -16130,6 +16348,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -16832,6 +17051,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",
@@ -17368,6 +17588,7 @@
                 "Reward",
                 "RewardDetail",
                 "FesDetail",
+                "TrustLevelMax",
                 "TrueEndCommu",
                 "ProduceEndCommu",
                 "MissionPopup",

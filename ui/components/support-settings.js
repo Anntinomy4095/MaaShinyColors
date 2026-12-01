@@ -31,6 +31,18 @@ export function supportModel(host) {
   };
 }
 
+export function startupNotice(host, channel) {
+  const check = host?.startup_check;
+  const update = host?.support?.update;
+  if (!check?.recognition || check.cards === "checking" || (check.app_check_accepted && update?.state === "checking")) return null;
+  const messages = [];
+  if (update?.newer === true && update.latest && update.channel === channel) messages.push(`程序可更新到 ${update.latest}`);
+  if (check.recognition === "missing") messages.push("缺少游戏识别资源");
+  if (check.cards === "missing") messages.push("缺少卡资料");
+  if (check.cards === "update_available") messages.push("卡资料可更新");
+  return messages;
+}
+
 const percent = (u) => (Number.isFinite(u.total) && u.total > 0 && Number.isFinite(u.bytes) ? ` ${Math.floor((u.bytes / u.total) * 100)}%` : "");
 
 /** One line for the 更新 card: what the last check found. */
@@ -103,6 +115,13 @@ export function updateView(state, actions, { showVersion = true } = {}) {
   const applied = m.lastApply
     ? h("p", { class: `small ${m.lastApply.ok ? "muted" : "tone-warning"}`,
       text: m.lastApply.ok ? `已更新到 ${m.lastApply.version}` : `上次更新未完成，已恢复原版本：${m.lastApply.message || "未知原因"}` }) : null;
+  const resources = state.host?.startup_check;
+  const cardStatus = {
+    checking: "正在核对卡资料版本…",
+    missing: "缺少卡资料，可在「资源」中下载。",
+    update_available: "卡资料可更新。",
+    unavailable: "暂时无法检查卡资料版本。",
+  }[resources?.cards];
   return h("div", { class: "support-block" },
     showVersion ? h("dl", { class: "kv" },
       h("dt", { text: "当前版本" }), h("dd", { class: "num", text: info?.version || state.schema.interface?.version || "—" }),
@@ -115,7 +134,12 @@ export function updateView(state, actions, { showVersion = true } = {}) {
       h("button", { class: "btn btn-small", type: "button", disabled: !canCheck, dataset: { focusKey: "update-check" },
         onclick: () => actions.support?.("update_check", { channel }) }, "检查更新"),
       info?.repo ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "update-releases" },
-        onclick: () => actions.support?.("open_link", { link: "releases" }) }, "打开发布页") : null));
+        onclick: () => actions.support?.("open_link", { link: "releases" }) }, "打开发布页") : null),
+    resources?.recognition === "missing" ? h("p", { class: "small tone-warning", text: "缺少游戏识别资源，请从发布页下载并解压完整安装包。" }) : null,
+    cardStatus ? h("p", { class: "small muted", text: cardStatus }) : null,
+    resources && ["missing", "update_available", "unavailable"].includes(resources.cards)
+      ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "update-card-library" },
+        onclick: () => actions.openUpdateSection?.("resources", "res-card-library") }, "打开卡资料") : null);
 }
 
 export function aboutView(state, actions) {

@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.6",
-    "version": "0.1.6",
+    "title": "MaaShinyColors v0.1.7",
+    "version": "0.1.7",
     "interface_version": 2
   },
   "run_config": {
@@ -4204,7 +4204,7 @@ export const demo = {
 };
 export const annotations = {
   "annotations_version": 2,
-  "description": "UI 显示层（不写入 interface.json，不是 PI 标准字段）：control=stepper＝紧凑 − n + 计数器（chips＝快捷值，unit＝单位，note＝控件下一行说明）；control=stage_target＝quick_cases 分段 + 自定义下拉（hints＝当前选择的说明）；always_show＝只有一个分支也显示（只读）；任务 layout=flat＝设置不分折叠卡、按任务顺序平铺；任务与选项的简短显示名、开发者可见性、道具图标、互斥提示；under＝仅在父开关为 Yes 时显示的子项；control=item_picker＋group＝同组开关合并为一行、在多选弹窗中编辑；control=team_slot＋group（option_groups 的 control=team）＝Produce 编队卡位合并为一行编队条；control=segmented＝强制分段按钮；settings_only＝未迁移任务也在主界面显示设置（运行仍是不点击的占位）；show_when＝仅当同任务其他选项为指定分支时显示；active_dates＝仅在这些游戏日区间（含首尾）内显示（活动期设置）；require_any＝任务启用但这些开关全为 No 时显示提醒（只影响显示，不改变运行配置）；heading＝在该选项前显示的分组小标题（随该选项一起隐藏）；control=switch＋switch_on＝两分支 select 显示为开关（switch_on 为“开”的分支）；dev_cases＝仅开发者选项可见的分支（当前值总显示）；control=unit_grid＝ユニット1–20 数字网格（同 W.I.N.G. 编队条），overwrite_when＝同任务其他选项为指定分支时显示「将覆盖ユニットN」。",
+  "description": "UI 显示层（不写入 interface.json，不是 PI 标准字段）：control=stepper＝紧凑 − n + 计数器（chips＝快捷值，unit＝单位，note＝控件下一行说明）；control=stage_target＝quick_cases 分段 + 自定义下拉（hints＝当前选择的说明）；always_show＝只有一个分支也显示（只读）；任务 layout=flat＝设置不分折叠卡、按任务顺序平铺；任务与选项的简短显示名、开发者可见性、道具图标、互斥提示；under＝仅在父开关为 Yes 时显示的子项；control=item_picker＋group＝同组开关合并为一行、在多选弹窗中编辑；control=team_slot＋group（option_groups 的 control=team）＝Produce 编队卡位合并为一行编队条；control=segmented＝强制分段按钮；settings_only＝未迁移任务也在主界面显示设置（运行仍是不点击的占位）；show_when＝仅当同任务其他选项为指定分支时显示；active_dates＝仅在这些游戏日区间（含首尾）内显示（活动期设置）；require_any＝任务启用但这些开关全为 No 时显示提醒（只影响显示，不改变运行配置）；heading＝在该选项前显示的分组小标题（随该选项一起隐藏）；control=switch＋switch_on＝两分支 select 显示为开关（switch_on 为“开”的分支）；dev_cases＝仅开发者选项可见的分支（当前值总显示）；control=unit_grid＝编队 1–20 数字网格（同 W.I.N.G. 编队条），overwrite_when＝同任务其他选项为指定分支时显示「将覆盖编队 N」。",
   "tasks": {
     "Startup": {
       "name": "启动"
@@ -4993,7 +4993,7 @@ export const annotations = {
         "再营业（默认）": "再营业",
         "只收取": "只收取"
       },
-      "note": "再营业：核对游戏预填的队伍后营业 12 小时"
+      "note": "再营业：核对游戏预填的编队后营业 12 小时"
     },
     "营业模式": {
       "label": "模式",
@@ -5017,7 +5017,7 @@ export const annotations = {
       }
     },
     "营业队伍": {
-      "label": "一括営業 队伍",
+      "label": "营业编队",
       "dev": true,
       "always_show": true,
       "show_when": {
@@ -5066,36 +5066,36 @@ export const annotations = {
       "group": "Produce编队",
       "slot": "mode",
       "cases": {
-        "指定编队": "指定ユニット",
+        "指定编队": "指定编队",
         "自动编队": "推荐编队"
       }
     },
     "Produce编队槽位": {
-      "label": "ユニット",
+      "label": "编队",
       "control": "team_slot",
       "group": "Produce编队",
       "slot": "unit",
       "cases": {
-        "unit1": "ユニット1",
-        "unit2": "ユニット2",
-        "unit3": "ユニット3",
-        "unit4": "ユニット4",
-        "unit5": "ユニット5",
-        "unit6": "ユニット6",
-        "unit7": "ユニット7",
-        "unit8": "ユニット8",
-        "unit9": "ユニット9",
-        "unit10": "ユニット10",
-        "unit11": "ユニット11",
-        "unit12": "ユニット12",
-        "unit13": "ユニット13",
-        "unit14": "ユニット14",
-        "unit15": "ユニット15",
-        "unit16": "ユニット16",
-        "unit17": "ユニット17",
-        "unit18": "ユニット18",
-        "unit19": "ユニット19",
-        "unit20": "ユニット20"
+        "unit1": "编队 1",
+        "unit2": "编队 2",
+        "unit3": "编队 3",
+        "unit4": "编队 4",
+        "unit5": "编队 5",
+        "unit6": "编队 6",
+        "unit7": "编队 7",
+        "unit8": "编队 8",
+        "unit9": "编队 9",
+        "unit10": "编队 10",
+        "unit11": "编队 11",
+        "unit12": "编队 12",
+        "unit13": "编队 13",
+        "unit14": "编队 14",
+        "unit15": "编队 15",
+        "unit16": "编队 16",
+        "unit17": "编队 17",
+        "unit18": "编队 18",
+        "unit19": "编队 19",
+        "unit20": "编队 20"
       }
     },
     "Produce找编队": {
@@ -5183,8 +5183,14 @@ export const annotations = {
       "hidden": true,
       "note": "固定开启：勾选任务即同意。消耗：体力 30×次数。"
     },
+    "Auto编队来源": {
+      "label": "编队来源",
+      "cases": {
+        "指定ユニット": "指定编队"
+      }
+    },
     "Auto编队": {
-      "label": "ユニット",
+      "label": "编队",
       "control": "unit_grid",
       "overwrite_when": {
         "Auto编队来源": "自动编队"
@@ -5643,7 +5649,7 @@ export const annotations = {
       "task": "AutoProduce",
       "mode_option": "Produce编队方式",
       "auto_case": "自动编队",
-      "note": "编队来源：指定ユニット（选 P 偶像，可自动查找编队）/ 推荐编队（选 P 偶像，Maa 推荐 S 卡与 Guest，开新局时改写所选ユニット）。开始后核对，不符就停止。"
+      "note": "编队来源：指定编队（选 P 偶像，可自动查找编队）/ 推荐编队（选 P 偶像，Maa 推荐 S 卡与 Guest，开新局时改写所选编队）。开始后核对，不符就停止。"
     }
   },
   "mutual_exclusion": [],

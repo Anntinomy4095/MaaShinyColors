@@ -57,8 +57,20 @@ internal sealed class UiGameDock : IDisposable
             () => { var prefs = UiHostPrefs.Load(prefsPath); return (prefs.StorageAuto, prefs.StorageDays); },
             (auto, days) => (UiHostPrefs.Load(prefsPath) with { StorageAuto = auto, StorageDays = days }).Save(prefsPath));
         Router.Storage = Storage;
+        var knowhowReset = new UiKnowhowReset(root, uiFolder, () => Storage.Blocker() is not null);
+        Router.ResetKnowhow = () =>
+        {
+            var result = knowhowReset.Reset();
+            if (result.Error is null)
+            {
+                KnowhowScan.InvalidateResume();
+                Router.AssetSync.InvalidateKnowhow();
+            }
+            return result;
+        };
         // 设置 → 关于 / 问题反馈 / 更新 / 通知测试 / 紧急停止热键; the game form wires notifications and the hotkey.
         Router.Support = Support = new UiSupport(root);
+        if (paths is null) { Router.Startup = new UiStartupCheck(root, Support, CardLibrary); }
         var palette = Palette = UiShellForm.ShellPalette.For(UiShellForm.ThemeOf(Profiles.Load()));
         Panel = new UiPanelHost(uiFolder, paths?.UserData ?? Path.Combine(data, "ui-webview2-profile"), devTools: false, palette.Background);
         // a saved theme recolours the host chrome together with the page (UI thread: raised from WebMessageReceived).
@@ -172,6 +184,7 @@ internal sealed class UiGameDock : IDisposable
         // Stop a running engine first (bounded wait, then kill; recorded as uncertain), then close the panel WebView.
         CardScan.Dispose();
         KnowhowScan.Dispose();
+        Router.Startup?.Dispose();
         CardLibrary.Dispose();
         Engine.Dispose();
         Panel.Dispose();

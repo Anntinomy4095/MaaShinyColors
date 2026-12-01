@@ -214,9 +214,9 @@ class TeamFollowupTests(unittest.TestCase):
             " lb4: P.estimateTag({ status: 'needs_confirmation', assume: { lb4_cap: true } }),"
             " both: P.estimateTag({ status: 'needs_confirmation', assume: { lb4_cap: true, p_te_eligible: true } }),"
             " bare: P.estimateTag({ status: 'needs_confirmation', assume: {} }) }));")
-        self.assertEqual(out["on"], "P + S1–S4 + Guest · ユニット7 · 10-24 读取")
-        self.assertEqual(out["off"], "本次只核对 P · ユニット7 · 10-24 读取")
-        self.assertEqual(out["undated"], "P + S1–S4 + Guest · ユニット3 · 已读取")
+        self.assertEqual(out["on"], "P + S1–S4 + Guest · 编队 7 · 10-24 读取")
+        self.assertEqual(out["off"], "本次只核对 P · 编队 7 · 10-24 读取")
+        self.assertEqual(out["undated"], "P + S1–S4 + Guest · 编队 3 · 已读取")
         self.assertIsNone(out["plain"])
         self.assertIsNone(out["none"])
         self.assertEqual(out["lb4"], "估算 · 未填凸数按 4 凸")

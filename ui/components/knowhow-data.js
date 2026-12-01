@@ -429,10 +429,17 @@ export function cleanSync(sync) {
 }
 
 /** books, pending produce-end books (pending_books), catalogue and scan status from the same data module. */
+let assetReloadToken = 0;
+
+export function invalidateKnowhowData() {
+  assetReloadToken = Math.max(Date.now(), assetReloadToken + 1);
+}
+
 export async function loadKnowhowData({ demo = false, fresh = false } = {}) {
   try {
     // fresh: re-import after a W.I.N.G. run rewrote the module (the host copies it; the ES module cache keeps the old one).
-    const module = demo ? await import("../fixtures/knowhow-demo.js") : await import(`../game-assets/knowhow.js${fresh ? `?t=${Date.now()}` : ""}`);
+    const token = fresh ? Math.max(Date.now(), assetReloadToken) : assetReloadToken;
+    const module = demo ? await import("../fixtures/knowhow-demo.js") : await import(`../game-assets/knowhow.js${token ? `?t=${token}` : ""}`);
     const payload = module.default || {};
     return { books: cleanBooks(payload), pending: cleanBooks({ books: Array.isArray(payload.pending_books) ? payload.pending_books : [] }),
       catalog: buildCatalog(payload.catalog), scan: cleanScan(payload.scan), loaded: true, demo,

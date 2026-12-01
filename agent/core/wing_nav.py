@@ -253,6 +253,7 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     "total_eval_tap": ((1060, 610, 140, 80), True),
     "clear_reward_ok": ((590, 585, 100, 60), True),
     "reward_ok": ((1094, 624, 167, 77), True),
+    "trust_level_max_next": ((1043, 614, 30, 27), True),
     # 獲得報酬 review (2026-10-10, read-only taps + the protective 保護): rects derived from the live frame
     # wing_samples/2026-10-10/20261010T073201859397Z-capture.png (tabs Exスキル x 20–185 / y 90–165, ノウハウブック
     # y 177–252; first book tile (738,197,106,106)) and third demo #658 (detail pane 保護 button x 271–436 / y 645–690,
@@ -476,7 +477,7 @@ def intent_family(intent: str) -> str:
                   "learn_ok", "replace_ok", "replace_confirm_ok") or intent.startswith(("skill_", "forget_select_")):
         return "wing-skill"
     if intent in ("eval_next", "fes_birth", "fes_birth_ok", "total_eval_tap", "clear_reward_ok", "reward_ok",
-                  "fes_detail_ok", "fes_skill_bulk_cancel") or intent.startswith("reward_"):
+                  "trust_level_max_next", "fes_detail_ok", "fes_skill_bulk_cancel") or intent.startswith("reward_"):
         return "wing-end"
     if intent.startswith(("hub_", "schedule_", "audition_", "dialog_")) or intent == "page_return":
         return "wing-week"
@@ -530,8 +531,10 @@ REOBSERVE_INTENTS = frozenset({"commu_skip", "commu_ok", "commu_ff_toggle", "tap
 # FesBirthSkillDialog: asked after フェスアイドル誕生 while a skill can still change (H2d live 2026-11-06: the Halo
 # give-up's 誕生 tap stopped as clickUnconfirmed without it).
 END_FLOW = ("Evaluation", "FesBirth", "FesBirthConfirm", "FesBirthSkillDialog", "TotalEval", "ClearReward", "Reward",
-            "RewardDetail", "FesDetail", "TrueEndCommu", "ProduceEndCommu", "MissionPopup", "Home", "Loading",
-            "EndDestructiveDialog")
+            "RewardDetail", "FesDetail", "TrustLevelMax", "TrueEndCommu", "ProduceEndCommu", "MissionPopup", "Home",
+            "Loading", "EndDestructiveDialog")
+TRUST_LEVEL_MAX_NEXT = ("FesDetail", "TrueEndCommu", "ProduceEndCommu", "MissionPopup", "Home", "Loading",
+                        "EndDestructiveDialog")
 SKILL_FLOW = ("Review", "LearnConfirm", "ReplaceConfirm", "ReplaceDialog", "ForgetSelect", "Owned", "Loading")
 
 
@@ -723,6 +726,8 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("RewardDetail", "decide", point="produce_end", expect=END_FLOW + ("RewardRerollConfirm",), fallback="wait",
        note="獲得報酬 的书详情 / Exスキル 页签（用户在操作）：与 Reward 同一闸门"),
     _r("FesDetail", "fixed", intent="fes_detail_ok", expect=END_FLOW),
+    _r("TrustLevelMax", "fixed", intent="trust_level_max_next", expect=TRUST_LEVEL_MAX_NEXT,
+       note="信赖度达到上限：确认等级和推进箭头后点击一次"),
     _r("ProduceEndCommu", "fixed", intent="tap_textbox", expect=END_FLOW,
        note="Produce 结束后はづき「プロデュースお疲れ様でした」（say \"Halo\" 放弃后 2026-11-01；W.I.N.G. 第三次演示 #744 同一画面）：点文本框"),
     _r("AuditionLocked", "decide", point="audition_locked", expect=("AuditionTab", "AuditionLocked", "Schedule",
@@ -1231,6 +1236,7 @@ class RunMemory:
     # End-of-Produce collector (agent.core.produce_end.EndCollector), created on the first Evaluation screen; it
     # gathers the end-flow readings for the user's review.
     end: Any = None
+    trust_level_max_attempted: bool = False
     start_attempted: bool = False         # the consuming プロデュース開始 was attempted (never again in this run)
     sp_handled_once: bool = False         # RunOptions.sp_done: one SP request after the user's own learning is done
     last_sp: int | None = None            # SP read on the last Schedule (week decision); used before the W.I.N.G. stage
@@ -1294,14 +1300,14 @@ class RunMemory:
 
     SNAPSHOT_KEYS = ("strategy", "goal", "wins", "promise", "wing_won", "true_end_seen", "target_unit", "live_mode",
                      "cheer", "sp_context", "live_trend", "stat_caps", "lesson_probe", "live_cards", "produce",
-                     "live_special", "numbers", "giveup", "halo_facts", "team_observed")
+                     "live_special", "numbers", "giveup", "halo_facts", "team_observed", "end_context")
 
     def snapshot(self) -> dict:
         """Facts that survive a segment boundary (attach resume); never a pending click plan. ``sp_context`` (live
         seg6, 2026-10-10: an attach on スキル入れ替え確認 without the in-memory plan cancelled the replace) carries an
         unfinished ``auto`` SP session -- the learning step, its forget choice, the catalog -- so the next segment can
         finish the chain. Every dialog still re-checks the plan against what it reads (cost / SP / names)."""
-        out = {k: getattr(self, k) for k in self.SNAPSHOT_KEYS if k != "sp_context"}
+        out = {k: getattr(self, k) for k in self.SNAPSHOT_KEYS if k not in ("sp_context", "end_context")}
         out["wins"] = [list(w) for w in self.wins]
         if self.halo is not None:
             out["halo_facts"] = hp.save_facts(self.halo)
@@ -1313,7 +1319,29 @@ class RunMemory:
             out["sp_context"] = json.loads(json.dumps({
                 "pending": None, "sp_session": None, "sp_done_keys": list(self.sp_done_keys),
                 "live_skills": self.live_skills, "last_stats": self.last_stats, "sp_run": self.sp_run}, default=list))
+        if self.end is not None:
+            out["end_context"] = {"collector": self.end.snapshot(),
+                                  "trust_level_max_attempted": self.trust_level_max_attempted}
+            review = self.reward_review
+            if review and review.get("done") and review.get("pending") is None:
+                out["end_context"]["reward_review"] = copy.deepcopy(review)
         return out
+
+    def _restore_end_context(self, ctx) -> None:
+        if ctx is None:
+            return
+        from agent.core.produce_end import EndCollector
+        if not isinstance(ctx, Mapping) or type(ctx.get("trust_level_max_attempted")) is not bool:
+            raise ValueError("育成结算记录格式无效")
+        self.end = EndCollector.restore(ctx.get("collector"))
+        self.trust_level_max_attempted = ctx["trust_level_max_attempted"]
+        review = ctx.get("reward_review")
+        if review is not None:
+            if not (isinstance(review, Mapping) and review.get("done") is True and review.get("pending") is None
+                    and isinstance(review.get("books"), Mapping)):
+                raise ValueError("育成奖励记录格式无效")
+            self.reward_review = copy.deepcopy(dict(review))
+            self.reward_review["books"] = {int(k): v for k, v in review["books"].items()}
 
     def _restore_sp_context(self, ctx) -> None:
         if ctx is None:
@@ -1436,11 +1464,12 @@ class RunMemory:
         self.halo_facts = json.loads(json.dumps(facts)) if facts else None
         self.halo = None
         self._restore_sp_context(data.get("sp_context"))
+        self._restore_end_context(data.get("end_context"))
 
     # Facts of one Produce (reset when Maa's own new Produce start is confirmed; review P1-1/P1-2).
     PRODUCE_FACTS = ("pending", "pending_audition", "pending_special", "wins", "promise", "wing_won", "true_end_seen", "last_week_decision",
                      "live_step", "live_trend", "live_top_appeal", "stat_caps", "lesson_probe", "live_need_first",
-                     "auditions_seen", "entered_audition", "end", "last_sp", "final_sp_checked", "last_stats",
+                     "auditions_seen", "entered_audition", "end", "trust_level_max_attempted", "last_sp", "final_sp_checked", "last_stats",
                      "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured", "live_fallback", "live_step_resets",
                      "room_previews", "reward_review", "produce", "segment_resumed", "resume_info", "live_special",
                      "numbers", "giveup", "halo", "halo_state", "halo_facts", "team_observed")
@@ -1607,7 +1636,9 @@ class WingNavRuntime:
         if rule is None:
             return _wait("unknown_screen")
         readings = dict(readings or {})
-        if self.resume_team_completion_pending and self._resume_team_needed():
+        after_trust_max = self.memory.end is not None and "TrustLevelMax" in self.memory.end.screens
+        settling = screen == "TrustLevelMax" or (after_trust_max and screen in TRUST_LEVEL_MAX_NEXT)
+        if not settling and self.resume_team_completion_pending and self._resume_team_needed():
             if screen == "UnitCheck":
                 self._resume_team_tried = True
                 self._unit_check_tried = True
@@ -2047,12 +2078,21 @@ class WingNavRuntime:
         if screen == "MissionPopup" and self._mission_popup_is_login(readings):
             return None                                  # login mission over a running Produce's home: not an end
         screen = END_ALIASES.get(screen, screen)
+        m = self.memory
+        if screen == "Home" and m.end is not None and "TrustLevelMax" in m.end.screens:
+            if readings.get("home_produce_label") is not True or readings.get("home_produce_resume_label") is True:
+                return _stop("produce_end_home_unverified", text="已到首页，未能确认本局结束，请核对育成状态")
+            m.end.finished = True
+            self.end_payload = pe.summary_payload(m.end, stop_reason="finished")
+            return NavDecision("finish", reason="produce_finished_home",
+                               detail={"true_end_seen": m.true_end_seen, "payload": self.end_payload})
         if screen not in pe.END_SCREENS:
             return None
-        m = self.memory
-        if screen == "Evaluation" and m.end is None:
+        if screen == "TrustLevelMax" and m.trust_level_max_attempted:
+            return _stop("trust_level_max_unconfirmed", text="上次推进信赖度页面后结果未确认，请手动推进")
+        if screen in ("Evaluation", "ClearReward", "Reward", "TrustLevelMax") and m.end is None:
             # 社長からの評価 also follows 諦める (third demo #602 -> #616): reaching it is not a W.I.N.G. win.
-            m.end = pe.EndCollector(wing_won=None, true_end_seen=m.true_end_seen)
+            m.end = pe.EndCollector(scenario=self.scenario(), wing_won=None, true_end_seen=m.true_end_seen)
         if m.end is not None:
             pe.observe_end_screen(m.end, screen, readings)
         gate = pe.end_screen_gate(screen, readings.get("texts") or (), dialog=bool(readings.get("dialog")),
@@ -3236,20 +3276,33 @@ class WingNavRuntime:
         """One 振り返り round of an ``auto`` session: verify the previous step, read the selected node's info bar,
         inspect each affordable open node once, then learn the first ``wing_sp.plan_sp`` step (select -> 習得する).
 
-        Only the canonical view is acted on; every click is a fixed table slot. Never guesses: an unreadable or
-        mismatching info bar waits a few frames, then re-enters once / stops; an unconfirmed learn stops."""
+        Each node tap uses a fixed table slot on a centered panel. A persistent shift or unreadable panel is
+        re-entered once; an unconfirmed learn stops."""
         m = self.memory
         sp = r.get("sp")
         panel = r.get("panel") if isinstance(r.get("panel"), Mapping) else {}
-        brief = {k: panel.get(k) for k in ("canonical", "reason", "labels", "on_lattice", "offset", "width")}
         if panel.get("view") == "small" and not self.options.sp_small_view:
             panel = {**panel, "canonical": False, "reason": "small_view_not_enabled"}
+        shift = list(panel.get("shift") or ())
+        shifted = bool(shift) and s.get("panel_shift") == shift
+        if shift:
+            s["panel_shift"] = shift
+        else:
+            s.pop("panel_shift", None)
+        brief = {k: panel.get(k) for k in ("canonical", "reason", "labels", "on_lattice", "offset", "width",
+                                          "ring", "view", "shift", "shifted_ring")}
+        if shift or panel.get("reason") in ("lattice_shifted", "small_view_shifted"):
+            s.update(last_tap=None, slots_seen={})
+            s.pop("selected", None)
         if not isinstance(sp, int) or not panel.get("canonical"):
             s["unstable"] += 1
-            if s["unstable"] <= SP_UNSTABLE_WAITS:
+            may_reenter = isinstance(sp, int) and not s["reentered"] and s.get("learning") is None
+            if s["unstable"] <= SP_UNSTABLE_WAITS and not (shifted and may_reenter):
                 return _wait("sp_panel_settling", sp=sp, panel=brief)
-            if isinstance(sp, int) and not s["reentered"] and s.get("learning") is None:
-                s.update(reentered=True, unstable=0, last_tap=None)
+            if may_reenter:
+                s.update(reentered=True, unstable=0, last_tap=None, slots_seen={})
+                s.pop("panel_shift", None)
+                s.pop("selected", None)
                 return _click("page_return", "sp_panel_reenter", panel=brief)
             if s.get("learning") is None:
                 # 2026-10-29 user (wing5b S4: Schedule misread SP 17 as 717, the panel opened in an unmeasured zoom):
@@ -3638,7 +3691,8 @@ class WingNavRuntime:
             s["selected"] = {"intent": target, "name": entry.get("name"), "cost": cost if isinstance(cost, int) and cost > 0 else entry.get("cost"),
                              "tier": step.tier, "skill_identity": entry.get("skill_identity"), "step": dataclasses.asdict(step)}
             return _click(slots[target].get("action_intent", target), "sp_select", step=dataclasses.asdict(step), sp_trace=sp_trace)
-        if info.get("state") != "learnable" or not wsp.same_skill(text.get("name"), entry.get("name")):
+        if (info.get("state") != "learnable" or not wsp.same_skill(text.get("name"), entry.get("name"))
+                or type(entry.get("cost")) is not int or info.get("cost") != entry["cost"] or sp < entry["cost"]):
             s["skipped"].append(target)
             return _wait("sp_target_not_learnable", slot=target, state=info.get("state"))
         s["learning"] = {"intent": target, "cost": int(entry["cost"]), "sp_before": sp, "name": entry.get("name"),
@@ -5303,6 +5357,10 @@ class WingNavRuntime:
             return False, "target_not_verified"
         if not (LIVE_INPUT_ENABLED or self.options.input_enabled):
             return False, "live_input_disabled"
+        if decision.intent == "trust_level_max_next":
+            if self.memory.trust_level_max_attempted:
+                return False, "trust_level_max_already_attempted"
+            self.memory.trust_level_max_attempted = True
         if decision.intent == "reward_reroll_ok":
             rv = self.memory.reward_review or {}
             if not (self.options.allow_reward_reroll and self.params["end"].get("reroll")):

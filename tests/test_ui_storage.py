@@ -143,5 +143,38 @@ class StorageUiTests(unittest.TestCase):
         self.assertIn('case "storage.clean":', bridge)   # the preview never deletes
 
 
+    def test_knowhow_reset_requires_confirm_and_is_disabled_while_scanning(self):
+        out = self.run_node(
+            "globalThis.document.createElement = ((orig) => (tag) => { const el = orig(tag); if (tag === 'dialog') { el.showModal = () => {}; el.close = () => {}; el.remove = () => {}; } return el; })(globalThis.document.createElement);"
+            "const calls = []; const actions = { knowhowReset: () => calls.push('reset') };"
+            "const view = m.storageView({ host: host({ knowhow_reset: true }), run: {} }, actions);"
+            "byKey(view, 'knowhow-reset').listeners.click[0]();"
+            "const before = calls.length; const dialog = document.body.childNodes.at(-1);"
+            "find(dialog, (n) => n.textContent === '备份并清空' && n.listeners?.click)[0].listeners.click[0]();"
+            "const scanning = m.storageView({ host: host({ knowhow_reset: true, blocker: 'knowhow_scan_active' }), run: {} }, actions);"
+            "const previous = m.storageView({ host: host(), run: {} }, actions);"
+            "console.log(JSON.stringify({ before, calls, blocked: byKey(scanning, 'knowhow-reset').getAttribute('disabled') !== null, previous: Boolean(byKey(previous, 'knowhow-reset')) }));")
+        self.assertEqual(out["before"], 0)
+        self.assertEqual(out["calls"], ["reset"])
+        self.assertTrue(out["blocked"])
+        self.assertFalse(out["previous"])
+
+    def test_startup_notice_waits_and_distinguishes_missing_from_offline(self):
+        out = self.run_node(
+            "const { startupNotice } = await import('./ui/components/support-settings.js');"
+            "const check = { app_check_accepted: true, recognition: 'missing', cards: 'update_available' };"
+            "const app = { state: 'done', channel: 'stable', latest: 'v0.2.0', newer: true };"
+            "const notice = (startup_check, update, channel = 'stable') => startupNotice({ startup_check, support: { update } }, channel);"
+            "console.log(JSON.stringify({ pending: notice(check, { state: 'checking' }),"
+            " remotePending: notice({ ...check, cards: 'checking' }, app),"
+            " both: notice(check, app), offline: notice({ ...check, recognition: 'ready', cards: 'unavailable' }, { state: 'failed' }),"
+            " missing: notice({ ...check, cards: 'missing' }, app, 'beta') }));")
+        self.assertIsNone(out["pending"])
+        self.assertIsNone(out["remotePending"])
+        self.assertEqual(out["both"], ["程序可更新到 v0.2.0", "缺少游戏识别资源", "卡资料可更新"])
+        self.assertEqual(out["offline"], [])
+        self.assertEqual(out["missing"], ["缺少游戏识别资源", "缺少卡资料"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,13 @@ internal sealed class UiGameAssetSync
         return copied;
     }
 
+    internal void InvalidateKnowhow()
+    {
+        const string module = "knowhow.js";
+        _versions[module] = _versions.GetValueOrDefault(module) + 1;
+        _seq += 1;
+    }
+
     /// <summary>status.update game_assets: copy count and per-module versions (names only, no paths).</summary>
     internal JsonObject Status()
     {

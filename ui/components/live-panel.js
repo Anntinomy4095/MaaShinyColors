@@ -7,7 +7,7 @@
 // Display only: nothing here decides, and the only control is the run's own cooperative stop.
 import { h, clear } from "./dom.js";
 import { taskIcon } from "./task-icons.js";
-import { taskName } from "./display.js";
+import { taskName, teamDisplayText } from "./display.js";
 import { logViewSwitch, logViewBody, logList } from "./log-panel.js";
 
 const STYLE_HREF = "styles/live.css";
@@ -132,7 +132,7 @@ export function liveBanner(state, actions) {
   return h("button", { class: "live-banner", type: "button", dataset: { focusKey: "live-banner" }, title: "运行中",
     onclick: () => actions.setTab("live") },
   h("span", { class: "live-dot", "aria-hidden": "true" }),
-  h("span", { class: "live-banner-text" }, h("b", { text: model.state === "stopping" ? "停止中" : "运行中" }), model.step ? ` · ${model.step}` : ""),
+  h("span", { class: "live-banner-text" }, h("b", { text: model.state === "stopping" ? "停止中" : "运行中" }), model.step ? ` · ${teamDisplayText(model.step)}` : ""),
   h("span", { class: "live-banner-go", text: "›" }));
 }
 
@@ -163,14 +163,14 @@ function heroCard(model, state, actions) {
       title: "当前步骤结束后停下", onclick: () => actions.stopRun("cooperative") }, stopping ? "停止中" : "停止")
     : null;
   const done = model.state === "finished" && model.outcomeText !== model.step
-    ? h("span", { class: `live-outcome tone-text-${model.outcome === "succeeded" ? "success" : "warning"}` }, model.outcomeText || "已结束")
+    ? h("span", { class: `live-outcome tone-text-${model.outcome === "succeeded" ? "success" : "warning"}` }, teamDisplayText(model.outcomeText) || "已结束")
     : null;
   return h("section", { class: "live-hero", "aria-label": "当前运行" },
     h("div", { class: "live-hero-top" },
       pill,
       h("span", { class: "live-hero-title", text: model.wing ? "Produce" : "日常" }),
       elapsed ? h("span", { class: "live-elapsed num", title: "已运行", text: elapsed }) : null, stop),
-    stepView(model.stale ? "状态未更新，见游戏画面" : model.step || "准备"),
+    stepView(model.stale ? "状态未更新，见游戏画面" : teamDisplayText(model.step) || "准备"),
     facts || done ? h("div", { class: "live-progress" }, done, h("span", { class: "live-facts muted small", text: facts })) : null);
 }
 
@@ -178,9 +178,9 @@ const TASK_MARK = { done: "✓", failed: "✗", stopped: "■", skipped: "–", 
 
 /** Queue as chips: icon + name + state mark (title carries the plain result). Only for runs with more than one task. */
 function queueCard(model, state) {
-  return h("ol", { class: "live-queue", "aria-label": "队列" }, model.tasks.map((t) => h("li", { class: `live-chip-task is-${t.state}`, title: t.text || STATE_TEXT[t.state] || null },
+  return h("ol", { class: "live-queue", "aria-label": "队列" }, model.tasks.map((t) => h("li", { class: `live-chip-task is-${t.state}`, title: teamDisplayText(t.text) || STATE_TEXT[t.state] || null },
     taskIcon(state, iconName(t.name), { size: 16 }),
-    h("span", { class: "live-task-name", text: t.label }),
+    h("span", { class: "live-task-name", text: teamDisplayText(t.label) }),
     TASK_MARK[t.state] ? h("span", { class: "live-task-mark", "aria-hidden": "true", text: TASK_MARK[t.state] }) : null)));
 }
 
@@ -238,7 +238,7 @@ function timeline(events) {
     h("div", { class: "live-h" }, "历史"),
     h("ol", { class: "live-timeline" }, events.slice().reverse().slice(0, EVENTS_SHOWN).map((e) => h("li", { class: `live-event is-${e.kind}` },
       h("span", { class: "live-event-kind", text: EVENT_TEXT[e.kind] || "·" }),
-      h("span", { class: "live-event-text", text: e.text }),
+      h("span", { class: "live-event-text", text: teamDisplayText(e.text) }),
       h("span", { class: "live-event-at num muted", text: clockText(e.at) })))));
 }
 

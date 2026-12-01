@@ -136,13 +136,13 @@ export function teamCheck(state, taskName, entry) {
     if (sMissing) errors.push(`${sMissing} 张 S 卡不在持有卡牌中`);
   }
   const unitOk = unit !== null && unit >= 1 && unit <= 20;
-  if (mode !== "search" && !unitOk) errors.push("请选择ユニット1–20");
+  if (mode !== "search" && !unitOk) errors.push("请选择编队 1–20");
   if (auto) {
     // loaded = a proposal file was read (null: the field has not loaded it yet; the run checks the adopted keys)
     if (!p) { /* 「未选择 P 偶像」 above */ }
     else if (loaded && !proposal) {
       const why = noProposalText(loaded);
-      errors.push(!requestMatches(loaded, p) ? "推荐编队未生成" : why === "暂无推荐" ? "暂无推荐：改用指定ユニット" : why);
+      errors.push(!requestMatches(loaded, p) ? "推荐编队未生成" : why === "暂无推荐" ? "暂无推荐：改用指定编队" : why);
     }
     else if (proposal && !same) errors.push("推荐更新中");
     else if (!adopted) errors.push("推荐编队未生成");
@@ -159,7 +159,7 @@ export function teamCheck(state, taskName, entry) {
     errors.push("P 卡无单一特长：主属性需选 Vo / Da / Vi");
   }
   // Each item says its current state (a red 「P 卡已持有」 read as the opposite). 推荐编队 waits for Maa's P (neutral).
-  const where = mode === "search" ? "在ユニット1–20 中查找" : !unitOk ? "选择ユニット" : `ユニット${unit}`;
+  const where = mode === "search" ? "在编队 1–20 中查找" : !unitOk ? "选择编队" : `编队 ${unit}`;
   const teamOk = auto ? adopted && (!loaded || Boolean(same)) : fromGame || (guestOwned && sMissing === 0);
   const guestText = auto ? (teamOk ? "推荐编队已采用" : "推荐编队未就绪")
     : team.guest ? (fromGame ? "按游戏内编队核对" : guestOwned && !sMissing ? "S/Guest 已持有" : "S/Guest 未持有") : "S/Guest 开始后读取";

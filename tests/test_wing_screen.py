@@ -50,6 +50,24 @@ class Emulation(unittest.TestCase):
         self.assertEqual(classifier.classify(frame(*units, loading)).screen, "Loading")
         self.assertIsNone(classifier.classify(frame()).screen)
 
+    def test_trust_level_max_requires_title_level_and_arrow(self):
+        import numpy as np
+        classifier = wsc.ScreenClassifier()
+        image = np.full((720, 1280, 3), 245, dtype=np.uint8)
+        image[619:635, 1051:1063] = (90, 70, 94)
+        lv = ("Lv.", (877, 170, 85, 59))
+        max_level = ("1O", (938, 153, 163, 127))
+        for title in ("信頼度LevelMAX", "信頼度 LeveIMAX", "信頼度Leve1MAX"):
+            text = (title, (304, 407, 661, 134))
+            self.assertEqual(classifier.classify(frame(text, lv, max_level, image=image)).screen, "TrustLevelMax")
+        for text in ("信頼度LevelUP", "信頼度10", "LevelMAX"):
+            self.assertFalse(classifier.screen_hit("TrustLevelMax", frame(
+                (text, (304, 407, 661, 134)), lv, max_level, image=image)))
+        title = ("信頼度LevelMAX", (304, 407, 661, 134))
+        for missing in (frame(title, max_level, image=image), frame(title, lv, image=image),
+                        frame(title, lv, max_level)):
+            self.assertFalse(classifier.screen_hit("TrustLevelMax", missing))
+
 
 class Readers(unittest.TestCase):
     def test_status_row_split_and_merged(self):

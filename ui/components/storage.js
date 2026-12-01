@@ -12,7 +12,7 @@ export const STORAGE_CATEGORIES = [
   { key: "cache", label: "手牌识别", what: "Live 手牌头像与技能的对应", keep: "删除后每张卡重新点一次", auto: false },
 ];
 const AUTO_CATEGORIES = STORAGE_CATEGORIES.filter((c) => c.auto !== false);
-export const OTHER_HINT = "设置、登录、扫描结果与消耗记录，不清理";
+export const OTHER_HINT = "设置、登录、扫描结果和消耗记录";
 export const AUTO_HINT = "程序启动和每次运行结束后，删除超过保留天数的文件。";
 export const RETENTION_DAYS = [7, 14, 30];
 
@@ -34,6 +34,7 @@ export function storageModel(host) {
   const days = RETENTION_DAYS.includes(s.auto?.days) ? s.auto.days : 14;
   return {
     supported: true,
+    knowhowReset: s.knowhow_reset === true,
     state: ["scanning", "cleaning"].includes(s.state) ? s.state : "idle",
     known: Boolean(cats),
     categories: STORAGE_CATEGORIES.map((c) => ({ ...c, bytes: num(byKey[c.key]?.bytes), files: num(byKey[c.key]?.files),
@@ -95,6 +96,21 @@ export function openStorageConfirm(category, { onConfirm } = {}) {
   return dialog;
 }
 
+export function openKnowhowResetConfirm(onConfirm) {
+  const dialog = h("dialog", { class: "dialog game-data-dialog", "aria-labelledby": "knowhow-reset-title" });
+  const close = () => { dialog.close(); dialog.remove(); };
+  dialog.append(
+    h("h2", { id: "knowhow-reset-title", class: "dialog-title", text: "清空书库扫描数据" }),
+    h("p", { class: "small", text: "已读书目、待归档的新书和续扫进度将移至备份。愿望清单保留，下次从头扫描。" }),
+    h("div", { class: "dialog-actions" },
+      h("span", { class: "grow" }),
+      h("button", { type: "button", class: "btn", onclick: close }, "取消"),
+      h("button", { type: "button", class: "btn btn-danger", onclick: () => { close(); onConfirm?.(); } }, "备份并清空")));
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 /**
  * 自动清理 confirmation: turning it on, or keeping fewer days while it is on, deletes files at the next
  * start / run end. The counts are what the categories could free at most (the host keeps files newer than `days`).
@@ -128,6 +144,7 @@ export function storageView(state, actions) {
   actions.storageStatus?.(false);   // throttled by the app; the host refreshes a stale cache in the background
   if (!model.supported) return h("p", { class: "muted small", text: "需要更新程序后才能查看存储。" });
   const blocker = storageBlocker(state, model);
+  const resetBlocker = state?.run?.active ? "任务运行中" : BLOCKER_TEXT[model.blocker] || (model.blocker ? "任务正在运行" : "");
   const rows = model.categories.map((c) => {
     const empty = !c.cleanable;
     const reason = blocker || (empty && model.known ? "没有可清理的文件" : "");
@@ -153,6 +170,8 @@ export function storageView(state, actions) {
     h("div", { class: "field form-row" }, h("div", { class: "field-control dev-tool-row" },
       h("button", { type: "button", class: "btn btn-small", disabled: model.state !== "idle" ? "" : null, dataset: { focusKey: "storage-refresh" },
         onclick: () => actions.storageStatus?.(true) }, "重新计算"),
+      model.knowhowReset ? h("button", { type: "button", class: "btn btn-small", disabled: resetBlocker ? "" : null, title: resetBlocker || null,
+        dataset: { focusKey: "knowhow-reset" }, onclick: () => openKnowhowResetConfirm(actions.knowhowReset) }, "清空书库扫描数据") : null,
       status ? h("span", { class: "muted small", text: status }) : null)),
     h("ul", { class: "toggle-list" },
       h("li", { title: AUTO_HINT },

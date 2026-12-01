@@ -450,9 +450,13 @@ internal static class PipelineInputSelfTest
         // 2026-11-15: 带书「ノウハウ页指定」 (slot 1 + 15 picker tiles + 決定) and the S2 disband (チーム編集, 4 x 離脱させる, confirm) -> 76.
         // 2026-11-28: + 7 picker 絞り込み (open, 2 wheels, dynamic idol tick, 決定, リセット, キャンセル) -> 83.
         check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 83);
-        check(wing.Length == 380 && table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
+        check(wing.Length == 381 && table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
             action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Nodes?.Count > 0 &&
             action.Nodes.All(node => node.StartsWith("SC.Wing.Click.", StringComparison.Ordinal))));
+        var trustAdvance = table.Get("wing-trust-level-max-next");
+        check(trustAdvance.Family == "wing-end" && trustAdvance.Enabled && !trustAdvance.Consuming &&
+            trustAdvance.Rect == new Rectangle(1043, 614, 30, 27) &&
+            table.NodeRefusal(trustAdvance.Id, "SC.Wing.Click.TrustLevelMax.trust_level_max_next") is null);
         check(wing.Where(action => !action.Enabled).Select(action => action.Id).SequenceEqual(wingDisabled));
         check(wing.Where(action => action.Wheel is not null).Select(action => (action.Id, action.Wheel))
             .SequenceEqual(new (string, int?)[] { ("wing-halo-book-filter-scroll-down", -120),

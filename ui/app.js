@@ -25,12 +25,13 @@ import { ownedCards } from "./components/team-store.js";
 import { readingTiles, refreshHoldings } from "./components/resource-panel.js";
 import { reasonText, updateCardScanProgress } from "./components/card-scan.js";
 import { knowhowScanGate, librarySync, openKnowhowScanConfirm, openLibrarySyncPrompt, updateKnowhowScanProgress } from "./components/knowhow-scan.js";
-import { loadKnowhowData } from "./components/knowhow-data.js";
+import { invalidateKnowhowData, loadKnowhowData } from "./components/knowhow-data.js";
 import { attentionItems, startNotice } from "./components/daily-panel.js";
 import { liveModel, liveRunning, liveBanner, updateLiveTick } from "./components/live-panel.js";
 import protocol from "./protocol.js";
 import { applyAppearance, loadDockSide, panelSide, saveDockSide, VISITOR_LABEL, windowLayout } from "./components/appearance-settings.js?v=6";
 import { loadLayout, saveLayout, watchLayout } from "./components/layout-mode.js";
+import { startupNotice } from "./components/support-settings.js";
 import { liveProblems, dailyRunView } from "./components/task-panel.js";
 import { wingRunView } from "./components/wing-panel.js";
 import { haloStartNotice } from "./components/wing-run.js";
@@ -313,6 +314,15 @@ async function main() {
   let relayout = null;  // set once the layout is built (see watchLayout below)
   const actions = {
     setTab: (key) => store.set({ activeTab: key }),
+    openUpdateSection: (tab, section) => {
+      actions.setTab(tab);
+      queueMicrotask(() => {
+        const chooser = document.querySelector(`[data-deck-fold="${section}"]`);
+        if (chooser) { chooser.click(); return; }
+        const fold = document.querySelector(`[data-fold="${section}"]`);
+        if (fold) { fold.open = true; fold.scrollIntoView({ block: "nearest" }); }
+      });
+    },
     selectPreset: (name) => {
       if (!name) { store.set({ profile: { ...store.get().profile, preset: null }, activePlan: null }); savePlanStore(store.get().plans, null); persist(); return; }
       replaceProfile(place(profileFromPreset(schema, name)), null, "已恢复为预设方案");
@@ -665,6 +675,13 @@ async function main() {
         toast("正在清理…");
       } catch (error) { toast(`清理：${error.message}`, "danger"); }
     },
+    knowhowReset: async () => {
+      try {
+        const { backed_up } = await bridge.request("knowhow.scan.reset", { confirmed: true });
+        toast(backed_up ? "书库扫描数据已清空并备份" : "书库已清空", "success");
+        actions.storageStatus(true);
+      } catch (error) { toast(error.message, "danger"); }
+    },
     storageAuto: async (enabled, days) => {
       try {
         await bridge.request("storage.auto", { enabled: Boolean(enabled), days });
@@ -765,12 +782,28 @@ async function main() {
     const runReadings = runs.slice().reverse().flatMap((r) => (Array.isArray(r.readings) ? r.readings : [])).slice(-500);
     store.set({ runs, runReadings, readings: tilesFor(runReadings) }, "history");
   });
+  let startupPromptHandled = false;
+  const startupPromptKey = "sc-ui-startup-prompt";
   bridge.addEventListener("status.update", (event) => {
     const prev = store.get().host;
     const host = { ...prev, ...event.detail };
     const change = hostChange(prev, host);
     if (change === "same") return;
+    if (prev?.game_assets?.modules?.["knowhow.js"] !== host.game_assets?.modules?.["knowhow.js"]) invalidateKnowhowData();
     store.set({ host }, change === "tick" ? "status-tick" : "status");
+    if (!startupPromptHandled) {
+      const channel = store.get().prefs.update_channel === "beta" ? "beta" : "stable";
+      const messages = startupNotice(host, channel);
+      if (messages) {
+        startupPromptHandled = true;
+        const id = host.startup_check.id;
+        if (messages.length && (!id || loadLocal(startupPromptKey) !== id)) {
+          if (id) saveLocal(startupPromptKey, id);
+          toast(messages.join("，"), "warning", { dismissible: true,
+            action: { label: "查看", onclick: () => actions.openUpdateSection("settings", "settings-about") } });
+        }
+      }
+    }
     // auto-takeover: a new live run (also one started outside the panel, e.g. a supervised W.I.N.G. segment) opens
     // 「运行中」 once; the user may switch tabs afterwards and is not pulled back for the same run.
     const model = liveModel(store.get());
