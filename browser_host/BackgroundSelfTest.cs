@@ -18,9 +18,12 @@ internal static class BackgroundSelfTest
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
     private const int SwShowNoActivate = 4;
     private const int SwShowMinNoActive = 7;
+    private const uint GaRoot = 2;
 
     private sealed class CoverForm : Form
     {
@@ -84,10 +87,15 @@ internal static class BackgroundSelfTest
         var handle = form.Handle;
         var cases = new List<Dictionary<string, object?>>();
         CoverForm? cover = null;
+        var onScreenCenter = new Point(form.Bounds.Left + form.Bounds.Width / 2, form.Bounds.Top + form.Bounds.Height / 2);
 
         async Task Case(string id, string description, Func<Task> setup, bool expectRender, Func<Task>? teardown = null,
             Func<bool>? extra = null)
         {
+            if (keeper.HideMode == BackgroundKeeper.None && !IsIconic(handle))
+            {
+                onScreenCenter = new Point(form.Bounds.Left + form.Bounds.Width / 2, form.Bounds.Top + form.Bounds.Height / 2);
+            }
             bool IsTestWindow(IntPtr window) => window == handle || (cover is not null && window == cover.Handle);
             var foregroundBefore = IsTestWindow(GetForegroundWindow());
             await setup();
@@ -119,15 +127,19 @@ internal static class BackgroundSelfTest
                 form.FrameChangeAgeMs, requireChange: true);
             var foreground = GetForegroundWindow();
             _ = DwmGetWindowAttribute(handle, 14, out var cloaked, sizeof(int));
+            var hitAtSavedPos = WindowFromPoint(onScreenCenter);
+            var rootAtSavedPos = hitAtSavedPos == IntPtr.Zero ? IntPtr.Zero : GetAncestor(hitAtSavedPos, GaRoot);
+            var blocksClicks = keeper.HideMode != BackgroundKeeper.None && rootAtSavedPos == handle;
             var rendering = shas.Count > 0 && changes >= Math.Max(1, shas.Count / 2) && rafRate >= 20 && timerRate >= 5;
             // Only a change caused by this case counts: the launching shell may hand the new process foreground.
             var stoleFocus = !foregroundBefore && IsTestWindow(foreground);
             var pass = expectRender
-                ? rendering && guard is null && fresh is null && end.Clicks > start.Clicks && !stoleFocus && (extra?.Invoke() ?? true)
+                ? rendering && guard is null && fresh is null && end.Clicks > start.Clicks && !stoleFocus && !blocksClicks && (extra?.Invoke() ?? true)
                 : guard == "window_minimized" && !stoleFocus;
             cases.Add(new()
             {
                 ["case"] = id, ["description"] = description, ["expect_render"] = expectRender, ["pass"] = pass,
+                ["blocks_clicks_at_saved_pos"] = blocksClicks,
                 ["captures_ok"] = shas.Count, ["captures_failed"] = failures, ["capture_error"] = error,
                 ["frame_changes"] = changes, ["distinct_frames"] = shas.Distinct().Count(),
                 ["raf_per_s"] = Math.Round(rafRate, 1), ["timer_per_s"] = Math.Round(timerRate, 1),

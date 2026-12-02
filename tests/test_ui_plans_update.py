@@ -70,15 +70,17 @@ class NamedPlanTests(unittest.TestCase):
             "const base = S.profileFromPreset(schema, 'daily');"
             "const plan = P.snapshotOf(base, '方案');"
             "const text = (nodes) => nodes.map((n) => n.textContent).join('|');"
-            "const state = (extra) => ({ profile: base, plans: [plan], activePlan: '方案', run: { active: false }, saveStatus: { state: 'saved' }, ...extra });"
+            "const state = (extra) => ({ schema, profile: base, plans: [plan], activePlan: '方案', run: { active: false }, saveStatus: { state: 'saved' }, ...extra });"
             "const dirtyProfile = { ...base, tasks: base.tasks.map((t, i) => (i === 0 ? { ...t, enabled: !t.enabled } : t)) };"
             "console.log(JSON.stringify({ saved: text(P.saveIndicator(state(), {})),"
             "  failed: text(P.saveIndicator(state({ saveStatus: { state: 'failed', error: 'x' } }), {})),"
-            "  dirty: text(P.saveIndicator(state({ profile: dirtyProfile }), {})) }));")
+            "  dirty: text(P.saveIndicator(state({ profile: dirtyProfile }), {})),"
+            "  dirtyPreset: text(P.saveIndicator(state({ activePlan: null, profile: dirtyProfile }), { presetProfile: (k) => S.profileFromPreset(schema, k) })) }));")
         self.assertEqual(out["saved"], "")                                           # 2026-10-28: saved needs no line
         self.assertIn("保存失败", out["failed"])
         self.assertIn("重试", out["failed"])
         self.assertEqual(out["dirty"], "更新方案")
+        self.assertEqual(out["dirtyPreset"], "")                                     # no duplicate 「存为方案」 next to 「另存为」
 
     def test_app_wires_undoable_reset_and_plans(self):
         app = (UI / "app.js").read_text(encoding="utf-8")

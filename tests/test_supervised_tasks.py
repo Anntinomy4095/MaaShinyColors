@@ -92,7 +92,7 @@ class SupervisedTaskConfigTests(unittest.TestCase):
         self.assertNotIn("SC.Popup.NewGacha.Close", override)          # SKIP the cut-in
         self.assertNotIn("SC.Popup.CloseKnown", override)
         interface = launcher.load_interface()
-        value = scoped({**config("MatchSkip"), "tasks": [{"name": "MatchSkip", "option": {"Match只采样": "Yes"}}]})
+        value = scoped({**config("MatchSkip"), "tasks": [{"name": "MatchSkip", "option": {"Match次数": "1"}}]})
         plan, = launcher.plan_tasks(interface, value)
         self.assertEqual(plan.name, "MatchSkip")
 

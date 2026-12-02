@@ -21,7 +21,7 @@ class FesBatchLauncherTests(unittest.TestCase):
     def config(self, live="开启", mode="グレードフェス"):
         return {"preset": None, "tasks": [
             {"name": "GradeFes", "option": {"Grade每日次数": "3", "Grade自动演出": live, "Grade模式": mode}},
-            {"name": "MatchSkip", "option": {"Match只采样": "No"}}],
+            {"name": "MatchSkip", "option": {}}],
             "allow_spend": ["grade-tension-confirm", "match-skip-confirm"]}
     def test_completed_life_reduces_batch_and_match_reservation(self):
         log = tc.JsonlLog("grade", self.root, lambda: NOW)

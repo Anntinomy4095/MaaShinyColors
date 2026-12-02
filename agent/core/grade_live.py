@@ -245,9 +245,11 @@ class LiveMixin:
 
     def swap_slot(self, image):
         detail = self.context_for_live.run_recognition(SWAP_HINT, image)
-        if detail is None or not detail.hit or detail.box is None:
-            return None
-        return reader.swap_hint_slot(int(detail.box[0]))
+        if detail is not None and detail.hit and detail.box is not None:
+            slot = reader.swap_hint_slot(int(detail.box[0]))
+            if slot is not None:
+                return slot
+        return reader.raised_card_slot(image)
 
     # -- recognition entry point (``SC.Grade.Live``)
     def live(self, context, image, p):

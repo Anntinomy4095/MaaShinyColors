@@ -16,7 +16,10 @@ Attempts (one per テンション決定, legacy B5 intents included) are reconst
 that stopped at TensionDecided may be resumed only when a fresh frame shows TensionDecided with unchanged rights.
 
 Rights (フェス参加権) are shared with Match/rehearsal, regenerate 1 per 30 min up to 20.
-まとめて消費 (bulk) is never used: the difficulty page must show the unticked box and 「フェス参加権を1消費します」.
+まとめて消費 (2026-12-02, user): an on/off option (``bulk``, UI 「五倍消耗」). Off: the difficulty page must show the unticked
+box and 「フェス参加権を1消費します」. On: the box is ticked (one non-consuming tap, only when the page shows it unticked) and the
+prompt must read 「フェス参加権を5消費します」; one play then costs 5 rights. Very Hard exists only on the 4-button rehearsal page
+(event periods); everywhere else the setting falls back to Hard (not an error).
 """
 from __future__ import annotations
 
@@ -26,12 +29,20 @@ import re
 from agent.core import fes_allocation as fa
 from agent.core import task_common as tc
 
-DIFFICULTIES = ("Easy", "Normal", "Hard")
+DIFFICULTIES = ("Easy", "Normal", "Hard", "Very Hard")
+FORMAL_DIFFICULTIES = ("Easy", "Normal", "Hard")   # the formal Grade page has no Very Hard button
+BULK_COST = 5                                      # rights per play with まとめて消費 ticked ("最大5まで")
 # The table action of the 参加ユニット primary button: テンション決定 (irreversible, non-consuming) and, on the
 # TensionDecided stage, ライブ開始 (consumes 1 フェス参加権). Each press needs its own one-shot grant.
 SPEND_ACTION = "grade-tension-confirm"
+# Rehearsal difficulty page layouts: 3 buttons (Easy/Normal/Hard) or 4 (+ Very Hard, event periods; sampled 2026-12-02).
 REHEARSAL_SPEND_ACTIONS = {d: "grade-rehearsal-" + d.lower() for d in ("Easy", "Normal", "Hard")}
+REHEARSAL_SPEND_ACTIONS_4 = {d: "grade-rehearsal4-" + d.lower().replace(" ", "-") for d in DIFFICULTIES}
 REHEARSAL_APPROVERS = {d: "SC.Grade.Check.Rehearsal" + d for d in ("Easy", "Normal", "Hard")}
+REHEARSAL_APPROVERS_4 = {d: "SC.Grade.Check.Rehearsal4" + d.replace(" ", "") for d in DIFFICULTIES}
+BULK_TOGGLE_ACTION = "grade-bulk-toggle"
+BULK_TOGGLE_SETTLE_FRAMES = 4  # frames a tap may need before the box reads as changed
+BULK_TOGGLE_MAX_TAPS = 1      # one tap of the checkbox per run and page; a second read that still differs stops
 REHEARSAL_STAGE = "RehearsalDifficulty"
 APPROVER = "SC.Grade.Check.Unit"
 LIVE_APPROVER = "SC.Grade.Check.LiveStart"
@@ -69,7 +80,6 @@ REHEARSAL_MAX_RUNS = 20
 MAX_RUNS_PER_DAY = 20        # UI daily target; a batch plays the remaining verified target, within the sample cap
 MAX_SAMPLE_RUNS = 20
 MODES = ("grade", "rehearsal")
-BULK_COUNTS = (1, 2, 3, 4, 5)  # まとめて消費 1-5 rights per live; only 1 (unticked) is sampled
 NOT_SPENT_TENSION_DECIDED = "not_spent_tension_decided"
 # B5h: after a host restart the game shows 「フェス再開」 (a live in progress, its right already spent) when Fes main opens.
 # Only 「再開」 (``grade-fes-resume``, non-consuming) is pressed, once per run; 「終了」 forfeits the spent right and is not
@@ -107,8 +117,24 @@ LIVE_RECORD_SETTLE_SECONDS = 2.0
 # Light text on the rights bar ("20/20 +0"); only the "current/max" part is read.
 RIGHTS_FIELDS = {"fes_main": [1145, 665, 42, 16], "difficulty": [1145, 665, 42, 16], "unit": [1137, 669, 48, 18]}
 RIGHTS_PATTERN = r"[0-9]{1,2}/[0-9]{1,2}"
-TEXT_BOXES = {"difficulty_title": [232, 88, 815, 46], "difficulty_prompt": [830, 572, 420, 44],
+TEXT_BOXES = {"difficulty_title": [212, 84, 930, 52], "difficulty_prompt": [830, 572, 420, 44],
               "unit_title": [50, 18, 290, 40], "unit_notice": [628, 632, 460, 60]}
+# Label boxes of the rehearsal difficulty buttons per layout (OCR; 2026-12-02 frames: 4-button labels centred at
+# x 180/487/790/1093, y 255-340; the 3-button boxes are the older 2026-10 frames).
+REHEARSAL_BUTTON_BOXES = {
+    "Easy": [190, 220, 275, 130],
+    "Normal": [495, 220, 280, 130],
+    "Hard": [805, 220, 280, 130],
+}
+REHEARSAL_BUTTON_BOXES_4 = {
+    "Easy": [50, 240, 260, 110],
+    "Normal": [340, 240, 290, 110],
+    "Hard": [650, 240, 280, 110],
+    "Very Hard": [935, 240, 300, 110],
+}
+# The checkbox of まとめて消費 (pink fill / tick when ticked, grey when not) and its tap rect (``grade-bulk-toggle``).
+BULK_CHECKBOX_BOX = [866, 644, 46, 46]
+_UNSET = object()
 # 2026-11-29: the chosen Fes unit (ユニット1–20; 0 = the unit the player has selected). The 編成 page reached from
 # 参加ユニット's 「フェスユニット編成」 button shows 「N/20」 (an icon glyph may precede it), beside an editable name.
 UNIT_TABS = 10
@@ -122,6 +148,7 @@ UNIT_TAB_ACTIONS = tuple(f"grade-unit-edit-tab-{n}" for n in range(1, UNIT_TABS 
 DIFFICULTY_TITLE = "グレードフェスの難易度を選択してください"
 REHEARSAL_DIFFICULTY_TITLE = "フェスリハーサルの難易度を選択してください"
 ONE_RIGHT = "フェス参加権を1消費します"
+FIVE_RIGHTS = "フェス参加権を5消費します"
 NO_RETURN = "テンション決定後は前の画面には戻れません"
 
 # 2026-10-12: ``played_reported`` = the right was spent and this run read the LIVE REPORT and pressed its OK, but the
@@ -129,7 +156,7 @@ NO_RETURN = "テンション決定後は前の画面には戻れません"
 SUCCESS_OUTCOMES = frozenset({"played", "played_reported", "nothing_to_do", "skipped_rights"})
 # Contradictions that keep a reported live a failure (the evidence disagrees with the spend).
 REPORTED_FAILURE_REASONS = frozenset({"fes_main_rights_not_decremented", "log_write_failed"})
-FAILURE_OUTCOMES = frozenset({"config_invalid", "unit_choice_failed", "unit_choice_not_enabled", "rehearsal_not_sampled", "bulk_not_sampled", "recovery_policy_disabled",
+FAILURE_OUTCOMES = frozenset({"config_invalid", "unit_choice_failed", "unit_choice_not_enabled", "rehearsal_not_sampled", "bulk_not_sampled", "bulk_toggle_not_enabled", "bulk_toggle_failed", "recovery_policy_disabled",
                               "recovery_cap_exceeds_policy", "recovery_not_implemented", "rights_unreadable", "difficulty_mismatch", "unit_mismatch",
                               "spend_not_enabled", "unexpected_unit", "spend_uncertain", "spend_refused",
                               "log_write_failed", "timeout", "tension_uncertain", "unexpected_tension_decided",
@@ -145,7 +172,7 @@ class GradeConfig:
     difficulty: str = "Normal"
     runs_per_day: int = 1
     rights_reserve: int = 0
-    bulk: bool = False
+    bulk: bool = False           # まとめて消費 ticked: one play costs BULK_COST rights (2026-12-02; was fixed off)
     samples_runs_per_day: int = 0
     live_play: bool = False      # B5d: play the live after ライブ開始 (off: read-only observation as in B5c)
     live_speed: str = "on"       # turn 倍速 ON once when it shows 倍速OFF ("keep": never touch it)
@@ -159,15 +186,30 @@ class GradeConfig:
     # 2026-10-09 (UI: one mode selector + one count): ``mode`` "grade" plays グレードフェス ``runs_per_day`` times;
     # "rehearsal" plays the same count as フェスリハーサル (``rehearsal_runs``).
     mode: str = "grade"
-    # まとめて消費: rights per live, 1-5. Only 1 (box unticked, verified on the difficulty page) is sampled; any larger
-    # value stops before the first click (``bulk_not_sampled``) and is planned as ``runs × bulk_count`` rights.
-    bulk_count: int = 1
     # 2026-10-24 (grade_timing): host-timed APPEAL stop tap; off = the untimed tap. Needs a SC.AppealTiming.v2 host.
     live_timed_click: bool = False
 
     @property
+    def cost(self):
+        """Rights one play spends: 5 with まとめて消費 ticked, else 1."""
+        return BULK_COST if self.bulk else 1
+
+    @property
+    def bulk_count(self):
+        return self.cost
+
+    @property
+    def spend_actions(self):
+        """Every consuming action this setting may press: rehearsal Very Hard is the 3-button Hard or the 4-button page."""
+        if self.mode != "rehearsal":
+            return frozenset({SPEND_ACTION})
+        return frozenset({REHEARSAL_SPEND_ACTIONS[rehearsal_fallback(self.difficulty)], REHEARSAL_SPEND_ACTIONS_4[self.difficulty]})
+
+    @property
     def spend_action(self):
-        return REHEARSAL_SPEND_ACTIONS[self.difficulty] if self.mode == "rehearsal" else SPEND_ACTION
+        # The 3-button action also stands for Very Hard (it falls back to Hard there); the 4-button page swaps it in
+        # ``GradeRuntime.check_rehearsal`` once the layout is read.
+        return REHEARSAL_SPEND_ACTIONS[rehearsal_fallback(self.difficulty)] if self.mode == "rehearsal" else SPEND_ACTION
 
     @property
     def grade_runs(self):
@@ -186,12 +228,17 @@ class GradeConfig:
                    "bulk_count", "live_timed_click", "unit_score"}  # unit_score: 2026-11-29 removed; old profiles still load
         tc.require(set(params) <= allowed, "Grade 配置含未知字段: " + ",".join(sorted(set(params) - allowed)))
         difficulty = params.get("difficulty", "Normal")
-        tc.require(difficulty in DIFFICULTIES, "难度只能为 Easy/Normal/Hard（区分大小写）")
+        tc.require(difficulty in DIFFICULTIES, "难度只能为 Easy/Normal/Hard/Very Hard（区分大小写）")
         runs = params.get("runs_per_day", 1)
         tc.require(type(runs) is int and 1 <= runs <= MAX_RUNS_PER_DAY, f"runs_per_day 必须为 1–{MAX_RUNS_PER_DAY} 的整数")
         reserve = params.get("rights_reserve", 0)
         tc.require(type(reserve) is int and 0 <= reserve <= 19, "rights_reserve 必须为 0–19 的整数")
-        tc.require(params.get("bulk", False) is False, "まとめて消費 永远关闭")
+        bulk = params.get("bulk", False)
+        tc.require(type(bulk) is bool, "bulk 必须为布尔值")
+        # Old profiles: bulk_count 1-4 were never runnable (refused) and map to off; only 5 means ticked.
+        old_count = params.get("bulk_count", 1)
+        tc.require(type(old_count) is int and 1 <= old_count <= 5, "bulk_count 必须为 1–5 的整数")
+        bulk = bulk or old_count == BULK_COST
         samples = params.get("samples_runs_per_day", 0)
         tc.require(type(samples) is int and 0 <= samples <= MAX_SAMPLE_RUNS,
                    f"samples_runs_per_day 必须为 0–{MAX_SAMPLE_RUNS} 的整数（0 跟随每日局数）")
@@ -218,12 +265,11 @@ class GradeConfig:
             # Rehearsal spends at difficulty selection, before 参加ユニット is available.
             # The UI keeps the formal-mode preference, but it is not an effective rehearsal constraint.
             unit = 0
-        bulk_count = params.get("bulk_count", 1)
-        tc.require(type(bulk_count) is int and bulk_count in BULK_COUNTS, "bulk_count 必须为 1–5 的整数")
+        if mode == "grade" and difficulty == "Very Hard":
+            difficulty = "Hard"   # the formal page has no Very Hard button
         timed = params.get("live_timed_click", False)
         tc.require(type(timed) is bool, "live_timed_click 必须为布尔值")
-        return cls(difficulty, runs, reserve, False, samples, live, speed, rehearsal, recovery, cap, unit, mode,
-                   bulk_count, timed)
+        return cls(difficulty, runs, reserve, bulk, samples, live, speed, rehearsal, recovery, cap, unit, mode, timed)
 
     def to_dict(self):
         return dataclasses.asdict(self)
@@ -397,7 +443,7 @@ def rights_reasons(config, state, rights):
         return ["attempt_unresolved"]
     if rights is None:
         return ["rights_unreadable"]
-    if rights[0] < 1 + config.rights_reserve:
+    if rights[0] < config.cost + config.rights_reserve:
         return ["rights_below_reserve"]
     return []
 
@@ -407,7 +453,7 @@ def tension_reasons(config, title, notice, rights, expected):
     reasons = []
     if title != f"参加ユニット({config.difficulty})":
         reasons.append("unit_title_not_configured_difficulty")
-    if not (isinstance(notice, str) and ONE_RIGHT in notice and NO_RETURN in notice):
+    if not (isinstance(notice, str) and cost_text(config) in notice and NO_RETURN in notice):
         reasons.append("notice_not_one_right")
     if rights is None:
         reasons.append("rights_unreadable")
@@ -427,15 +473,71 @@ def live_reasons(config, state, rights):
         reasons.append("samples_cap_reached")
     if rights is None:
         reasons.append("rights_unreadable")
-    elif rights[0] < 1 + config.rights_reserve:
+    elif rights[0] < config.cost + config.rights_reserve:
         reasons.append("rights_below_reserve")
     return reasons
 
 
-def difficulty_reasons(config, wanted, title, prompt, rights, previous):
-    """Difficulty dialog: grade title, single-right prompt (bulk unticked is a template), the chosen difficulty."""
+def rehearsal_fallback(difficulty):
+    """Very Hard exists only on the 4-button rehearsal page; elsewhere the setting means Hard."""
+    return "Hard" if difficulty == "Very Hard" else difficulty
+
+
+def parse_rehearsal_button(text):
+    """Exact difficulty name read on a Rehearsal button label (whitespace and case ignored)."""
+    if not isinstance(text, str):
+        return None
+    cleaned = re.sub(r"\s+", "", text).lower()
+    return {"easy": "Easy", "normal": "Normal", "hard": "Hard", "veryhard": "Very Hard"}.get(cleaned)
+
+
+def rehearsal_layout(very_hard_label):
+    """4 when the Very Hard label box reads 「Very Hard」 (the 4-button page), else 3."""
+    return 4 if parse_rehearsal_button(very_hard_label) == "Very Hard" else 3
+
+
+def rehearsal_difficulty(config_difficulty, layout):
+    """The difficulty actually tapped: Very Hard falls back to Hard on a 3-button page."""
+    return config_difficulty if layout == 4 else rehearsal_fallback(config_difficulty)
+
+
+def prompt_cost(prompt):
+    """Rights named by the difficulty page prompt 「フェス参加権をN消費します」 (1-5), or None."""
+    match = re.fullmatch(r"フェス参加権を([1-5])消費します", tc.normalize_text(prompt) if isinstance(prompt, str) else "")
+    return int(match.group(1)) if match else None
+
+
+def checkbox_state(image):
+    """まとめて消費 box on the difficulty page: "on" (pink tick/fill), "off" (grey, no pink) or None (unclear).
+    ``image`` is the BGR frame; measured on the 2026-12-02 frames (ticked 166 pink px, unticked 0, grey fill 1500+)."""
+    import numpy as np
+    x, y, w, h = BULK_CHECKBOX_BOX
+    if image is None:
+        return None
+    crop = np.asarray(image)[y:y + h, x:x + w].astype(int)
+    if crop.ndim != 3 or crop.shape[0] < h or crop.shape[1] < w:
+        return None
+    b, g, r = crop[..., 0], crop[..., 1], crop[..., 2]
+    pink = int(((r > 200) & (g < 150) & (b > 90) & (b < 220) & (r - g > 80)).sum())
+    grey = int(((abs(r - 154) < 10) & (abs(g - 140) < 10) & (abs(b - 160) < 10)).sum())
+    if pink >= 60:
+        return "on"
+    if pink == 0 and grey >= 800:
+        return "off"
+    return None
+
+
+def cost_text(config):
+    """The cost sentence the pages must show: 「フェス参加権を1消費します」 (5 with まとめて消費)."""
+    return FIVE_RIGHTS if config.bulk else ONE_RIGHT
+
+
+def difficulty_reasons(config, wanted, title, prompt, rights, previous, button_label=_UNSET, layout=3, checkbox=_UNSET):
+    """Difficulty dialog: title (trailing event-banner text allowed), the cost prompt for the まとめて消費 setting, the
+    checkbox state when read, and the chosen difficulty (rehearsal: Very Hard falls back to Hard on a 3-button page)."""
     reasons = []
-    if wanted != config.difficulty:
+    expected = rehearsal_difficulty(config.difficulty, layout) if config.mode == "rehearsal" else config.difficulty
+    if wanted != expected:
         reasons.append("difficulty_not_configured")
     expected_title = REHEARSAL_DIFFICULTY_TITLE if config.mode == "rehearsal" else DIFFICULTY_TITLE
     # Native rehearsal frame 60: high-confidence OCR reads the final い as し.
@@ -443,10 +545,15 @@ def difficulty_reasons(config, wanted, title, prompt, rights, previous):
     accepted_titles = {expected_title}
     if config.mode == "rehearsal":
         accepted_titles.add(expected_title[:-1] + "し")
-    if title not in accepted_titles:
+    # 2026-12-02 event pages: the OCR row continues into the banner (「…ください化中!」), so only the start must match.
+    if not (isinstance(title, str) and any(title.startswith(t) for t in accepted_titles)):
         reasons.append("title_not_rehearsal" if config.mode == "rehearsal" else "title_not_grade_fes")
-    if prompt != ONE_RIGHT:
-        reasons.append("prompt_not_one_right")
+    if prompt != cost_text(config):
+        reasons.append("prompt_not_five_rights" if config.bulk else "prompt_not_one_right")
+    if checkbox is not _UNSET and checkbox != ("on" if config.bulk else "off"):
+        reasons.append("bulk_box_mismatch")
+    if config.mode == "rehearsal" and button_label is not _UNSET and parse_rehearsal_button(button_label) != expected:
+        reasons.append("button_label_mismatch")
     if rights is None:
         reasons.append("rights_unreadable")
     elif previous is not None and rights != previous:
@@ -476,14 +583,14 @@ def unit_reasons(config, title, notice, rights, previous):
     reasons = []
     if title != f"参加ユニット({config.difficulty})":
         reasons.append("unit_title_not_configured_difficulty")
-    if not (isinstance(notice, str) and ONE_RIGHT in notice and NO_RETURN in notice):
+    if not (isinstance(notice, str) and cost_text(config) in notice and NO_RETURN in notice):
         reasons.append("notice_not_one_right")
     if rights is None:
         reasons.append("rights_unreadable")
     else:
         if previous is not None and rights != previous:
             reasons.append("rights_changed")
-        if rights[0] < 1 + config.rights_reserve:
+        if rights[0] < config.cost + config.rights_reserve:
             reasons.append("rights_below_reserve")
     return reasons
 
@@ -508,6 +615,9 @@ class GradeRun(tc.TaskRun):
         self.ref_sig = self.saved_sig = None
         self.skipped_duplicates = 0
         self.live = None            # LivePlay while the live after ライブ開始 is played (B5d)
+        self.bulk_taps = 0          # まとめて消費 checkbox taps on this live's difficulty page (max BULK_TOGGLE_MAX_TAPS)
+        self.bulk_wait = 0          # evaluations since that tap while the box still differs (BULK_TOGGLE_SETTLE_FRAMES)
+        self.spend_override = None  # the layout-specific rehearsal action once the page layout is read
         self.unit_edit = None       # chosen unit (config.unit): None -> open_sent -> back_sent -> done (one pass per live)
         self.unit_edit_taps = {"page": 0, "tab": 0}
         self.unit_edit_frames = 0   # frames since the last tap of the unit selection

@@ -119,6 +119,22 @@ class SpecTests(unittest.TestCase):
         same = {**self.tile(None, "rejected"), "variant": MANO, "variant_margin": 0.2}
         self.assertEqual(self.check(spec, same, "001", "rainbow").verdict, "lookalike")
 
+    def test_card_art_proof_keeps_every_check_except_cross_idol_margin(self):
+        spec = ts.spec_for(MANO, FakeIndex().meta[MANO])
+        # The two score sets in the 0.1.7 report, with test card identifiers.
+        for score, margin, verify, edge, gap in ((0.876, 0.0346, 0.736, 0.379, 0.1196),
+                                                (0.8267, 0.0076, 0.704, 0.3331, 0.0885)):
+            tile = {**self.tile(MANO, "rejected"), "reason": "ambiguous_other_idol", "variant": MANO,
+                    "score": score, "margin": margin, "verify": verify, "edge": edge, "variant_margin": gap}
+            result = self.check(spec, tile, "001", "rainbow")
+            self.assertEqual(result.verdict, "lookalike")
+            self.assertTrue(result.verified_art_under_idol_filter)
+            for bad in ({"variant": MANO2}, {"score": 0.79}, {"verify": 0.59}, {"edge": 0.29},
+                        {"variant_margin": 0.01}, {"reason": "low_score"}):
+                self.assertFalse(self.check(spec, {**tile, **bad}, "001", "rainbow").verified_art_under_idol_filter, bad)
+            self.assertFalse(self.check(spec, tile, "002", "rainbow").verified_art_under_idol_filter)
+            self.assertFalse(self.check(spec, tile, "001", "gold").verified_art_under_idol_filter)
+
 
 class DefaultLocateTests(unittest.TestCase):
     """2026-10-12: default mode follows the game's dimming (any sort key), never the tile number or a DB identity."""
@@ -244,6 +260,7 @@ class RuntimeTests(unittest.TestCase):
         self.view = None
         self.calls = []
         self.order_text = ("デフォルト", "▼降順")
+        self.filter_text = "絞り込み"
 
         class Vision:
             def __init__(self, context):
@@ -257,7 +274,7 @@ class RuntimeTests(unittest.TestCase):
                 if list(roi) == tt.CONFIRM_QUANTITY_BOX:
                     return 'x1'
                 sort, direction = test.order_text
-                return {tuple(ts.SORT_BOX): sort, tuple(ts.DIRECTION_BOX): direction, tuple(ts.FILTER_BOX): "絞り込み"}[tuple(roi)]
+                return {tuple(ts.SORT_BOX): sort, tuple(ts.DIRECTION_BOX): direction, tuple(ts.FILTER_BOX): test.filter_text}[tuple(roi)]
 
             def hit(self, node, image):
                 return node == tt.CONFIRM_TICKET_NODES[tt.TICKET]
@@ -339,6 +356,62 @@ class RuntimeTests(unittest.TestCase):
         self.runtime._levels = {}             # target level unknown: unchanged
         self.assertIs(self.runtime._level_filter(None, frame(1), spec, view), view)
         self.assertFalse(run.finished)
+
+    def setup_filtered_candidate(self, *, manual=False, grid="filtered", duplicate=False, second_candidate=False,
+                                 unread_before=False):
+        run = self.start(card_id=MANO)
+        label = [{"text": "真乃", "box": [336, 219, 48, 31]}]
+        before = ts.ListView("absent", 184, (), (), 21, "before")
+        initial_label = None if unread_before else "絞り込みON" if manual else "絞り込み"
+        spec = ts.spec_for(MANO, FakeIndex().meta[MANO])
+        step, _ = self.runtime._filter_step({"filter": initial_label}, spec, before, self.table)
+        self.assertEqual(step.kind, "filter_open")
+        plan = run.filter_plan
+        self.assertEqual(run.filter_start_grid, None if unread_before or manual else "before")
+        if manual:
+            self.assertEqual(plan.observe_popup(12, [], lambda _: 0).kind, "reset")
+        self.assertEqual(plan.observe_popup(542, label, lambda _: 0).kind, "tick")
+        self.assertEqual(plan.observe_popup(26, label, lambda _: 0.12).kind, "apply")
+        self.filter_text = "絞り込みON"
+        tile = ts.TileCheck("r1c1", FIRST_BOX, 0.0, "rainbow", "001", None, "lookalike",
+                            ("db_not_accepted",), verified_art_under_idol_filter=True)
+        lookalikes = (tile, ts.TileCheck("r1c2", (405, 184, 108, 108), 0.0, "rainbow", "001", None,
+                                        "lookalike")) if second_candidate else (tile,)
+        self.view = ts.ListView("ambiguous", 184, (), lookalikes, 21, grid)
+        self.runtime._levels = {}
+        if duplicate:
+            meta = self.runtime.card_index().meta
+            meta[MANO2] = meta[MANO]
+        return run
+
+    def test_verified_idol_filter_can_inspect_but_another_version_cannot_train(self):
+        run = self.setup_filtered_candidate()
+        with mock.patch.object(tt, "MAX_SETTLE_HOLDS", 2):
+            self.assertFalse(self.open(1))
+            self.assertTrue(self.open(2))
+        record = run.decisions[-1]
+        self.assertIn("verified_idol_filter", record["view"]["targets"][0]["reasons"])
+        self.assertEqual(self.runtime.identity(None, frame(10)), [])
+        other_name = "【ひだまりの中で】櫻木真乃"
+        self.runtime._library = {MANO: {"name": other_name}}
+        with mock.patch.dict(self.NAMES, {12: other_name}):
+            self.assertFalse(self.runtime.plan(None, frame(12), {"step": "plus"}))
+            self.assertTrue(self.runtime.check_identity(None, frame(12)))
+        self.assertEqual(run.outcome, "identity_mismatch")
+
+    def test_filtered_candidate_stays_ambiguous_without_exclusive_current_evidence(self):
+        for settings, label in (({}, "別のOCR結果"), ({"manual": True}, "絞り込みON"),
+                                ({"unread_before": True}, "絞り込みON"),
+                                ({"grid": "before"}, "絞り込みON"), ({"duplicate": True}, "絞り込みON"),
+                                ({"second_candidate": True}, "絞り込みON")):
+            with self.subTest(settings=settings, label=label):
+                self.runtime._card_index = FakeIndex()
+                run = self.setup_filtered_candidate(**settings)
+                self.filter_text = label
+                with mock.patch.object(tt, "MAX_SETTLE_HOLDS", 2):
+                    self.assertFalse(self.open(1))
+                    self.assertFalse(self.open(2))
+                self.assertEqual(run.outcome, "target_ambiguous")
 
     # -- arbitrary confirmed card
     def test_an_explicitly_disabled_generic_identity_mode_does_not_tap(self):

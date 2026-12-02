@@ -18,8 +18,8 @@
             "max_per_run": 750
         },
         "fes_tickets": {
-            "enabled": false,
-            "max_per_run": 0
+            "enabled": true,
+            "max_per_run": 3
         }
     },
     "offline_harness": {

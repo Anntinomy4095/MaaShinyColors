@@ -523,8 +523,8 @@ class LivePaleSlot(unittest.TestCase):
             raise unittest.SkipTest("card index not available")
         cards = wuc.read_unit_cards(np.asarray(Image.open(LIVE_UNIT20).convert("RGB")))
         team = {"P": "1030010010", "S": ["2040050080", "2040250050", "2040040090", "2040080010"], "guest": "2050070010"}
-        self.assertEqual(cards["S4"]["status"], "rejected")
-        self.assertEqual(wuc.compare(cards, team)["slots"]["S4"], "uncertain")
+        self.assertEqual((cards["S4"]["status"], cards["S4"]["card_id"]), ("accepted", "2040080010"))
+        self.assertEqual(wuc.compare(cards, team)["verdict"], "match")
         self.assertEqual(wuc.compare(cards, team, editing=True)["verdict"], "match")
         # Any other S card wanted in S4 stays unmatched.
         other = {**team, "S": team["S"][:3] + ["2040180020"]}

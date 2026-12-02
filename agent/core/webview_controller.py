@@ -379,7 +379,9 @@ class SpendGate:
         _require(type(max_per_action) is int and 0 <= max_per_action <= MAX_GRANTS_PER_ACTION, "每动作授权上限只能为0–3")
         limits = {} if action_limits is None else dict(action_limits)
         batch_caps = {"grade-tension-confirm": 40, "grade-rehearsal-easy": 20,
-                      "grade-rehearsal-normal": 20, "grade-rehearsal-hard": 20, "match-play-live-start": 40,
+                      "grade-rehearsal-normal": 20, "grade-rehearsal-hard": 20, "grade-rehearsal4-easy": 20,
+                      "grade-rehearsal4-normal": 20, "grade-rehearsal4-hard": 20, "grade-rehearsal4-very-hard": 20,
+                      "match-play-live-start": 40,
                       "collabo-tension-decide": 6}   # 2026-11-18: one Pass per live, Pass cap 6
         _require(all(action in allowed and action in batch_caps and type(cap) is int
                      and 0 <= cap <= batch_caps[action] for action, cap in limits.items()), "Grade逐动作授权数量无效")

@@ -141,7 +141,7 @@ class GradeBatch4ReplayTests(unittest.TestCase):
 
     def test_rehearsal_uses_consuming_nodes_separate_from_formal_difficulty(self):
         nodes = pipeline_nodes()
-        for difficulty in gt.DIFFICULTIES:
+        for difficulty in gt.FORMAL_DIFFICULTIES:
             formal = nodes["SC.Grade.Difficulty." + difficulty]
             rehearsal = nodes["SC.Grade.Rehearsal." + difficulty]
             self.assertIn("SC.Grade.Difficulty.Guard", formal["all_of"])

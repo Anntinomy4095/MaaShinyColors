@@ -359,6 +359,42 @@
             "enabled": true
         },
         {
+            "id": "grade-rehearsal4-easy",
+            "family": "grade-fes",
+            "consuming": true,
+            "rect": [110, 317, 140, 90],
+            "source": "2026-12-02 dev_assets/private/grade-unit-20261129/rehearsal-4btn-*.png (1280x720): 4-button フェスリハーサル 难度页 (event periods), circle centre x 180, y ~362; consumes 1 right (5 with まとめて消費 ticked) and starts the Live. Layout, label, prompt and box state are read by SC.Grade.Check. DISABLED until one supervised live check.",
+            "nodes": ["SC.Grade.Rehearsal4.Easy"],
+            "enabled": true
+        },
+        {
+            "id": "grade-rehearsal4-normal",
+            "family": "grade-fes",
+            "consuming": true,
+            "rect": [417, 317, 140, 90],
+            "source": "2026-12-02 dev_assets/private/grade-unit-20261129/rehearsal-4btn-*.png (1280x720): 4-button フェスリハーサル 难度页 (event periods), circle centre x 487, y ~362; consumes 1 right (5 with まとめて消費 ticked) and starts the Live. Layout, label, prompt and box state are read by SC.Grade.Check. DISABLED until one supervised live check.",
+            "nodes": ["SC.Grade.Rehearsal4.Normal"],
+            "enabled": true
+        },
+        {
+            "id": "grade-rehearsal4-hard",
+            "family": "grade-fes",
+            "consuming": true,
+            "rect": [720, 317, 140, 90],
+            "source": "2026-12-02 dev_assets/private/grade-unit-20261129/rehearsal-4btn-*.png (1280x720): 4-button フェスリハーサル 难度页 (event periods), circle centre x 790, y ~362; consumes 1 right (5 with まとめて消費 ticked) and starts the Live. Layout, label, prompt and box state are read by SC.Grade.Check. DISABLED until one supervised live check.",
+            "nodes": ["SC.Grade.Rehearsal4.Hard"],
+            "enabled": true
+        },
+        {
+            "id": "grade-rehearsal4-very-hard",
+            "family": "grade-fes",
+            "consuming": true,
+            "rect": [1023, 317, 140, 90],
+            "source": "2026-12-02 dev_assets/private/grade-unit-20261129/rehearsal-4btn-*.png (1280x720): 4-button フェスリハーサル 难度页 (event periods), circle centre x 1093, y ~362; consumes 1 right (5 with まとめて消費 ticked) and starts the Live. Layout, label, prompt and box state are read by SC.Grade.Check. DISABLED until one supervised live check.",
+            "nodes": ["SC.Grade.Rehearsal4.VeryHard"],
+            "enabled": true
+        },
+        {
             "id": "grade-difficulty-easy",
             "family": "grade-fes",
             "consuming": false,
@@ -381,6 +417,15 @@
             "rect": [872, 336, 140, 90],
             "source": "Hard circle (centre (942,360)); non-consuming: it opens 参加ユニット(Hard)",
             "nodes": ["SC.Grade.Difficulty.Hard"]
+        },
+        {
+            "id": "grade-bulk-toggle",
+            "family": "grade-fes",
+            "consuming": false,
+            "enabled": true,
+            "rect": [866, 644, 46, 46],
+            "source": "2026-12-02 dev_assets/private/grade-unit-20261129/{rehearsal,grade}-3btn/4btn-{unticked,bulk5}.png (1280x720): まとめて消費 checkbox of the difficulty page (grey unticked, pink tick ticked; prompt 1 <-> 5). Non-consuming; the tick does not carry over between pages. DISABLED until one supervised live check.",
+            "nodes": ["SC.Grade.Bulk.Toggle"]
         },
         {
             "id": "grade-tension-confirm",

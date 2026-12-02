@@ -224,9 +224,13 @@ def clip_audit(min_frames: int = 1) -> list[dict]:
 
 
 def main(argv=None) -> int:
+    from tools.replay_ocr import DEFAULT_FRAMEWORK_VERSION, MaaOcrRecognizer
+
     parser = argparse.ArgumentParser(description="W.I.N.G. 数字字段 OCR 逐字段准确率（私有标注帧，只读）")
     parser.add_argument("--model", type=Path, action="append", help="OCR 模型目录（可多次；默认 ppocr_v6_small）")
     parser.add_argument("--reader", choices=("before", "after"), action="append", help="读取器（默认两者）")
+    parser.add_argument("--framework", default=DEFAULT_FRAMEWORK_VERSION,
+                        help="预期的 MaaFramework 版本（测试其他版本时，从独立目录加载对应运行库）")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--clip-audit", action="store_true", help="只列出截断文字的 ROI（示范录制的整帧 OCR 框）")
@@ -237,7 +241,6 @@ def main(argv=None) -> int:
         for e in clip_audit():
             print(f"{e['node']:48} roi {e['roi']} frames {e['frames']:4} overflow l/t/r/b {e['overflow']} {e['texts']}")
         return 0
-    from tools.replay_ocr import MaaOcrRecognizer
     labelled, unlabelled = eval_samples()
     samples = (demo_samples() + labelled)[:args.limit]
     nodes = wsc.load_nodes()
@@ -245,9 +248,10 @@ def main(argv=None) -> int:
         {k: (str(v) if isinstance(v, Path) else v) for k, v in u.items()} for u in unlabelled], "models": {}}
     started = time.time()
     for model in args.model or [DEFAULT_MODEL]:
-        recognizer = MaaOcrRecognizer(model)
+        recognizer = MaaOcrRecognizer(model, framework_version=args.framework)
         entry = report["models"][model.name] = {"framework_version": recognizer.version, "readers": {}}
         for reader in args.reader or ["before", "after"]:
+            reader_started = time.perf_counter()
             backend = MaaRoiBackend(recognizer, one_line=reader == "after")
             rows, skipped = [], []
             for sample in samples:
@@ -256,7 +260,8 @@ def main(argv=None) -> int:
                     skipped.append(sample["id"])
                     continue
                 rows.append({**sample, "image": str(sample["image"]), "read": read(sample, frame, backend, nodes, reader)})
-            entry["readers"][reader] = {"fields": score(rows), "guard": guard_replay(rows), "skipped": skipped}
+            entry["readers"][reader] = {"fields": score(rows), "guard": guard_replay(rows), "skipped": skipped,
+                                         "seconds": round(time.perf_counter() - reader_started, 2)}
         entry["input_attempts"] = recognizer.input_attempts
         report["input_attempts"] += recognizer.input_attempts or 0
     report["seconds"] = round(time.time() - started, 1)

@@ -788,7 +788,7 @@ LIVE_TOOLTIP_ROI = (300, 400, 680, 210)                       # selected card to
 LIVE_EXCELLENT_BAND = (135, 65, 662, 20)                       # x offset in the slot, width, lowered y, height
 LIVE_EXCELLENT_LIFT = 30
 LIVE_EXCELLENT_MIN_PIXELS = 10
-LIVE_SPECIAL_BOX = (120, 95, 580, 100)                         # green-sparkle card icon: y<680 excludes y>=685 bottom green glow (2026-11-30)
+LIVE_SPECIAL_BOX = (120, 95, 580, 100)                         # green-sparkle card icon: y<680 excludes y>=685 bottom green glow
 LIVE_SPECIAL_MIN_PIXELS = 300                                  # live 2026-10-15: 748 green px lowered; 2026-11-30: 941 raised / 736 lowered
 LIVE_SPECIAL_RAISED_Y = 640                                    # icon centroid above this y = selected (raised ~627, lowered ~652)
 LIVE_EXCELLENT_TEXT_RAISED_Y = 650                             # OCR 「Excellent」 above this y = selected card
@@ -1642,8 +1642,9 @@ def read_rank_fans(T) -> int | None:
 
 
 def read_fes_sp(T) -> int | None:
-    sp = [parse_int(t) for t, _ in T("SC.Wing.Read.FesBirth.SP")]
-    return next((v for v in sp if v is not None), None)
+    texts = (unicodedata.normalize("NFKC", _clean(t)) for t, _ in T("SC.Wing.Read.FesBirth.SP"))
+    candidates = {int(t.replace(",", "")) for t in texts if re.fullmatch(r"\d{1,4}|\d,\d{3}", t)}
+    return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 def number_rois(screen: str | None, nodes: Mapping[str, Any], image=None) -> dict:

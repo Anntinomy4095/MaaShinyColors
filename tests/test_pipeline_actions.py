@@ -39,8 +39,8 @@ class ActionTableTests(unittest.TestCase):
                "shop-result-close", "home-idol", "idol-training", "training-select-card", "training-bronze-plus", "training-bronze-plus-top",
                "training-ticket-plus-row3", "training-submit", "training-confirm-cancel", "training-start", "training-result-close", "home-fes",
                "fes-match-entry", "fes-grade-entry", "grade-join-open", "grade-mode-grade", "grade-mode-rehearsal",
-               "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-difficulty-easy",
-               "grade-difficulty-normal", "grade-difficulty-hard", "grade-tension-confirm", "grade-fes-resume",
+               "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-difficulty-easy",
+               "grade-difficulty-normal", "grade-difficulty-hard", "grade-bulk-toggle", "grade-tension-confirm", "grade-fes-resume",
                "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
                *(f"grade-unit-edit-tab-{n}" for n in range(1, 11)), "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open",
                "match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2", "match-skip-plus-3", "match-skip-plus-4",
@@ -178,7 +178,7 @@ class ActionTableTests(unittest.TestCase):
         # B4: マニー exchange; B5: one basic Bronze ticket, one フェス参加権. The difficulty tap does not consume.
         # W.I.N.G.: プロデュース開始 (stamina 30) and the 獲得報酬 再抽選 OK (stamina 30, opt-in, launcher-gated).
         self.assertEqual(sorted(self.table.consuming_ids), sorted(["shop-exchange-confirm", "training-start",
-                                                                 "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard",
+                                                                 "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard",
                                                                    "grade-tension-confirm", "match-skip-confirm",
                                                                    "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
                                                                    "wing-produce-start", "wing-reward-reroll-confirm", "collabo-tension-decide"]))

@@ -26,6 +26,13 @@ CARD_X = (300, 530, 760)                           # left edge of each card (por
 CARD_LABEL_H = (596, 36)                           # 「LINK✦」 / 「PLUS✦」 above the card
 ICON_BOX = (140, 630, 75, 65)                      # appeal icon relative to the card x: dx, y, w, h
 SWAP_HINT_X = tuple(x + 40 for x in CARD_X)        # 「スライドで交換」 under the selected card (measured on slot 3: x 800)
+# Raised-card border & judge prediction arrows on live target screen (fallback when card skill tooltip covers スライドで交換, issue #2 2026-12-01).
+RAISED_CARD_TOP_Y = (587, 594)
+UNRAISED_CARD_TOP_Y = (619, 626)
+RAISED_CARD_X_SLICE = (40, 160)
+JUDGE_ARROW_X = (135, 265)
+JUDGE_ARROW_YRANGES = ((45, 165), (210, 330), (375, 495))
+JUDGE_ARROW_MIN_PIXELS = 1200
 REPORT_BOXES = {"rank": [240, 138, 70, 36], "stars": [250, 175, 50, 28], "score": [370, 330, 185, 42],
                 "money": [460, 398, 95, 36], "held": [400, 444, 155, 32]}  # held: 所持マニー (counts up last)
 REHEARSAL_REPORT_BOXES = {"rank": [240, 223, 70, 38], "stars": [245, 267, 60, 36],
@@ -199,6 +206,36 @@ def swap_hint_slot(box_x):
     distances = [abs(box_x - x) for x in SWAP_HINT_X]
     best = min(range(3), key=lambda i: distances[i])
     return best + 1 if distances[best] <= 40 else None
+
+
+def raised_card_slot(image):
+    """Fallback target-stage card detection when the skill tooltip covers 「スライドで交換」.
+
+    Requires exactly one card raised to ``RAISED_CARD_TOP_Y`` (with the other two at ``UNRAISED_CARD_TOP_Y``)
+    AND a judge prediction arrow (pink ``Excellent!!`` or orange arrow) beside the judges. Returns 1..3 or None.
+    """
+    if getattr(image, "shape", None) != (720, 1280, 3):
+        return None
+    dx0, dx1 = RAISED_CARD_X_SLICE
+    hi_vals, lo_vals = [], []
+    for x in CARD_X:
+        hi = image[RAISED_CARD_TOP_Y[0]:RAISED_CARD_TOP_Y[1], x + dx0:x + dx1]
+        lo = image[UNRAISED_CARD_TOP_Y[0]:UNRAISED_CARD_TOP_Y[1], x + dx0:x + dx1]
+        hi_vals.append(float(((hi[:, :, 0] > 230) & (hi[:, :, 1] > 230) & (hi[:, :, 2] > 230)).mean(axis=1).max()))
+        lo_vals.append(float(((lo[:, :, 0] > 230) & (lo[:, :, 1] > 230) & (lo[:, :, 2] > 230)).mean(axis=1).max()))
+    raised = [i + 1 for i in range(3) if hi_vals[i] >= 0.50 and lo_vals[i] <= 0.35]
+    if len(raised) != 1:
+        return None
+    chosen = raised[0]
+    if not all(hi_vals[i] <= 0.15 and lo_vals[i] >= 0.50 for i in range(3) if i + 1 != chosen):
+        return None
+    ax0, ax1 = JUDGE_ARROW_X
+    arrows = []
+    for y0, y1 in JUDGE_ARROW_YRANGES:
+        patch = image[y0:y1, ax0:ax1].astype(int)
+        b, g, r = patch[:, :, 0], patch[:, :, 1], patch[:, :, 2]
+        arrows.append(int((((r > 200) & (g < 140) & (b > 80)) | ((r > 210) & (g > 110) & (g < 210) & (b < 80))).sum()))
+    return chosen if max(arrows) >= JUDGE_ARROW_MIN_PIXELS else None
 
 
 # 2026-10-24 思い出アピール film (QTE): after the judge a strip of Good (pink) / Bad (blue-grey) memories scrolls right

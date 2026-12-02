@@ -41,7 +41,7 @@ class UiSchemaExportTests(unittest.TestCase):
         # +4 Fes 参加权分配 (2026-10-07: Match回复券上限, Grade彩排次数, Grade回复券, Grade回复券上限), +1 训练列表滚动 (10-08)
         # +5 W.I.N.G. end/SP options; +Grade参加ユニット, 营业一括派出, 营业队伍 (batch 4, 10-08); +Produce找编队 (10-11)
         # +营业收取后 (10-11: 再営業へ → 決定 / 只收取; already counted in 88 together with Produce找编队)
-        self.assertEqual(len(interface_options), 117)  # +1 Collabo满员时; +4 Collabo会场/局数/编队/等级; +3 Produce剧本/Halo路线/Halo带书, -1 Halo路线 (11-07); +3 Match推进/Match编队/Match失败重试; +2 Autoループ/Autoソーダ上限; −1 Auto核对ユニット名 (2026-10-30, Maa sets オート1); +1 Auto编队来源; −1 Auto设定オート1 (2026-10-30, always set); +3 Auto带书/育成方針/核对ユニット名 −1 Auto核对P偶像; +2 Auto设定オート1/Auto编队; +4 Produce限定试镜S1–S4; +visible Shop coin reserve; +Produce大富豪; +4 WeeklyProduce; +Produce改游戏设置; +3 新书锁定/卖书
+        self.assertEqual(len(interface_options), 115)  # −2 Match只采样 / Grade采样每日上限; # +1 Collabo满员时; +4 Collabo会场/局数/编队/等级; +3 Produce剧本/Halo路线/Halo带书, -1 Halo路线 (11-07); +3 Match推进/Match编队/Match失败重试; +2 Autoループ/Autoソーダ上限; −1 Auto核对ユニット名 (2026-10-30, Maa sets オート1); +1 Auto编队来源; −1 Auto设定オート1 (2026-10-30, always set); +3 Auto带书/育成方針/核对ユニット名 −1 Auto核对P偶像; +2 Auto设定オート1/Auto编队; +4 Produce限定试镜S1–S4; +visible Shop coin reserve; +Produce大富豪; +4 WeeklyProduce; +Produce改游戏设置; +3 新书锁定/卖书
         ui_only = {k for k, o in self.schema["options"].items() if o.get("ui_only")}
         self.assertEqual(ui_only, set(ui_schema.UI_ONLY_OPTIONS))
         self.assertFalse(ui_only & set(self.interface.options))
@@ -63,7 +63,7 @@ class UiSchemaExportTests(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)), key)
             if option["type"] == "switch":
                 # 2026-10-13: the retired 开局 choice keeps only Yes (saved "No" values are migrated away)
-                self.assertEqual(set(names), {"Yes"} if key in ("Produce可开新局", "Collabo使用Pass", "Auto开始消耗体力", "训练使用铜券") else {"Yes", "No"}, key)
+                self.assertEqual(set(names), {"Yes"} if key in ("Produce可开新局", "Collabo使用Pass", "Auto开始消耗体力", "训练使用铜券", "Match使用参加权") else {"Yes", "No"}, key)
 
     def test_cases_carry_no_pipeline_override(self):
         self.assertNotIn("pipeline_override", json.dumps(self.schema, ensure_ascii=False))
@@ -106,7 +106,7 @@ class UiSchemaExportTests(unittest.TestCase):
                                  and self.schema["options"][t["ui"]["spend_option"]["key"]]["default_case"] == t["ui"]["spend_option"]["when"]}
         self.assertEqual(consenting_by_default, {"Shop", "Training", "MatchSkip", "AutoProduce", "CollaboFes", "WeeklyProduce"})  # Collabo: 11-18 「默认用完」; WeeklyProduce: 11-21 勾选即同意
         self.assertEqual(by_task["GradeFes"]["ui"]["spend_option"], {"key": "Grade使用参加权", "when": "Yes"})
-        self.assertEqual(by_task["MatchSkip"]["ui"]["spend_option"], {"key": "Match只采样", "when": "No"})
+        self.assertEqual(by_task["MatchSkip"]["ui"]["spend_option"], {"key": "Match使用参加权", "when": "Yes"})
         # 2026-10-12 (user): one run = one W.I.N.G.; a new Produce (stamina 30) is allowed by default and the host's
         # per-run confirmation is the consent (at most one Produce per run). The old 「Produce开新一局」 key is dropped.
         self.assertEqual(by_task["AutoProduce"]["ui"]["spend_option"], {"key": "Produce可开新局", "when": "Yes"})
@@ -335,8 +335,8 @@ class UiProfileRoundTripTests(unittest.TestCase):
         self.assertEqual(run([{"name": "GradeFes", "enabled": True}]), [])
         self.assertEqual(run([{"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes"}}]), ["allow_grade_spend"])
         self.assertEqual(run([{"name": "GradeFes", "enabled": False, "option": {"Grade使用参加权": "Yes"}}]), [])
-        self.assertEqual(run([{"name": "MatchSkip", "enabled": True}]), ["allow_match_spend"])   # 只采样 defaults to No
-        self.assertEqual(run([{"name": "MatchSkip", "enabled": True, "option": {"Match只采样": "Yes"}}]), [])
+        self.assertEqual(run([{"name": "MatchSkip", "enabled": True}]), ["allow_match_spend"])   # ticking the task consents
+        self.assertEqual(run([{"name": "MatchSkip", "enabled": True, "option": {"Match只采样": "Yes"}}]), ["allow_match_spend"])  # legacy key dropped
         skip_only = {"schema_version": 1, "tasks": [{"name": "MatchSkip", "option": {"Match推进": "只跳过"}}]}
         self.assertEqual(ui_schema.profile_to_run_config(self.schema, skip_only)["allow_spend"], ["match-skip-confirm"])
         advance = {"schema_version": 1, "tasks": [{"name": "MatchSkip"}]}
@@ -362,7 +362,7 @@ class UiProfileRoundTripTests(unittest.TestCase):
         profiles = [
             json.loads(PROFILE.read_text(encoding="utf-8")),
             {"schema_version": 1, "tasks": [{"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes", "Grade难度": "Hard"}},
-                                            {"name": "MatchSkip", "enabled": True, "option": {"Match只采样": "No"}},
+                                            {"name": "MatchSkip", "enabled": True, "option": {}},
                                             {"name": "Training", "enabled": True, "option": {"训练使用铜券": "Yes"}}]},
         ]
         script = ("import { profileToRunConfig, profileSpendFlags } from './ui/components/store.js';"

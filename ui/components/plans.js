@@ -99,16 +99,9 @@ export function saveIndicator(state, actions) {
     items.push(h("span", { class: "save-state is-failed", role: "status", title: status.error || null }, h("span", { class: "save-dot", "aria-hidden": "true" }), h("span", { text: SAVE_TEXT.failed })));
     items.push(h("button", { class: "btn btn-text btn-small", type: "button", dataset: { focusKey: "save-retry" }, onclick: () => actions.retrySave() }, "重试"));
   }
-  // A saved state needs no line; a changed plan shows only its button (dot = changed)
+  // A saved state needs no line; a changed saved plan shows 「更新方案」 (「另存为」 lives in task-panel)
   if (plan && planDirty(state.profile, plan)) {
     items.push(h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, dataset: { focusKey: "plan-update" }, onclick: () => actions.updatePlan() }, "更新方案"));
-  } else if (!plan && state.profile.preset) {
-    // A changed built-in 预设 says so too; it cannot be updated, so 另存为 keeps the change as a plan
-    const preset = state.schema.presets.find((p) => p.name === state.profile.preset);
-    const base = actions.presetProfile?.(state.profile.preset);
-    if (preset && base && planDirty(state.profile, base)) {
-      items.push(h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, dataset: { focusKey: "plan-save-dirty" }, onclick: () => actions.openSavePlan() }, "存为方案"));
-    }
   }
   return items;
 }

@@ -266,6 +266,12 @@ class FilterPlan:
             return Step("open", "restore")
         return Step("done", self.phase)
 
+    def verified_idol_only(self, filter_text):
+        """The first post-apply list can rely on the fresh filter this run applied from an unfiltered list."""
+        return (not self.stale and self.phase == "applied" and self.box is not None
+                and self.filtered is not None and self.total is not None and 0 < self.filtered < self.total
+                and _norm(filter_text).casefold() == "絞り込みon")
+
     def request_restore(self):
         """After the task concluded: True when the list must be reset (Maa's filter may be on)."""
         if self.phase in ("applying", "applied"):

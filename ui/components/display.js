@@ -75,7 +75,7 @@ const COST = {
   Shop: (v, on) => `マニー · 今日限定 ${on} 件${v("商店余额保留") === "不保留" ? "" : ` · 余额保留 ${v("商店余额保留")}`}`,
   Training: (v) => `${v("训练券")} ×${v("训练数量")}/天`,
   MatchSkip: (v) => `Fes 参加权 · ${v("Match次数") === "全部" ? "用完剩余" : `${v("Match次数")} 次`} · 保留 ${v("Match参加权保留")}`,
-  GradeFes: (v) => `Fes 参加权 ${v("Grade一次消耗")} 个/局 · 每日 ${v("Grade每日次数")} 局 · 保留 ${v("Grade参加权保留")}`,
+  GradeFes: (v, _on, raw) => `Fes 参加权 ${raw("Grade五倍消耗") === "Yes" ? 5 : 1} 个/局 · 每日 ${v("Grade每日次数")} 局 · 保留 ${v("Grade参加权保留")}`,
   CollaboFes: (v) => `コラボフェスパス 1/局 · ${["全部用完", "全部"].includes(v("Collabo局数")) ? "用完（最多 6）" : `${v("Collabo局数")} 局`}`,
   AutoProduce: (v) => (wingRuns(v("Produce次数")) > 1 ? `体力 30/局 · 最多 ${wingRuns(v("Produce次数"))} 局` : "体力 30/局 · 每次 1 局"),
 };
@@ -106,7 +106,8 @@ export function costLine(state, name, entry = state.profile?.tasks?.find((t) => 
   if (!cost || !entry) return null;
   const v = (key) => caseLabel(state, key, entry.option?.[key] ?? state.schema.options[key]?.default_case);
   const on = (taskNote(state, name).require_any?.options || []).filter((k) => entry.option?.[k] === "Yes").length;
-  return `消耗：${cost(v, on)}`;
+  const raw = (key) => entry.option?.[key] ?? state.schema.options[key]?.default_case;
+  return `消耗：${cost(v, on, raw)}`;
 }
 
 /** {auto, own} task names from the annotations (store.applyTaskPlacement input). */
@@ -173,10 +174,17 @@ export function caseLabel(state, key, value) {
 }
 
 /** Cases offered in the main UI; developer-only cases appear only with 开发者选项 (and the current value always). */
-export function visibleCases(state, key, current) {
+export function visibleCases(state, key, current, siblings = null) {
   const spec = state.schema.options[key];
-  const hidden = new Set(devMode(state) ? [] : optionNote(state, key).dev_cases || []);
-  return (spec?.cases || []).filter((c) => !hidden.has(c.name) || c.name === current);
+  const note = optionNote(state, key);
+  const hidden = new Set(devMode(state) ? [] : note.dev_cases || []);
+  // annotations `case_when: {case: {option: value}}`: the case exists only while the task's other options hold those
+  // values (Grade Very Hard: 彩排 mode only); needs `siblings` (the task's option values), else it is not applied
+  const onlyWhen = (c) => {
+    const rule = siblings && note.case_when?.[c.name];
+    return !rule || Object.entries(rule).every(([other, want]) => (siblings[other] ?? state.schema.options[other]?.default_case) === want);
+  };
+  return (spec?.cases || []).filter((c) => (!hidden.has(c.name) || c.name === current) && onlyWhen(c));
 }
 
 /** Option rows shown for a task: developer-only and single-choice options are hidden unless 开发者选项 is on. */
@@ -271,7 +279,7 @@ export function visibleOptions(state, task, entry) {
     if (["card_picker", "team_slot"].includes(optionNote(state, key).control) || optionNote(state, key).always_show) return true;
     // 2026-10-11 (UI audit #7): a free input (e.g. Grade 参加编队评价值) has no cases but is a real setting.
     if (state.schema.options[key]?.type === "input") return true;
-    return visibleCases(state, key, entry.option?.[key]).length > 1;
+    return visibleCases(state, key, entry.option?.[key], entry.option).length > 1;
   });
   return [...shown.filter((k) => optionNote(state, k).first), ...shown.filter((k) => !optionNote(state, k).first)];
 }

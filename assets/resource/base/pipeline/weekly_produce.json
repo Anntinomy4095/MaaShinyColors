@@ -198,7 +198,8 @@
             "SC.WeeklyProduce.Home.OpenProduce",
             "[JumpBack]SC.WeeklyProduce.Collect.GoHome",
             "SC.WeeklyProduce.Wait",
-            "[JumpBack]SC.Loading.Wait"
+            "[JumpBack]SC.Loading.Wait",
+            "[JumpBack]SC.Popup.HelpFallback"
         ],
         "on_error": [
             "SC.WeeklyProduce.Abort"
@@ -715,6 +716,13 @@
             "SC.Common.Anchor.ProduceSetup.ItemTitle",
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.WeeklyProduce.Anchor.HistoryTitle"
+        ]
+    },
+    "SC.WeeklyProduce.Page.Books": {
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Anchor.KnowhowTitle",
+            "SC.WeeklyProduce.Anchor.BookOmakase"
         ]
     },
     "SC.WeeklyProduce.Want.HomeOpen": {

@@ -1,5 +1,5 @@
 // OptionField: form controls generated from the PI v2 option schema plus the ui/annotations.json display layer.
-// select -> segmented text (<=3 short cases), else pills (<=8 cases) or an in-place filterable list (2026-10-24: no
+// select -> segmented text (<=5 short cases), else pills (<=8 cases) or an in-place filterable list (2026-10-24: no
 // dropdowns); switch -> toggle; card picker -> thumbnail button + modal.
 // 2026-10-09: `control: "stepper"` = compact − n + spinbutton over numeric cases (non-numeric cases such as 全部用完 sit
 // after the largest number) with optional quick chips; `control: "stage_target"` = segmented quick cases + 自定义, which
@@ -17,8 +17,9 @@ import { ownedCards } from "./team-store.js";
 import { cleanWanted, loadKnowhowData } from "./knowhow-data.js";
 import { SCENARIO_LABEL, targetPlan } from "./knowhow-auto-plan.js";
 
-const SEGMENT_MAX_CASES = 3;
-const SEGMENT_MAX_CHARS = 6;
+// 2026-12-02: up to 5 short cases share one segmented style (Grade/彩排 难度, 满员换会场, 保留マニー ...); longer lists use pills
+const SEGMENT_MAX_CASES = 5;
+const SEGMENT_MAX_CHARS = 9;
 const CHIP_MAX_CASES = 8;
 
 export function optionControlKind(spec, cases = spec.cases, note = {}) {
@@ -58,10 +59,10 @@ export function keptNote(note, value) {
   return note?.keep_cases?.[value] || note?.keep || null;
 }
 
-export function optionField({ state, key, value, disabled, onChange, focusKey, actions = null, siblings = null }) {
+export function optionField({ state, key, value, disabled, onChange, focusKey, actions = null, siblings = null, limit = null }) {
   const spec = state.schema.options[key];
   const note = optionNote(state, key);
-  const cases = visibleCases(state, key, value);
+  const cases = visibleCases(state, key, value, siblings);
   const kind = optionControlKind(spec, cases, { ...note, labels: cases.map((c) => caseLabel(state, key, c.name)) });
   const id = nextId("opt");
   const isDefault = value === spec.default_case;
@@ -82,7 +83,7 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
   let control;
   let extra = null;
   if (kind === "stepper") {
-    ({ control, extra } = stepperControl({ state, key, value, cases, note, disabled, onChange, focusKey, labelledBy: `${id}-label` }));
+    ({ control, extra } = stepperControl({ state, key, value, cases, note, disabled, onChange, focusKey, limit, labelledBy: `${id}-label` }));
   } else if (kind === "stage") {
     ({ control, extra } = stageControl({ state, key, value, cases, note, disabled, onChange, focusKey, labelledBy: `${id}-label` }));
   } else if (kind === "card") {
@@ -130,7 +131,8 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
             onChange(cases[next].name);
             focusAfterRender(`${focusKey}:${next}`);
           },
-        }, jaText(caseLabel(state, key, c.name)));
+        }, jaText(caseLabel(state, key, c.name)),
+        (note.case_tags || {})[c.name] ? h("span", { class: "chip-tag", title: note.case_tags[c.name].title || null }, note.case_tags[c.name].text) : null);
       }));
   } else if (kind === "units") {
     // `unit_grid` uses the number picker; `overwrite_when` marks the team that will be replaced.
@@ -142,7 +144,7 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
     control = h("div", { class: "unit-grid" }, picker,
       overwrite ? h("span", { class: "team-overwrite", role: "note" }, `将覆盖${caseLabel(state, key, shown)}`) : null);
   } else if (kind === "chips") {
-    control = choiceChips({ options: cases.map((c) => [c.name, caseLabel(state, key, c.name), (note.hints || {})[c.name]]), value,
+    control = choiceChips({ options: cases.map((c) => [c.name, caseLabel(state, key, c.name), (note.hints || {})[c.name], (note.case_tags || {})[c.name]]), value,
       onPick: onChange, focusKey, labelledBy: `${id}-label`, disabled });
   } else if (kind === "list") {
     control = listPicker({ items: cases.map((c) => ({ value: c.name, text: caseLabel(state, key, c.name), search: c.name })), value,
@@ -172,10 +174,11 @@ function targetPreview(state) {
     const plan = targetPlan(cleanWanted(state.prefs?.knowhow_wanted), data.books);
     const manual = plan.entries.filter((e) => e.status === "manual" || e.status === "auto_unknown");
     const where = (e) => (e.status === "auto_unknown" ? "Auto 未确认" : e.scenarios.length === 1 && e.scenarios[0] === "HALO" ? "say \"Halo\"" : "手动 G.R.A.D.");
-    node.replaceChildren(
+    node.replaceChildren(...[
       jaText(plan.scenario ? `${SCENARIO_LABEL[plan.scenario]}：${plan.targets.join("、")}` : "没有 Auto 能拿的缺少词条，跑 W.I.N.G."),
       manual.length ? h("span", { class: "muted", title: manual.map((e) => `${e.name}（${where(e)}）`).join("\n") },
-        ` · Auto 拿不到 ${manual.length}`) : null);
+        ` · Auto 拿不到 ${manual.length}`) : null,
+    ].filter(Boolean));
   }).catch(() => node.replaceChildren("读不到ノウハウ资料"));
   return node;
 }
@@ -197,18 +200,29 @@ export function stepValue(seq, value, delta) {
 
 const STEP_KEYS = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 };
 
+/** Numeric steps above `max` removed (the first number stays); non-numeric steps (全部用完) keep their place. */
+export function limitSequence(seq, max) {
+  if (!Number.isFinite(max)) return seq;
+  const kept = seq.filter((n) => !isNumber(n) || Number(n) <= max);
+  if (kept.some(isNumber)) return kept;
+  const first = seq.find(isNumber);
+  return first === undefined ? kept : [first, ...kept];
+}
+
 /**
  * Compact − n + stepper (WAI-ARIA spinbutton: arrows ±1, PageUp/PageDown ±5, Home/End) with quick chips from the
  * annotation `chips` (only names that exist as cases). The −/+ buttons are pointer helpers outside the tab order.
  */
-function stepperControl({ state, key, value, cases, note, disabled, onChange, focusKey, labelledBy }) {
-  const seq = stepSequence(cases);
+function stepperControl({ state, key, value, cases, note, disabled, onChange, focusKey, labelledBy, limit = null }) {
+  const fullSeq = stepSequence(cases);
+  const seq = limit ? limitSequence(fullSeq, limit.max) : fullSeq;
+  const trimmed = seq.length < fullSeq.length;
   const at = seq.indexOf(value);
   const numbers = seq.filter(isNumber).map(Number);
   const set = (next) => { if (next !== undefined && next !== value) onChange(next); };
   const label = caseLabel(state, key, value);
   const unit = note.unit && isNumber(value) ? note.unit : "";
-  const single = seq.length <= 1;
+  const single = fullSeq.length <= 1;   // a limited stepper keeps its (greyed) buttons
   const canEdit = !disabled && numbers.length > 1;
   const spin = h("span", {
     class: `stepper-value num${canEdit ? " is-editable" : ""}`, role: "spinbutton", tabindex: disabled ? "-1" : "0", "aria-labelledby": labelledBy,
@@ -224,7 +238,7 @@ function stepperControl({ state, key, value, cases, note, disabled, onChange, fo
     },
   });
   const restoreView = () => {
-    spin.replaceChildren(h("span", { text: label }), unit ? h("span", { class: "stepper-unit", text: unit }) : null);
+    spin.replaceChildren(...[h("span", { text: label }), unit ? h("span", { class: "stepper-unit", text: unit }) : null].filter(Boolean));
   };
   restoreView();
   if (canEdit) {
@@ -268,13 +282,17 @@ function stepperControl({ state, key, value, cases, note, disabled, onChange, fo
     });
   }
   const button = (delta, text, name) => h("button", {
-    class: "stepper-btn", type: "button", tabindex: "-1", "aria-label": name, title: name,
+    class: "stepper-btn", type: "button", tabindex: "-1", "aria-label": name,
+    title: delta > 0 && trimmed && isNumber(value) && Number(value) >= numbers[numbers.length - 1] ? `已到上限：${limit.reason}` : name,
     disabled: disabled || (delta < 0 ? at <= 0 : at >= seq.length - 1), onclick: () => set(stepValue(seq, value, delta)),
   }, text);
   const control = h("div", { class: `stepper${single ? " is-single" : ""}` },
     single ? null : button(-1, "−", "减少"), spin, single ? null : button(1, "+", "增加"));
   const names = new Set(seq);
-  const chips = (note.chips || []).filter((name) => names.has(name));
+  // a limit that leaves only a few numbers (五倍消耗: 1–4 plays) shows every allowed value, not just the preset chips
+  const everyNumber = trimmed && numbers.length <= 6;
+  const chips = everyNumber ? seq.filter((name) => isNumber(name) || (note.chips || []).includes(name))
+    : (note.chips || []).filter((name) => names.has(name));
   const extra = chips.length ? h("div", { class: "chip-row stepper-chips field-extra", role: "group", "aria-label": "常用值" },
     chips.map((name) => h("button", {
       type: "button", class: `chip${name === value ? " is-on" : ""}`, "aria-pressed": name === value ? "true" : "false", disabled,

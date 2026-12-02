@@ -110,14 +110,14 @@ class RecoveryTicketTests(unittest.TestCase):
         self.assertFalse(mt.MatchConfig().use_recovery_tickets)
         self.assertFalse(gt.GradeConfig().use_recovery_tickets)
         policy = fa.load_policy()
-        self.assertEqual(policy, fa.TicketPolicy(False, 0))  # project_policy.json is NOT changed by this batch
+        self.assertEqual(policy, fa.TicketPolicy(True, 3))  # 2026-12-02 user: recovery tickets (free item) up to 3 per run
         self.assertIsNone(fa.recovery_refusal(False, 1, policy))
         self.assertEqual(fa.load_policy(ROOT / "no-such-policy.json"), fa.TicketPolicy())
 
-    def test_enabled_switch_is_refused_by_policy_and_never_implemented(self):
+    def test_enabled_switch_follows_the_policy_and_stops_live_without_a_sampled_dialog(self):
         self.assertEqual(fa.recovery_refusal(True, 1, OFF), "recovery_policy_disabled")
         self.assertEqual(fa.recovery_refusal(True, 3, ON), "recovery_cap_exceeds_policy")
-        self.assertEqual(fa.recovery_refusal(True, 2, ON), "recovery_not_implemented")
+        self.assertIsNone(fa.recovery_refusal(True, 2, ON))
         a = alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=20, match_recovery=True,
                   match_recovery_cap=2, grade_runs=1)
         plan = fa.plan(a, (19, 20), OFF)
@@ -127,7 +127,7 @@ class RecoveryTicketTests(unittest.TestCase):
         short = fa.plan(alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=20, match_recovery=True,
                               match_recovery_cap=1, grade_runs=2), (19, 20), ON)
         self.assertIn("over_allocated", short.errors)
-        self.assertIn("recovery_not_implemented", short.errors)
+        self.assertNotIn("recovery_not_implemented", short.errors)
 
     def test_config_fields(self):
         config = mt.MatchConfig.from_params({"use_recovery_tickets": True, "recovery_cap": 3})
@@ -174,7 +174,7 @@ class DefaultsConsistencyTests(unittest.TestCase):
         self.assertEqual(options["Match回复券"]["default_case"], "No")
         self.assertEqual(options["Grade回复券"]["default_case"], "No")
         self.assertEqual(options["Grade模式"]["default_case"], "グレードフェス")
-        self.assertEqual(options["Grade一次消耗"]["default_case"], "1")
+        self.assertEqual(options["Grade五倍消耗"]["default_case"], "No")
         names = [c["name"] for c in options["Match次数"]["cases"]]
         self.assertEqual(names, ["全部用完"] + [str(n) for n in range(20, 0, -1)])
 
@@ -185,9 +185,9 @@ class DefaultsConsistencyTests(unittest.TestCase):
         grade = ui_schema.task_config(self.plan("GradeFes", {"Grade模式": "フェスリハーサル", "Grade每日次数": "3",
                                                              "Grade回复券": "Yes"}), "grade.json", gt.GradeConfig)
         self.assertEqual((grade.rehearsal_runs, grade.grade_runs, grade.use_recovery_tickets), (3, 0, True))
-        bulk = ui_schema.task_config(self.plan("GradeFes", {"Grade每日次数": "20", "Grade一次消耗": "5"}), "grade.json",
+        bulk = ui_schema.task_config(self.plan("GradeFes", {"Grade每日次数": "4", "Grade五倍消耗": "Yes"}), "grade.json",
                                      gt.GradeConfig)
-        self.assertEqual((bulk.grade_runs, bulk.bulk_count), (20, 5))
+        self.assertEqual((bulk.grade_runs, bulk.bulk_count), (4, 5))
 
     def test_daily_preset_runs_grade_before_all_in_match(self):
         preset = self.interface.presets["daily"]["task"]
@@ -221,7 +221,7 @@ class ProfilePreflightTests(unittest.TestCase):
     def profile(self, *tasks):
         return {"schema_version": 1, "preset": None, "tasks": list(tasks)}
 
-    MATCH = {"name": "MatchSkip", "enabled": True, "option": {"Match只采样": "No"}}
+    MATCH = {"name": "MatchSkip", "enabled": True, "option": {}}
 
     def grade(self, **option):
         return {"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes", **option}}
@@ -233,14 +233,25 @@ class ProfilePreflightTests(unittest.TestCase):
         plan = ui_schema.fes_preflight(self.schema, profile, observed=(20, 20))
         self.assertEqual((plan.status, plan.grade, plan.match, plan.total), ("ok", 1, 19, 20))
         self.assertEqual(json.loads((ROOT / "ui" / "annotations.json").read_text(encoding="utf-8"))["mutual_exclusion"], [])
-        self.assertEqual(self.schema["run_config"]["fes_tickets"], {"enabled": False, "max_per_run": 0})
+        self.assertEqual(self.schema["run_config"]["fes_tickets"], {"enabled": True, "max_per_run": 3})   # 2026-12-02
+
+    def test_recovery_switch_follows_the_policy_and_the_live_stop(self):
+        on, off = fa.TicketPolicy(True, 3), fa.TicketPolicy(False, 0)
+        self.assertEqual(fa.recovery_refusal(True, 2, off), "recovery_policy_disabled")
+        self.assertEqual(fa.recovery_refusal(True, 3, fa.TicketPolicy(True, 2)), "recovery_cap_exceeds_policy")
+        self.assertIsNone(fa.recovery_refusal(True, 3, on))
+        self.assertIsNone(fa.recovery_refusal(False, 3, off))
+        profile = self.profile(self.grade(), {"name": "MatchSkip", "option": {"Match回复券": "Yes", "Match回复券上限": "2"}})
+        self.assertNotEqual(ui_schema.fes_preflight(self.schema, profile, observed=(20, 20)).status, "refused")
+        # no sampled ticket dialog: a short pool with the switch on stops before any click; switch off keeps the old outcome
+        self.assertEqual(fa.recovery_stop(True), "recovery_not_implemented")
+        self.assertIsNone(fa.recovery_stop(False))
 
     def test_refusals_carry_clear_reasons(self):
         cases = {
-            "回复券": self.profile(self.grade(), {"name": "MatchSkip", "option": {"Match只采样": "No", "Match回复券": "Yes"}}),
             "排在": self.profile(self.MATCH, self.grade()),
             "超过上限": self.profile(self.grade(**{"Grade每日次数": "3"}),
-                                 {"name": "MatchSkip", "option": {"Match只采样": "No", "Match次数": "18"}}),
+                                 {"name": "MatchSkip", "option": {"Match次数": "18"}}),
         }
         for needle, profile in cases.items():
             with self.subTest(needle), self.assertRaisesRegex(ValueError, needle):
@@ -250,8 +261,6 @@ class ProfilePreflightTests(unittest.TestCase):
         profile = self.profile(self.MATCH, {"name": "GradeFes", "enabled": True, "option": {"Grade每日次数": "3"}})
         plan = ui_schema.fes_preflight(self.schema, profile, observed=(20, 20))
         self.assertEqual((plan.grade, plan.match), (0, 20))
-        sample = self.profile({"name": "MatchSkip", "option": {"Match只采样": "Yes", "Match回复券": "Yes"}})
-        self.assertEqual(ui_schema.fes_preflight(self.schema, sample).status, "idle")
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -277,12 +286,11 @@ class FesPlanJsParityTests(unittest.TestCase):
     def test_js_matches_python(self):
         schema = ui_schema.export_schema()
         grade = {"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes", "Grade每日次数": "2"}}
-        match = {"name": "MatchSkip", "enabled": True, "option": {"Match只采样": "No"}}
+        match = {"name": "MatchSkip", "enabled": True, "option": {}}
         profiles = [
             [grade, match], [match, grade], [match],
-            [grade, {**match, "option": {"Match只采样": "No", "Match次数": "19"}}],
+            [grade, {**match, "option": {"Match次数": "19"}}],
             [{**grade, "option": {**grade["option"], "Grade模式": "フェスリハーサル", "Grade回复券": "Yes"}}],
-            [{**match, "option": {"Match只采样": "Yes"}}],
         ]
         for tasks in profiles:
             for observed in (None, 12, 20):
@@ -327,6 +335,8 @@ class RuntimeStopTests(unittest.TestCase):
 
     def test_recovery_switch_stops_match_and_grade_before_any_click(self):
         from agent.core import grade_custom, match_custom
+        # the project policy now allows tickets; a disabled policy still stops before any click
+        self.enterContext(mock.patch.object(fa, "load_policy", return_value=fa.TicketPolicy(False, 0)))
         match = self.begin(match_custom.MatchRuntime, {"SC.Match.Config.Recovery": {"use_recovery_tickets": True}},
                            match_custom.CONFIG_NODES)
         self.assertEqual(match.run.outcome, "recovery_policy_disabled")

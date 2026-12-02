@@ -75,7 +75,8 @@ CANVAS = (1280, 720)
 RUN_CONFIG_KEYS = {"preset", "tasks", "input_enabled", "families", "task_timeout_s", "max_clicks", "task_max_clicks",
                    "session_max_minutes", "allow_spend"}
 # The consuming actions a run config may opt into (one per task; each still needs a frame-bound grant).
-GRADE_REHEARSAL_SPEND_ACTIONS = tuple("grade-rehearsal-" + d for d in ("easy", "normal", "hard"))
+GRADE_REHEARSAL_SPEND_ACTIONS = (*("grade-rehearsal-" + d for d in ("easy", "normal", "hard")),
+                                 *("grade-rehearsal4-" + d for d in ("easy", "normal", "hard", "very-hard")))   # 2026-12-02 4-button page
 # 2026-10-29 user 「开始周常auto」: the official Auto's プロデュース開始 (stamina 30 × the task's 次数, one press after the
 # dialog's before/after check); スキップ stays disabled (cost unverified).
 WEEKLY_AUTO_SPEND_ACTION = "weekly-auto-start"
@@ -221,7 +222,7 @@ WING_OPTION_KEYS = {"mode", "team_confirmed", "sp_mode", "sp_done", "live_mode",
                     "picker_sort", "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
                     "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_goals"}
 # Options removed from a task (2026-11-07 user 「只做掘书线」: Halo路线); a saved profile may still carry them.
-RETIRED_OPTIONS = {"AutoProduce": ("Halo路线",)}
+RETIRED_OPTIONS = {"AutoProduce": ("Halo路线",), "MatchSkip": ("Match只采样",), "GradeFes": ("Grade采样每日上限",)}   # 2026-12-02 sampling options
 # Durable プロデュース開始 ledger of live runs (agent.core.wing_ledger, review P0-1); offline replays use an in-memory one.
 WING_SPEND_LEDGER = PRIVATE / "wing-spend-ledger.json"
 # In-game プロデュース設定 record of live runs (agent.core.wing_options, 2026-10-13); offline replays skip the check.
@@ -581,7 +582,8 @@ def spend_grant_limits(config):
     if selected.spend_action not in config.get("allow_spend", ()):
         return limits
     runs = min(selected.runs_per_day, selected.attempt_limit) if selected.live_play else 1
-    return {**limits, selected.spend_action: runs * (2 if selected.mode == "grade" else 1)}
+    grants = runs * (2 if selected.mode == "grade" else 1)
+    return {**limits, **{action: grants for action in selected.spend_actions if action in config.get("allow_spend", ())}}
 
 
 def plan_tasks(interface, config):
@@ -654,6 +656,10 @@ def task_spend_actions(plan):
     """Every consuming action the selected task may use: its single action, plus ライブ開始 for Match 推进."""
     action = task_spend_action(plan)
     actions = {action} if action is not None else set()
+    if plan.name == "GradeFes":   # rehearsal Very Hard: the 3-button Hard or the 4-button page, read at run time
+        from agent.core.grade_task import GradeConfig
+
+        actions |= task_config(plan, "grade.json", GradeConfig).spend_actions
     if plan.name == "MatchSkip":
         from agent.core.match_task import MatchConfig
 
@@ -673,6 +679,8 @@ def item_spend_action(item):
 def item_spend_actions(item):
     item = {"name": item} if isinstance(item, str) else item
     if item.get("name") == "MatchSkip":
+        return task_spend_actions(plan_tasks(load_interface(), {"preset": None, "tasks": [item]})[0])
+    if item.get("name") == "GradeFes":
         return task_spend_actions(plan_tasks(load_interface(), {"preset": None, "tasks": [item]})[0])
     action = item_spend_action(item)
     return frozenset() if action is None else frozenset({action})

@@ -70,6 +70,17 @@ class Emulation(unittest.TestCase):
 
 
 class Readers(unittest.TestCase):
+    def test_fes_birth_sp_requires_an_unambiguous_read(self):
+        def read(*texts):
+            return wsc.read_fes_sp(lambda _: [(t, (330, 85, 60, 30)) for t in texts])
+
+        self.assertEqual(read("３３７"), 337)
+        self.assertEqual(read("SP", "310", "310"), 310)
+        self.assertEqual(read("１，２３４"), 1234)
+        self.assertIsNone(read("33", "7"))
+        self.assertIsNone(read("1,23"))
+        self.assertIsNone(read("337人"))
+
     def test_status_row_split_and_merged(self):
         split = [("C/ 368", (441, 391, 85, 23)), ("E/125", (560, 387, 88, 28)), ("E/118", (682, 390, 86, 24)),
                  ("D/ 213", (804, 391, 84, 23)), ("SP", (897, 394, 23, 16)), ("213", (938, 390, 47, 25)),

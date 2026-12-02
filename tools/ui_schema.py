@@ -45,13 +45,13 @@ UNMIGRATED_MARK = "未迁移"
 PIPELINE_DIR = ROOT / "assets" / "resource" / "base" / "pipeline"
 PROFILE_KEYS = {"schema_version", "preset", "tasks", "task_timeout_s", "removed_tasks"}
 # U0.2: the per-task spend switch, MAA style. ``key`` is either an existing
-# interface option (Match: 只采样 = No means it really skips) or a UI-only switch exported into the schema with
+# interface option or a UI-only switch exported into the schema with
 # ``ui_only: true`` (never sent to run_tasks as an option). ``when`` is the case that consents to the task's own
 # --allow-*-spend flag. Ordinary approved daily consumption defaults on; Grade Fes participation rights default off.
 SPEND_OPTIONS = {
     "Shop": {"key": "商店兑换", "when": "Yes"},
     "Training": {"key": "训练使用铜券", "when": "Yes"},
-    "MatchSkip": {"key": "Match只采样", "when": "No"},
+    "MatchSkip": {"key": "Match使用参加权", "when": "Yes"},
     "GradeFes": {"key": "Grade使用参加权", "when": "Yes"},
     # W.I.N.G. from the UI (tools/ui_wing.py). 2026-10-12: default on; 2026-10-13: this saved switch is the consent.
     "AutoProduce": {"key": "Produce可开新局", "when": "Yes"},
@@ -77,6 +77,9 @@ UI_ONLY_OPTIONS = {
     # 训练券 / 训练数量 options), so it is fixed to Yes and hidden like Collabo使用Pass.
     "训练使用铜券": {"label": "使用训练券", "default_case": "Yes", "cases": ("Yes",),
                      "description": "固定开启：勾选任务即同意。消耗：所选训练券×数量。"},
+    # 2026-12-02 user: the sampling-period 「Match只采样」 is gone; ticking Match is the consent (fixed on, hidden).
+    "Match使用参加权": {"label": "使用 Fes 参加权", "default_case": "Yes", "cases": ("Yes",),
+                        "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。"},
     "Grade使用参加权": {"label": "使用 Fes 参加权", "default_case": "No",
                         "description": "默认关闭：不开始演出，不消耗参加权。"},
     # 2026-10-12 (user): one run = one W.I.N.G.; resume an in-progress run, otherwise start one (stamina 30), at most
@@ -308,7 +311,8 @@ LEGACY_CASES = {"Produce目标": {"粉丝": "只过季门槛"},
                 "Collabo等级": {f"Lv.{n}": str(n) for n in range(1, 31)}}
 # 2026-10-09: settings removed from the UI (no shop budget at all since 2026-10-28; reserve is visible as of 10-12),
 # 训练 once-per-day (always) and list scroll steps (3). A saved profile drops them instead of failing the run config.
-REMOVED_OPTIONS = {"Shop": ("商店预算",), "Training": ("训练每日一次", "训练列表滚动"), "GradeFes": ("Grade彩排次数", "Grade参加ユニット"),
+REMOVED_OPTIONS = {"Shop": ("商店预算",), "Training": ("训练每日一次", "训练列表滚动"), "GradeFes": ("Grade彩排次数", "Grade参加ユニット", "Grade一次消耗", "Grade采样每日上限"),
+                   "MatchSkip": ("Match只采样",),
                    "AutoProduce": ("Produce开新一局",),
                    "WeeklyProduce": ("Auto核对P偶像", "Auto设定オート1", "Auto核对ユニット名")}
 LEGACY_REHEARSAL = "Grade彩排次数"

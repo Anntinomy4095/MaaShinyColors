@@ -22,13 +22,15 @@ class GradeDailyBatchTests(unittest.TestCase):
     def test_live_gate_grants_cover_two_formal_lives_without_widening_shop(self):
         for mode, action, wanted in (("グレードフェス", "grade-tension-confirm", 4),
                                       ("フェスリハーサル", "grade-rehearsal-normal", 2)):
+            # rehearsal may meet the 3-button or the 4-button page: both Normal actions get the grants
+            actions = [action, "grade-rehearsal4-normal"] if mode == "フェスリハーサル" else [action]
             profile = {"schema_version": 1, "preset": None, "tasks": [{"name": "GradeFes", "enabled": True,
                        "option": {"Grade模式": mode, "Grade每日次数": "2", "Grade自动演出": "开启",
                                   "Grade使用参加权": "Yes"}}]}
             config = ui_engine.daily_run_config(profile)
             limits = run_tasks.spend_grant_limits(config)
-            self.assertEqual(limits, {action: wanted})
-            gate = wc.SpendGate([action, "shop-exchange-confirm"], max_per_action=3, action_limits=limits)
+            self.assertEqual(limits, {a: wanted for a in actions})
+            gate = wc.SpendGate([*actions, "shop-exchange-confirm"], max_per_action=3, action_limits=limits)
             for _ in range(wanted):
                 gate.authorize(action, "a" * 64, "SC.Grade.Check", capture_seq=1, frame_binding_seq=1)
                 self.assertIsNotNone(gate.take_action(action))

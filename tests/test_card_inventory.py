@@ -150,6 +150,37 @@ class SyntheticTests(unittest.TestCase):
         self.assertEqual(ci.idol_of("2050170010"), "017")
         self.assertIsNone(ci.idol_of("abc"))
 
+    def test_shinycolorsdb_refs_omit_inset_and_ignore_overlay_badges(self):
+        from PIL import ImageDraw
+
+        card_id = next(iter(self.refs))
+        tile = self.refs[card_id].resize((108, 108)).copy()
+        draw = ImageDraw.Draw(tile)
+        # Overlay left stars + bottom Lv. pill just outside the updated crop box
+        draw.rectangle((0, 0, 22, 108), fill=(255, 220, 40))
+        draw.rectangle((0, 84, 108, 108), fill=(30, 30, 30))
+        index = ci.CardIndex(
+            list(self.refs),
+            list(self.refs.values()),
+            meta={cid: {"thumb_source": "shinycolorsdb"} for cid in self.refs},
+        )
+        m = index.match(tile, "r1c1", (0, 0, 108, 108))
+        self.assertEqual((m.status, m.card_id, m.reason), ("accepted", card_id, "ok"))
+
+    def test_unit_formation_slot_filters_p_vs_s_twins(self):
+        from PIL import Image
+
+        s_card = next(iter(self.refs))
+        p_twin = "1" + s_card[1:]
+        ids = [*self.refs, p_twin]
+        images = [*self.refs.values(), self.refs[s_card]]
+        index = ci.CardIndex(ids, images)
+        frame = Image.new("RGB", ci.CANVAS, (238, 232, 240))
+        x, y, w, h = ci.LAYOUTS["unit_formation"]["boxes"]["S4"]
+        frame.paste(self.refs[s_card].resize((w, h)), (x, y))
+        tiles = {t["slot"]: t for t in ci.recognise(frame, index, "unit_formation")["tiles"]}
+        self.assertEqual((tiles["S4"]["status"], tiles["S4"]["card_id"]), ("accepted", s_card))
+
     def test_module_has_no_input_or_network(self):
         for path in (ROOT / "agent" / "core" / "card_inventory.py", ROOT / "tools" / "card_inventory_scan.py"):
             text = path.read_text(encoding="utf-8")
@@ -260,9 +291,9 @@ class SecondDemoInventory(unittest.TestCase):
         result = ci.recognise(self.open(438), self.index, "unit_formation")
         got = {t["slot"]: t["card_id"] for t in result["tiles"] if t["status"] == "accepted"}
         # Cross-checked with the サポートアイドル詳細 pages the user opened (#340 咲耶, #382 結華, #392 摩美々) and the
-        # P card of the final evaluation (#2730, 風野灯織【ひとりじゃない夜のこと】).
-        self.assertEqual(got, {"P": "1040020080", "S1": "2040050080", "S2": "2040060080", "S4": "2040040090",
-                               "guest": "2040070080"})
+        # P card of the final evaluation (#2730, 風野灯織【ひとりじゃない夜のこと】), plus S3 (2040230040 市川雛菜).
+        self.assertEqual(got, {"P": "1040020080", "S1": "2040050080", "S2": "2040060080", "S3": "2040230040",
+                               "S4": "2040040090", "guest": "2040070080"})
 
     def test_support_picker_frames(self):
         for n in (266, 290, 306, 315, 320):

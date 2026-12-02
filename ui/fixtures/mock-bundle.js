@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.7",
-    "version": "0.1.7",
+    "title": "MaaShinyColors v0.1.8",
+    "version": "0.1.8",
     "interface_version": 2
   },
   "run_config": {
@@ -22,8 +22,8 @@ export const schema = {
       "allow_produce_spend": "wing-produce-start"
     },
     "fes_tickets": {
-      "enabled": false,
-      "max_per_run": 0
+      "enabled": true,
+      "max_per_run": 3
     }
   },
   "tasks": [
@@ -125,14 +125,14 @@ export const schema = {
         "Match参加权保留",
         "Match回复券",
         "Match回复券上限",
-        "Match只采样"
+        "Match使用参加权"
       ],
       "ui": {
         "spend_flag": "allow_match_spend",
         "spend_action": "match-skip-confirm",
         "spend_option": {
-          "key": "Match只采样",
-          "when": "No"
+          "key": "Match使用参加权",
+          "when": "Yes"
         },
         "migrated": true
       }
@@ -170,13 +170,12 @@ export const schema = {
       "options": [
         "Grade模式",
         "Grade难度",
+        "Grade五倍消耗",
         "Grade每日次数",
-        "Grade一次消耗",
         "Grade编队",
         "Grade参加权保留",
         "Grade回复券",
         "Grade回复券上限",
-        "Grade采样每日上限",
         "Grade自动演出",
         "Grade倍速",
         "Grade使用参加权"
@@ -1172,10 +1171,58 @@ export const schema = {
           "name": "1"
         },
         {
+          "name": "2"
+        },
+        {
+          "name": "3"
+        },
+        {
+          "name": "4"
+        },
+        {
           "name": "5"
         },
         {
+          "name": "6"
+        },
+        {
+          "name": "7"
+        },
+        {
+          "name": "8"
+        },
+        {
+          "name": "9"
+        },
+        {
           "name": "10"
+        },
+        {
+          "name": "11"
+        },
+        {
+          "name": "12"
+        },
+        {
+          "name": "13"
+        },
+        {
+          "name": "14"
+        },
+        {
+          "name": "15"
+        },
+        {
+          "name": "16"
+        },
+        {
+          "name": "17"
+        },
+        {
+          "name": "18"
+        },
+        {
+          "name": "19"
         }
       ]
     },
@@ -1183,7 +1230,7 @@ export const schema = {
       "key": "Match回复券",
       "type": "switch",
       "label": "参加权不足时使用回复券",
-      "description": "参加权回复券（参加権回復）与参加权分开计算。暂未开放：打开后开始前会被拒绝。永不使用ジュエル。",
+      "description": "参加权回复券（参加権回復）与参加权分开计算，只用回复券，永不使用ジュエル。回复券画面还没实机采样：参加权不足时在点击前停止。",
       "default_case": "No",
       "cases": [
         {
@@ -1209,21 +1256,6 @@ export const schema = {
         },
         {
           "name": "3"
-        }
-      ]
-    },
-    "Match只采样": {
-      "key": "Match只采样",
-      "type": "switch",
-      "label": "只采样（不实际跳过）",
-      "description": "开启时只打开再取消スキップ弹窗并截图，不消耗参加权。默认关闭。",
-      "default_case": "No",
-      "cases": [
-        {
-          "name": "Yes"
-        },
-        {
-          "name": "No"
         }
       ]
     },
@@ -1462,7 +1494,7 @@ export const schema = {
       "key": "Grade难度",
       "type": "select",
       "label": "グレードフェス 难度",
-      "description": "得分倍率 Easy ×0.75 / Normal ×1.00 / Hard ×1.25；每局消耗 1 个参加权。",
+      "description": "得分倍率 Easy ×0.75 / Normal ×1.00 / Hard ×1.25；Very Hard 只在活动期间的彩排页出现，没有这个按钮时改用 Hard。",
       "default_case": "Normal",
       "cases": [
         {
@@ -1473,6 +1505,9 @@ export const schema = {
         },
         {
           "name": "Hard"
+        },
+        {
+          "name": "Very Hard"
         }
       ]
     },
@@ -1542,30 +1577,6 @@ export const schema = {
         },
         {
           "name": "20"
-        }
-      ]
-    },
-    "Grade一次消耗": {
-      "key": "Grade一次消耗",
-      "type": "select",
-      "label": "一次最多消耗（まとめて消費）",
-      "description": "每局消耗几个参加权（游戏的「まとめて消費」）。仅支持 1；2–5 暂不可用，开始前会被拒绝。",
-      "default_case": "1",
-      "cases": [
-        {
-          "name": "1"
-        },
-        {
-          "name": "2"
-        },
-        {
-          "name": "3"
-        },
-        {
-          "name": "4"
-        },
-        {
-          "name": "5"
         }
       ]
     },
@@ -1645,7 +1656,7 @@ export const schema = {
       "key": "Grade参加权保留",
       "type": "select",
       "label": "至少保留的フェス参加権",
-      "description": "打完后至少剩下这么多参加权（与 Match 共享）。",
+      "description": "打完后至少剩下这么多参加权（与 Match 共享，使用数量与保留合计不超过 20）。",
       "default_case": "0",
       "cases": [
         {
@@ -1655,10 +1666,58 @@ export const schema = {
           "name": "1"
         },
         {
+          "name": "2"
+        },
+        {
+          "name": "3"
+        },
+        {
+          "name": "4"
+        },
+        {
           "name": "5"
         },
         {
+          "name": "6"
+        },
+        {
+          "name": "7"
+        },
+        {
+          "name": "8"
+        },
+        {
+          "name": "9"
+        },
+        {
           "name": "10"
+        },
+        {
+          "name": "11"
+        },
+        {
+          "name": "12"
+        },
+        {
+          "name": "13"
+        },
+        {
+          "name": "14"
+        },
+        {
+          "name": "15"
+        },
+        {
+          "name": "16"
+        },
+        {
+          "name": "17"
+        },
+        {
+          "name": "18"
+        },
+        {
+          "name": "19"
         }
       ]
     },
@@ -1666,7 +1725,7 @@ export const schema = {
       "key": "Grade回复券",
       "type": "switch",
       "label": "参加权不足时使用回复券",
-      "description": "参加权回复券（参加権回復）与参加权分开计算。暂未开放：打开后开始前会被拒绝。永不使用ジュエル。",
+      "description": "参加权回复券（参加権回復）与参加权分开计算，只用回复券，永不使用ジュエル。回复券画面还没实机采样：参加权不足时在点击前停止。",
       "default_case": "No",
       "cases": [
         {
@@ -1692,33 +1751,6 @@ export const schema = {
         },
         {
           "name": "3"
-        }
-      ]
-    },
-    "Grade采样每日上限": {
-      "key": "Grade采样每日上限",
-      "type": "select",
-      "label": "每日尝试上限（开发者）",
-      "description": "默认跟随每日局数。可设更低的上限；结果不明的局也占一次。旧档案中的明确上限仍保留。",
-      "default_case": "跟随每日局数",
-      "cases": [
-        {
-          "name": "跟随每日局数"
-        },
-        {
-          "name": "1"
-        },
-        {
-          "name": "3"
-        },
-        {
-          "name": "5"
-        },
-        {
-          "name": "10"
-        },
-        {
-          "name": "20"
         }
       ]
     },
@@ -1749,6 +1781,21 @@ export const schema = {
         },
         {
           "name": "保持"
+        }
+      ]
+    },
+    "Grade五倍消耗": {
+      "key": "Grade五倍消耗",
+      "type": "switch",
+      "label": "五倍消耗（まとめて消費）",
+      "description": "开启：每局勾选「まとめて消費」，消耗 5 个参加权；局数仍是打的局数。参加权不足 5 个时不勾选、不打。",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes"
+        },
+        {
+          "name": "No"
         }
       ]
     },
@@ -2941,6 +2988,19 @@ export const schema = {
       ],
       "ui_only": true
     },
+    "Match使用参加权": {
+      "key": "Match使用参加权",
+      "type": "switch",
+      "label": "使用 Fes 参加权",
+      "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes"
+        }
+      ],
+      "ui_only": true
+    },
     "Collabo使用Pass": {
       "key": "Collabo使用Pass",
       "type": "switch",
@@ -3046,7 +3106,6 @@ export const schema = {
           "name": "MatchSkip",
           "enabled": true,
           "option": {
-            "Match只采样": "No",
             "Match关卡": "最新（全部关卡）",
             "Match次数": "全部用完"
           }
@@ -4292,10 +4351,9 @@ export const annotations = {
       "spend": {
         "resource": "Fes 参加权",
         "budget_options": [
+          "Grade五倍消耗",
           "Grade每日次数",
-          "Grade一次消耗",
-          "Grade参加权保留",
-          "Grade采样每日上限"
+          "Grade参加权保留"
         ]
       }
     },
@@ -4805,22 +4863,27 @@ export const annotations = {
     },
     "Match参加权保留": {
       "label": "保留参加权",
-      "control": "segmented",
-      "note": "跳过后至少保留的参加权"
+      "control": "stepper",
+      "chips": [
+        "0",
+        "1",
+        "5",
+        "10"
+      ],
+      "note": "跳过后至少保留的参加权；使用数量与保留合计不超过 20"
     },
     "Match回复券": {
       "label": "参加权不足时用回复券",
-      "dev": true,
-      "note": "暂不可用：打开后开始前会被拒绝"
+      "note": "回复券画面还没实机采样：参加权不足时在点击前停止。消耗：回复券，不用ジュエル"
     },
     "Match回复券上限": {
       "label": "回复券每次最多",
-      "under": "Match回复券",
-      "dev": true
+      "under": "Match回复券"
     },
-    "Match只采样": {
-      "label": "只采样",
-      "dev": true
+    "Match使用参加权": {
+      "label": "使用 Fes 参加权",
+      "hidden": true,
+      "note": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。"
     },
     "Collabo会场": {
       "label": "会场",
@@ -4828,7 +4891,6 @@ export const annotations = {
     },
     "Collabo满员时": {
       "label": "满员换会场",
-      "control": "chips",
       "cases": {
         "等待": "不换",
         "改打 Vocal": "Vocal",
@@ -4891,7 +4953,18 @@ export const annotations = {
       }
     },
     "Grade难度": {
-      "label": "难度"
+      "label": "难度",
+      "case_when": {
+        "Very Hard": {
+          "Grade模式": "フェスリハーサル"
+        }
+      },
+      "case_tags": {
+        "Very Hard": {
+          "text": "活动",
+          "title": "只在活动期间的彩排页出现；没有这个按钮时改用 Hard"
+        }
+      }
     },
     "Grade每日次数": {
       "label": "每次局数",
@@ -4904,17 +4977,9 @@ export const annotations = {
         "20"
       ]
     },
-    "Grade一次消耗": {
-      "label": "每局消耗参加权",
-      "control": "stepper",
-      "unit": " 个",
-      "dev_cases": [
-        "2",
-        "3",
-        "4",
-        "5"
-      ],
-      "note": "目前每局 1 个"
+    "Grade五倍消耗": {
+      "label": "五倍消耗",
+      "note": "每局消耗 5 个参加权（まとめて消費）；不足 5 个时不打"
     },
     "Grade编队": {
       "label": "编队",
@@ -4928,22 +4993,22 @@ export const annotations = {
     },
     "Grade参加权保留": {
       "label": "保留参加权",
-      "control": "segmented",
-      "note": "打完后至少保留的参加权"
+      "control": "stepper",
+      "chips": [
+        "0",
+        "1",
+        "5",
+        "10"
+      ],
+      "note": "打完后至少保留的参加权；使用数量与保留合计不超过 20"
     },
     "Grade回复券": {
       "label": "参加权不足时用回复券",
-      "dev": true,
-      "note": "暂不可用：打开后开始前会被拒绝"
+      "note": "回复券画面还没实机采样：参加权不足时在点击前停止。消耗：回复券，不用ジュエル"
     },
     "Grade回复券上限": {
       "label": "回复券每次最多",
-      "under": "Grade回复券",
-      "dev": true
-    },
-    "Grade采样每日上限": {
-      "label": "采样期每次最多尝试",
-      "dev": true
+      "under": "Grade回复券"
     },
     "Grade自动演出": {
       "label": "自动演出",

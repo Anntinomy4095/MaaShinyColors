@@ -6,6 +6,7 @@ import { h, clear, jaText, setJaTerms, formatTime } from "./components/dom.js";
 import { guardedRender, toast, openConfirm } from "./components/common.js";
 import { cardDetailsStatus } from "./components/card-library.js";
 import { HostBridge, MockBridge, inWebView, loadLocal, saveLocal } from "./components/bridge.js";
+import { clampFesProfile } from "./components/fes-limits.js";
 import { Store, gameDay, sanitizeProfile, profileFromPreset, profileToRunConfig, profileSpendFlags, PROFILE_VERSION, applyTaskPlacement, applyConsent, addTaskToPlan, removeTaskFromPlan, restoreTaskToPlan } from "./components/store.js";
 import { hostSummary, visibleTabs, hostChange } from "./components/header.js";
 import { renderQueue, scrollActivity, watchScrolling } from "./components/render-queue.js";
@@ -305,7 +306,7 @@ async function main() {
     const s = store.get();
     const tasks = s.profile.tasks.map((t) => ({ ...t, option: { ...t.option } }));
     mutate(tasks);
-    store.set({ profile: applyConsent({ ...s.profile, preset: s.profile.preset, tasks }, consent) });
+    store.set({ profile: clampFesProfile(schema, applyConsent({ ...s.profile, preset: s.profile.preset, tasks }, consent)) });
     persist();
   };
 

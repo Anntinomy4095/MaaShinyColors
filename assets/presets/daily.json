@@ -32,7 +32,6 @@
                     "name": "MatchSkip",
                     "enabled": true,
                     "option": {
-                        "Match只采样": "No",
                         "Match关卡": "最新（全部关卡）",
                         "Match次数": "全部用完"
                     }

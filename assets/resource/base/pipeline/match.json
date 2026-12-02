@@ -68,7 +68,7 @@
     "SC.Match.Config.Sample": {
         "recognition": "DirectHit",
         "attach": {
-            "sample_only": true
+            "sample_only": false
         }
     },
     "SC.Match.Config.Play": {

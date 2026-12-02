@@ -217,7 +217,7 @@ body:has(> .app.layout-panel) { overflow: hidden; }
 .segment:first-child { border-left: none; }
 /* text segments never spill out of their box: too many labels wrap onto a second row */
 .segmented.text-seg { flex-wrap: wrap; }
-.text-seg .segment { flex: 1 0 auto; white-space: nowrap; }
+.text-seg .segment { flex: 1 0 auto; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
 /* 设置 → 外观 主题色: a small dot in each segment's own colour (tokens.css --swatch-*). */
 .accent-seg .segment { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); }
 .accent-swatch { width: 10px; height: 10px; border-radius: var(--r-pill); flex: none; box-sizing: border-box; border: 1px solid var(--sc-line-strong); }
@@ -762,6 +762,11 @@ body:has(> .app.layout-panel) { overflow: hidden; }
 .chip.is-on .chip-count { color: inherit; }
 .chip-sep { width: 1px; height: 16px; background: var(--sc-line); margin: 0 2px; }
 .chip-badge { width: 14px; height: 14px; }
+/* case tag (annotations case_tags): a small mark on a special choice, e.g. 活动 on Very Hard */
+.chip-tag { padding: 1px 5px; border: 1px dashed var(--sc-border); border-radius: var(--r-pill); font-size: var(--fs-11); line-height: 12px; font-weight: 400; color: var(--sc-text-2); }
+.chip.is-on .chip-tag { color: inherit; border-color: currentColor; }
+.segment .chip-tag { margin-left: 4px; }
+.segment.is-selected .chip-tag { color: inherit; border-color: currentColor; }
 .chip:disabled { opacity: .55; cursor: not-allowed; }
 .chip:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 1px; }
 

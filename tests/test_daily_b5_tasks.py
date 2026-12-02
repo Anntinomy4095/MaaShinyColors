@@ -144,6 +144,19 @@ def build_skip_frames():
 
 
 # ======================================================================== pure rules
+
+def interface_with(task, node, attach):
+    """The task interface with a Pipeline attach override on one task (2026-12-02: the 只采样 / 采样每日上限 options are gone;
+    replays of those paths set the node directly)."""
+    interface = launcher.load_interface()
+    interface.tasks[task] = {**interface.tasks[task], "pipeline_override": {node: {"attach": attach}}}
+    return interface
+
+
+def sampling_match_interface():
+    return interface_with("MatchSkip", "SC.Match.Config.Sample", {"sample_only": True})
+
+
 class TaskCommonTests(unittest.TestCase):
     def test_parsers_and_game_day(self):
         self.assertEqual(tc.ratio("20/20"), (20, 20))
@@ -239,7 +252,7 @@ class GradeRuleTests(unittest.TestCase):
         self.assertEqual((config.difficulty, config.runs_per_day, config.rights_reserve, config.bulk,
                           config.samples_runs_per_day), ("Normal", 1, 0, False, 0))
         for bad in ({"difficulty": "normal"}, {"difficulty": "Expert"}, {"runs_per_day": 0}, {"rights_reserve": 20},
-                    {"bulk": True}, {"x": 1}, {"samples_runs_per_day": -1}, {"samples_runs_per_day": 21},
+                    {"bulk": "yes"}, {"x": 1}, {"samples_runs_per_day": -1}, {"samples_runs_per_day": 21},
                     {"runs_per_day": 21}, {"bulk_count": 6}, {"mode": "x"}):
             with self.assertRaises(ValueError):
                 gt.GradeConfig.from_params(bad)
@@ -514,10 +527,8 @@ class TaskFilesTests(unittest.TestCase):
         self.assertEqual(plan.pipeline_override["SC.Grade.Config.Reserve"]["attach"], {"rights_reserve": 5})
         plan, = launcher.plan_tasks(interface, {"preset": None, "tasks": ["MatchSkip"]})
         # 2026-10-11: 只采样 defaults to No everywhere (the real skip still needs --allow-match-spend and a grant)
-        self.assertEqual(plan.pipeline_override["SC.Match.Config.Sample"]["attach"], {"sample_only": False})  # task default
         self.assertEqual(plan.pipeline_override["SC.Match.Config.Stage"]["attach"], {"stage": "latest"})
         plan, = launcher.plan_tasks(interface, {"tasks": ["MatchSkip"]})  # the daily preset's option applies: real skip
-        self.assertEqual(plan.pipeline_override["SC.Match.Config.Sample"]["attach"], {"sample_only": False})
         self.assertEqual(plan.pipeline_override["SC.Match.Config.Recovery"]["attach"], {"use_recovery_tickets": False})
         # 2026-10-07: recovery tickets have their own switch (default No) and per-run cap; the policy refuses them
         # at run time (tests/test_fes_allocation.py). The daily preset's Match count is 「全部用完」.
@@ -638,7 +649,8 @@ class TaskFilesTests(unittest.TestCase):
                           and TABLE.get(TABLE.node_actions(include_disabled=True)[n]).consuming},
                          {"SC.Shop.Confirm.Exchange", "SC.Training.Confirm.Start", "SC.Grade.Unit.Confirm",
                           "SC.Match.Skip.Start", "SC.Match.Play.LiveStart",   # Match 推进 ライブ開始
-                          "SC.Grade.Rehearsal.Easy", "SC.Grade.Rehearsal.Normal", "SC.Grade.Rehearsal.Hard",
+                          "SC.Grade.Rehearsal.Easy", "SC.Grade.Rehearsal.Normal", "SC.Grade.Rehearsal.Hard", "SC.Grade.Rehearsal4.Easy", "SC.Grade.Rehearsal4.Normal",
+                          "SC.Grade.Rehearsal4.Hard", "SC.Grade.Rehearsal4.VeryHard",
                           # W.I.N.G. プロデュース開始 (stamina 30; supervised Wing start mode only, 2026-10-09)
                           "SC.Wing.Click.StartConfirm.start_confirm_ok",
                           # 獲得報酬 再抽選 OK (stamina 30, 2026-10-10): opt-in, see the gate checks below
@@ -716,10 +728,9 @@ class TaskFilesTests(unittest.TestCase):
         self.assertEqual((preset["Training"], preset["MatchSkip"], preset["GradeFes"], preset["Shop"]), (True, True, False, True))
         self.assertLess(list(preset).index("GradeFes"), list(preset).index("MatchSkip"))
         match, = [i for i in launcher.load_interface().presets["daily"]["task"] if i["name"] == "MatchSkip"]
-        self.assertEqual(match["option"], {"Match只采样": "No", "Match关卡": "最新（全部关卡）", "Match次数": "全部用完"})
+        self.assertEqual(match["option"], {"Match关卡": "最新（全部关卡）", "Match次数": "全部用完"})
         plan = {p.name: p for p in launcher.plan_tasks(launcher.load_interface(), {"preset": "daily"})}
         self.assertNotIn("GradeFes", plan)
-        self.assertEqual(plan["MatchSkip"].pipeline_override["SC.Match.Config.Sample"]["attach"], {"sample_only": False})
 
 
 # ======================================================================== offline replay
@@ -961,8 +972,9 @@ class B5ReplayTests(unittest.TestCase):
         # The uncertain live is never retried; with the sampling cap at 1 nothing else starts today. Since 2026-10-20 a
         # spent open attempt is first looked for on screen (a still running live is taken over): only non-consuming
         # navigation to Fes main, which refuses (samples_cap_reached) and goes back.
-        again = self.run_task([{"name": "GradeFes", "option": {"Grade采样每日上限": "1"}}],
-                              [HOME, FESMENU, FESMAIN_NOTHING, HOME_NO_BADGE], spend=["grade-tension-confirm"])
+        again = self.run_task(["GradeFes"],
+                              [HOME, FESMENU, FESMAIN_NOTHING, HOME_NO_BADGE], spend=["grade-tension-confirm"],
+                              interface=interface_with("GradeFes", "SC.Grade.Config.Samples", {"samples_runs_per_day": 1}))
         task, = again["tasks"]
         self.assertEqual(task["simulated_spends"], [])
         report = self.report(task, "grade")
@@ -1111,8 +1123,8 @@ class B5ReplayTests(unittest.TestCase):
     def test_match_samples_the_skip_dialog_and_cancels(self):
         # The legacy fixed-frame sampler (scan_sample=False); the default full survey is in tests/test_match_scan.py.
         # 2026-10-11: 只采样 defaults to No; the sampler is chosen explicitly
-        summary = self.run_task([{"name": "MatchSkip", "option": {"Match只采样": "Yes"}}], [HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME],
-                                match_options={"scan_sample": False})
+        summary = self.run_task(["MatchSkip"], [HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME],
+                                match_options={"scan_sample": False}, interface=sampling_match_interface())
         task, = summary["tasks"]
         self.assertEqual(task["status"], "succeeded", task)
         self.assertEqual(task["simulated_actions"], ["home-fes", "fes-match-entry", "popup-help-close", "match-skip-open",
@@ -1127,15 +1139,15 @@ class B5ReplayTests(unittest.TestCase):
     def test_task_started_on_another_task_page_navigates_home_first(self):
         # 2026-10-11 user: the game was left on トレーニングアイドル選択 before a daily run. Every daily Main ends with
         # the guarded SC.Nav.BackOne (known pages only, stop guards first), so MatchSkip backs out to home itself.
-        summary = self.run_task([{"name": "MatchSkip", "option": {"Match只采样": "Yes"}}], [LIST, IDOL, HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME],
-                                match_options={"scan_sample": False})
+        summary = self.run_task(["MatchSkip"], [LIST, IDOL, HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME],
+                                match_options={"scan_sample": False}, interface=sampling_match_interface())
         task, = summary["tasks"]
         self.assertEqual(task["status"], "succeeded", task)
         self.assertEqual(task["simulated_actions"][:3], ["nav-back", "nav-back", "home-fes"])
         self.assert_points_inside(task)
 
     def test_match_unrecognised_dialog_stops_without_clicking(self):
-        summary = self.run_task([{"name": "MatchSkip", "option": {"Match只采样": "Yes"}}, "Diagnostics"], [MATCH, MATCH_DIMMED])
+        summary = self.run_task(["MatchSkip", "Diagnostics"], [MATCH, MATCH_DIMMED], interface=sampling_match_interface())
         match, diagnostics = summary["tasks"]
         self.assertEqual(match["status"], "failed")
         self.assertEqual(match["simulated_actions"], ["match-skip-open"])
@@ -1145,7 +1157,7 @@ class B5ReplayTests(unittest.TestCase):
     def skip_option(self, count="1", **extra):
         # 2026-10-09: the replays exercise the overall-latest rule; the UI default (最新Vo道具关卡) stops on the
         # unverified reward table before any plus (tests/test_ui_task_settings.py).
-        return {"name": "MatchSkip", "option": {"Match只采样": "No", "Match次数": count, "Match关卡": "最新（全部关卡）", **extra}}
+        return {"name": "MatchSkip", "option": {"Match次数": count, "Match关卡": "最新（全部关卡）", **extra}}
 
     def test_match_skip_needs_permission_and_enough_rights(self):
         summary = self.run_task([self.skip_option()], [MATCH, HOME])
@@ -1347,7 +1359,7 @@ class B5LivePathTests(unittest.TestCase):
         if not private_ready():
             raise unittest.SkipTest("私有回放数据不完整")
 
-    def live(self, tasks, frames, spend):
+    def live(self, tasks, frames, spend, interface=None):
         from agent.core import webview_controller as wc
 
         root = PRIVATE / "run_logs" / "_unittest_b5_live"
@@ -1375,7 +1387,8 @@ class B5LivePathTests(unittest.TestCase):
         options["match"]["scan_sample"] = False  # the gate readiness replays use the fixed-frame sampler
         tasks = [{"name": t, "option": {"训练卡": tt.CARD_IDS[tt.CARD_ID]}} if t == "Training" else t for t in tasks]  # chosen card
         summary = launcher.run({"tasks": tasks, "allow_spend": spend}, live=True, gate=gate, policy=RISK_POLICY,
-                               summary_path=False, save_diagnostics=False, task_options=options, frame_guard_enabled=True)
+                               summary_path=False, save_diagnostics=False, task_options=options, frame_guard_enabled=True,
+                               interface=interface)
         return summary, host
 
     def assert_single_grant(self, host, action, frame):
@@ -1433,8 +1446,8 @@ class B5LivePathTests(unittest.TestCase):
 
     def test_match_sample_mode_through_the_frame_guarded_gate(self):
         """Readiness check only: sample mode cancels the skip dialog, no grant. The option
-        is explicit because a bare task name inherits the daily preset (Match只采样=No, i.e. an actual skip)."""
-        summary, host = self.live([{"name": "MatchSkip", "option": {"Match只采样": "Yes"}}], [HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME], [])
+        is explicit because a bare task name inherits the daily preset (an actual skip)."""
+        summary, host = self.live(["MatchSkip"], [HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME], [], interface=sampling_match_interface())
         task, = summary["tasks"]
         self.assertEqual(task["status"], "succeeded", task)
         self.assertEqual([r["action"] for r in host.requests], ["home-fes", "fes-match-entry", "popup-help-close",

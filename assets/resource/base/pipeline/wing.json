@@ -12429,6 +12429,10 @@
                 "Tutorial",
                 "ProduceSelect",
                 "UnitSelect",
+                "BookSelect",
+                "BookPicker",
+                "BookHistory",
+                "BookPreset",
                 "ItemSelect",
                 "IdolDetail",
                 "Loading"
@@ -27671,6 +27675,7 @@
                 "UnitSelect",
                 "ItemSelect",
                 "BookSelect",
+                "Tutorial",
                 "Loading",
                 "IdolPicker",
                 "ProduceSelect",
@@ -28974,6 +28979,7 @@
                 "BookPicker",
                 "BookFilter",
                 "BookSelect",
+                "Tutorial",
                 "Loading"
             ]
         },
@@ -29260,6 +29266,7 @@
                 "BookPreset",
                 "BookPicker",
                 "ItemSelect",
+                "Tutorial",
                 "Loading"
             ]
         },

@@ -1025,6 +1025,7 @@
             "SC.Nav.Gacha.Guard",
             "SC.Nav.ShopPremium.Guard",
             "SC.Nav.AutoSchedule.Guard",
+            "SC.WeeklyProduce.Page.Books",
             "SC.Nav.TrainingEvent.Guard",
             "SC.Nav.CollaboEvent.Guard",
             "SC.Nav.CollaboDifficulty.Guard",

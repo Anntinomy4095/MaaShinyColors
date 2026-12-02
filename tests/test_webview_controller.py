@@ -542,7 +542,8 @@ class WebViewControllerTest(unittest.TestCase):
         self.permit(gate, (50, 50))
         self.assertTrue(gate.click(50, 50))
         self.assertEqual(TABLE.consuming_ids, ["shop-exchange-confirm", "training-start", "grade-rehearsal-easy",
-                                               "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-tension-confirm",
+                                               "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy",
+                                           "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm",
                                                "match-skip-confirm", "match-play-live-start", "weekly-auto-skip",
                                                "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
                                                "wing-reward-reroll-confirm", "wing-produce-start"])   # W.I.N.G. start 2026-10-09; rehearsal/reroll consume

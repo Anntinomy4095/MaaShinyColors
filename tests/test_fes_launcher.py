@@ -22,7 +22,7 @@ class FesLauncherTests(unittest.TestCase):
         self.addCleanup(progress.stop)
 
     def config(self, order=("GradeFes", "MatchSkip"), match=None, grade=None, spend=True):
-        options = {"MatchSkip": {"Match只采样": "No", **(match or {})}, "GradeFes": grade or {}}
+        options = {"MatchSkip": {**(match or {})}, "GradeFes": grade or {}}
         return {"preset": None,
                 "tasks": [{"name": n, "option": options[n]} for n in order],
                 "allow_spend": ["match-skip-confirm", "grade-tension-confirm"] if spend else []}
@@ -63,13 +63,12 @@ class FesLauncherTests(unittest.TestCase):
         self.assertEqual((result.match, result.grade, result.errors), (20, 0, ()))
 
     def test_sample_only_and_no_spend_are_idle(self):
-        config = self.config(order=("MatchSkip",), match={"Match只采样": "Yes", "Match回复券": "Yes"})
-        self.assertEqual(self.preflight(config).status, "idle")
+        config = self.config(order=("MatchSkip",), match={"Match回复券": "Yes"})
         self.assertEqual(self.preflight(self.config(spend=False)).status, "idle")
 
     def test_repeated_match_cannot_hide_the_first_allocation(self):
         config = self.config(order=("MatchSkip", "GradeFes"), match={"Match次数": "20"})
-        config["tasks"].insert(1, {"name": "MatchSkip", "option": {"Match只采样": "No", "Match次数": "1"}})
+        config["tasks"].insert(1, {"name": "MatchSkip", "option": {"Match次数": "1"}})
         with patch.object(launcher, "create_replay_controller") as controller, \
                 patch.object(launcher, "build_tasker") as tasker:
             with self.assertRaisesRegex(ValueError, "不能重复任务：MatchSkip"):
@@ -81,7 +80,7 @@ class FesLauncherTests(unittest.TestCase):
     def test_disabled_duplicate_does_not_conflict_with_the_enabled_task(self):
         config = self.config(match={"Match次数": "7"})
         config["tasks"].insert(0, {"name": "MatchSkip", "enabled": False,
-                                    "option": {"Match只采样": "No", "Match次数": "20"}})
+                                    "option": {"Match次数": "20"}})
         result = self.preflight(config, (8, 20))
         self.assertEqual((result.grade, result.match, result.total, result.errors), (1, 7, 8, ()))
 

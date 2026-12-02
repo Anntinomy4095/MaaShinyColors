@@ -148,6 +148,26 @@ class ReaderTests(unittest.TestCase):
                          [21874, 1, 90, 218, None, None])
         self.assertEqual(reader.card_label("PLUS+"), (False, True))
 
+    def test_raised_card_slot_fallback(self):
+        import numpy as np
+
+        def make_canvas(raised_slot=None, arrow_judge=None):
+            img = np.zeros((720, 1280, 3), np.uint8)
+            for slot in (1, 2, 3):
+                x = reader.CARD_X[slot - 1]
+                y = 588 if slot == raised_slot else 620
+                img[y:y + 3, x + 40:x + 160] = 250
+            if arrow_judge is not None:
+                y0 = {"Vo": 60, "Da": 225, "Vi": 390}[arrow_judge]
+                img[y0:y0 + 50, 150:200] = (180, 60, 240)  # pink arrow (BGR)
+            return img
+
+        for slot, judge in ((1, "Vo"), (2, "Da"), (3, "Vi")):
+            self.assertEqual(reader.raised_card_slot(make_canvas(slot, judge)), slot)
+        self.assertIsNone(reader.raised_card_slot(make_canvas(None, "Vo")))
+        self.assertIsNone(reader.raised_card_slot(make_canvas(1, None)))
+        self.assertIsNone(reader.raised_card_slot(None))
+
     def test_judges_from_texts(self):
         judges, reasons = reader.read_judges({"Vo": "0%", "Da": "0%", "Vi": "審查終了"},
                                              {"Vo": None, "Da": "★1.5倍", "Vi": "★2倍"})
@@ -352,6 +372,25 @@ class LiveRuntimeTests(unittest.TestCase):
         self.round(*self.CARDS)
         self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])  # card 2 to Vo
         self.assertEqual(self.rt.run.live.turn, 2)
+
+    def test_raised_card_and_arrow_recover_target_when_swap_hint_covered(self):
+        """Issue #2: card tooltip can hide 「スライドで交換」; fallback still classifies target & picks judge."""
+        self.round(*self.CARDS)
+        self.assertEqual(self.round(*self.CARDS), [True, False, False, False, False])
+        FakeVision.hits = FakeVision.hits - {"SC.Grade.Live.Anchor.SpeedOff"}
+        self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])  # card 2 tapped
+        # FakeContext.swap_x remains None (SwapHint covered by tooltip), while card 2 is raised + arrowed on image.
+        for slot in (1, 2, 3):
+            x = reader.CARD_X[slot - 1]
+            y = 588 if slot == 2 else 620
+            self.image[y:y + 3, x + 40:x + 160] = 250
+        self.image[390:440, 150:200] = (180, 60, 240)
+        for attribute, value in (("Vo", "100%"), ("Da", "100%"), ("Vi", "100%")):
+            FakeVision.texts[tuple(reader.JUDGE_TEXT[attribute])] = value
+        judges = [{"step": "judge", "judge": a} for a in ("Vo", "Da", "Vi")]
+        self.assertEqual(self.round(*judges), [False] * 3)
+        self.assertEqual(self.round(*judges), [False, False, True])
+        self.assertEqual(self.rt.run.live.stage, "judge_tapped")
 
     MEMORY_WAIT = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.MemoryArrow"}
     GO = tuple({"step": "memory_go", "judge": a} for a in ("Vo", "Da", "Vi"))

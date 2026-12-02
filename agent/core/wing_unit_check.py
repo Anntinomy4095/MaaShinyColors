@@ -67,13 +67,18 @@ def read_unit_cards(image, index=None, layout: str = "unit_formation") -> dict |
     except ValueError:
         return None
     frame = frame.convert("RGB")
+    slot_kinds = ci.LAYOUTS.get(layout, {}).get("slot_kinds") or {}
     out = {}
     for tile in result["tiles"]:
         x, y, w, h = tile["box"]
         crop = frame.crop((x, y, x + w, y + h))
         row = index.coarse_scores([crop])[0]
         fine = ci._normalise(ci._vector(crop, ci.FINE_CROP, ci.FINE)[None])[0]
-        order = [int(i) for i in np.argsort(row)[::-1][:CANDIDATES]]
+        lead = {"P": "1", "S": "2"}.get(slot_kinds.get(tile["slot"]))
+        if lead is not None and any(cid.startswith(lead) for cid in index.ids):
+            order = [int(i) for i in np.argsort(row)[::-1] if index.ids[int(i)].startswith(lead)][:CANDIDATES]
+        else:
+            order = [int(i) for i in np.argsort(row)[::-1][:CANDIDATES]]
         # Flat tile (no card art): an empty slot or the formation still loading (recording 2026-10-11 #85: every
         # channel std <= 17 while loading; card tiles are far above). Never read as a card.
         pixels = np.asarray(crop).reshape(-1, 3).astype(np.int16)

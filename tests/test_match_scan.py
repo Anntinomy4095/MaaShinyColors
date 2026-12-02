@@ -235,15 +235,17 @@ class NativeSkipScanTests(unittest.TestCase):
 
     def survey(self, frames):
         from tools import run_tasks as launcher
+        from tests.test_daily_b5_tasks import interface_with
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=root / "dev_assets/private") as directory:
             # 2026-10-11: the full survey is the sample-only mode's default (no scan_sample option passed); 只采样
             # itself defaults to No since 2026-10-11, so it is chosen explicitly here.
             options = {"match": {"log_root": Path(directory), "sample_root": Path(directory) / "frames"}}
-            return launcher.run({"preset": None, "tasks": [{"name": "MatchSkip", "option": {"Match只采样": "Yes"}}]},
+            return launcher.run({"preset": None, "tasks": ["MatchSkip"]},
                                 offline_steps=[(root / frame, "click") for frame in frames],
                                 simulate_input=True, policy={"live_input_enabled": False},
-                                summary_path=False, save_diagnostics=False, task_options=options)
+                                summary_path=False, save_diagnostics=False, task_options=options,
+                                interface=interface_with("MatchSkip", "SC.Match.Config.Sample", {"sample_only": True}))
 
     def test_native_survey_uses_only_wheel_cancel_and_navigation(self):
         from tests.test_task_launcher import HOME

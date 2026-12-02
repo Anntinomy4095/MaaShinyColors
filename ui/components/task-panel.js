@@ -10,6 +10,7 @@ import { h, icon, jaText, clear } from "./dom.js";
 import { statusPill, STATUS_HINT, details, foldSection, attentionCard } from "./common.js";
 import { choiceChips } from "./choice.js";
 import { optionField, groupField } from "./option-field.js";
+import { fesLimit } from "./fes-limits.js";
 import { groupSummary } from "./card-picker.js";
 import { trainingCardWarnings } from "./team-picker.js";
 import { cardArt } from "./game-assets.js";
@@ -52,7 +53,7 @@ const isChanged = (state, entry, key) => (entry.option?.[key] ?? state.schema.op
 const SUMMARY_OPTIONS = {
   Shop: ["商店跳过券", "商店金训练券", "商店余额保留"],
   Training: ["训练卡", "训练券", "训练数量"],
-  MatchSkip: ["Match关卡", "Match次数", "Match参加权保留", "Match只采样"],
+  MatchSkip: ["Match关卡", "Match次数", "Match参加权保留"],
   GradeFes: ["Grade模式", "Grade难度", "Grade编队", "Grade每日次数", "Grade自动演出"],
   MissionsClaim: ["任务奖励领取"],
   Business: ["营业收取后", "营业模式", "营业一括派出"],
@@ -211,7 +212,7 @@ export function optionBody(state, actions, task, entry, running, { openFirst = 2
     const spec = schema.options[row.key];
     const field = optionField({
       state, key: row.key, value: entry.option?.[row.key] ?? spec.default_case, disabled: running, focusKey: `opt-${task.name}-${row.key}`, actions,
-      siblings: entry.option,
+      siblings: entry.option, limit: fesLimit(state, task.name, row.key),
       onChange: (value) => {
         const due = sellPromptDue(entry.option, row.key, value, schema.options[SELL_SWITCH]?.default_case);
         actions.setOption(task.name, row.key, value);

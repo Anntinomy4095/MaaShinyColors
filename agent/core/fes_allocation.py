@@ -19,15 +19,17 @@ not counted (whether the skip dialog's M includes it is unverified).
 
 Recovery tickets (参加権回復) are a separate resource with their own per-task switch and per-run cap (default off).
 ``project_policy.json`` ``resource_usage.fes_tickets`` is the machine-enforced baseline: while it is disabled any
-enabled recovery switch is refused (``recovery_policy_disabled``). Even with a future policy the live use path does
-not exist yet (``recovery_not_implemented``); this module only plans.
+enabled recovery switch is refused (``recovery_policy_disabled``). 2026-12-02 (user): the policy allows up to 3 tickets
+per run (a free item, never jewels). The recovery dialog has no live sample yet, so when a task finds its rights short
+with the switch on it stops before any click (``recovery_not_implemented``, see ``recovery_stop``); this module only plans.
 
 Rehearsal (フェスリハーサル): supervised Normal sample 2026-10-11 confirms that selecting the difficulty consumes
 one right and directly starts a ten-turn live, without the formal Grade unit/tension page. Its single LIVE REPORT OK
 returns to Fes main with rights 20 -> 19 and unchanged Grade points. Plan one right per rehearsal.
 
-まとめて消費: Grade may plan 1-5 rights per live (``bulk_count``); the demand is ``lives × bulk_count``.
-Only 1 (unticked) is sampled, so any larger value is refused at preflight (``bulk_not_sampled``) as well as at run time.
+まとめて消費 (2026-12-02, sampled): an on/off setting of Grade/rehearsal; on = 5 rights per play (``GradeConfig.bulk_count``
+is 5, else 1), so the demand is ``plays × 5``. The planner treats it like any other count; a run with fewer than 5 rights
+left does not tick the box and stops as ``skipped_rights``.
 """
 from __future__ import annotations
 
@@ -47,10 +49,10 @@ FES_TASKS = ("MatchSkip", "GradeFes")
 MESSAGES = {
     "rehearsal_not_sampled": "彩排画面还没有样本，暂不运行。",
     "mixed_mode_not_supported": "正式 Fes 与彩排分开运行，每次选一种。",
-    "bulk_not_sampled": "每局只能消耗 1 个参加权：把「每局消耗参加权」设为 1。",
+    "bulk_not_sampled": "每局只能消耗 1 个参加权：把「每局消耗参加权」设为 1。",   # legacy code (2026-12-02: bulk is sampled)
     "recovery_policy_disabled": "回复券未开放：关闭「参加权不足时用回复券」",
     "recovery_cap_exceeds_policy": "回复券上限超出允许范围",
-    "recovery_not_implemented": "暂不支持回复券：关闭「参加权不足时用回复券」",
+    "recovery_not_implemented": "参加权不足，回复券的使用画面还没采样：已停止，未消耗",
     "match_all_before_grade": "Match「全部」会用掉 Grade 的参加权：把 Grade 排在 Match 前面，或给 Match 指定次数。",
     "over_allocated": "计划消耗超过当前参加权：减少 Match 次数或 Grade 局数。",
     "over_allocated_capacity": "计划消耗超过上限 20 个参加权：减少 Match 次数或 Grade 局数。",
@@ -94,7 +96,13 @@ def recovery_refusal(use_recovery, cap, policy):
         return "recovery_policy_disabled"
     if cap > policy.max_per_run:
         return "recovery_cap_exceeds_policy"
-    return "recovery_not_implemented"
+    return None
+
+
+def recovery_stop(use_recovery):
+    """Outcome code when a task finds its rights short while the recovery switch is on: the 参加権回復 dialog and its
+    ticket-only (never ジュエル) button are not sampled, so no tap exists yet. Stops before any click, nothing spent."""
+    return "recovery_not_implemented" if use_recovery else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -134,7 +142,7 @@ class Allocation:
     grade_reserve: int = 0
     grade_recovery: bool = False
     grade_recovery_cap: int = 1
-    grade_bulk: int = 1                # まとめて消費: rights per live (1 = unticked)
+    grade_bulk: int = 1                # まとめて消費: rights per play (1 unticked, 5 ticked)
 
     @classmethod
     def from_configs(cls, match=None, grade=None, order=FES_TASKS, grade_progress=None):
@@ -212,8 +220,6 @@ def plan(allocation, observed=None, policy=None):
     errors, warnings = [], []
     if allocation.grade and allocation.grade_runs > 0 and allocation.rehearsal_runs > 0:
         errors.append("mixed_mode_not_supported")
-    if allocation.grade and allocation.grade_bulk > 1:
-        errors.append("bulk_not_sampled")
     for enabled, use, cap in ((allocation.match, allocation.match_recovery, allocation.match_recovery_cap),
                               (allocation.grade, allocation.grade_recovery, allocation.grade_recovery_cap)):
         reason = recovery_refusal(enabled and use, cap, policy)

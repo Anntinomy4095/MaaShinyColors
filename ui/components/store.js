@@ -2,6 +2,8 @@
 // spend_flags_for_profile). The profile never holds live-input authorization. Spend flags are derived only from each
 // task's explicit spend option (task.ui.spend_option) and travel separately in run.start; UI-only options are dropped.
 
+import { clampFesProfile } from "./fes-limits.js";
+
 export const PROFILE_VERSION = 1;
 
 export class Store extends EventTarget {
@@ -91,7 +93,7 @@ export const LEGACY_CASES = {
 };
 // 2026-10-09: settings removed from the UI (fixed in the backend: 商店 budget, 训练 once-per-day and list scroll steps);
 // Grade 彩排次数 N > 0 becomes 模式 = フェスリハーサル with N lives. Mirror of tools/ui_schema._migrate_options.
-export const REMOVED_OPTIONS = { Shop: ["商店预算"], Training: ["训练每日一次", "训练列表滚动"], GradeFes: ["Grade彩排次数", "Grade参加ユニット"], AutoProduce: ["Produce开新一局"], WeeklyProduce: ["Auto核对P偶像", "Auto设定オート1", "Auto核对ユニット名"] };
+export const REMOVED_OPTIONS = { Shop: ["商店预算"], Training: ["训练每日一次", "训练列表滚动"], GradeFes: ["Grade彩排次数", "Grade参加ユニット", "Grade一次消耗", "Grade采样每日上限"], MatchSkip: ["Match只采样"], AutoProduce: ["Produce开新一局"], WeeklyProduce: ["Auto核对P偶像", "Auto设定オート1", "Auto核对ユニット名"] };
 
 function migrateOptions(name, stored) {
   const option = { ...stored };
@@ -159,7 +161,7 @@ export function sanitizeProfile(schema, stored, fallbackPreset) {
   const rest = [...byName.values()];
   if (!legacy) rest.forEach((t) => { removed.add(t.name); t.enabled = false; });
   const tasks = [...ordered, ...rest];
-  return { schema_version: PROFILE_VERSION, preset: base.preset, tasks, removed_tasks: tasks.map((t) => t.name).filter((n) => removed.has(n)) };
+  return clampFesProfile(schema, { schema_version: PROFILE_VERSION, preset: base.preset, tasks, removed_tasks: tasks.map((t) => t.name).filter((n) => removed.has(n)) });
 }
 
 /**

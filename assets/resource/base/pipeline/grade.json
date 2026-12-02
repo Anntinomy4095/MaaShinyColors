@@ -792,12 +792,11 @@
         "recognition": "And",
         "all_of": [
             "SC.Grade.Anchor.Rehearsal.Title",
-            "SC.Grade.Anchor.Difficulty.CheckboxOff",
-            "SC.Grade.Anchor.Difficulty.BulkLabel",
+            "SC.Grade.Anchor.Difficulty.Prompt",
             "SC.Grade.Anchor.Difficulty.Back"
         ],
         "focus": {
-            "Node.Recognition.Succeeded": "フェスリハーサル 难度页；正式 Grade 与彩排使用独立标题守卫。"
+            "Node.Recognition.Succeeded": "フェスリハーサル 难度页（3 或 4 个按钮；まとめて消费 勾选与否、1/5 消费提示由 SC.Grade.Check/Plan 读取）。"
         }
     },
     "SC.Grade.Difficulty.Guard": {
@@ -808,9 +807,6 @@
             "SC.Grade.Anchor.Difficulty.ScoreNormal",
             "SC.Grade.Anchor.Difficulty.ScoreHard",
             "SC.Grade.Anchor.Difficulty.Prompt",
-            "SC.Grade.Anchor.Difficulty.PromptDigit",
-            "SC.Grade.Anchor.Difficulty.CheckboxOff",
-            "SC.Grade.Anchor.Difficulty.BulkLabel",
             "SC.Grade.Anchor.Difficulty.Back",
             "SC.Grade.Color.Difficulty.BubbleBright"
         ]
@@ -1285,19 +1281,13 @@
     "SC.Grade.Config.Bulk": {
         "recognition": "DirectHit",
         "attach": {
-            "bulk_count": 1
+            "bulk": false
         }
     },
     "SC.Grade.Config.Reserve": {
         "recognition": "DirectHit",
         "attach": {
             "rights_reserve": 0
-        }
-    },
-    "SC.Grade.Config.Fixed": {
-        "recognition": "DirectHit",
-        "attach": {
-            "bulk": false
         }
     },
     "SC.Grade.Config.Samples": {
@@ -1353,7 +1343,6 @@
                 "SC.Grade.Config.Runs",
                 "SC.Grade.Config.Bulk",
                 "SC.Grade.Config.Reserve",
-                "SC.Grade.Config.Fixed",
                 "SC.Grade.Config.Samples",
                 "SC.Grade.Config.Live",
                 "SC.Grade.Config.Speed",
@@ -1372,7 +1361,7 @@
             "SC.Grade.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "Grade Fes：读取配置（默认 Normal、核验成功每日1次、采样上限每日3局、保留0；まとめて消費 永远关闭）。"
+            "Node.Action.Starting": "Grade Fes：读取配置（默认 Normal、核验成功每日1次、采样上限每日3局、保留0；まとめて消費 默认关闭（五倍消耗））。"
         }
     },
     "SC.Grade.Main": {
@@ -1413,11 +1402,16 @@
             "[JumpBack]SC.Grade.Unit.Back",
             "[JumpBack]SC.Grade.Difficulty.Back",
             "SC.Grade.Finish",
+            "[JumpBack]SC.Grade.Bulk.Toggle",
             "[JumpBack]SC.Grade.Rehearsal.Easy",
             "[JumpBack]SC.Grade.Difficulty.Easy",
             "[JumpBack]SC.Grade.Rehearsal.Normal",
             "[JumpBack]SC.Grade.Difficulty.Normal",
             "[JumpBack]SC.Grade.Rehearsal.Hard",
+            "[JumpBack]SC.Grade.Rehearsal4.Easy",
+            "[JumpBack]SC.Grade.Rehearsal4.Normal",
+            "[JumpBack]SC.Grade.Rehearsal4.Hard",
+            "[JumpBack]SC.Grade.Rehearsal4.VeryHard",
             "[JumpBack]SC.Grade.Difficulty.Hard",
             "[JumpBack]SC.Grade.Mode.Rehearsal",
             "[JumpBack]SC.Grade.Mode.Grade",
@@ -1713,7 +1707,7 @@
             "SC.Grade.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "难度：标题/「フェス参加権を1消費します」/まとめて消費未勾选已核对，点击 Easy（非消费，进入参加ユニット）。"
+            "Node.Action.Starting": "难度：标题、消费提示（1 或 5）与まとめて消費勾选状态已按设置核对，点击 Easy（非消费，进入参加ユニット）。"
         }
     },
     "SC.Grade.Difficulty.Normal": {
@@ -1741,7 +1735,7 @@
             "SC.Grade.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "难度：标题/「フェス参加権を1消費します」/まとめて消費未勾选已核对，点击 Normal（非消费，进入参加ユニット）。"
+            "Node.Action.Starting": "难度：标题、消费提示（1 或 5）与まとめて消費勾选状态已按设置核对，点击 Normal（非消费，进入参加ユニット）。"
         }
     },
     "SC.Grade.Difficulty.Hard": {
@@ -1769,7 +1763,7 @@
             "SC.Grade.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "难度：标题/「フェス参加権を1消費します」/まとめて消費未勾选已核对，点击 Hard（非消费，进入参加ユニット）。"
+            "Node.Action.Starting": "难度：标题、消费提示（1 或 5）与まとめて消費勾选状态已按设置核对，点击 Hard（非消费，进入参加ユニット）。"
         }
     },
     "SC.Grade.Difficulty.Tapped": {
@@ -3229,6 +3223,13 @@
             "mode": "rehearsal"
         }
     },
+    "SC.Grade.Plan.BulkToggle": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Plan",
+        "custom_recognition_param": {
+            "step": "bulk"
+        }
+    },
     "SC.Grade.Mode.Rehearsal": {
         "enabled": false,
         "recognition": "And",
@@ -3274,12 +3275,50 @@
             "SC.Grade.Rehearsal.Difficulty.Guard"
         ]
     },
+    "SC.Grade.Bulk.Toggle": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Difficulty.AnyGuard",
+            "SC.Grade.Plan.BulkToggle"
+        ],
+        "action": "Click",
+        "target": [
+            866,
+            644,
+            46,
+            46
+        ],
+        "pre_delay": 0,
+        "post_delay": 600,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.Bulk.Sent"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "难度页：まとめて消费 勾选状态与设置不同，点一次勾选框（非消费；之后核对提示 1/5 消费才点难度）。"
+        }
+    },
+    "SC.Grade.Bulk.Sent": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Grade.Difficulty.AnyGuard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
     "SC.Grade.Check.RehearsalEasy": {
         "recognition": "Custom",
         "custom_recognition": "SC.Grade.Check",
         "custom_recognition_param": {
             "stage": "rehearsal",
-            "difficulty": "Easy"
+            "difficulty": "Easy",
+            "layout": 3
         }
     },
     "SC.Grade.Rehearsal.Easy": {
@@ -3307,7 +3346,7 @@
             "SC.Grade.SpendError"
         ],
         "focus": {
-            "Node.Action.Starting": "彩排：难度、1参加权提示与未勾选批量已经核对；点击 Easy 消耗1参加权并直接开始演出。"
+            "Node.Action.Starting": "彩排（3 个按钮）：难度、消费提示与勾选状态已核对；点击 Easy 消耗参加权并直接开始演出（设置为 Very Hard 时即 Hard）。"
         }
     },
     "SC.Grade.Check.RehearsalNormal": {
@@ -3315,7 +3354,8 @@
         "custom_recognition": "SC.Grade.Check",
         "custom_recognition_param": {
             "stage": "rehearsal",
-            "difficulty": "Normal"
+            "difficulty": "Normal",
+            "layout": 3
         }
     },
     "SC.Grade.Rehearsal.Normal": {
@@ -3343,7 +3383,7 @@
             "SC.Grade.SpendError"
         ],
         "focus": {
-            "Node.Action.Starting": "彩排：难度、1参加权提示与未勾选批量已经核对；点击 Normal 消耗1参加权并直接开始演出。"
+            "Node.Action.Starting": "彩排（3 个按钮）：难度、消费提示与勾选状态已核对；点击 Normal 消耗参加权并直接开始演出（设置为 Very Hard 时即 Hard）。"
         }
     },
     "SC.Grade.Check.RehearsalHard": {
@@ -3351,7 +3391,8 @@
         "custom_recognition": "SC.Grade.Check",
         "custom_recognition_param": {
             "stage": "rehearsal",
-            "difficulty": "Hard"
+            "difficulty": "Hard",
+            "layout": 3
         }
     },
     "SC.Grade.Rehearsal.Hard": {
@@ -3379,7 +3420,155 @@
             "SC.Grade.SpendError"
         ],
         "focus": {
-            "Node.Action.Starting": "彩排：难度、1参加权提示与未勾选批量已经核对；点击 Hard 消耗1参加权并直接开始演出。"
+            "Node.Action.Starting": "彩排（3 个按钮）：难度、消费提示与勾选状态已核对；点击 Hard 消耗参加权并直接开始演出（设置为 Very Hard 时即 Hard）。"
+        }
+    },
+    "SC.Grade.Check.Rehearsal4Easy": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "rehearsal",
+            "difficulty": "Easy",
+            "layout": 4
+        }
+    },
+    "SC.Grade.Rehearsal4.Easy": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Rehearsal.Difficulty.Guard",
+            "SC.Grade.Check.Rehearsal4Easy"
+        ],
+        "action": "Click",
+        "target": [
+            110,
+            317,
+            140,
+            90
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.Live.Loop"
+        ],
+        "on_error": [
+            "SC.Grade.SpendError"
+        ],
+        "focus": {
+            "Node.Action.Starting": "彩排（4 个按钮，活动期间）：难度、消费提示与勾选状态已核对；点击 Easy 消耗参加权并直接开始演出。"
+        }
+    },
+    "SC.Grade.Check.Rehearsal4Normal": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "rehearsal",
+            "difficulty": "Normal",
+            "layout": 4
+        }
+    },
+    "SC.Grade.Rehearsal4.Normal": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Rehearsal.Difficulty.Guard",
+            "SC.Grade.Check.Rehearsal4Normal"
+        ],
+        "action": "Click",
+        "target": [
+            417,
+            317,
+            140,
+            90
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.Live.Loop"
+        ],
+        "on_error": [
+            "SC.Grade.SpendError"
+        ],
+        "focus": {
+            "Node.Action.Starting": "彩排（4 个按钮，活动期间）：难度、消费提示与勾选状态已核对；点击 Normal 消耗参加权并直接开始演出。"
+        }
+    },
+    "SC.Grade.Check.Rehearsal4Hard": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "rehearsal",
+            "difficulty": "Hard",
+            "layout": 4
+        }
+    },
+    "SC.Grade.Rehearsal4.Hard": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Rehearsal.Difficulty.Guard",
+            "SC.Grade.Check.Rehearsal4Hard"
+        ],
+        "action": "Click",
+        "target": [
+            720,
+            317,
+            140,
+            90
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.Live.Loop"
+        ],
+        "on_error": [
+            "SC.Grade.SpendError"
+        ],
+        "focus": {
+            "Node.Action.Starting": "彩排（4 个按钮，活动期间）：难度、消费提示与勾选状态已核对；点击 Hard 消耗参加权并直接开始演出。"
+        }
+    },
+    "SC.Grade.Check.Rehearsal4VeryHard": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Check",
+        "custom_recognition_param": {
+            "stage": "rehearsal",
+            "difficulty": "Very Hard",
+            "layout": 4
+        }
+    },
+    "SC.Grade.Rehearsal4.VeryHard": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Rehearsal.Difficulty.Guard",
+            "SC.Grade.Check.Rehearsal4VeryHard"
+        ],
+        "action": "Click",
+        "target": [
+            1023,
+            317,
+            140,
+            90
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Grade.Live.Loop"
+        ],
+        "on_error": [
+            "SC.Grade.SpendError"
+        ],
+        "focus": {
+            "Node.Action.Starting": "彩排（4 个按钮，活动期间）：难度、消费提示与勾选状态已核对；点击 Very Hard 消耗参加权并直接开始演出。"
         }
     },
     "SC.Grade.Rehearsal.Report.Header": {

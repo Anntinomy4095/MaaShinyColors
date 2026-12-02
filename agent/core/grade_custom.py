@@ -31,7 +31,7 @@ from agent.core import task_custom
 
 PREFIX = "SC.Grade"
 CONFIG_NODES = ("SC.Grade.Config.Difficulty", "SC.Grade.Config.Runs", "SC.Grade.Config.Reserve",
-                "SC.Grade.Config.Fixed", "SC.Grade.Config.Samples", "SC.Grade.Config.Live",
+                "SC.Grade.Config.Samples", "SC.Grade.Config.Live",
                 "SC.Grade.Config.Speed", "SC.Grade.Config.Rehearsal", "SC.Grade.Config.Recovery", "SC.Grade.Config.RecoveryCap",
                 "SC.Grade.Config.Timing")
 TENSION_GUARD = "SC.Grade.Tension.Guard"
@@ -45,7 +45,18 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
     @property
     def SPEND_ACTION(self):
         config = self.run.config if self.run is not None else None
+        if self.run is not None and getattr(self.run, "spend_override", None):
+            return self.run.spend_override
         return config.spend_action if config is not None else gt.SPEND_ACTION
+
+    BULK_ACTIONS = (gt.BULK_TOGGLE_ACTION,)
+
+    def bulk_toggle_enabled(self):
+        """The まとめて消費 checkbox tap is in the action table and enabled (new action: disabled until a supervised check)."""
+        from agent.core import pipeline_actions as pa
+
+        table = pa.default_table()
+        return all(table.get(action).enabled for action in self.BULK_ACTIONS)
 
     def __init__(self, *args, clock=time.monotonic, live_decide=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -67,9 +78,6 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
     def started(self, run):
         if run.config.mode == "grade" and run.config.rehearsal_runs > 0:
             run.finish("config_invalid", fa.MESSAGES["mixed_mode_not_supported"])
-            return
-        if run.config.bulk_count > 1:  # 2026-10-09: まとめて消費 2-5 is not sampled; stop before any click
-            run.finish("bulk_not_sampled", fa.MESSAGES["bulk_not_sampled"])
             return
         refusal = fa.recovery_refusal(run.config.use_recovery_tickets, run.config.recovery_cap, fa.load_policy())
         if refusal:
@@ -130,7 +138,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
 
     def _retry_difficulty(self, run, reasons, title, prompt, rights):
         # A recognized dialog can still yield a nonempty OCR error on its first frame.
-        text_mismatch = {"title_not_rehearsal", "title_not_grade_fes", "prompt_not_one_right"}
+        text_mismatch = {"title_not_rehearsal", "title_not_grade_fes", "prompt_not_one_right", "prompt_not_five_rights",
+                         "bulk_box_mismatch"}
         if set(reasons) <= text_mismatch:
             return self._retry(run, None)
         return self._retry(run, title, prompt, rights)
@@ -327,7 +336,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             if reasons:
                 outcome = {"runs_done_today": "nothing_to_do", "samples_cap_reached": "nothing_to_do",
                            "attempt_unresolved": "attempt_unresolved"}
-                run.finish(outcome.get(reasons[0], "skipped_rights"), *reasons, f"rights {text}")
+                short = reasons == ["rights_below_reserve"] and fa.recovery_stop(run.config.use_recovery_tickets)
+                run.finish(short or outcome.get(reasons[0], "skipped_rights"), *reasons, f"rights {text}")
                 return False
             if not self.can_spend():
                 run.finish("spend_not_enabled", f"rights {text}")
@@ -343,6 +353,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         if step == "mode_opened" and run.phase == "mode_pending":
             run.phase = "mode_tapped"
             return True
+        if step == "bulk" and run.phase == "mode_tapped":
+            return self.plan_bulk(context, image)
         if step == "difficulty" and run.phase == "mode_tapped" and run.config.mode == "grade":
             wanted = p.get("difficulty")
             if wanted != run.config.difficulty:
@@ -351,8 +363,10 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             title = vision.text(image, gt.TEXT_BOXES["difficulty_title"])
             prompt = vision.text(image, gt.TEXT_BOXES["difficulty_prompt"])
             text, rights = self.rights(context, image, "difficulty")
-            reasons = gt.difficulty_reasons(run.config, wanted, title, prompt, rights, run.rights)
-            run.note({"stage": "Difficulty", "title": title, "prompt": prompt, "rights": text, "reasons": reasons})
+            box = gt.checkbox_state(image)
+            reasons = gt.difficulty_reasons(run.config, wanted, title, prompt, rights, run.rights, checkbox=box)
+            run.note({"stage": "Difficulty", "title": title, "prompt": prompt, "bulk_box": box, "rights": text,
+                      "reasons": reasons})
             if reasons and self._retry_difficulty(run, reasons, title, prompt, rights):
                 return False
             if reasons:
@@ -361,6 +375,38 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             run.rights, run.unreadable, run.phase = rights, 0, "difficulty_tapped"
             return True
         return False
+
+    def plan_bulk(self, context, image):
+        """Difficulty page (formal or rehearsal): tap the まとめて消費 checkbox once when its state differs from the
+        setting. Non-consuming. The difficulty nodes then require the matching box state and prompt before any tap."""
+        run = self.run
+        want = "on" if run.config.bulk else "off"
+        box = gt.checkbox_state(image)
+        if box is None:
+            if not self._retry(run, None):
+                run.finish("difficulty_mismatch", "bulk_box_unreadable")
+            return False
+        if box == want:
+            return False
+        if run.bulk_taps:
+            run.bulk_wait += 1
+            if run.bulk_wait > gt.BULK_TOGGLE_SETTLE_FRAMES:
+                run.finish("bulk_toggle_failed", "bulk_box_not_changed")
+            return False
+        text, rights = self.rights(context, image, "difficulty")
+        reasons = gt.rights_reasons(run.config, self.state_now(), rights)
+        if reasons == ["rights_unreadable"]:
+            return self._unreadable(run, "bulk_toggle")
+        if reasons:   # e.g. fewer than 5 rights with the box to tick: never tick (that cost is unsampled)
+            short = reasons == ["rights_below_reserve"] and fa.recovery_stop(run.config.use_recovery_tickets)
+            run.finish(short or "skipped_rights", *reasons, f"rights {text}")
+            return False
+        if not self.bulk_toggle_enabled():
+            run.finish("bulk_toggle_not_enabled", "grade_bulk_toggle_disabled")
+            return False
+        run.bulk_taps, run.bulk_wait, run.unreadable = 1, 0, 0
+        run.note({"stage": "BulkToggle", "bulk_box": box, "want": want, "rights": text})
+        return True
 
     def check(self, context, image, p):
         run, stage = self.run, p.get("stage")
@@ -391,31 +437,43 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         """Rehearsal begins and spends one right directly at its difficulty button."""
         run = self.run
         wanted = p.get("difficulty")
+        node_layout = p.get("layout", 3)
         if run.finished or run.phase != "mode_tapped" or run.config.mode != "rehearsal":
             return False
-        if wanted != run.config.difficulty:
+        # Only the node of the setting's button can match: 3-button nodes stand for the setting with Very Hard as Hard.
+        if wanted != (run.config.difficulty if node_layout == 4 else gt.rehearsal_fallback(run.config.difficulty)):
             return False
         vision = self.vision(context)
+        layout = gt.rehearsal_layout(vision.text(image, gt.REHEARSAL_BUTTON_BOXES_4["Very Hard"]))
+        if layout != node_layout:
+            return False
         title = vision.text(image, gt.TEXT_BOXES["difficulty_title"])
         prompt = vision.text(image, gt.TEXT_BOXES["difficulty_prompt"])
+        boxes = gt.REHEARSAL_BUTTON_BOXES_4 if layout == 4 else gt.REHEARSAL_BUTTON_BOXES
+        button_label = vision.text(image, boxes[wanted])
         text, rights = self.rights(context, image, "difficulty")
-        reasons = gt.difficulty_reasons(run.config, wanted, title, prompt, rights, run.rights)
+        box = gt.checkbox_state(image)
+        run.spend_override = (gt.REHEARSAL_SPEND_ACTIONS_4 if layout == 4 else gt.REHEARSAL_SPEND_ACTIONS)[wanted]
+        reasons = gt.difficulty_reasons(run.config, wanted, title, prompt, rights, run.rights, button_label=button_label,
+                                        layout=layout, checkbox=box)
         reasons += gt.rights_reasons(run.config, self.state_now(), rights) if not reasons else []
         if not self.can_spend():
             reasons.append("spend_not_enabled")
-        run.note({"stage": "RehearsalDifficulty", "title": title, "prompt": prompt, "rights": text,
-                  "reasons": reasons})
+        if layout == 3 and run.config.difficulty == "Very Hard":
+            run.note({"fallback": "very_hard_to_hard"})
+        run.note({"stage": "RehearsalDifficulty", "layout": layout, "title": title, "prompt": prompt,
+                  "button_label": button_label, "bulk_box": box, "rights": text, "reasons": reasons})
         if reasons and self._retry_difficulty(run, reasons, title, prompt, rights):
             return False
         if reasons:
             run.finish("spend_not_enabled" if reasons == ["spend_not_enabled"] else "difficulty_mismatch", *reasons)
             return False
         intent = {"difficulty": wanted, "rights_before": list(rights), "stage": gt.REHEARSAL_STAGE,
-                  "button": wanted}
+                  "button": wanted, "layout": layout, "bulk": run.config.bulk, "cost": run.config.cost}
         if not self._log({"event": "intent", **intent}):
             run.finish("log_write_failed", "rehearsal_intent")
             return False
-        refusal = self.authorize(image, gt.REHEARSAL_APPROVERS[wanted])
+        refusal = self.authorize(image, (gt.REHEARSAL_APPROVERS_4 if layout == 4 else gt.REHEARSAL_APPROVERS)[wanted])
         if refusal:
             self._log({"event": "refused", **intent, "reason": refusal})
             run.finish("spend_refused", str(refusal))
@@ -776,7 +834,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             expected = tuple(run.intent["rights_observed"])
         else:
             before = tuple(run.intent["rights_before"])
-            expected = (before[0] - 1, before[1])
+            expected = (before[0] - run.config.cost, before[1])
         live = run.live if run.config.live_play else None
         if not run.config.live_play and any(vision.hit(node, image) for node in
                                             ("SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Report.Guard",

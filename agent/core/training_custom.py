@@ -131,9 +131,10 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.default_order = order
             at_top = getattr(run, "default_top_verified", False)
             view = ts.locate_default(frame, index, require_top=not at_top)
-        settle = (view.offset, view.digest, view.status)
+        first_filtered_list = plan is not None and plan.phase == "applying"
+        settle = (view.offset, view.digest, view.status, texts["filter"] if first_filtered_list else None)
         last = getattr(run, "list_settle", None)
-        settled = last is not None and last[0] == settle[0] and last[2] == settle[2] and ts.same_grid(last[1], settle[1])
+        settled = last is not None and last[0] == settle[0] and last[2:] == settle[2:] and ts.same_grid(last[1], settle[1])
         if not settled and getattr(run, "list_settle_holds", 0) < tt.MAX_SETTLE_HOLDS:
             run.list_settle, run.list_settle_holds = settle, getattr(run, "list_settle_holds", 0) + 1
             return ts.Decision("hold", "list_settling"), None
@@ -146,6 +147,12 @@ class TrainingRuntime(task_custom.TaskRuntime):
         step = self._filter_step(texts, spec, view, table)
         if step is not None:
             return step
+        filtered_inspection = (first_filtered_list and settled and plan.verified_idol_only(texts["filter"])
+                               and self._can_inspect_filtered_target(spec, index, view))
+        if filtered_inspection:
+            target = dataclasses.replace(view.lookalikes[0], verdict="target",
+                                         reasons=view.lookalikes[0].reasons + ("verified_idol_filter",))
+            view = dataclasses.replace(view, status="found", targets=(target,), lookalikes=())
         sort = self._sort_step(order, spec, view, table)
         if sort is not None:
             return sort
@@ -183,6 +190,8 @@ class TrainingRuntime(task_custom.TaskRuntime):
                 return ts.Decision("stop", "target_slot_unbound", decision.slot, decision.box), None
             run.target_id, run.target_name = found_id, (found_spec.name if found_spec else None)
             run.target_mode = record["mode"]
+            run.require_exact_target_name = filtered_inspection
+            run.identity_frame = None
         elif decision.kind == "scroll":
             action = ts.SCROLL_ACTIONS[decision.direction]
             record["action"] = action
@@ -194,6 +203,19 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return decision, None
         run.note(record)
         return decision, action
+
+    def _can_inspect_filtered_target(self, spec, index, view):
+        run = self.run
+        previous_grid = getattr(run, "filter_start_grid", None)
+        if (spec is None or previous_grid is None or ts.same_grid(previous_grid, view.digest)
+                or view.status != "ambiguous" or len(view.lookalikes) != 1 or view.targets
+                or not view.lookalikes[0].verified_art_under_idol_filter
+                or tt.default_name_reasons(spec.name)):
+            return False
+        expected = tt.name_key(spec.name)
+        names = [cid for cid, meta in index.meta.items()
+                 if (name := tt.card_name(meta)) and tt.name_key(name) == expected]
+        return names == [spec.card_id] and spec.card_id not in self.swapped_ids()
 
     def tile_level(self, context, image, box):
         """Lv.NN of one list tile (owned_levels.read_level on this frame), None when not a clean read."""
@@ -523,6 +545,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
                     return ts.Decision("stop", "list_filter_active"), None
                 return None
             run.filter_plan = tf.FilterPlan(given, stale=bool(active))
+            run.filter_start_grid = view.digest if active is False else None
             run.note({"stage": "Filter", "plan": run.filter_plan.to_dict(), "list_filter": texts["filter"]})
             return ts.Decision("filter_open", "filter_idol"), tf.OPEN_ACTION
         if plan.phase == "open_requested" and not getattr(run, "filter_open_sent", False):
@@ -668,7 +691,8 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return list(run.identity_frame[1])
         name = self.vision(context).text(image, tt.CARD_NAME_BOX, tt.CARD_NAME_THRESHOLD)
         reasons = tt.identity_reasons(run.config, name, run.target_name)
-        if reasons == ["identity_mismatch"] and run.target_id:
+        if (reasons == ["identity_mismatch"] and run.target_id
+                and not getattr(run, "require_exact_target_name", False)):
             # 2026-11-22 live: the art manifest names 2040060090 【当冬の隙間】白瀬咲耶 (data typo; the game and the card
             # library say 【冬の隙間】). The read name may equal the card library's name of the same id instead.
             alias = (self.card_library().get(run.target_id) or {}).get("name")

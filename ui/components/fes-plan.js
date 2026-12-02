@@ -6,10 +6,9 @@ import { gameDay } from "./store.js";
 const CAPACITY = 20;
 const MESSAGES = {
   mixed_mode_not_supported: "正式 Fes 与彩排分开运行，每次选一种。",
-  bulk_not_sampled: "每局只能消耗 1 个参加权：把「每局消耗参加权」设为 1。",
   recovery_policy_disabled: "回复券未开放：关闭「参加权不足时用回复券」",
   recovery_cap_exceeds_policy: "回复券上限超出允许范围",
-  recovery_not_implemented: "暂不支持回复券：关闭「参加权不足时用回复券」",
+  recovery_not_implemented: "参加权不足，回复券的使用画面还没采样：已停止，未消耗",
   match_all_before_grade: "Match「全部」会用掉 Grade 的参加权：把 Grade 排在 Match 前面，或给 Match 指定次数。",
   over_allocated: "计划消耗超过当前参加权：减少 Match 次数或 Grade 局数。",
   over_allocated_capacity: "计划消耗超过上限 20 个参加权：减少 Match 次数或 Grade 局数。",
@@ -28,7 +27,7 @@ function int(state, entry, key, fallback = 0) {
 export function gradeDailyPlan(state, entry, now = new Date()) {
   const mode = value(state, entry, "Grade模式") === "フェスリハーサル" ? "rehearsal" : "grade";
   const target = int(state, entry, "Grade每日次数", 1);
-  const cap = int(state, entry, "Grade采样每日上限", 0) || target;
+  const cap = target;
   const candidates = (state.runReadings || []).filter((r) => {
     const p = r.readings?.daily_progress;
     const at = Date.parse(r.ts || "");
@@ -55,18 +54,18 @@ export function fesAllocation(state, now = new Date()) {
   const order = [];
   const alloc = { match: null, grade: null };
   for (const entry of tasks) {
-    if (entry.name === "MatchSkip" && state.schema.options["Match次数"] && value(state, entry, "Match只采样") === "No") {
+    if (entry.name === "MatchSkip" && state.schema.options["Match次数"]) {
       const count = value(state, entry, "Match次数");
       alloc.match = { mode: count === "全部用完" ? "all" : "fixed", count: count === "全部用完" ? CAPACITY : int(state, entry, "Match次数", CAPACITY),
         reserve: int(state, entry, "Match参加权保留"), recovery: value(state, entry, "Match回复券") === "Yes", cap: int(state, entry, "Match回复券上限", 1) };
       order.push("MatchSkip");
     }
     if (entry.name === "GradeFes" && state.schema.options["Grade每日次数"] && value(state, entry, "Grade使用参加权") === "Yes") {
-      // 2026-10-09: one 模式 (グレードフェス / フェスリハーサル) + one count; まとめて消費 = rights per live (Grade一次消耗).
+      // 2026-10-09: one 模式 (グレードフェス / フェスリハーサル) + one count; 五倍消耗 = 5 rights per play (Grade五倍消耗).
       const daily = gradeDailyPlan(state, entry, now);
       const lives = daily.planned_runs;
       const rehearsalMode = value(state, entry, "Grade模式") === "フェスリハーサル";
-      alloc.grade = { daily, runs: rehearsalMode ? 0 : lives, rehearsal: rehearsalMode ? lives : 0, bulk: int(state, entry, "Grade一次消耗", 1),
+      alloc.grade = { daily, runs: rehearsalMode ? 0 : lives, rehearsal: rehearsalMode ? lives : 0, bulk: value(state, entry, "Grade五倍消耗") === "Yes" ? 5 : 1,
         reserve: int(state, entry, "Grade参加权保留"), recovery: value(state, entry, "Grade回复券") === "Yes", cap: int(state, entry, "Grade回复券上限", 1) };
       order.push("GradeFes");
     }
@@ -80,11 +79,10 @@ export function fesPlan(state, observed = null, now = new Date()) {
   if (!a.order.length) return { status: "idle", available: null, match: null, grade: 0, rehearsal: 0, total: null, errors: [], messages: [], summary: "" };
   const policy = state.schema.run_config?.fes_tickets || { enabled: false, max_per_run: 0 };
   const errors = [];
-  if (a.grade && a.grade.bulk > 1) errors.push("bulk_not_sampled");
   for (const part of [a.match, a.grade]) {
     if (!part || !part.recovery) continue;
-    const code = !policy.enabled ? "recovery_policy_disabled" : part.cap > policy.max_per_run ? "recovery_cap_exceeds_policy" : "recovery_not_implemented";
-    if (!errors.includes(code)) errors.push(code);
+    const code = !policy.enabled ? "recovery_policy_disabled" : part.cap > policy.max_per_run ? "recovery_cap_exceeds_policy" : null;
+    if (code && !errors.includes(code)) errors.push(code);
   }
   const gradePart = a.grade ? (a.grade.runs + a.grade.rehearsal) * a.grade.bulk : 0;
   const matchAll = a.match && a.match.mode === "all";
@@ -105,7 +103,7 @@ export function fesPlan(state, observed = null, now = new Date()) {
   if (a.match) parts.push(matchAll ? (gradePart ? "Match 用完剩余" : "Match 全部用完") : `Match ${a.match.count}`);
   const total = match === null ? null : need + (matchAll ? match : 0);
   const daily = a.grade?.daily;
-  const dailyText = daily ? `；本轮 ${daily.planned_runs} 局${daily.completed ? `（今日已完成 ${daily.completed} 局）` : ""}${daily.limited ? `（尝试上限 ${daily.attempt_limit}，可在开发者设置调整）` : ""}${daily.takeover ? "；开演后转为手动，后续任务停止" : ""}` : "";
+  const dailyText = daily ? `；本轮 ${daily.planned_runs} 局${daily.completed ? `（今日已完成 ${daily.completed} 局）` : ""}${daily.takeover ? "；开演后转为手动，后续任务停止" : ""}` : "";
   const summary = `参加权分配：${parts.join(" + ")}${total !== null && !matchAll ? `（合计 ${total}${available === null ? " / 上限 20" : ` / 当前 ${available}`}）` : ""}${dailyText}`;
   return { status: errors.length ? "refused" : available === null ? "rights_unknown" : "ok", available, match,
     grade: a.grade ? a.grade.runs : 0, rehearsal: a.grade ? a.grade.rehearsal : 0, total, errors,

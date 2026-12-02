@@ -99,12 +99,12 @@ class InterfaceTests(unittest.TestCase):
         notes = json.loads((ROOT / "ui" / "annotations.json").read_text(encoding="utf-8"))["options"]["Match关卡"]
         self.assertEqual(notes["quick_cases"], ["最新（全部关卡）"])
         self.assertEqual(set(notes["dev_cases"]), {"最新Vo道具关卡", "最新Da道具关卡", "最新Vi道具关卡"})
-        # 只采样 defaults to No (user decision: Match uses the remaining rights); the spend still needs its flag
-        self.assertEqual(self.interface.options["Match只采样"]["default_case"], "No")
-        self.assertEqual(attach_of(self.interface, "Match只采样", "No"), {"sample_only": False})
+        # 2026-12-02: the sampling option is gone; the task always plays/skips (sample_only false in the pipeline default)
+        self.assertNotIn("Match只采样", self.interface.options)
+        self.assertNotIn("Grade采样每日上限", self.interface.options)
         reserve = [c["name"] for c in self.interface.options["Match参加权保留"]["cases"]]
         self.assertEqual(reserve, [c["name"] for c in self.interface.options["Grade参加权保留"]["cases"]])
-        self.assertEqual(reserve, ["0", "1", "5", "10"])
+        self.assertEqual(reserve, [str(n) for n in range(20)])   # 2026-12-02: any 0–19 so the linked limits can bind
         for name in reserve:
             mt.MatchConfig.from_params(attach_of(self.interface, "Match参加权保留", name))
             gt.GradeConfig.from_params(attach_of(self.interface, "Grade参加权保留", name))
@@ -115,10 +115,13 @@ class InterfaceTests(unittest.TestCase):
         options = self.interface.tasks["GradeFes"]["option"]
         self.assertNotIn("Grade彩排次数", options)
         self.assertEqual(options[0], "Grade模式")
-        self.assertEqual(options.index("Grade一次消耗"), options.index("Grade每日次数") + 1)
+        self.assertEqual(options.index("Grade五倍消耗"), options.index("Grade每日次数") - 1)   # directly above the count
+        self.assertEqual(options[:3], ["Grade模式", "Grade难度", "Grade五倍消耗"])
         runs = [c["name"] for c in self.interface.options["Grade每日次数"]["cases"]]
         self.assertEqual(runs, [str(n) for n in range(1, 21)])
-        self.assertEqual([c["name"] for c in self.interface.options["Grade一次消耗"]["cases"]], ["1", "2", "3", "4", "5"])
+        self.assertEqual([c["name"] for c in self.interface.options["Grade五倍消耗"]["cases"]], ["Yes", "No"])
+        self.assertEqual(self.interface.options["Grade五倍消耗"]["default_case"], "No")
+        self.assertEqual([c["name"] for c in self.interface.options["Grade难度"]["cases"]], ["Easy", "Normal", "Hard", "Very Hard"])
         self.assertNotIn("SC.Grade.Config.Rehearsal", self.grade)
         base = entry_params(self.grade, "SC.Grade.Entry")
         self.assertEqual(gt.GradeConfig.from_params(base), gt.GradeConfig())
@@ -136,8 +139,12 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(gt.GradeConfig.from_params({**base, "unit_score": "21801"}).unit, 0)  # removed option still loads
         notes = json.loads((ROOT / "ui" / "annotations.json").read_text(encoding="utf-8"))["options"]
         self.assertEqual(notes["Grade编队"]["show_when"], {"Grade模式": "グレードフェス"})
-        bulk = gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade一次消耗", "5")})
-        self.assertEqual(bulk.bulk_count, 5)
+        bulk = gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade五倍消耗", "Yes")})
+        self.assertEqual((bulk.bulk, bulk.cost, bulk.bulk_count), (True, 5, 5))
+        self.assertFalse(gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade五倍消耗", "No")}).bulk)
+        vh = gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade难度", "Very Hard"),
+                                         **attach_of(self.interface, "Grade模式", "フェスリハーサル")})
+        self.assertEqual(vh.difficulty, "Very Hard")
         with self.assertRaises(Exception):
             gt.GradeConfig.from_params({**base, "bulk_count": 6})
         with self.assertRaises(Exception):
@@ -168,12 +175,15 @@ class InterfaceTests(unittest.TestCase):
 class FesAllocationTests(unittest.TestCase):
     POLICY = fa.TicketPolicy()
 
-    def test_bulk_multiplies_demand_and_is_refused_until_sampled(self):
-        grade = gt.GradeConfig(runs_per_day=3, bulk_count=2)
+    def test_bulk_multiplies_demand_by_five(self):
+        grade = gt.GradeConfig(runs_per_day=3, bulk=True)
         allocation = fa.Allocation.from_configs(None, grade, order=("GradeFes",))
-        self.assertEqual(allocation.grade_demand(), 6)
+        self.assertEqual(allocation.grade_demand(), 15)
         plan = fa.plan(allocation, observed=(20, 20), policy=self.POLICY)
-        self.assertIn("bulk_not_sampled", plan.errors)
+        self.assertFalse(plan.refused)
+        self.assertEqual(plan.total, 15)
+        self.assertIn("over_allocated", fa.plan(fa.Allocation.from_configs(None, gt.GradeConfig(runs_per_day=5, bulk=True),
+                                                                           order=("GradeFes",)), observed=(20, 20), policy=self.POLICY).errors)
         ok = fa.plan(fa.Allocation.from_configs(None, gt.GradeConfig(runs_per_day=3), order=("GradeFes",)),
                      observed=(20, 20), policy=self.POLICY)
         self.assertFalse(ok.refused)
@@ -429,11 +439,14 @@ class UiControlTests(unittest.TestCase):
         self.assertEqual(out["match"][:5], ["Match推进", "Match编队", "Match失败重试", "Match关卡", "Match次数"])
         # Both Grade and rehearsal are supported; only unimplemented bulk/recovery controls stay hidden.
         # 2026-10-26 (user: 勾选即同意): the Grade tick is the 参加权 consent, so its switch is hidden too.
-        self.assertEqual(out["grade"][:4], ["Grade模式", "Grade难度", "Grade每日次数", "Grade编队"])
-        for hidden in ("Grade使用参加权", "Grade一次消耗", "Grade回复券", "Grade回复券上限", "Grade采样每日上限"):
+        self.assertEqual(out["grade"][:4], ["Grade模式", "Grade难度", "Grade五倍消耗", "Grade每日次数"])
+        for hidden in ("Grade使用参加权", "Grade采样每日上限"):
             self.assertNotIn(hidden, out["grade"])
-        for hidden in ("Match回复券", "Match回复券上限", "Match只采样"):
+        for hidden in ("Match使用参加权", "Match只采样"):
             self.assertNotIn(hidden, out["match"])
+        # 2026-12-02: the recovery-ticket settings are player options now (no longer developer-only)
+        self.assertIn("Grade回复券", out["grade"])
+        self.assertIn("Match回复券", out["match"])
         self.assertFalse(out["shop"])
         self.assertEqual((out["matchGroups"], out["gradeGroups"]), (0, 0))
         self.assertEqual(out["ticket"], "训练券铜银金")
@@ -443,14 +456,133 @@ class UiControlTests(unittest.TestCase):
         out = self.run_js(
             "const profile = profileFromPreset(schema, 'daily');"
             "const grade = profile.tasks.find((t) => t.name === 'GradeFes');"
-            "grade.enabled = true; grade.option = { ...grade.option, 'Grade使用参加权': 'Yes', 'Grade每日次数': '3', 'Grade一次消耗': '2' };"
+            "grade.enabled = true; grade.option = { ...grade.option, 'Grade使用参加权': 'Yes', 'Grade每日次数': '3', 'Grade五倍消耗': 'Yes' };"
             "const bulk = fesPlan({ ...state, profile });"
-            "grade.option = { ...grade.option, 'Grade一次消耗': '1', 'Grade模式': 'フェスリハーサル' };"
+            "grade.option = { ...grade.option, 'Grade五倍消耗': 'No', 'Grade模式': 'フェスリハーサル' };"
             "const rehearsal = fesPlan({ ...state, profile });"
             "console.log(JSON.stringify({ bulk: [bulk.errors, bulk.summary], rehearsal: [rehearsal.errors, rehearsal.grade, rehearsal.rehearsal] }));")
-        self.assertEqual(out["bulk"][0], ["bulk_not_sampled"])
-        self.assertIn("Grade 3×2", out["bulk"][1])
+        self.assertEqual(out["bulk"][0], [])
+        self.assertIn("Grade 3×5", out["bulk"][1])
         self.assertEqual(out["rehearsal"], [[], 0, 3])
+
+    FES_SETUP = (
+        "const { fesLimit, clampFesProfile } = await import('./ui/components/fes-limits.js');"
+        "const { sanitizeProfile } = await import('./ui/components/store.js');"
+        "const setup = (grade, match = null) => {"
+        " const profile = profileFromPreset(schema, 'daily');"
+        " const g = profile.tasks.find((t) => t.name === 'GradeFes'); const m = profile.tasks.find((t) => t.name === 'MatchSkip');"
+        " g.enabled = !!grade; Object.assign(g.option, grade || {}); m.enabled = !!match; Object.assign(m.option, match || {});"
+        " state.profile = profile; return profile; };"
+        "const lim = (task, key) => fesLimit(state, task, key)?.max;")
+
+    def test_fes_limits_link_counts_and_reserves(self):
+        """Rights used + reserve <= 20; 五倍消耗 makes each play 5 rights; Match 次数 counts toward the same pool."""
+        out = self.run_js(self.FES_SETUP +
+            "setup({ 'Grade每日次数': '20' });"
+            "const a = [lim('GradeFes', 'Grade参加权保留'), lim('GradeFes', 'Grade每日次数')];"
+            "setup({ 'Grade每日次数': '3', 'Grade参加权保留': '5' });"
+            "const b = [lim('GradeFes', 'Grade每日次数'), lim('GradeFes', 'Grade参加权保留')];"
+            "setup({ 'Grade每日次数': '2', 'Grade五倍消耗': 'Yes' });"
+            "const c = [lim('GradeFes', 'Grade每日次数'), lim('GradeFes', 'Grade参加权保留')];"
+            "setup({ 'Grade每日次数': '1', 'Grade五倍消耗': 'Yes', 'Grade参加权保留': '5' });"
+            "const dd = lim('GradeFes', 'Grade每日次数');"
+            "setup({ 'Grade每日次数': '1', 'Grade五倍消耗': 'Yes' }, { 'Match次数': '10' });"
+            "const e = [lim('GradeFes', 'Grade每日次数'), lim('MatchSkip', 'Match次数'), lim('MatchSkip', 'Match参加权保留')];"
+            "setup({ 'Grade每日次数': '1', 'Grade五倍消耗': 'Yes' }, { 'Match次数': '全部用完', 'Match参加权保留': '2' });"
+            "const f = [lim('GradeFes', 'Grade每日次数'), lim('MatchSkip', 'Match次数'), lim('GradeFes', 'Grade参加权保留')];"
+            "setup(null);"
+            "const g = [lim('GradeFes', 'Grade每日次数'), lim('GradeFes', 'Grade参加权保留'), fesLimit(state, 'GradeFes', 'Grade难度')];"
+            "console.log(JSON.stringify({ a, b, c, d: dd, e, f, g }));")
+        self.assertEqual(out["a"], [0, 20])        # 20 plays -> reserve at most 0
+        self.assertEqual(out["b"], [15, 17])       # reserve 5 -> at most 15 plays; 3 plays leave up to 17 reserve
+        self.assertEqual(out["c"], [4, 10])        # 五倍消耗: floor(20 / 5) plays; 2 plays x 5 -> reserve up to 10
+        self.assertEqual(out["d"], 3)              # reserve 5 -> floor(15 / 5)
+        self.assertEqual(out["e"], [2, 15, 5])     # Match 10 leaves floor(10 / 5); Grade 5 leaves 15 for Match; reserve <= 20 - 15
+        self.assertEqual(out["f"], [3, 13, 15])    # 全部用完 counts as 0 fixed; reserve 2 -> floor(18 / 5)
+        self.assertEqual(out["g"], [20, 19, None])  # a task that is not ticked, edited alone, still bounds itself to the pool
+
+    def test_stepper_hides_steps_above_the_limit_and_greys_the_plus(self):
+        out = self.run_js(
+            "const changes = [];"
+            "const f = of.optionField({ state, key: 'Grade每日次数', value: '15', disabled: false, onChange: (v) => changes.push(v), focusKey: 'k', limit: { max: 15, reason: '使用数量与保留合计不超过 20' } });"
+            "const spin = find(f, (n) => n.attributes?.role === 'spinbutton');"
+            "const plus = find(f, (n) => n.attributes?.['aria-label'] === '增加');"
+            "spin.listeners.keydown[0]({ key: 'End', preventDefault() {} });"
+            "const chips = all(f, (n) => cls(n, 'chip')).map((c) => c.textContent);"
+            "const free = of.optionField({ state, key: 'Grade每日次数', value: '15', disabled: false, onChange() {}, focusKey: 'k2' });"
+            "const reserve = of.optionField({ state, key: 'Grade参加权保留', value: '0', disabled: false, onChange() {}, focusKey: 'k3', limit: { max: 0, reason: 'x' } });"
+            "console.log(JSON.stringify({ max: spin.attributes['aria-valuemax'], plusDisabled: 'disabled' in plus.attributes, tip: plus.attributes.title,"
+            " changes, chips, freeMax: find(free, (n) => n.attributes?.role === 'spinbutton').attributes['aria-valuemax'],"
+            " reserveKind: reserve.attributes.class, reserveBtns: all(reserve, (n) => cls(n, 'stepper-btn')).map((b) => 'disabled' in b.attributes) }));")
+        self.assertEqual(out["max"], "15")
+        self.assertTrue(out["plusDisabled"])
+        self.assertIn("已到上限", out["tip"])
+        self.assertEqual(out["changes"], [])        # End stays at the limit: nothing to change
+        self.assertNotIn("20", out["chips"])
+        self.assertEqual(out["freeMax"], "20")
+        self.assertIn("kind-stepper", out["reserveKind"])
+        self.assertEqual(out["reserveBtns"], [True, True])   # at 0 with max 0: both ends greyed
+
+    def test_bulk_limit_offers_every_allowed_play_count(self):
+        """2026-12-02: with 五倍消耗 the limit is 4 plays; the quick chips list 1, 2, 3, 4 (not only the preset 1 and 3)."""
+        out = self.run_js(
+            "const f = (max) => all(of.optionField({ state, key: 'Grade每日次数', value: '1', disabled: false, onChange() {}, focusKey: 'k', limit: { max, reason: 'x' } }),"
+            " (n) => cls(n, 'chip')).map((c) => c.textContent);"
+            "console.log(JSON.stringify({ four: f(4), three: f(3), many: f(15), free: all(of.optionField({ state, key: 'Grade每日次数', value: '1', disabled: false, onChange() {}, focusKey: 'k2' }), (n) => cls(n, 'chip')).map((c) => c.textContent) }));")
+        self.assertEqual(out["four"], ["1", "2", "3", "4"])
+        self.assertEqual(out["three"], ["1", "2", "3"])
+        self.assertEqual(out["many"], ["1", "3", "5", "10"])
+        self.assertEqual(out["free"], ["1", "3", "5", "10", "20"])
+
+    def test_old_and_imported_values_are_clamped_to_the_pool(self):
+        out = self.run_js(self.FES_SETUP +
+            "const opt = (profile, name) => profile.tasks.find((t) => t.name === name).option;"
+            "const a = clampFesProfile(schema, setup({ 'Grade每日次数': '20', 'Grade参加权保留': '5' }));"
+            "const b = clampFesProfile(schema, setup({ 'Grade每日次数': '20', 'Grade五倍消耗': 'Yes' }));"
+            "const c = clampFesProfile(schema, setup({ 'Grade每日次数': '2', 'Grade五倍消耗': 'Yes', 'Grade参加权保留': '19' }));"
+            "const dd = clampFesProfile(schema, setup({ 'Grade每日次数': '8' }, { 'Match次数': '15', 'Match参加权保留': '1' }));"
+            "const ok = setup({ 'Grade每日次数': '4', 'Grade五倍消耗': 'Yes' });"
+            "const same = clampFesProfile(schema, ok) === ok;"
+            "const off = setup({ 'Grade每日次数': '20', 'Grade参加权保留': '10' }); off.tasks.find((t) => t.name === 'GradeFes').enabled = false;"
+            "const untouched = clampFesProfile(schema, off) === off;"
+            "const vhGrade = clampFesProfile(schema, setup({ 'Grade难度': 'Very Hard' }));"
+            "const vhReh = clampFesProfile(schema, setup({ 'Grade难度': 'Very Hard', 'Grade模式': 'フェスリハーサル' }));"
+            "const stored = JSON.parse(JSON.stringify(setup({ 'Grade每日次数': '20', 'Grade五倍消耗': 'Yes', 'Grade使用参加权': 'Yes' })));"
+            "const loaded = sanitizeProfile(schema, stored, 'daily');"
+            "const legacy = sanitizeProfile(schema, { schema_version: 1, preset: 'daily', tasks: [{ name: 'GradeFes', enabled: true, option: { 'Grade一次消耗': '3', 'Grade每日次数': '2' } }] }, 'daily');"
+            "console.log(JSON.stringify({ a: opt(a, 'GradeFes'), b: opt(b, 'GradeFes'), c: opt(c, 'GradeFes'), d: [opt(dd, 'GradeFes'), opt(dd, 'MatchSkip')], same, untouched,"
+            " vhGrade: opt(vhGrade, 'GradeFes')['Grade难度'], vhReh: opt(vhReh, 'GradeFes')['Grade难度'], loaded: opt(loaded, 'GradeFes'), legacy: opt(legacy, 'GradeFes') }));")
+        self.assertEqual((out["a"]["Grade每日次数"], out["a"]["Grade参加权保留"]), ("15", "5"))   # the use gives way, the reserve stays
+        self.assertEqual(out["b"]["Grade每日次数"], "4")
+        self.assertEqual((out["c"]["Grade每日次数"], out["c"]["Grade参加权保留"]), ("1", "15"))   # 1 play x 5 -> reserve at most 15
+        self.assertEqual(out["d"][0]["Grade每日次数"], "4")      # Grade (runs first) gives way: 20 - reserve 1 - Match 15
+        self.assertEqual(out["d"][1]["Match次数"], "15")
+        self.assertTrue(out["same"])
+        self.assertTrue(out["untouched"])                         # a task that is not ticked does not constrain
+        self.assertEqual((out["vhGrade"], out["vhReh"]), ("Hard", "Very Hard"))
+        self.assertEqual(out["loaded"]["Grade每日次数"], "4")
+        self.assertNotIn("Grade一次消耗", out["legacy"])         # the removed option is dropped; the count is kept
+        self.assertEqual(out["legacy"]["Grade每日次数"], "2")
+
+    def test_very_hard_is_a_rehearsal_only_choice_with_an_event_tag(self):
+        out = self.run_js(
+            "const names = (mode) => d.visibleCases(state, 'Grade难度', 'Hard', { 'Grade模式': mode }).map((c) => c.name);"
+            "const field = of.optionField({ state, key: 'Grade难度', value: 'Hard', disabled: false, onChange() {}, focusKey: 'k',"
+            " siblings: { 'Grade模式': 'フェスリハーサル' } });"
+            "const formal = of.optionField({ state, key: 'Grade难度', value: 'Hard', disabled: false, onChange() {}, focusKey: 'k',"
+            " siblings: { 'Grade模式': 'グレードフェス' } });"
+            "const tags = all(field, (n) => cls(n, 'chip-tag')).map((t) => [t.textContent, t.attributes.title]);"
+            "console.log(JSON.stringify({ formal: names('グレードフェス'), rehearsal: names('フェスリハーサル'), noSiblings: d.visibleCases(state, 'Grade难度', 'Hard').length,"
+            " tags, chips: all(field, (n) => cls(n, 'segment')).length, formalChips: all(formal, (n) => cls(n, 'segment')).length,"
+            " kinds: [field.attributes.class, formal.attributes.class],"
+            " bulk: of.optionControlKind(schema.options['Grade五倍消耗'], schema.options['Grade五倍消耗'].cases, { labels: ['Yes', 'No'] }) }));")
+        self.assertEqual(out["formal"], ["Easy", "Normal", "Hard"])
+        self.assertEqual(out["rehearsal"], ["Easy", "Normal", "Hard", "Very Hard"])
+        self.assertEqual(out["noSiblings"], 4)
+        self.assertEqual(out["tags"], [["活动", "只在活动期间的彩排页出现；没有这个按钮时改用 Hard"]])
+        self.assertEqual((out["chips"], out["formalChips"]), (4, 3))
+        self.assertTrue(all("kind-segmented" in k for k in out["kinds"]))   # one style for 彩排 and Grade Fes
+        self.assertEqual(out["bulk"], "switch")
 
     def test_grade_runs_toggles_and_business_rows(self):
         """Grade daily targets match the runtime range (1–20); 自动演出/倍速 are toggles
@@ -483,6 +615,15 @@ class UiControlTests(unittest.TestCase):
         panel = (ROOT / "ui" / "components" / "task-panel.js").read_text(encoding="utf-8")
         self.assertNotIn("itemIcon(", panel)
         self.assertIn("const tail = status?.status ? statusPill(status.status) : null;", panel)
+
+    def test_match_stepper_all_mode_never_renders_null_text(self):
+        out = self.run_js(
+            "const allField = of.optionField({ state, key: 'Match次数', value: '全部用完', disabled: false, onChange() {}, focusKey: 'mc' });"
+            "const numField = of.optionField({ state, key: 'Match次数', value: '5', disabled: false, onChange() {}, focusKey: 'mn' });"
+            "const spinText = (root) => find(root, (n) => n.attributes?.role === 'spinbutton')?.textContent;"
+            "console.log(JSON.stringify({ all: spinText(allField), num: spinText(numField) }));")
+        self.assertEqual(out["all"], "全部")
+        self.assertEqual(out["num"], "5")
 
 
 class ShopIconTests(unittest.TestCase):

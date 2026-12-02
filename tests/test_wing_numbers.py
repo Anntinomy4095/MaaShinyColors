@@ -117,6 +117,19 @@ class Rules(unittest.TestCase):
         self.assertEqual((out.hold, out.readings["fans"]), ([], 157102))
         self.assertEqual(state["values"]["fans"][0], 107102)
 
+    def test_results_sp_is_validated_without_a_weekly_gain_limit(self):
+        for last_sp, final_sp in ((121, 337), (71, 310)):
+            with self.subTest(last_sp=last_sp, final_sp=final_sp):
+                guard, state = self.guard(reading(sp=last_sp))
+                before = json.loads(json.dumps(state))
+                result = guard.check("FesBirth", {"sp": final_sp}, state, 2)
+                self.assertEqual((result.readings["sp"], result.hold, result.events), (final_sp, [], []))
+                self.assertEqual(state, before)
+                bad = guard.check("FesBirth", {"sp": final_sp * 10}, state, 3)
+                self.assertIsNone(bad.readings["sp"])
+                self.assertEqual(bad.events[0]["event"], "number_rejected")
+                self.assertEqual(state, before)
+
     def test_week_index(self):
         self.assertEqual(wn.week_index(1, 8), 0)
         self.assertEqual(wn.week_index(4, 1), 31)

@@ -13,6 +13,7 @@ season, weeks_left, Vo/Da/Vi/Me, SP and fans is compared with the last accepted 
 
 Only ``HOLD_SCREENS`` wait for a re-read; elsewhere an impossible value is dropped and a changed value passes through
 without becoming history. The accepted values live in ``RunMemory.numbers`` (snapshot: survives segment boundaries).
+The final SP on FesBirth is an end-summary observation, checked against the value range without a weekly gain limit.
 """
 from __future__ import annotations
 
@@ -143,8 +144,10 @@ class NumberGuard:
                 continue
             prev, prev_week = (values.get(field) or [None, None])[:2]
             elapsed = week - prev_week if week is not None and prev_week is not None else 1
-            if self.impossible(field, value, prev, elapsed, same_season if field == "weeks_left" else None):
-                if self._reset(field, value, capture, prev, events):
+            final_sp = screen == "FesBirth" and field == "sp"
+            if self.impossible(field, value, None if final_sp else prev, elapsed,
+                               same_season if field == "weeks_left" else None):
+                if not final_sp and self._reset(field, value, capture, prev, events):
                     accepted[field] = value
                     continue
                 self._drop(out, field)
@@ -152,6 +155,8 @@ class NumberGuard:
                                "prev": prev})
                 if screen in HOLD_SCREENS:
                     hold.append(field)
+                continue
+            if final_sp:
                 continue
             self.rejects.pop(field, None)
             if prev is None or self.expected(field, value, prev, screen, ctx):

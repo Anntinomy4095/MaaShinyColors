@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Local, read-only 283 Stage score and hand advisor."""
+from __future__ import annotations
+
+import argparse
+import sys
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.core import stage283_score as score
+
+ROLE_NAMES = dict(zip(score.ROLE_PRIORITY, ("高牌", "一对", "两对", "三条", "顺子", "同花", "葫芦",
+                                           "四条", "同花顺", "五条", "同花葫芦", "同花五条")))
+
+
+def nonnegative(value):
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError("请输入非负数字") from None
+    if not number.is_finite() or number < 0:
+        raise argparse.ArgumentTypeError("请输入有限的非负数字")
+    return number
+
+
+def position_bonus(value):
+    position, sep, number = value.upper().partition("=")
+    if not sep or len(position) != 1 or position not in score.POSITIONS:
+        raise argparse.ArgumentTypeError("位置感性格式为 S=4")
+    return position, nonnegative(number)
+
+
+def number(value):
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+def slots(values):
+    return "、".join(map(str, values))
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="283 Stage 算分与出牌建议。手工录入，只读。")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--hand", help="从左到右的手牌，如 \"S2 L5 S7 L9 S10 N10\"。! 标记确认不可选的牌")
+    source.add_argument("--preview", nargs=2, type=nonnegative, metavar=("技巧", "感性"),
+                        help="用游戏结算面板显示的两项数值折算")
+    parser.add_argument("--multiplier", type=nonnegative, default=Decimal(1), help="舞台所显示的属性倍率，课程为 1")
+    parser.add_argument("--zone", action="store_true", help="估算使用本局唯一一次 Zone（消耗 200 精神值）的分数")
+    parser.add_argument("--target", type=nonnegative, help="当前距离成功所需的分数")
+    parser.add_argument("--great", type=nonnegative, help="当前距离大成功所需的分数")
+    parser.add_argument("--confirms-left", type=int, help="整段剩余确定次数")
+    parser.add_argument("--changes-left", type=int, help="整段剩余换牌次数")
+    parser.add_argument("--max-cards", type=int, choices=range(1, 6), default=5, help="一次最多允许确定的张数")
+    parser.add_argument("--require-five", action="store_true", help="舞台要求恰好提交 5 张才记分")
+    parser.add_argument("--merge", choices=("SL", "ON"), action="append", default=[], help="合并的位置对，可重复")
+    parser.add_argument("--technique", type=int, default=0, help="已确认对所有候选生效的固定技巧加值")
+    parser.add_argument("--sense", type=nonnegative, default=Decimal(0), help="已确认对所有候选生效的固定感性加值")
+    parser.add_argument("--number-technique", type=int, default=0, help="每张计分数字牌的技巧加值")
+    parser.add_argument("--number-sense", type=nonnegative, default=Decimal(0), help="每张计分数字牌的感性加值")
+    parser.add_argument("--position-sense", type=position_bonus, action="append", default=[],
+                        help="每张计分牌的位置感性加值，可重复，如 S=4")
+    args = parser.parse_args(argv)
+    if args.multiplier <= 0:
+        parser.error("请填写画面上大于零的倍率")
+    if any(value is not None and value < 0 for value in
+           (args.technique, args.number_technique, args.confirms_left, args.changes_left)):
+        parser.error("技巧加值和剩余次数须为非负数")
+    multiplier = args.multiplier * (Decimal("1.5") if args.zone else 1)
+    factor = number(args.multiplier) + (" × 1.5" if args.zone else "")
+    if args.zone:
+        print("按使用 Zone 估算。请确认本局尚可使用且精神值足够")
+
+    def goals(points):
+        for title, target in (("成功", args.target), ("大成功", args.great)):
+            if target is not None:
+                print(f"{title}目标还差 {number(target - points)} pt" if target > points
+                      else f"这组估分可达到{title}目标")
+
+    if args.preview is not None:
+        technique, sense = args.preview
+        points = technique * sense * multiplier
+        print(f"面板折算 {number(technique)} × {number(sense)} × {factor} = {number(points)} pt")
+        goals(points)
+        return 0
+
+    if args.confirms_left == 0:
+        print("确定次数已用完")
+        return 0
+    try:
+        hand = score.parse_hand(args.hand)
+        if args.require_five and args.max_cards < 5:
+            print("当前最多可选张数小于舞台所需的 5 张")
+            return 0
+        rules = score.Rules(merge=tuple(args.merge), confirm_min=5 if args.require_five else 1,
+                            confirm_max=args.max_cards, technique=args.technique, sense=args.sense,
+                            number_technique=args.number_technique, number_sense=args.number_sense,
+                            position_sense=tuple(args.position_sense), stage_multiplier=multiplier)
+    except ValueError as error:
+        parser.error(str(error))
+    plays = score.best_plays(hand, rules)
+    if not plays:
+        print("当前手牌没有满足出牌张数要求的候选")
+        return 0
+    print("按已录入的普通牌规则估分。出牌前核对牌型、张数和当局效果")
+    for play in plays:
+        filler = f"（计分牌 {slots(play.scoring)}）" if play.scoring != play.selected else ""
+        print(f"第 {slots(play.selected)} 张  {ROLE_NAMES[play.role]}{filler}  "
+              f"{number(play.technique)} × {number(play.sense)} × {factor} = {number(play.points)} pt")
+    goals(plays[0].points)
+    wanted = next((target for target in (args.target, args.great) if target is not None and target > 0), None)
+    if wanted is not None:
+        if plays[0].points >= wanted:
+            print("可先核对首选牌组再确定，保留换牌次数")
+        else:
+            if args.confirms_left:
+                print(f"整段剩余 {args.confirms_left} 次确定，平均每次需 {number(wanted / args.confirms_left)} pt")
+            if args.changes_left:
+                for draw in score.flush_draws(hand, rules):
+                    print(f"同花备选可保留第 {slots(draw)} 张，再考虑换其他牌")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -452,7 +452,7 @@ class MatchRuntime(task_custom.TaskRuntime):
                 run.note({"count_mode": "all", "resolved_count": resolved.count, "rights": list(rights)})
                 run.config = run.planner.config = resolved
             if rights[0] - run.config.rights_reserve < run.config.count:
-                run.finish("rights_insufficient", *mt.plan_notes(run.config, rights))
+                run.finish(fa.recovery_stop(run.config.use_recovery_tickets) or "rights_insufficient", *mt.plan_notes(run.config, rights))
                 return False
             if failure := self._progress_failure(context, image):
                 run.finish(failure, "latest_open_stage_not_observed" if run.config.explicit() is None

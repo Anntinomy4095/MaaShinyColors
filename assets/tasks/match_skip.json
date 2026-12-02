@@ -14,8 +14,7 @@
                 "Match次数",
                 "Match参加权保留",
                 "Match回复券",
-                "Match回复券上限",
-                "Match只采样"
+                "Match回复券上限"
             ]
         }
     ],
@@ -787,11 +786,81 @@
                     }
                 },
                 {
+                    "name": "2",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 2
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "3",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 3
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "4",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 4
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "5",
                     "pipeline_override": {
                         "SC.Match.Config.Reserve": {
                             "attach": {
                                 "rights_reserve": 5
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "6",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 6
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "7",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 7
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "8",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 8
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "9",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 9
                             }
                         }
                     }
@@ -805,6 +874,96 @@
                             }
                         }
                     }
+                },
+                {
+                    "name": "11",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 11
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "12",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 12
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "13",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 13
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "14",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 14
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "15",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 15
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "16",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 16
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "17",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 17
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "18",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 18
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "19",
+                    "pipeline_override": {
+                        "SC.Match.Config.Reserve": {
+                            "attach": {
+                                "rights_reserve": 19
+                            }
+                        }
+                    }
                 }
             ],
             "description": "跳过后至少剩下这么多参加权。"
@@ -812,7 +971,7 @@
         "Match回复券": {
             "type": "switch",
             "label": "参加权不足时使用回复券",
-            "description": "参加权回复券（参加権回復）与参加权分开计算。暂未开放：打开后开始前会被拒绝。永不使用ジュエル。",
+            "description": "参加权回复券（参加権回復）与参加权分开计算，只用回复券，永不使用ジュエル。回复券画面还没实机采样：参加权不足时在点击前停止。",
             "default_case": "No",
             "cases": [
                 {
@@ -869,34 +1028,6 @@
                         "SC.Match.Config.RecoveryCap": {
                             "attach": {
                                 "recovery_cap": 3
-                            }
-                        }
-                    }
-                }
-            ]
-        },
-        "Match只采样": {
-            "type": "switch",
-            "label": "只采样（不实际跳过）",
-            "description": "开启时只打开再取消スキップ弹窗并截图，不消耗参加权。默认关闭。",
-            "default_case": "No",
-            "cases": [
-                {
-                    "name": "Yes",
-                    "pipeline_override": {
-                        "SC.Match.Config.Sample": {
-                            "attach": {
-                                "sample_only": true
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "No",
-                    "pipeline_override": {
-                        "SC.Match.Config.Sample": {
-                            "attach": {
-                                "sample_only": false
                             }
                         }
                     }

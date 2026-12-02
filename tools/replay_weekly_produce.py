@@ -40,7 +40,8 @@ ENTRY = "SC.WeeklyProduce.Entry"
 FAMILY = "weekly-auto"
 CAPTURE = "captures-20261022-110140Z/"
 STAY = 10 ** 9
-POPUP_ACTION, POPUP_NODE = "popup-mission-completed-ok", "SC.Popup.MissionCompleted.Close"   # after an Auto's result
+POPUP_ACTIONS = frozenset({"popup-mission-completed-ok", "popup-help-close"})
+POPUP_NODES = ("SC.Popup.MissionCompleted.Close", "SC.Popup.AnyHelp.Close")
 CASE_SECONDS = 240.0       # OCR runs ~10x slower while the game host renders (10-30: 112 s for one setup case)
 # Static frames never change by themselves; shorter waits keep the replay fast (the runtime's frame counters bound
 # every wait independently of these timeouts).
@@ -77,6 +78,7 @@ W_BOOKS_EMPTY = WIZ + "2454137887Z-r16c29-after.png"       # ノウハウブッ�
 W_HISTORY = WIZ + "2510406009Z-r16c19-after.png"           # 設定履歴, newest 2026/10/22 22:05 + 呼び出し
 W_BOOKS_FILLED = WIZ + "2542403417Z-r04c26-after.png"      # after 呼び出し: +100 / +100 / +90
 W_ITEM = frame(148)                                        # プロデュースアイテム準備, both slots empty
+W_BOOK_TUTORIAL = frame(118)                               # 「ノウハウブックについて」 1/3 over ノウハウブック選択
 # Auto settings sampling 2026-10-30 (JST 01:22–01:27, 0 spend, nothing saved).
 S30 = "wing_samples/2026-10-29/20261029T16"
 R_SCHEDULE_SET = S30 + "2235045053Z-r05c19-before.png"     # オート1 = S.T.E.P. / unit 「G.R.A.D.」 / Vocal, 1 run, 1/25, 30
@@ -309,6 +311,16 @@ CASES = (
          ("weekly-auto-decide", "weekly-auto-skip"), "started", "started", runs=5, use_skip=True,
          allow_spend=("weekly-auto-skip",),
          note="スキップ选项（默认关）：残り5回/日 ≥ 5；按スキップ后的画面为替代后继（示范按的是プロデュース開始）"),
+    Case("book-tutorial-closes-and-continues", ((W_SCHEDULE_EMPTY, "click"), (W_SELECT_STEP, "click"), (W_UNIT, "click"),
+                                                (W_BOOK_TUTORIAL, "click"), (W_BOOKS_EMPTY, "click"),
+                                                (W_HISTORY, "click"), (W_BOOKS_FILLED, "click"), (W_ITEM, "click"),
+                                                (R_SCHEDULE_SET, "click"), (DIALOG, "click"), (R_SCHEDULE_SET, STAY)),
+         ("weekly-auto-row-set", "weekly-auto-setup-scenario-next", "weekly-auto-setup-unit-next",
+          "popup-help-close", "weekly-auto-setup-book-history", "weekly-auto-setup-history-call",
+          "weekly-auto-setup-book-next", "weekly-auto-setup-item-decide", "weekly-auto-decide",
+          "weekly-auto-dialog-cancel"), "stopped", "stamina_mismatch_300_150",
+         runs=1, scenario="STEP", setup="maa",
+         note="首次进选书弹出「ノウハウブックについて」1/3（frame-000118）：AnyHelp 閉じる后落到选书页并继续设定"),
 )
 
 
@@ -335,10 +347,10 @@ def load_image(image):
 
 
 def enabled_table():
-    """The shipped action table with only the weekly-auto family (and the ミッション達成 OK) enabled (in memory)."""
+    """The shipped action table with only the weekly-auto family (and the known replay popups) enabled (in memory)."""
     data = json.loads(TABLE_PATH.read_bytes())
     for action in data["actions"]:
-        if action["family"] == FAMILY or action["id"] == POPUP_ACTION:
+        if action["family"] == FAMILY or action["id"] in POPUP_ACTIONS:
             action["enabled"] = True
     return parse_table(json.dumps(data, ensure_ascii=False).encode("utf-8"))
 
@@ -347,7 +359,7 @@ def click_nodes():
     nodes = json.loads(PIPELINE.read_text(encoding="utf-8"))
     names = sorted(name for name, node in nodes.items() if node.get("action") == "Click")
     require(names and all(nodes[n].get("enabled") is False for n in names), "WeeklyProduce 点击节点必须默认禁用")
-    return names + [POPUP_NODE]
+    return names + list(POPUP_NODES)
 
 
 def build_override(case, nodes):

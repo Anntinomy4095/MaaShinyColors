@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from unittest.mock import Mock
 from pathlib import Path
 
@@ -14,6 +15,12 @@ TREND_FRAME = "dev_assets/private/run_logs/samples/grade-after-rehearsal-2026102
 
 
 class GradeRehearsalTests(unittest.TestCase):
+    def setUp(self):
+        # the mocked texts stand for the OCR reads (Very Hard label, title, prompt, button label); the box is read off pixels
+        patcher = mock.patch.object(gt, "checkbox_state", return_value="off")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @unittest.skipUnless(maa_ready(TREND_FRAME), "需要本地新赛期彩排画面")
     def test_waiting_guard_accepts_a_different_trend_order(self):
         probe = NodeProbe()
@@ -97,7 +104,7 @@ class GradeRehearsalTests(unittest.TestCase):
         runtime = self.runtime("rehearsal")
         runtime.run.phase = "mode_tapped"
         runtime.run.rights = (20, 20)
-        runtime.vision = lambda context: Mock(text=Mock(side_effect=[gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT]))
+        runtime.vision = lambda context: Mock(text=Mock(side_effect=[None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Normal"]))
         runtime.rights = lambda *args: ("20/20", (20, 20))
         runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
         image = object()
@@ -119,7 +126,7 @@ class GradeRehearsalTests(unittest.TestCase):
         runtime.run.phase = "mode_tapped"
         self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Hard"}))
         self.assertEqual(runtime.run.phase, "mode_tapped")
-        runtime.vision = lambda context: Mock(text=Mock(side_effect=[gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT]))
+        runtime.vision = lambda context: Mock(text=Mock(side_effect=[None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Normal"]))
         runtime.rights = lambda *args: ("20/20", (20, 20))
         runtime.run.rights = (20, 20)
         self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Normal"}))
@@ -134,7 +141,7 @@ class GradeRehearsalTests(unittest.TestCase):
                 runtime.run.rights = (20, 20)
                 bad_prompt = "フェス参加権を2消費します"
                 prompts = [bad_prompt] * gt.MAX_UNREADABLE_FRAMES + [gt.ONE_RIGHT if recovered else bad_prompt]
-                texts = [text for prompt in prompts for text in (gt.REHEARSAL_DIFFICULTY_TITLE, prompt)]
+                texts = [text for prompt in prompts for text in (None, gt.REHEARSAL_DIFFICULTY_TITLE, prompt, "Normal")]
                 runtime.vision = Mock(return_value=Mock(text=Mock(side_effect=texts)))
                 runtime.rights = Mock(return_value=("20/20", (20, 20)))
                 runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
@@ -148,6 +155,28 @@ class GradeRehearsalTests(unittest.TestCase):
                 else:
                     self.assertEqual(runtime.run.outcome, "difficulty_mismatch")
                     runtime.authority.authorize.assert_not_called()
+
+    def test_rehearsal_rejects_shifted_button_label_like_very_hard(self):
+        config = gt.GradeConfig.from_params({"mode": "rehearsal", "difficulty": "Hard"})
+        for bad in ("Very Hard", "Very", "Normal", "", None):
+            reasons = gt.difficulty_reasons(config, "Hard", gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, (20, 20), (20, 20),
+                                            button_label=bad)
+            self.assertEqual(reasons, ["button_label_mismatch"], bad)
+        self.assertEqual(gt.difficulty_reasons(config, "Hard", gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT,
+                                               (20, 20), (20, 20), button_label=" Hard "), [])
+        runtime = self.runtime("rehearsal")
+        runtime.run.config = config
+        runtime.run.phase = "mode_tapped"
+        runtime.run.rights = (20, 20)
+        texts = [text for _ in range(gt.MAX_UNREADABLE_FRAMES + 1)
+                 for text in (None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Very Hard")]
+        runtime.vision = Mock(return_value=Mock(text=Mock(side_effect=texts)))
+        runtime.rights = Mock(return_value=("20/20", (20, 20)))
+        runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
+        for _ in range(gt.MAX_UNREADABLE_FRAMES + 1):
+            self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Hard"}))
+        self.assertEqual(runtime.run.outcome, "difficulty_mismatch")
+        runtime.authority.authorize.assert_not_called()
 
     def test_formal_difficulty_plan_never_starts_a_rehearsal(self):
         runtime = self.runtime("rehearsal")

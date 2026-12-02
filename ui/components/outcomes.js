@@ -1,5 +1,5 @@
 // Task outcome codes (agent/core/*_task.py) -> short Chinese result text for the task rows and the attention list.
-// Display only: the host decides the status; an unknown code or an already-Chinese reason is shown unchanged.
+// Display only: the host decides the status; unknown codes are shown as received.
 // U21: codes read as 发生了什么；是否已消耗；下一步 wherever the agent knows it.
 // The host forwards filtered task outcomes as reasons in both live updates and persisted results.
 import { teamDisplayText } from "./display.js";
@@ -81,7 +81,7 @@ export const OUTCOME_TEXT = {
   log_write_failed: "运行记录写入失败，已完成的操作不受影响；请先在游戏中核对再运行，避免重复",
   recovery_policy_disabled: "回复券未开放，已停止；未消耗",
   recovery_cap_exceeds_policy: "回复券上限超过允许范围，请调低",
-  recovery_not_implemented: "暂不支持回复券，已停止；未消耗",
+  recovery_not_implemented: "参加权不足，回复券的使用画面还没采样，已停止；未消耗",
   rights_unreadable: "读不清 Fes 参加权，已停止；请在 Fes 页面核对",
   gacha_announcement_unhandled: "卡池公告挡住首页：请在游戏里关闭后再开始",
   // Pipeline stops shared by every task (pipeline/common/stops.json, popups.json, go_home.json, weekly.json): the host forwards the code.
@@ -151,10 +151,12 @@ export const OUTCOME_TEXT = {
   unexpected_result_dialog: "出现无法识别的结果窗口，已停止；请在游戏中核对是否已消耗",
   // Grade
   played: "已完成本轮演出，参加权消耗已核对",
-  played_reported: "这一局已打完并读到结果（消耗 1 个参加权），未确认回到 Fes 页面；请在游戏中核对，今天不会重复这一局",
+  played_reported: "这一局已打完并读到结果（已消耗参加权），未确认回到 Fes 页面；请在游戏中核对，今天不会重复这一局",
   skipped_rights: "参加权低于保留值，未开始；未消耗",
   rehearsal_not_sampled: "彩排画面无样本，未运行；未消耗",
   bulk_not_sampled: "「まとめて消費」画面无样本，未运行；未消耗",
+  bulk_toggle_not_enabled: "「五倍消耗」的勾选操作尚未开放，已停止；未消耗；请先关闭「五倍消耗」",
+  bulk_toggle_failed: "勾选「まとめて消費」后画面没有变化，已停止；未消耗；请在游戏中核对",
   difficulty_mismatch: "难度画面与所选难度不符，已停止；未消耗；请检查难度设置",
   unexpected_unit: "出现无法识别的参赛编队画面，已停止；未消耗；回到 Fes 页面后再运行",
   unexpected_tension_decided: "テンション已被决定（不是本次选择），已停止；可能已消耗参加权，请在游戏中核对",

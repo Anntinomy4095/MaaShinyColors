@@ -280,7 +280,7 @@ internal static class PipelineInputSelfTest
             "shop-result-close", "home-idol", "idol-training", "training-select-card", "training-bronze-plus", "training-bronze-plus-top", "training-ticket-plus-row3", "training-submit",
             "training-confirm-cancel", "training-start", "training-result-close", "home-fes", "fes-match-entry", "fes-grade-entry",
             "grade-join-open", "grade-mode-grade", "grade-mode-rehearsal", "grade-rehearsal-easy",
-            "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-difficulty-easy", "grade-difficulty-normal", "grade-difficulty-hard",
+            "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-difficulty-easy", "grade-difficulty-normal", "grade-difficulty-hard", "grade-bulk-toggle",
             "grade-tension-confirm", "grade-fes-resume", "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
             "grade-unit-edit-tab-1", "grade-unit-edit-tab-2", "grade-unit-edit-tab-3",
             "grade-unit-edit-tab-4", "grade-unit-edit-tab-5", "grade-unit-edit-tab-6", "grade-unit-edit-tab-7", "grade-unit-edit-tab-8", "grade-unit-edit-tab-9",
@@ -500,7 +500,7 @@ internal static class PipelineInputSelfTest
             table.Get("training-list-slot-r3c7").Rect == new Rectangle(1109, 506, 80, 76) &&
             table.Get("training-list-scroll-down").Wheel == -120 && table.Get("training-list-scroll-up").Wheel == 120);
         check(table.ConsumingIds.SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
-            "grade-rehearsal-hard", "grade-tension-confirm",
+            "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm",
             "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
             "wing-reward-reroll-confirm", "wing-produce-start" }) &&
             table.MarginPercent >= 20 && table.MinInnerPx == 4);
@@ -1083,7 +1083,7 @@ internal static class PipelineInputSelfTest
             check(data.GetProperty("actions").EnumerateArray().Select(item => item.GetString()).SequenceEqual(table.Ids));
             check(data.GetProperty("consuming_actions").EnumerateArray().Select(item => item.GetString())
                 .SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
-                    "grade-rehearsal-hard", "grade-tension-confirm", "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
+                    "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm", "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
                     "collabo-tension-decide", "wing-reward-reroll-confirm", "wing-produce-start" }) &&
                 data.GetProperty("action_table_sha256").GetString() == table.Sha256);
             var limits = data.GetProperty("limits");

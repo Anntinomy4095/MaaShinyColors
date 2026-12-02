@@ -19,7 +19,7 @@ import { fesPlan, gradeDailyPlan } from './ui/components/fes-plan.js';
 const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));
 const now = new Date('2026-10-12T08:00:00Z');
 const grade = {name:'GradeFes', enabled:true, option:{'Grade使用参加权':'Yes', 'Grade每日次数':'3'}};
-const match = {name:'MatchSkip', enabled:true, option:{'Match只采样':'No', 'Match次数':'全部用完'}};
+const match = {name:'MatchSkip', enabled:true, option:{'Match次数':'全部用完'}};
 const reading = (progress, extra = {}) => ({kind:'grade', run_id:'actual', mode:'supervised_daily',
   ts:'2026-10-12T07:00:00Z', readings:{daily_progress:{mode:'grade', target:3, completed:1,
     attempts:1, remaining:2, planned_runs:2, samples_remaining:2, ...progress}}, ...extra});
@@ -84,16 +84,16 @@ console.log(JSON.stringify({unknown,history,fresh}));
         self.assertEqual(out["history"]["completed"], 1)
         self.assertEqual(out["fresh"]["completed"], 1)  # JST 05:00 boundary is inclusive
 
-    def test_manual_mode_and_explicit_attempt_limit_are_visible(self):
+    def test_manual_mode_takes_one_live_and_the_count_is_the_limit(self):
         out = self.run_js("""
 grade.option['Grade自动演出']='关闭'; const manual=fesPlan(state,19,now);
 grade.option['Grade自动演出']='开启'; grade.option['Grade每日次数']='5';
-grade.option['Grade采样每日上限']='3'; const limited=fesPlan(state,19,now);
+const limited=fesPlan(state,19,now);
 console.log(JSON.stringify({manual,limited}));
 """)
         self.assertEqual((out["manual"]["grade"], out["manual"]["match"]), (1,18))
-        self.assertEqual((out["limited"]["grade"], out["limited"]["match"]), (3,16))
-        self.assertIn("尝试上限 3",out["limited"]["summary"])
+        self.assertEqual((out["limited"]["grade"], out["limited"]["match"]), (5,14))
+        self.assertNotIn("尝试上限",out["limited"]["summary"])
 
     def test_unknown_count_is_labelled_and_five_default_lives_are_not_limited(self):
         out = self.run_js("""

@@ -153,6 +153,10 @@ class PipelineContract(unittest.TestCase):
         self.assertEqual(rt.decide("Options", {}).reason, "settings_not_automated")
         order = [r.screen for r in nav.SCREENS]
         self.assertLess(order.index("MinigameRules"), order.index("Tutorial"))   # its rule pages look like a tutorial
+        for screen in ("BookSelect", "BookPicker", "BookHistory", "BookPreset"):
+            self.assertIn(screen, nav.RULES["Tutorial"].expect)
+        for screen in ("UnitSelect", "BookSelect", "BookPicker"):
+            self.assertIn("Tutorial", nav.RULES[screen].expect)
         self.assertLess(order.index("HomeMinigamePopup"), order.index("Home"))
         self.assertLess(order.index("ItemUseConfirm"), order.index("Hub"))
         self.assertLess(order.index("ReplaceDialog"), order.index("ForgetSelect"))

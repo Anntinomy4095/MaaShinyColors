@@ -697,7 +697,8 @@ SCREENS: tuple[ScreenRule, ...] = (
        note="W.I.N.G.編 ファン数未達成警告：只点「オーディションへ」，随后按正常试镜决策"),
     _r("CheerHelp", "fixed", intent="cheer_close", expect=("ProduceSelect", "ProduceSelectOther", "Loading")),
     _r("ActiveSkills", "fixed", intent="active_skills_close", expect=("Schedule",)),
-    _r("Tutorial", "decide", point="tutorial", expect=("Tutorial", "ProduceSelect", "UnitSelect", "ItemSelect",
+    _r("Tutorial", "decide", point="tutorial", expect=("Tutorial", "ProduceSelect", "UnitSelect", "BookSelect",
+                                                         "BookPicker", "BookHistory", "BookPreset", "ItemSelect",
                                                          "IdolDetail", "Loading")),
     _r("ModeHelp", "fixed", intent="popup_close", expect=("ProduceSelect", "ProduceSelectOther", "Loading")),
     _r("ItemHelp", "fixed", intent="popup_close", expect=("ItemSelect",)),
@@ -794,7 +795,7 @@ SCREENS: tuple[ScreenRule, ...] = (
        expect=("UnitSelect", "Loading", "IdolPickerConfirm", "IdolPicker"),
        note="编队选卡：team_edit 时按卡面识别找目标卡（只读滚动查找，先核对全部要换的支援卡），点一次；找不到或不可点即停止"),
     _r("UnitSelect", "decide", point="setup", fallback="wait",
-       expect=("UnitSelect", "ItemSelect", "BookSelect", "Loading", "IdolPicker", "ProduceSelect",
+       expect=("UnitSelect", "ItemSelect", "BookSelect", "Tutorial", "Loading", "IdolPicker", "ProduceSelect",
                "ProduceSelectOther")),
     # say "Halo" book page (H2c batch 2): one ノウハウブック from the game's おまかせ編成 / newest 設定履歴 / プリセット1, 2.
     _r("BookPreset", "decide", point="book", fallback="wait", expect=("BookSelect", "BookPreset", "Loading"),
@@ -804,11 +805,11 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("BookFilter", "decide", point="book_filter", fallback="wait", expect=("BookFilter", "BookPicker", "Loading"),
        note="选书的絞り込み：滚到这本书的偶像、勾选、核对数量变少后決定；选好书后リセット+決定 还原；对不上就キャンセル"),
     _r("BookPicker", "decide", point="book_picker", fallback="wait",
-       expect=("BookPicker", "BookFilter", "BookSelect", "Loading"),
+       expect=("BookPicker", "BookFilter", "BookSelect", "Tutorial", "Loading"),
        note="选书（带书「ノウハウ页指定」）：按評価値在第一屏找书，点一次后核对书名与 Vo/Da/Vi/Me，不对就取消再找；"
             "排序不是評価値降順、书不在第一屏或已选的书不对即停止"),
     _r("BookSelect", "decide", point="book", fallback="wait",
-       expect=("BookSelect", "BookHistory", "BookPreset", "BookPicker", "ItemSelect", "Loading"),
+       expect=("BookSelect", "BookHistory", "BookPreset", "BookPicker", "ItemSelect", "Tutorial", "Loading"),
        note="ノウハウブック選択（say \"Halo\" 1 本）：按 halo_book 放书（おまかせ編成 / 設定履歴 / プリセット），"
             "读到第 1 格已填才点 決定；W.I.N.G. 没有这一页，其他运行停止"),
     _r("ItemSelect", "decide", point="setup", expect=("StartConfirm", "Loading")),

@@ -237,6 +237,7 @@ class TileCheck:
     db_card: str | None      # card the DB matcher accepted (None: rejected)
     verdict: str             # target | lookalike | other
     reasons: tuple = ()
+    verified_art_under_idol_filter: bool = False
 
     def to_dict(self):
         return {"slot": self.slot, "box": list(self.box), "art": round(self.art, 4), "tier": self.tier,
@@ -355,7 +356,13 @@ def check_tile(frame_rgb, frame, tile, spec, reference, db_idol):
         other_variant = (tile.get("variant") not in (None, spec.card_id)
                          and (tile.get("variant_margin") or 0) >= ci.DEFAULT_THRESHOLDS["min_margin"])
         verdict = "lookalike" if db_card is None and db_idol == spec.idol and not other_variant else "other"
-    return TileCheck(tile["slot"], box, art, tier, db_idol, db_card, verdict, tuple(reasons))
+    # The unfiltered matcher can reject before it checks edge, rarity and same-idol separation. Keep all those
+    # checks for a possible read-only detail inspection after this run has verified its own idol filter.
+    filtered_art = (not spec.calibrated and verdict == "lookalike" and tier == spec.tier
+                    and tile.get("reason") == "ambiguous_other_idol" and tile.get("variant") == spec.card_id
+                    and all((tile.get(field) or 0) > ci.DEFAULT_THRESHOLDS[f"min_{field}"]
+                            for field in ("score", "verify", "edge", "variant_margin")))
+    return TileCheck(tile["slot"], box, art, tier, db_idol, db_card, verdict, tuple(reasons), filtered_art)
 
 
 def _coarse_idols(frame, index, tiles):

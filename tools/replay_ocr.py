@@ -16,6 +16,7 @@ except ModuleNotFoundError:
     from replay_screenshots import CANVAS, ROOT, png_dimensions, read_png, require
 
 MODEL_FILES = ("det.onnx", "rec.onnx", "keys.txt")
+DEFAULT_FRAMEWORK_VERSION = "v5.12.3"
 
 
 def image_path(name, base):
@@ -79,7 +80,7 @@ def model_metadata(model_dir):
 
 class MaaOcrRecognizer:
     """Use only an isolated resource's OCR model and post_recognition."""
-    def __init__(self, model_dir):
+    def __init__(self, model_dir, *, framework_version=DEFAULT_FRAMEWORK_VERSION):
         self.model = model_metadata(model_dir)
         from maa.controller import CustomController
         from maa.define import LoggingLevelEnum
@@ -102,7 +103,7 @@ class MaaOcrRecognizer:
                 return None
 
         self.version = Library.version()
-        require(self.version == "v5.12.3", "OCR回放要求固定MaaFramework v5.12.3")
+        require(self.version == framework_version, f"OCR 回放要求 MaaFramework {framework_version}，实际为 {self.version}")
         Tasker.set_stdout_level(LoggingLevelEnum.Off)
         self.controller = ScreenshotOnlyController()
         require(self.controller.post_connection().wait().succeeded, "只读截图控制器初始化失败")

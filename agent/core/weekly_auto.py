@@ -196,6 +196,7 @@ WIZARD_PAGES = {"ユニット編成": "w_unit", "ノウハウブック選択": "
 
 # ---- Pipeline anchor nodes used by the page classifier (weekly_produce.json)
 NODE_LOADING = "SC.Loading.Present"
+NODE_HELP = "SC.Popup.AnyHelp.Guard"
 NODE_DIALOG = "SC.WeeklyProduce.Dialog.Guard"
 NODE_RECOVERY = "SC.WeeklyProduce.Recovery.Guard"
 NODE_SCHEDULE = "SC.WeeklyProduce.Schedule.Guard"
@@ -620,6 +621,8 @@ class Reader:
     def page(self, image):
         if self.hit(NODE_LOADING, image):
             return "loading"
+        if self.hit(NODE_HELP, image):
+            return "help"
         if self.hit(NODE_DIALOG, image):
             return "dialog"
         if self.hit(NODE_END, image):
@@ -1087,6 +1090,8 @@ class WeeklyAutoRuntime:
             return self._collect(reader, image, page)
         if page == "loading":
             return Decision("none", "loading")   # [JumpBack]SC.Loading.Wait
+        if page == "help":
+            return Decision("none", "help")      # [JumpBack]SC.Popup.HelpFallback
         if run.leaving is not None:
             left, kind = run.leaving
             if page in (left, "unknown"):

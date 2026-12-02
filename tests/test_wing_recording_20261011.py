@@ -77,24 +77,33 @@ class RecordingReplay(unittest.TestCase):
         cards = wuc.read_unit_cards(self.load(239))
         if cards is None:
             self.skipTest("card index not available")
+        team = {"P": "1040020030", "S": ["2040040090", "2040230040", "2040060080", "2040050080"], "guest": "2040070080"}
         rt = nav.WingNavRuntime(options=nav.RunOptions(read_team=True))
         d = rt.decide("UnitCheck", {"unit_cards": cards})
         self.assertEqual(d.intent, "page_return")
         observed = next(e for e in rt.log if e.get("event") == "team_observed")["team"]
-        # S2 is a rejected reading on this frame -> the team is not adopted on its own (never guessed) ...
-        self.assertIsNone(observed)
-        self.assertIsNone(rt.memory.team_observed)
-        # ... but the configured team is confirmed by the targeted per-slot check.
-        team = {"P": "1040020030", "S": ["2040040090", "2040230040", "2040060080", "2040050080"], "guest": "2040070080"}
+        self.assertEqual(observed, team)
+        self.assertEqual(rt.memory.team_observed, team)
+        # If S2 is rejected (unreadable), the team is never adopted on its own (never guessed),
+        # while the targeted per-slot check against the configured team can still confirm it.
+        rejected_cards = {**cards, "S2": {**cards["S2"], "status": "rejected", "card_id": None}}
+        rt_rej = nav.WingNavRuntime(options=nav.RunOptions(read_team=True))
+        rt_rej.decide("UnitCheck", {"unit_cards": rejected_cards})
+        self.assertIsNone(next(e for e in rt_rej.log if e.get("event") == "team_observed")["team"])
+        self.assertIsNone(rt_rej.memory.team_observed)
         rt2 = nav.WingNavRuntime(options=nav.RunOptions(read_team=True))
         rt2.memory.team_slots = dict(team)
-        rt2.decide("UnitCheck", {"unit_cards": cards})
+        rt2.decide("UnitCheck", {"unit_cards": rejected_cards})
         self.assertEqual(rt2.memory.team_observed, team)
         self.assertEqual(rt2._team_supports(), [*team["S"], team["guest"]])
         wrong = nav.WingNavRuntime(options=nav.RunOptions(read_team=True))
         wrong.memory.team_slots = {**team, "guest": "2040170060"}
-        wrong.decide("UnitCheck", {"unit_cards": cards})
+        wrong.decide("UnitCheck", {"unit_cards": rejected_cards})
         self.assertIsNone(wrong.memory.team_observed)
+        wrong2 = nav.WingNavRuntime(options=nav.RunOptions(read_team=True))
+        wrong2.memory.team_slots = {**team, "guest": "2040170060"}
+        wrong2.decide("UnitCheck", {"unit_cards": cards})
+        self.assertTrue(any(e.get("event") == "team_observed_differs" for e in wrong2.log))
 
 
 if __name__ == "__main__":

@@ -524,6 +524,34 @@ class RuntimeDecisionTests(unittest.TestCase):
             self.decide(FakeReader("unknown"))
         self.assertEqual(self.rt.run.reason, "unknown_screen")
 
+    def test_help_overlay_yields_to_fallback_without_waiting_loop(self):
+        class StubVision:
+            def __init__(self, hits, title="ノウハウブック選択"):
+                self.hits, self.title = hits, title
+
+            def hit(self, node, image):
+                return self.hits.get(node, False)
+
+            def text(self, image, box, threshold=0.70):
+                return self.title if box == wa.TITLE else None
+
+        self.assertEqual(wa.Reader(StubVision({wa.NODE_HELP: True})).page(IMAGE), "help")
+        self.assertEqual(wa.Reader(StubVision({})).page(IMAGE), "w_books")
+
+        # After unit_next leaves w_unit, an AnyHelp overlay on ノウハウブック選択 returns Decision("none", "help")
+        # so [JumpBack]SC.Popup.HelpFallback closes it without consuming leave_frames or stopping as stuck.
+        self.begin(setup="maa", expect_scenario="STEP")
+        self.decide(FakeReader("schedule", schedule={"row": "empty"}))
+        self.rt.run.phase = "setup_books"
+        self.rt.run.leaving = ("w_unit", "unit_next")
+        for _ in range(3):
+            decision = self.decide(FakeReader("help"))
+            self.assertEqual((decision.kind, decision.reason), ("none", "help"))
+            self.assertEqual(self.rt.run.leave_frames, 0)
+            self.assertEqual(self.rt.run.waits, 0)
+        self.assertEqual(self.decide(FakeReader("w_books", books={"filled": 0, "prompt": True})).kind, "book_history")
+        self.assertEqual(self.rt.run.leaving, ("w_books", "book_history"))
+
     def test_empty_row_stops_unless_maa_sets_it(self):
         self.begin()
         self.decide(FakeReader("schedule", schedule={"row": "empty"}))
@@ -920,6 +948,11 @@ class StaticContractTests(unittest.TestCase):
         self.assertEqual(wa.want_node("unit_tab_10"), "SC.WeeklyProduce.Want.UnitTab10")
         main = self.nodes["SC.WeeklyProduce.Main"]["next"]
         self.assertLessEqual(set(wa.CLICK_NODES.values()), set(main))
+        self.assertIn("[JumpBack]SC.Popup.HelpFallback", main)
+        self.assertEqual(self.nodes["SC.WeeklyProduce.Page.Books"]["all_of"],
+                         ["SC.WeeklyProduce.Anchor.KnowhowTitle", "SC.WeeklyProduce.Anchor.BookOmakase"])
+        popups = load_jsonc(ROOT / "assets/resource/base/pipeline/common/popups.json")
+        self.assertIn("SC.WeeklyProduce.Page.Books", popups["SC.Popup.AnyHelp.Settled"]["any_of"])
         consuming = {name for name in clicks if self.table.get(bound[name]).consuming}
         self.assertEqual(consuming, {wa.CLICK_NODES[k] for k in ("start", "skip", "recovery_start")})
         for name in consuming:   # an unobserved result after a press is uncertain, never an ordinary abort

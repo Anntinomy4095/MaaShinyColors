@@ -39,9 +39,9 @@ ASSET_DIR = ROOT / "ui" / "game-assets"
 CANVAS = (1280, 720)
 COARSE = 16
 FINE = 40
-# Fractions of the tile side: coarse centre crop and the wider verification crop.
-COARSE_CROP = (0.22, 0.18, 0.86, 0.80)   # left, top, right, bottom
-FINE_CROP = (0.14, 0.12, 0.90, 0.84)
+# Fractions of the tile side: avoid left limit-break stars, P/S badge and bottom Lv. pill.
+COARSE_CROP = (0.22, 0.18, 0.88, 0.76)   # left, top, right, bottom
+FINE_CROP = (0.22, 0.18, 0.88, 0.76)
 REF_INSET = (0.04, 0.04, 0.96, 0.96)     # wiki CardIcon -> art inside its rounded border
 
 DEFAULT_THRESHOLDS = {"min_score": 0.80, "min_margin": 0.06, "min_verify": 0.60, "min_edge": 0.30,
@@ -60,12 +60,14 @@ LAYOUTS = {
     "idol_list": {"kind": "grid", "x0": 267, "dx": 138, "cols": 7, "tile": 108, "dy": 154,
                   "viewport": (170, 680), "card_kind": None, "frame_check": True},
     # ユニット編成: P slot, four supports, guest (demo #163).
-    "unit_formation": {"kind": "boxes", "card_kind": None, "boxes": {
-        "P": (404, 250, 104, 104), "S1": (538, 250, 104, 104), "S2": (686, 250, 104, 104),
-        "S3": (834, 250, 104, 104), "S4": (982, 250, 104, 104), "guest": (1132, 250, 104, 104)}},
+    "unit_formation": {"kind": "boxes", "card_kind": None,
+                       "slot_kinds": {"P": "P", "S1": "S", "S2": "S", "S3": "S", "S4": "S", "guest": "S"},
+                       "boxes": {
+                           "P": (404, 250, 104, 104), "S1": (538, 250, 104, 104), "S2": (686, 250, 104, 104),
+                           "S3": (834, 250, 104, 104), "S4": (982, 250, 104, 104), "guest": (1132, 250, 104, 104)}},
     # プロデュース再開 dialog: the P card portrait left of the stats (native sample-produce-resume-dialog.png, 2026-10-14:
     # 【ひとりじゃない夜のこと】 1040020080 accepted at (402,224) with score 0.987 / margin 0.15).
-    "resume_dialog": {"kind": "boxes", "card_kind": None, "boxes": {"P": (402, 224, 104, 104)}},
+    "resume_dialog": {"kind": "boxes", "card_kind": None, "slot_kinds": {"P": "P"}, "boxes": {"P": (402, 224, 104, 104)}},
 }
 
 
@@ -165,7 +167,12 @@ class CardIndex:
             raise ValueError("没有参考卡图：先运行 tools/ui_game_assets_fetch.py 与 tools/ui_game_assets.py")
         self.ids = list(ids)
         self.meta = dict(meta or {})
-        refs = [_crop(img.convert("RGB"), REF_INSET) for img in images]
+        refs = [
+            img.convert("RGB")
+            if self.meta.get(cid, {}).get("thumb_source") == "shinycolorsdb"
+            else _crop(img.convert("RGB"), REF_INSET)
+            for cid, img in zip(self.ids, images)
+        ]
         self.coarse = _normalise(np.stack([_vector(r, COARSE_CROP, COARSE) for r in refs]))
         self.fine = _normalise(np.stack([_vector(r, FINE_CROP, FINE) for r in refs]))
         self.edge = _normalise(np.stack([_edges(r, FINE_CROP) for r in refs]))
@@ -188,7 +195,8 @@ class CardIndex:
             with Image.open(path) as image:
                 images.append(image.convert("RGB"))
             ids.append(card_id)
-            meta[card_id] = {"idol": card.get("idol", ""), "title": card.get("title", ""), "rarity": card.get("rarity", "")}
+            meta[card_id] = {"idol": card.get("idol", ""), "title": card.get("title", ""), "rarity": card.get("rarity", ""),
+                             "thumb_source": card.get("thumb_source", "")}
         return cls(ids, images, meta)
 
     def coarse_scores(self, tiles):
@@ -202,7 +210,7 @@ class CardIndex:
         return FRAME_TIERS.get(str(self.meta.get(self.ids[index], {}).get("rarity", "")))
 
     def match(self, tile, slot: str, box: tuple, thresholds: Mapping[str, float] | None = None,
-              scores=None, tier: str | None = None) -> TileMatch:
+              scores=None, tier: str | None = None, kind: str | None = None) -> TileMatch:
         """``tier`` is the tile's observed rarity frame (``frame_tier``) or None. When known, same-idol variants whose
         rarity contradicts it are dropped before the variant decision: the game reuses identical art across rarities
         (R【白いツバサ】 vs the SR 93… re-release in the ShinyColorsDB set), which only the frame separates."""
@@ -210,15 +218,36 @@ class CardIndex:
 
         th = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
         row = self.coarse_scores([tile])[0] if scores is None else scores
-        best = int(np.argmax(row))
-        best_idol = self.idols[best]
-        order = np.argsort(row)[::-1][:256]
-        others = [i for i in order if self.idols[i] != best_idol]
-        runner = int(others[0]) if others else None
-        margin = float(row[best] - row[runner]) if runner is not None else 1.0
-        # Same-idol variants: decide between them on the finer colour vector.
+        full_order = np.argsort(row)[::-1]
+        lead = {"P": "1", "S": "2"}.get(kind)
+        if lead is not None:
+            matching_mask = [i for i, cid in enumerate(self.ids) if cid.startswith(lead)]
+            if matching_mask:
+                order = np.array([int(i) for i in full_order if self.ids[int(i)].startswith(lead)][:256])
+            else:
+                order = full_order[:256]
+        else:
+            order = full_order[:256]
+        # Re-rank top-16 coarse candidates at 40x40 fine colour so near-ties pick the true match.
         fine = _normalise(_vector(tile, FINE_CROP, FINE)[None])[0]
+        top_cands = [int(i) for i in order[:16]]
+        top_fine = {i: float(fine @ self.fine[i]) for i in top_cands}
+        best_cand = max(top_cands, key=top_fine.get)
+        best_idol = self.idols[best_cand]
+        coarse_others = [int(i) for i in order if self.idols[i] != best_idol]
+        other_pool = list(dict.fromkeys([i for i in top_cands if self.idols[i] != best_idol] + coarse_others[:4]))
+        runner_coarse = coarse_others[0] if coarse_others else None
+        runner_fine = max(other_pool, key=lambda i: float(fine @ self.fine[i])) if other_pool else None
+        coarse_margin = float(row[best_cand] - row[runner_coarse]) if runner_coarse is not None else 1.0
+        fine_margin = float(top_fine[best_cand] - float(fine @ self.fine[runner_fine])) if runner_fine is not None else 1.0
+        if fine_margin >= coarse_margin and runner_fine is not None:
+            runner, margin = runner_fine, fine_margin
+        else:
+            runner, margin = runner_coarse, coarse_margin
+        # Same-idol variants: decide between them on the finer colour vector.
         same = [int(i) for i in order if self.idols[i] == best_idol][:8]
+        if best_cand not in same:
+            same.append(best_cand)
         tier_conflict = False
         if tier is not None:
             fitting = [i for i in same if self.tier_of(i) in (None, tier)]
@@ -232,7 +261,7 @@ class CardIndex:
         edge = float(_normalise(_edges(tile, FINE_CROP)[None])[0] @ self.edge[best])
         score = float(row[best])
         reason = "ok"
-        if score < th["min_score"]:
+        if score < th["min_score"] and not (verify >= th["min_score"] and score >= th["min_score"] - 0.08):
             reason = "low_score"
         elif margin < th["min_margin"]:
             reason = "ambiguous_other_idol"
@@ -326,7 +355,8 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
     tiles = [frame.crop((x, y, x + w, y + h)) for _, (x, y, w, h) in boxes]
     scores = index.coarse_scores(tiles) if tiles else []
     tiers = [frame_tier(frame, box) if layout.get("frame_check") else None for _, box in boxes]
-    results = [index.match(tile, slot, box, thresholds, scores[i], tiers[i])
+    slot_kinds = layout.get("slot_kinds") or {}
+    results = [index.match(tile, slot, box, thresholds, scores[i], tiers[i], kind=slot_kinds.get(slot, layout.get("card_kind")))
                for i, (tile, (slot, box)) in enumerate(zip(tiles, boxes))]
     if layout.get("frame_check"):
         results = [_rarity_check(m, frame, index) for m in results]

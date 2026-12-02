@@ -12,7 +12,7 @@ export function choiceChips({ options, value, onPick, focusKey, label = null, la
   const list = options.filter(Boolean);
   const at = Math.max(0, list.findIndex(([v]) => v === value));
   return h("div", { class: `chip-row choice-chips${cls ? ` ${cls}` : ""}`, role: "radiogroup", "aria-label": label, "aria-labelledby": labelledBy },
-    list.map(([v, text, title], i) => h("button", {
+    list.map(([v, text, title, tag], i) => h("button", {
       type: "button", role: "radio", class: `chip${v === value ? " is-on" : ""}`, "aria-checked": String(v === value),
       tabindex: i === at ? "0" : "-1", disabled, title: title || null, dataset: { focusKey: `${focusKey}:${i}` },
       onclick: () => { if (v !== value) onPick(v); },
@@ -24,7 +24,7 @@ export function choiceChips({ options, value, onPick, focusKey, label = null, la
         onPick(list[next][0]);
         focusAfterRender(`${focusKey}:${next}`);
       },
-    }, h("span", {}, textNode(text)))));
+    }, h("span", {}, textNode(text)), tag ? h("span", { class: "chip-tag", title: tag.title || null }, tag.text) : null)));
 }
 
 const PICKER_OPEN = new Set();      // focus keys of open list pickers (survive re-renders)

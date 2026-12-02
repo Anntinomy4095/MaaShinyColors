@@ -39,7 +39,7 @@ class RehearsalLauncherTests(unittest.TestCase):
             actual = launcher.supervised_task_config(good, live=True, offline=False, simulate_input=False)
             self.assertEqual(actual["allow_spend"], [action])
             for wrong in ("grade-tension-confirm", *launcher.GRADE_REHEARSAL_SPEND_ACTIONS):
-                if wrong != action:
+                if wrong not in (action, "grade-rehearsal4-" + difficulty.lower()):   # 2026-12-02: the 4-button page's action
                     with self.subTest(difficulty=difficulty, wrong=wrong), self.assertRaises(ValueError):
                         launcher.supervised_task_config({**good, "allow_spend": [wrong]}, live=True,
                                                        offline=False, simulate_input=False)
@@ -47,7 +47,7 @@ class RehearsalLauncherTests(unittest.TestCase):
     def test_sequence_keeps_only_selected_action(self):
         actual = launcher.sequence_run_config({"tasks": [item("Hard"), {"name": "Shop"}],
             "allow_spend": ["shop-exchange-confirm", "grade-tension-confirm", *launcher.GRADE_REHEARSAL_SPEND_ACTIONS]})
-        self.assertEqual(actual["allow_spend"], ["grade-rehearsal-hard", "shop-exchange-confirm"])
+        self.assertEqual(actual["allow_spend"], ["grade-rehearsal-hard", "grade-rehearsal4-hard", "shop-exchange-confirm"])
         launcher.supervised_sequence_config(actual, live=True, offline=False, simulate_input=False)
         with self.assertRaises(ValueError):
             launcher.supervised_sequence_config({**actual, "allow_spend": ["grade-rehearsal-normal"]},
@@ -73,7 +73,7 @@ class RehearsalLauncherTests(unittest.TestCase):
             raw["option"]["Grade使用参加权"] = "Yes"
             profile = {"schema_version": 1, "tasks": [raw]}
             self.assertEqual(ui_schema.profile_to_run_config(self.schema, profile)["allow_spend"],
-                             ["grade-rehearsal-" + difficulty.lower()])
+                             ["grade-rehearsal-" + difficulty.lower(), "grade-rehearsal4-" + difficulty.lower()])
             self.assertEqual(ui_schema.spend_flags_for_profile(self.schema, profile), ["allow_grade_spend"])
             raw["option"]["Grade使用参加权"] = "No"
             self.assertNotIn("allow_spend", ui_schema.profile_to_run_config(self.schema, profile))
@@ -100,7 +100,7 @@ class RehearsalLauncherTests(unittest.TestCase):
             with patch.object(launcher, "run", return_value=fake) as run, patch("sys.stdout", new=io.StringIO()):
                 self.assertEqual(launcher.main(["--config", str(path), "--session", "unused.json", "--live",
                                                "--supervised-task", "--allow-grade-spend"]), 0)
-            self.assertEqual(run.call_args.args[0]["allow_spend"], ["grade-rehearsal-easy"])
+            self.assertEqual(run.call_args.args[0]["allow_spend"], ["grade-rehearsal-easy", "grade-rehearsal4-easy"])
 
 
 if __name__ == "__main__":

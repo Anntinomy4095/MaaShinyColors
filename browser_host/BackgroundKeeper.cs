@@ -28,10 +28,15 @@ internal sealed class BackgroundKeeper : IDisposable
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
     private const int GwlExStyle = -20;
     private const long WsExNoActivate = 0x08000000;
+    private static readonly IntPtr HwndBottom = (IntPtr)1;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
 
     [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ITaskbarList
@@ -148,20 +153,24 @@ internal sealed class BackgroundKeeper : IDisposable
         var handle = _form.Handle;
         var iconic = IsIconic(handle);
         _savedLocation = iconic ? _form.RestoreBounds.Location : _form.Location;
+        var screen = SystemInformation.VirtualScreen;
+        var hiddenLocation = new Point(screen.Right + 400, screen.Top);
         foreach (var mode in only is null ? DefaultOrder : new[] { only })
         {
             if (mode == Cloaked && TryCloak(handle, true))
             {
-                // Cloak first, then un-minimize: the restore is never drawn.
+                // Cloak first, then un-minimize; move off-screen and lower Z-order so Win32 hit-testing never hits a hidden HWND.
                 if (iconic) { ShowWindow(handle, SwShowNoActivate); }
+                _form.Location = hiddenLocation;
+                SetWindowPos(handle, HwndBottom, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
                 HideMode = Cloaked;
                 break;
             }
             if (mode == Offscreen)
             {
                 if (iconic) { ShowWindow(handle, SwShowNoActivate); }
-                var screen = SystemInformation.VirtualScreen;
-                _form.Location = new Point(screen.Right + 400, screen.Top);
+                _form.Location = hiddenLocation;
+                SetWindowPos(handle, HwndBottom, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
                 HideMode = Offscreen;
                 break;
             }
@@ -178,8 +187,8 @@ internal sealed class BackgroundKeeper : IDisposable
     public void Show(bool activate)
     {
         var handle = _form.Handle;
+        if (HideMode != None) { _form.Location = _savedLocation; }
         if (HideMode == Cloaked) { TryCloak(handle, false); }
-        if (HideMode == Offscreen) { _form.Location = _savedLocation; }
         if (HideMode != None) { Taskbar(true); NoActivate(handle, false); }
         HideMode = None;
         if (IsIconic(handle)) { ShowWindow(handle, SwShowNoActivate); }
