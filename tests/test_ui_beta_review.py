@@ -69,13 +69,13 @@ console.log(JSON.stringify({values,takeover,stopped:STATUS.stopped}));
 const P = await import('./ui/components/plans.js');
 const S = await import('./ui/components/store.js');
 const schema = JSON.parse(readFileSync('ui/fixtures/schema.json','utf8'));
-const original = {plans:[], activePlan:null, profile:S.profileFromPreset(schema,'daily')};
+const original = {plans:[], presetDays:{}, activePlan:null, profile:S.profileFromPreset(schema,'daily')};
 let state = original;
 const messages = [];
 const store = {get:()=>state,set:patch=>state={...state,...patch}};
-const source = app.slice(app.indexOf('savePlanAs: (rawName) =>') + 'savePlanAs: '.length,app.indexOf('    updatePlan:')).trim().replace(/,$/,'');
-const save = new Function('store','upsertPlan','savePlanStore','toast','return (' + source + ')')
-  (store,P.upsertPlan,P.savePlanStore,(text)=>messages.push(text));
+const source = app.slice(app.indexOf('createPlan: (rawName, days = []) =>') + 'createPlan: '.length,app.indexOf('    renamePlan:')).trim().replace(/,$/,'');
+const save = new Function('store','upsertPlan','savePlanStore','toast','flushPlan','settleDay','return (' + source + ')')
+  (store,P.upsertPlan,P.savePlanStore,(text)=>messages.push(text),()=>true,()=>{},P.setWeekday);
 window.localStorage = {setItem(){throw new Error('quota exceeded');}};
 const failed = save('每日');
 const unchanged = state === original;
@@ -90,7 +90,7 @@ console.log(JSON.stringify({failed,unchanged,failedStore,messages,savedName:save
         self.assertTrue(data["unchanged"])
         self.assertFalse(data["failedStore"])
         self.assertIn("保存失败", data["messages"][0])
-        self.assertEqual(data["messages"][1], "已保存方案「每日」")
+        self.assertEqual(data["messages"][1], "已新建方案「每日」")
         self.assertEqual(data["savedName"], "每日")
         self.assertEqual(data["active"], "每日")
         self.assertEqual(data["written"]["value"]["active"], "每日")

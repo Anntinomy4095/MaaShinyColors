@@ -448,3 +448,122 @@ class ReporterEventTests(unittest.TestCase):
 
     def test_ordinary_menu_less_line_is_not_a_reporter_commu(self):
         self.assertNotEqual(self.classify("ordinary"), "ReporterCommu")
+
+
+class HazukiSupportEventTests(unittest.TestCase):
+    def test_menu_less_hazuki_dialogue_accepts_different_lines(self):
+        import numpy as np
+        from agent.core import wing_screen
+        from tools import wing_nav_build
+
+        screen = "HazukiCommu"
+        classifier = wing_screen.ScreenClassifier(customs={"SC.Wing.State": lambda p, f: True})
+        for speaker, line, panel, matches in (
+            ("はづき", "少し休憩してきますね~……", True, True),
+            ("はづき", "頑張っちゃいますよ～♪", True, True),
+            ("はづき", "プロデュースお疲れ様", True, False),
+            ("はづき", "", True, False),
+            ("はづき", "少し休憩してきますね~……", False, False),
+            ("プロデューサー", "少し休憩してきますね~……", True, False),
+        ):
+            with self.subTest(speaker=speaker, line=line, panel=panel):
+                texts = [(speaker, (278, 536, 94, 38)), (line, (260, 590, 324, 28))]
+                rgb = np.zeros((720, 1280, 3), np.uint8)
+                if panel:
+                    rgb[617:672, 235:255] = (242, 247, 229)
+                frame = wing_screen.Frame(texts, lambda: rgb)
+                self.assertEqual(classifier.classify(frame).screen == screen, matches)
+
+        rt = nav.WingNavRuntime()
+        rt.active = True
+        self.assertEqual(rt.decide(screen, {}).action, "wait")
+        decision = rt.decide(screen, {"hazuki_dialogue_stalled": True})
+        self.assertEqual((decision.action, decision.intent), ("click", "tap_textbox"))
+        self.assertEqual(rt.act(screen, decision), (False, "live_input_disabled"))
+        nodes = wing_nav_build.build()
+        self.assertEqual(nodes["SC.Wing.After." + screen]["on_error"], ["SC.Wing.Stop.Uncertain"])
+
+    def test_waits_for_stalled_dialogue_and_resets_when_the_text_changes(self):
+        from unittest.mock import patch
+        from agent.core.wing_custom import WingSession
+
+        now = [0.0]
+        session = WingSession(clock=lambda: now[0])
+        for timestamp, line, stalled in (
+            (0.0, "頑張っちゃい", False),
+            (1.5, "頑張っちゃいますよ", False),
+            (2.1, "頑張っちゃいますよ", False),
+            (3.6, "頑張っちゃいますよ", True),
+            (4.0, "少し休憩してきますね", False),
+        ):
+            now[0] = timestamp
+            with (self.subTest(timestamp=timestamp, line=line),
+                  patch.object(session, "_hazuki_line", return_value=line)):
+                self.assertEqual(session._hazuki_dialogue_stalled(None, None), stalled)
+
+    def test_after_tap_checks_new_line_or_new_screen(self):
+        from unittest.mock import patch
+        from agent.core.wing_custom import WingSession
+
+        session = WingSession()
+        session.runtime.active = True
+        session.last_act = ("HazukiCommu", "tap_textbox")
+        session.hazuki_line_before = "頑張っちゃいますよ"
+        params = {"want": "expect", "screens": ["HazukiCommu", "Hub"], "loose": True}
+        for screen, line, advances in (
+            ("HazukiCommu", "頑張っちゃいますよ", False),
+            ("HazukiCommu", "", False),
+            ("HazukiCommu", "少し休憩してきますね", True),
+            ("Hub", "", True),
+        ):
+            with (self.subTest(screen=screen, line=line),
+                  patch.object(session, "classify", return_value=screen),
+                  patch.object(session, "_hazuki_line", return_value=line)):
+                self.assertEqual(session.state(params, None, context=object()), advances)
+
+
+class AffectionEventTests(unittest.TestCase):
+    def test_classifies_full_screen_event_without_matching_ordinary_trust_raise(self):
+        import numpy as np
+
+        classifier = wsc.ScreenClassifier()
+        surge = [("親愛度急上昇！", (282, 508, 719, 184))]
+        memory = [
+            ("思い出アピール", (525, 45, 576, 138)),
+            ("Level Up!!", (818, 142, 408, 112)),
+            ("思い出アピール[Lv1]", (620, 566, 232, 34)),
+        ]
+        image = np.zeros((720, 1280, 3), np.uint8)
+        pink = image.copy()
+        pink[520:590, 300:720] = (220, 90, 165)
+        for texts, pixels, expected in (
+            (surge, pink, "AffectionSurge"),
+            ([("親爱度急上异！", surge[0][1])], pink, "AffectionSurge"),
+            (surge, image, None),
+            (memory, image, "MemoryLevelUp"),
+            (memory[:2], image, None),
+            ([("信頼度", memory[0][1]), *memory[1:]], image, None),
+        ):
+            with self.subTest(texts=texts, expected=expected):
+                self.assertEqual(classifier.classify(wsc.Frame(texts, lambda: pixels)).screen, expected)
+
+    def test_event_cutins_tap_by_default_only_after_the_screen_settles(self):
+        runtime = nav.WingNavRuntime()
+        runtime.active = True
+        nodes = build.build()
+        action = next(a for a in build.action_catalog(enabled=True) if a["id"] == "wing-event-cutin-next")
+        self.assertTrue(action["enabled"])
+        self.assertFalse(action["consuming"])
+        for screen in ("AffectionSurge", "MemoryLevelUp"):
+            with self.subTest(screen=screen):
+                self.assertEqual(runtime.decide(screen, {}).action, "wait")
+                decision = runtime.decide(screen, {"event_cutin_settled": True})
+                self.assertEqual((decision.action, decision.intent), ("click", "event_cutin_next"))
+                click = nodes[f"SC.Wing.Click.{screen}.event_cutin_next"]
+                self.assertIn(f"SC.Wing.Screen.{screen}", click["all_of"])
+                self.assertEqual(click["on_error"], ["SC.Wing.Stop.ClickUnconfirmed"])
+                after = nodes["SC.Wing.Expect." + screen]["custom_recognition_param"]
+                self.assertNotIn(screen, after["screens"])
+                self.assertNotIn("loose", after)
+                with mock.patch.dict(nav.TARGETS, {"event_cutin_next": (tuple(action["rect"]), False)}):
+                    self.assertEqual(runtime.decide(screen, {"event_cutin_settled": True}).action, "wait")

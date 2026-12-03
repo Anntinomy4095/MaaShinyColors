@@ -1,0 +1,19 @@
+{
+    "preset": [
+        {
+            "name": "weekly",
+            "label": "周常",
+            "description": "每周：启动 → Auto Produce（周常）。其余任务不勾选，可在「添加任务」里加回。",
+            "task": [
+                {
+                    "name": "Startup",
+                    "enabled": true
+                },
+                {
+                    "name": "WeeklyProduce",
+                    "enabled": true
+                }
+            ]
+        }
+    ]
+}

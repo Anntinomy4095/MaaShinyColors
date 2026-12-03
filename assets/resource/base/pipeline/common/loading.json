@@ -3,19 +3,21 @@
         "recognition": "Or",
         "any_of": [
             "SC.Common.Anchor.Loading.Text",
-            "SC.Common.Anchor.Loading.Feather"
+            "SC.Common.Anchor.Loading.Feather",
+            "SC.Common.Anchor.Loading.Busy"
         ]
     },
     "SC.Loading.Wait": {
         "recognition": "Or",
         "any_of": [
             "SC.Common.Anchor.Loading.Text",
-            "SC.Common.Anchor.Loading.Feather"
+            "SC.Common.Anchor.Loading.Feather",
+            "SC.Common.Anchor.Loading.Busy"
         ],
         "max_hit": 20,
         "pre_delay": 0,
         "post_delay": 0,
-        "timeout": 30000,
+        "timeout": 120000,
         "next": [
             "SC.Loading.Gone"
         ],
@@ -27,7 +29,8 @@
         "recognition": "Or",
         "any_of": [
             "SC.Common.Anchor.Loading.Text",
-            "SC.Common.Anchor.Loading.Feather"
+            "SC.Common.Anchor.Loading.Feather",
+            "SC.Common.Anchor.Loading.Busy"
         ],
         "inverse": true,
         "pre_delay": 0,

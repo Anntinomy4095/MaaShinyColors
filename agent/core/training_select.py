@@ -588,6 +588,10 @@ SORT_APPLY_NODE = "SC.Training.SortPopup.Apply"
 SORT_APPLY_RECT = (558, 505, 164, 76)
 SORT_SELECTED_PINK_MIN = 0.03          # knowhow popup: selected key 0.076 of the cell, others 0.000
 MAX_SORT_KEY_CHANGES = 1
+# Sort fallbacks: keys tried in order when the first page has no trainable / selected card. Each key is
+# picked by popup OCR; cells on the native popup (sample-live-20261011/15): デフォルト r1c1, リリース順 r3c3, 加入順 r3c2,
+# Lv順 r1c2. Direction None keeps what the list shows.
+SORT_LADDER = (("デフォルト", "desc"), ("リリース順", None), ("加入順", None), ("Lv順", "asc"))
 
 
 @dataclasses.dataclass(frozen=True)

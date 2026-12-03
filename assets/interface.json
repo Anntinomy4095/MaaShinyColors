@@ -3,8 +3,8 @@
     "interface_version": 2,
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.8",
-    "version": "0.1.8",
+    "title": "MaaShinyColors v0.1.9",
+    "version": "0.1.9",
     "github": "https://github.com/Anntinomy4095/MaaShinyColors",
     "description": "《偶像大师 闪耀色彩》Enza 网页版的本地、人工监督式 MaaFramework 研究工程。",
     "contact": "请在项目仓库中提交带脱敏截图和 debug/maa.log 的问题记录。",
@@ -89,6 +89,7 @@
         "tasks/weekly_produce.json",
         "tasks/diagnostics.json",
         "tasks/produce_dryrun.json",
-        "presets/daily.json"
+        "presets/daily.json",
+        "presets/weekly.json"
     ]
 }

@@ -4,8 +4,8 @@
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.8",
-    "version": "0.1.8",
+    "title": "MaaShinyColors v0.1.9",
+    "version": "0.1.9",
     "interface_version": 2
   },
   "run_config": {
@@ -3126,10 +3126,21 @@
         {
           "name": "MissionStatus",
           "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "weekly",
+      "label": "周常",
+      "description": "每周：启动 → Auto Produce（周常）。其余任务不勾选，可在「添加任务」里加回。",
+      "task": [
+        {
+          "name": "Startup",
+          "enabled": true
         },
         {
-          "name": "CollaboFes",
-          "enabled": false
+          "name": "WeeklyProduce",
+          "enabled": true
         }
       ]
     }

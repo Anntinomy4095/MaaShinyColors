@@ -10,7 +10,7 @@
 // call site in this file. Icons: one look for the page — the pinned in-game tile wherever one exists, in the same square
 // well (resIcon); the line / glyph plates remain only as the fallback for packaged builds without private assets.
 import { h, jaText, clear, formatNumber, formatTime } from "./dom.js";
-import { statusPill, toast, foldSection, sectionDeck } from "./common.js";
+import { statusPill, toast, foldSection, sectionDeck, openConfirm } from "./common.js";
 import { taskName, NEVER_USE_ITEMS } from "./display.js";
 import { gameDay } from "./store.js";
 import { outcomeText } from "./outcomes.js";
@@ -370,14 +370,11 @@ function holdingsFooter(scan, hostScan, { onReload, onCardScan, onCardScanStop, 
 export function holdingsView(state, holdings, { onImport, onImportLevels, onReload, onCardScan, onCardScanStop, onCommit, onDeclined, onUndoAuto, now = Date.now(), after = [] } = {}) {
   const rows = holdingRows(state, holdings?.itemScan);
   const summary = summaryValues(state, rows);
-  const account = rows.filter((r) => !r.produce && !SUMMARY_IDS.includes(r.id));
-  const produce = rows.filter((r) => r.produce);
   const owned = state ? ownedCards(state) : { p: [], s: [] };
   const auto = loadAuto();
   const entries = cardEntries(owned, { cardScan: holdings?.cardScan, levelScan: holdings?.levelScan, declined: loadDeclined(), auto: auto.cards });
   const autoBatch = lastBatch(owned, auto);
   const pending = entries.filter((e) => e.status === "pending" || e.status === "conflict").length;
-  const observedCount = (list) => list.filter((r) => r.count !== null && r.count !== undefined).length;
   const scan = cardScanGate(state?.policy, state?.host);
   const kinds = { s: entries.filter((e) => e.kind === "s").length, p: entries.filter((e) => e.kind === "p").length };
 
@@ -385,12 +382,7 @@ export function holdingsView(state, holdings, { onImport, onImportLevels, onRelo
   return h("div", { class: "holdings" },
     h("div", { class: "stat-strip" }, summary.map((v) => statCard(v, now, state))),
     extraReadings(state, now),
-    foldSection({ key: "res-items", title: "道具", count: account.length, defaultOpen: true,
-      summary: h("span", { class: "muted small", text: `已读取 ${observedCount(account)}` }),
-      children: itemGrid(account, now) }),
-    produce.length ? foldSection({ key: "res-produce-items", title: "プロデュースアイテム", count: produce.length, defaultOpen: false,
-      summary: h("span", { class: "muted small", text: `已读取 ${observedCount(produce)}` }),
-      children: itemGrid(produce, now) }) : null,
+    // 2026-12-03 user: the 道具 / プロデュースアイテム lists were mostly 未读取 — removed; the summary strip keeps what tasks read
     foldSection({ key: "res-cards", title: "持有卡牌", count: entries.length || null, defaultOpen: true,
       summary: h("span", { class: "fold-summary-tags" },
         entries.length ? h("span", { class: "muted small", text: `P ${kinds.p} · S ${kinds.s}` }) : null,
@@ -494,19 +486,44 @@ export function readingFacts(readings) {
 }
 
 // Indicator only: the tool never spends jewels or draws gacha; shown so the boundary is visible.
+export const LEDGER_FRESH_MS = 24 * 3600 * 1000;
+
+/** Open ledger entries split by age: `recent` (within 24 h, or without a readable time) and `older`. */
+export function splitLedger(flagged, nowMs, freshMs = LEDGER_FRESH_MS) {
+  const recent = [];
+  const older = [];
+  for (const entry of flagged) {
+    const at = Date.parse(entry.ts || "");
+    (Number.isFinite(at) && nowMs - at > freshMs ? older : recent).push(entry);
+  }
+  return { recent, older };
+}
+
+function ledgerRow(state, actions, l) {
+  return h("li", { class: `ledger-item ledger-${l.status}` },
+    statusPill(l.status === "uncertain" ? "uncertain" : "failed", l.status === "uncertain" ? "不确定" : "待核对"),
+    h("div", { class: "grow" }, h("div", {}, jaText(taskName(state, l.task))),
+      h("div", { class: "muted small" }, jaText(`${formatTime(l.ts)} · ${l.note || ""}`))),
+    // the same 已核对 as 主页 / 任务 (acks.js): hides the entry, nothing is retried
+    h("button", { class: "btn btn-small", type: "button", title: "已在游戏里核对：隐藏这条记录", dataset: { focusKey: `ack-ledger-${ledgerKey(l)}` },
+      onclick: () => actions.ackLedger(ledgerKey(l)) }, "已核对"));
+}
+
 function ledgerCallout(state, actions) {
   const flagged = openLedger(state);
   if (!flagged.length) return null;
+  const nowMs = state.now && !Number.isNaN(Date.parse(state.now)) ? Date.parse(state.now) : Date.now();
+  const { recent, older } = splitLedger(flagged, nowMs);
+  const ackAll = () => openConfirm({ title: `${flagged.length} 条消耗记录都已核对？`, lines: ["只隐藏这些提醒，不重试任何操作。"], confirmText: "全部已核对" })
+    .then((yes) => { if (yes) actions.ackLedgerMany(flagged.map(ledgerKey)); });
   return h("section", { class: "attention-card", "aria-label": "需要核对的消耗" },
     h("div", { class: "attention-card-head" }, h("span", { class: "dot", "aria-hidden": "true" }),
-      h("span", { class: "attention-card-title", text: `消耗待核对 ${flagged.length} 条` })),
-    h("ul", { class: "ledger" }, flagged.map((l) => h("li", { class: `ledger-item ledger-${l.status}` },
-      statusPill(l.status === "uncertain" ? "uncertain" : "failed", l.status === "uncertain" ? "不确定" : "待核对"),
-      h("div", { class: "grow" }, h("div", {}, jaText(taskName(state, l.task))),
-        h("div", { class: "muted small" }, jaText(`${formatTime(l.ts)} · ${l.note || ""}`))),
-      // the same 已核对 as 主页 / 任务 (acks.js): hides the entry, nothing is retried
-      h("button", { class: "btn btn-small", type: "button", title: "已在游戏里核对：隐藏这条记录", dataset: { focusKey: `ack-ledger-${ledgerKey(l)}` },
-        onclick: () => actions.ackLedger(ledgerKey(l)) }, "已核对")))));
+      h("span", { class: "attention-card-title", text: `消耗待核对 ${flagged.length} 条` }),
+      flagged.length > 1 ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "ack-ledger-all" }, onclick: ackAll }, "全部已核对") : null),
+    recent.length ? h("ul", { class: "ledger" }, recent.map((l) => ledgerRow(state, actions, l))) : null,
+    older.length ? h("details", { class: "ledger-older", dataset: { openKey: "ledger-older" } },
+      h("summary", { class: "muted small", text: `更早 ${older.length} 条` }),
+      h("ul", { class: "ledger" }, older.map((l) => ledgerRow(state, actions, l)))) : null);
 }
 
 /**

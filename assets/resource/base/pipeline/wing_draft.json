@@ -1294,10 +1294,10 @@
     "SC.Wing.Anchor.FesDetail.TotalFans": {
         "recognition": "OCR",
         "roi": [
-            150,
-            630,
-            340,
-            50
+            140,
+            628,
+            460,
+            54
         ],
         "expected": [
             "計ファン人数"

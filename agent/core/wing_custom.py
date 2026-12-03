@@ -30,6 +30,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from agent.core import diag_policy
 from agent.core import task_common as tc
 from agent.core import wing_ledger as wl
 from agent.core import wing_nav as nav
@@ -46,7 +47,7 @@ MAX_REQUEUES = 20               # consecutive re-classifications without a click
 # plan exists, so these refusals re-read a fresh frame (bounded) instead of stopping.
 TIMING_REREAD = ("appeal_timing_unread", "frame_missing_or_stale", "analysed_image_is_not_the_latest_frame")
 MAX_TIMING_REREADS = 6
-# Rare random events (記者活動, 親愛度急上昇, ...) have no samples yet: an unclassified frame with real UI text is kept
+# Unsampled random-event variants are kept when an unclassified frame contains readable UI text
 # (PNG + OCR boxes, private) so a rule can be added offline. Read-only; capped per run.
 UNKNOWN_DIR = Path(__file__).resolve().parents[2] / "dev_assets" / "private" / "wing_unknown"
 MAX_UNKNOWN_SAMPLES = 20
@@ -290,6 +291,8 @@ class WingSession:
         self.full_ref = None           # (screen, view, digest) of this round's whole-frame classification
         self.last_screen = None
         self.last_act = None
+        self.hazuki_line_before = ""
+        self.hazuki_observation = None
         self.successors = {}
         self.classify_counts = collections.Counter()
         self.ocr_mode = "roi"          # Begin param ``ocr``: roi (per-node ROI OCR, default) | frame
@@ -685,6 +688,8 @@ class WingSession:
             if screen is not None:
                 self.last_screen = screen
         screen = self.screens[digest]
+        if screen != "HazukiCommu":
+            self.hazuki_observation = None
         if screen is None:
             self.screen_since = None
         elif self.screen_since is None or self.screen_since[0] != screen:
@@ -700,6 +705,21 @@ class WingSession:
                 or not str(last[1]).startswith("schedule_room_") or self.runtime.acts != kept[0] + 1):
             return None
         return kept[1]
+
+    def _hazuki_line(self, context, image) -> str:
+        node = self.load_nodes()["SC.Wing.Anchor.HazukiCommu.Text"]
+        backend = FrameOcrBackend(self.backend_factory(context), self.ocr_cache, self.frame_digest(image))
+        lines = sorted(backend.ocr(node, frame_of(image)), key=lambda line: (line[1][1], line[1][0]))
+        return "".join(char for text, _ in lines for char in text if char.isalnum())
+
+    def _hazuki_dialogue_stalled(self, context, image) -> bool:
+        line = self._hazuki_line(context, image)
+        now = self.clock()
+        previous = self.hazuki_observation
+        if not line or previous is None or line != previous[0]:
+            self.hazuki_observation = (line, now)
+            return False
+        return now - previous[1] >= 2.0
 
     def _hint_hit(self, context, image, screen) -> bool:
         """The screen's native guard hits and none of its audited confusers' guards does (wing_speed.HINT_CONFUSERS);
@@ -717,11 +737,15 @@ class WingSession:
             LOGGER.exception("W.I.N.G. hint check failed on %s", screen)
             return False
 
+    def _sampling_on(self) -> bool:
+        """Frame dumps for offline rule work: never to the shared private folder unless MAA_DIAG_SAMPLING=1 (diag_policy)."""
+        return diag_policy.sampling_allowed(self.unknown_dir, UNKNOWN_DIR)
+
     def _keep_appeal_frame(self, image) -> None:
         """2026-10-14 (Perfect calibration): the first frames after a sent timed APPEAL show our own judgement. Keep
         a few (PNG + the timing plan, private) to compare the planned aim with the result; read-only, never raises."""
         f = getattr(self, "appeal_followup", None)
-        if not f or f["left"] <= 0 or image is None:
+        if not f or f["left"] <= 0 or image is None or not self._sampling_on():
             return
         try:
             digest = self.frame_digest(image)
@@ -769,7 +793,7 @@ class WingSession:
         unread = decision.action in ("stop", "wait") and decision.reason not in OCR_EVAL_SKIP_REASONS and any(
             "unread" in text for text in [str(decision.reason or ""), *problems])
         # Live runs only (as _live_trace): replay tests build input-enabled sessions on the shared private folder.
-        if (self.unknown_dir is None or type(self.authority).__name__ != "LiveSpendAuthority"
+        if (not self._sampling_on() or type(self.authority).__name__ != "LiveSpendAuthority"
                 or getattr(image, "ndim", 0) != 3 or not (events or unread)
                 or len(self.ocr_eval_saved) >= MAX_OCR_EVAL_SAMPLES or digest in self.ocr_eval_saved):
             return
@@ -792,7 +816,7 @@ class WingSession:
     def _keep_trouble_sample(self, image, readings) -> None:
         """2026-11-28: the shown trouble rate stayed 10 at stamina 94 (wiki: only stamina, reporter articles, トラブル
         ガード change it). Save the first Schedule frame per session whose rate is above the stamina formula."""
-        if self.unknown_dir is None or getattr(self, "_trouble_sample_saved", False):
+        if not self._sampling_on() or getattr(self, "_trouble_sample_saved", False):
             return
         rate, stamina = readings.get("trouble_rate"), readings.get("stamina_pct")
         try:
@@ -813,7 +837,7 @@ class WingSession:
 
     def _keep_unknown(self, image, digest) -> None:
         """Save an unclassified frame that shows real UI text (not a fade/loading frame); never raises."""
-        if self.unknown_dir is None or len(self.unknown_saved) >= MAX_UNKNOWN_SAMPLES or digest in self.unknown_saved:
+        if not self._sampling_on() or len(self.unknown_saved) >= MAX_UNKNOWN_SAMPLES or digest in self.unknown_saved:
             return
         boxes = self.ocr_cache.get(digest) or []
         texts = [(t, list(b)) for t, b in boxes if str(t).strip()]
@@ -902,6 +926,11 @@ class WingSession:
                 return False
             screen = self.classify(context, image, hint=self.successors.get(self.last_act))
             self.observe(screen)
+            if screen == "HazukiCommu" and self.last_act == ("HazukiCommu", "tap_textbox"):
+                line = self._hazuki_line(context, image)
+                # Character animation alone does not advance the conversation.
+                if not line or line == self.hazuki_line_before:
+                    return False
             # Narrowed / widened per sent intent and the run's プロデュース設定 (WingNavRuntime.expect_screens).
             if screen in rt.expect_screens(params.get("screens") or ()):
                 if self.last_act is not None:
@@ -1075,6 +1104,13 @@ class WingSession:
                     readings = (wsc.read_screen(screen, evaluator, frame) if static is None
                                 else wsc.read_screen(screen, evaluator, frame, static=static))
                     laps["schedule_static"] = static is not None
+                if screen == "HazukiCommu":
+                    readings["hazuki_dialogue_stalled"] = self._hazuki_dialogue_stalled(context, image)
+                if screen in ("AffectionSurge", "MemoryLevelUp"):
+                    seen = self.screen_since
+                    readings["event_cutin_settled"] = (
+                        seen is not None and seen[0] == screen and self.clock() - seen[1] >= 2.0
+                    )
                 static = readings.pop(wsc.SCHEDULE_STATIC_KEY, None)
                 verdict = self._check_numbers(screen, readings, digest)
                 readings = verdict.readings
@@ -1170,6 +1206,7 @@ class WingSession:
             return
         try:
             path = Path(self.unknown_dir).parent / "decision-live.jsonl"
+            diag_policy.rotate_if_large(path)
             row = {"t": time.strftime("%H:%M:%S"), "screen": screen, "action": decision.action,
                    "intent": decision.intent, "reason": decision.reason, "seconds": seconds, "laps": laps}
             if screen in ("AuditionTab", "AuditionLocked") and readings:
@@ -1317,6 +1354,9 @@ class WingSession:
                     return None
                 rt.log.append({"event": "spend_ledger", "key": self.spend_key, "state": "intent"})
         rt.acted_digest = self.frame_digest(image)
+        if screen == "HazukiCommu":
+            self.hazuki_line_before = self.hazuki_observation[0]
+            self.hazuki_observation = None
         since = self.screen_since
         self.settle_since = since[1] if since is not None and since[0] == screen else None
         self.screen_since = None

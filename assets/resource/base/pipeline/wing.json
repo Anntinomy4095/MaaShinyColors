@@ -1662,6 +1662,122 @@
         "threshold": 0.5,
         "enabled": false
     },
+    "SC.Wing.Anchor.HazukiCommu.Text": {
+        "recognition": "OCR",
+        "roi": [
+            248,
+            584,
+            774,
+            100
+        ],
+        "expected": [
+            "[ぁ-ヿ一-鿿].*[ぁ-ヿ一-鿿]"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.HazukiCommu.Box": {
+        "recognition": "ColorMatch",
+        "roi": [
+            235,
+            617,
+            20,
+            55
+        ],
+        "lower": [
+            224,
+            234,
+            206
+        ],
+        "upper": [
+            252,
+            255,
+            240
+        ],
+        "count": 820,
+        "method": 4,
+        "connected": false,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.AffectionSurge.Title": {
+        "recognition": "OCR",
+        "roi": [
+            215,
+            465,
+            850,
+            243
+        ],
+        "expected": [
+            "^[親亲][愛爱]度急上[昇升異异][!！]*$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.AffectionSurge.Pink": {
+        "recognition": "ColorMatch",
+        "roi": [
+            260,
+            500,
+            750,
+            160
+        ],
+        "lower": [
+            150,
+            0,
+            90
+        ],
+        "upper": [
+            255,
+            150,
+            250
+        ],
+        "count": 14000,
+        "method": 4,
+        "connected": false,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.MemoryLevelUp.Header": {
+        "recognition": "OCR",
+        "roi": [
+            480,
+            24,
+            720,
+            165
+        ],
+        "expected": [
+            "^思い出ア[ピビ]?[ー\\-]ル$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.MemoryLevelUp.Badge": {
+        "recognition": "OCR",
+        "roi": [
+            790,
+            120,
+            459,
+            160
+        ],
+        "expected": [
+            "^Level\\s*Up[!！]+$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.MemoryLevelUp.OldSkill": {
+        "recognition": "OCR",
+        "roi": [
+            525,
+            450,
+            735,
+            210
+        ],
+        "expected": [
+            "思い出ア[ピビ][ー\\-]ル\\s*[\\[［【(]\\s*Lv\\.?\\s*[1-5]"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
     "SC.Wing.Anchor.UnitSwitch.Title": {
         "recognition": "OCR",
         "roi": [
@@ -3142,6 +3258,32 @@
         ],
         "enabled": false
     },
+    "SC.Wing.Screen.HazukiCommu": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.EndCommu.Speaker",
+            "SC.Wing.Anchor.HazukiCommu.Box",
+            "SC.Wing.Anchor.HazukiCommu.Text"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Screen.AffectionSurge": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.AffectionSurge.Title",
+            "SC.Wing.Anchor.AffectionSurge.Pink"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Screen.MemoryLevelUp": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.MemoryLevelUp.Header",
+            "SC.Wing.Anchor.MemoryLevelUp.Badge",
+            "SC.Wing.Anchor.MemoryLevelUp.OldSkill"
+        ],
+        "enabled": false
+    },
     "SC.Wing.Screen.BookmarkDialog": {
         "recognition": "And",
         "all_of": [
@@ -3666,6 +3808,8 @@
             "SC.Wing.On.SeasonEndCommu",
             "SC.Wing.On.CommuSkip",
             "SC.Wing.On.CommuFastForwardOff",
+            "SC.Wing.On.AffectionSurge",
+            "SC.Wing.On.MemoryLevelUp",
             "SC.Wing.On.Commu",
             "SC.Wing.On.ReporterChoice",
             "SC.Wing.On.AuditionPass",
@@ -3709,7 +3853,8 @@
             "SC.Wing.On.Home",
             "SC.Wing.On.SetupTransition",
             "SC.Wing.On.NoticeNext",
-            "SC.Wing.On.ReporterCommu"
+            "SC.Wing.On.ReporterCommu",
+            "SC.Wing.On.HazukiCommu"
         ],
         "enabled": false
     },
@@ -3816,6 +3961,8 @@
             "SC.Wing.On.PromiseKept",
             "SC.Wing.On.PromiseBroken",
             "SC.Wing.On.SeasonEndCommu",
+            "SC.Wing.On.AffectionSurge",
+            "SC.Wing.On.MemoryLevelUp",
             "SC.Wing.On.ReporterChoice",
             "SC.Wing.On.WingQualified",
             "SC.Wing.On.HubSemiFinal",
@@ -3844,6 +3991,7 @@
             "SC.Wing.On.SetupTransition",
             "SC.Wing.On.NoticeNext",
             "SC.Wing.On.ReporterCommu",
+            "SC.Wing.On.HazukiCommu",
             "SC.Wing.Halted"
         ],
         "timeout": 30000,
@@ -5834,7 +5982,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -6235,7 +6386,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -6893,7 +7047,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -7192,7 +7349,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -7631,7 +7791,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -8546,7 +8709,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -8692,7 +8858,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -9399,7 +9568,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -9671,7 +9843,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -9978,7 +10153,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -10125,7 +10303,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -15801,6 +15982,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -16015,6 +16199,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -16170,6 +16357,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -16325,6 +16515,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -16499,7 +16692,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ],
             "loose": true
         },
@@ -16567,6 +16763,317 @@
         "next": [
             "SC.Wing.Click.CommuFastForwardOff.commu_ff_toggle",
             "SC.Wing.Hold.CommuFastForwardOff",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Round.AffectionSurge": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "AffectionSurge"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.AffectionSurge.event_cutin_next": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "AffectionSurge",
+            "intent": "event_cutin_next"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.AffectionSurge.event_cutin_next": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.AffectionSurge.event_cutin_next",
+            "SC.Wing.Screen.AffectionSurge",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            590,
+            380,
+            100,
+            60
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.AffectionSurge"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.AffectionSurge": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "Commu",
+                "CommuSkip",
+                "CommuFastForwardOff",
+                "Choice",
+                "PromiseKept",
+                "PromiseBroken",
+                "PassCommu",
+                "RankUpCommu",
+                "SeasonEndCommu",
+                "TrueEndCommu",
+                "Loading",
+                "WeekCard",
+                "TimeCard",
+                "NoticeNext",
+                "ReporterChoice",
+                "ReporterCommu",
+                "HazukiCommu",
+                "MemoryLevelUp",
+                "Hub",
+                "HubBanner",
+                "HubSemiFinal",
+                "HubFinal",
+                "Schedule",
+                "AuditionTab",
+                "ScheduleBusy",
+                "SupportSkillCutIn",
+                "ResultJudge",
+                "AuditionPass",
+                "ResultList",
+                "OnAir",
+                "RankPyramid",
+                "WingQualified"
+            ]
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.AffectionSurge": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Expect.AffectionSurge",
+            "SC.Wing.State.Progress"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Wait.AffectionSurge": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "active",
+            "screen": "AffectionSurge",
+            "wait": true
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.AffectionSurge": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.AffectionSurge",
+            "SC.Wing.State.Wait.AffectionSurge"
+        ],
+        "action": "DoNothing",
+        "post_delay": 500,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Is.AffectionSurge": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "AffectionSurge"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.AffectionSurge": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.AffectionSurge",
+            "SC.Wing.State.Round.AffectionSurge"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.AffectionSurge.event_cutin_next",
+            "SC.Wing.Hold.AffectionSurge",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Round.MemoryLevelUp": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "MemoryLevelUp"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.MemoryLevelUp.event_cutin_next": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "MemoryLevelUp",
+            "intent": "event_cutin_next"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.MemoryLevelUp.event_cutin_next": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.MemoryLevelUp.event_cutin_next",
+            "SC.Wing.Screen.MemoryLevelUp",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            590,
+            380,
+            100,
+            60
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.MemoryLevelUp"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.MemoryLevelUp": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "Commu",
+                "CommuSkip",
+                "CommuFastForwardOff",
+                "Choice",
+                "PromiseKept",
+                "PromiseBroken",
+                "PassCommu",
+                "RankUpCommu",
+                "SeasonEndCommu",
+                "TrueEndCommu",
+                "Loading",
+                "WeekCard",
+                "TimeCard",
+                "NoticeNext",
+                "ReporterChoice",
+                "ReporterCommu",
+                "HazukiCommu",
+                "Hub",
+                "HubBanner",
+                "HubSemiFinal",
+                "HubFinal",
+                "Schedule",
+                "AuditionTab",
+                "ScheduleBusy",
+                "SupportSkillCutIn",
+                "ResultJudge",
+                "AuditionPass",
+                "ResultList",
+                "OnAir",
+                "RankPyramid",
+                "WingQualified"
+            ]
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.MemoryLevelUp": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Expect.MemoryLevelUp",
+            "SC.Wing.State.Progress"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Wait.MemoryLevelUp": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "active",
+            "screen": "MemoryLevelUp",
+            "wait": true
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.MemoryLevelUp": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.MemoryLevelUp",
+            "SC.Wing.State.Wait.MemoryLevelUp"
+        ],
+        "action": "DoNothing",
+        "post_delay": 500,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Is.MemoryLevelUp": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "MemoryLevelUp"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.MemoryLevelUp": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.MemoryLevelUp",
+            "SC.Wing.State.Round.MemoryLevelUp"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.MemoryLevelUp.event_cutin_next",
+            "SC.Wing.Hold.MemoryLevelUp",
             "SC.Wing.Requeue",
             "SC.Wing.Halted"
         ],
@@ -16673,6 +17180,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -16890,7 +17400,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ],
             "loose": true
         },
@@ -17032,6 +17545,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -17208,7 +17724,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ],
             "loose": true
         },
@@ -17350,6 +17869,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -17569,6 +18091,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -18699,7 +19224,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -19442,7 +19970,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -19703,7 +20234,10 @@
                 "TimeCard",
                 "NoticeNext",
                 "ReporterChoice",
-                "ReporterCommu"
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp"
             ]
         },
         "enabled": false
@@ -29583,6 +30117,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "HaloHub",
                 "HaloLesson",
                 "HaloPractice",
@@ -30047,6 +30584,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -30202,6 +30742,9 @@
                 "NoticeNext",
                 "ReporterChoice",
                 "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
                 "Hub",
                 "HubBanner",
                 "HubSemiFinal",
@@ -30283,6 +30826,180 @@
         "next": [
             "SC.Wing.Click.ReporterCommu.tap_textbox",
             "SC.Wing.Hold.ReporterCommu",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Round.HazukiCommu": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "HazukiCommu"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.HazukiCommu.tap_textbox": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "HazukiCommu",
+            "intent": "tap_textbox"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.HazukiCommu.tap_textbox": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.HazukiCommu.tap_textbox",
+            "SC.Wing.Screen.HazukiCommu",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            224,
+            532,
+            813,
+            162
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.HazukiCommu"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.HazukiCommu": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "Commu",
+                "CommuSkip",
+                "CommuFastForwardOff",
+                "Choice",
+                "PromiseKept",
+                "PromiseBroken",
+                "PassCommu",
+                "RankUpCommu",
+                "SeasonEndCommu",
+                "TrueEndCommu",
+                "Loading",
+                "WeekCard",
+                "TimeCard",
+                "NoticeNext",
+                "ReporterChoice",
+                "ReporterCommu",
+                "HazukiCommu",
+                "AffectionSurge",
+                "MemoryLevelUp",
+                "Hub",
+                "HubBanner",
+                "HubSemiFinal",
+                "HubFinal",
+                "Schedule",
+                "AuditionTab",
+                "ScheduleBusy",
+                "SupportSkillCutIn",
+                "ResultJudge",
+                "AuditionPass",
+                "ResultList",
+                "OnAir",
+                "RankPyramid",
+                "WingQualified",
+                "Evaluation",
+                "FesBirth",
+                "FesBirthConfirm",
+                "FesBirthSkillDialog",
+                "TotalEval",
+                "ClearReward",
+                "Reward",
+                "RewardDetail",
+                "FesDetail",
+                "TrustLevelMax",
+                "TrueEndCommu",
+                "ProduceEndCommu",
+                "MissionPopup",
+                "Home",
+                "Loading",
+                "EndDestructiveDialog"
+            ],
+            "loose": true
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.HazukiCommu": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Expect.HazukiCommu",
+            "SC.Wing.State.Progress"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Wait.HazukiCommu": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "active",
+            "screen": "HazukiCommu",
+            "wait": true
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.HazukiCommu": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.HazukiCommu",
+            "SC.Wing.State.Wait.HazukiCommu"
+        ],
+        "action": "DoNothing",
+        "post_delay": 500,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Is.HazukiCommu": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "HazukiCommu"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.HazukiCommu": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.HazukiCommu",
+            "SC.Wing.State.Round.HazukiCommu"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.HazukiCommu.tap_textbox",
+            "SC.Wing.Hold.HazukiCommu",
             "SC.Wing.Requeue",
             "SC.Wing.Halted"
         ],

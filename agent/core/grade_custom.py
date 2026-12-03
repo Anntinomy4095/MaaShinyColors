@@ -845,6 +845,19 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             run.finish("manual_takeover", "live_started_manual_takeover_required")
             self.report()
             return True
+        if live is not None and live.ok_pressed and vision.hit("SC.Loading.Present", image):
+            # 「Now Loading」 over the Fes main after the report OK: a loading state, not an unknown screen. Poll until it
+            # clears (no fixed delay); the time spent loading does not count against the after-report/static bounds.
+            if live.loading_since is None:
+                live.loading_since = now
+            if now - live.loading_since > gt.LOADING_CAP_SECONDS:
+                return self.live_unfinished("loading_timeout", seconds=round(now - live.loading_since, 1))
+            run.last_change = now
+            live.report_tapped_at += now - (live.loading_seen_at if live.loading_seen_at is not None else now)
+            live.loading_seen_at = now
+            return False
+        if live is not None:
+            live.loading_since = live.loading_seen_at = None
         if vision.hit("SC.Nav.FesMain.Guard", image):
             text, rights = self.rights(context, image, "fes_main")
             if resumed and not (live is not None and live.seen):
@@ -852,6 +865,12 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
                     return self.live_unfinished("resumed_live_not_observed_15s", rights=text)
                 return False
             reported = live is not None and live.ok_pressed  # this run pressed a LIVE REPORT / ranking OK
+            if reported and not takeover and expected is not None and rights != expected:
+                # 2026-12-03: the right is consumed once the live starts; after this run's report OK Fes main needs no
+                # rights drop. Continue with the expected count; the next play's difficulty page reads it again
+                # before any spend (the fresh reading is the truth there).
+                run.note({"watch": "fes_main", "rights_read": text, "rights_expected": list(expected)})
+                rights = expected
             if rights is not None and (rights == expected or (takeover and reported)):
                 extra = {"live": live.summary()} if live is not None else {}
                 if not self._log({"event": "verified", **run.intent, "rights_after": list(rights),

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import time
 
 from agent.core import task_common as tc
 from agent.core import task_custom
@@ -11,6 +12,12 @@ from agent.core import training_task as tt
 
 PREFIX = "SC.Training"
 CONFIG_NODES = ("SC.Training.Config.Card", "SC.Training.Config.Daily", "SC.Training.Config.List")
+# 2026-12-03 live: a list decision of 6.5 s outlived the 5 s input permit (frame_permit.MAX_AGE_S) and its click was
+# refused; the run then fell through to SC.Nav.BackOne and left the list. A decision slower than this is carried to
+# the next list frame; an input decision that still did not run is waited on at most MAX_UNSENT_HOLDS times.
+SLOW_DECISION_S = 3.0
+LIST_INPUT_KINDS = frozenset({"open", "scroll", "sort", "sort_open", "filter_open"})
+MAX_UNSENT_HOLDS = 3
 
 
 def _default_card_index():
@@ -82,15 +89,37 @@ class TrainingRuntime(task_custom.TaskRuntime):
         digest = tc.image_digest(image)
         if run.list_frame is not None and run.list_frame[0] == digest:
             return run.list_frame[1], run.list_frame[2]
+        started, run.list_frame_carried = time.monotonic(), False
         decision, action = self._list_decision(context, image)
         run.list_frame = (digest, decision, action)
+        run.list_frame_cost = time.monotonic() - started
         return decision, action
+
+    def _grid(self, image):
+        import numpy as np
+        from PIL import Image
+
+        return ts.grid_digest(Image.fromarray(np.ascontiguousarray(np.asarray(image)[:, :, ::-1])))
+
+    def _carried(self, image, order):
+        """2026-12-03 live: a list decision that took longer than SLOW_DECISION_S was answered on a frame older than
+        the input permit (frame_stale_before_permit), so its click never ran. Its result is carried to the next list
+        frame, used once, and only while the order and the visible grid are unchanged (same_grid)."""
+        run = self.run
+        carry = getattr(run, "list_carry", None)
+        run.list_carry = None
+        if carry is None or carry[0] != order or not ts.same_grid(carry[1], self._grid(image)):
+            return None
+        run.list_frame_carried = True
+        run.note({"stage": "List", "carried": carry[2].to_dict()})
+        return carry[2], carry[3]
 
     def _list_decision(self, context, image):
         import numpy as np
         from PIL import Image
 
         run = self.run
+        run.list_frame_order = None
         texts, order, reasons = self.read_order(context, image)
         if reasons:
             run.note({"stage": "List", "ocr": texts, "reasons": reasons})
@@ -98,15 +127,22 @@ class TrainingRuntime(task_custom.TaskRuntime):
                 run.list_unreadable += 1
                 if run.list_unreadable <= tt.MAX_UNREADABLE_FRAMES:
                     return ts.Decision("hold", "order_unreadable"), None
+            fallback = self._unknown_order_fallback(reasons)
+            if fallback is not None:
+                return fallback
             outcome = ts.order_outcome(reasons)
             run.finish(outcome, *reasons)
             return ts.Decision("stop", outcome), None
         run.list_unreadable = 0
+        run.list_frame_order = order
         plan = getattr(run, "filter_plan", None)
         if plan is not None and plan.phase == "open_requested" and not getattr(run, "filter_open_sent", False):
             # The fixed 絞り込み button needs the fresh list/order guard, not another expensive card-art pass.
             # A previous recognition may have planned it without reaching the click node.
             return ts.Decision("filter_open", "filter_idol"), tf.OPEN_ACTION
+        carried = self._carried(image, order)
+        if carried is not None:
+            return carried
         spec = None
         try:
             index = self.card_index()
@@ -335,9 +371,21 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.list_search.reset()   # a list the task re-sorted itself: a new search, not an unexpected change
             run.list_search.order = order
         if spec is None:
+            ladder = self._ladder_step(order, spec, view, table)
+            if ladder is not None:
+                return ladder
             return self._default_direction_step(order, view, table)
         if view.status != "absent":
             return None
+        if not getattr(run, "ladder_started", False):
+            plan = self._explicit_sort_plan(order, spec, table)
+            if plan is not None:
+                return plan
+        return self._ladder_step(order, spec, view, table)
+
+    def _explicit_sort_plan(self, order, spec, table):
+        """The selected card's own sort plan (2026-10-11/14): Lv順 or its attribute key, then the Lv direction."""
+        run = self.run
         want_label = self.sort_key_want(spec)
         want_key = ts.SORT_KEYS[want_label]
         if order.key != want_key:
@@ -359,6 +407,77 @@ class TrainingRuntime(task_custom.TaskRuntime):
             else:
                 return self._open_sort_key(record)
         return self._direction_step(order, spec, table)
+
+    def _ladder_step(self, order, spec, view, table):
+        """Sort fallbacks (「设置多个兜底 改变排序为加入順 リリース順等 训练第一个」): the settled first page
+        (list top) has no trainable card (default mode: no bright tile, or an unclassifiable tile before one) or not
+        the selected card (explicit, after the idol filter) -> re-sort through ``ts.SORT_LADDER`` and check the first
+        page again after each step. Every key is picked by popup OCR bound to its verified cell; a step whose order was
+        already seen is skipped; each step opens the popup once and toggles the direction at most once. Explicit card
+        with every step used -> stop (no other card is trained). Default mode continues with the older fallbacks."""
+        run = self.run
+        if not ts.sort_key_wired(table) or run.finished:
+            return None
+        at_top = view.offset is not None and abs(view.offset - ts.FIRST_ROW_Y) <= ts.FIRST_ROW_TOLERANCE
+        if spec is None:
+            trigger = at_top and (view.status == "absent" or (view.status == "ambiguous" and view.lookalikes))
+        else:
+            plan = getattr(run, "filter_plan", None)
+            filtering = plan is not None and plan.phase not in ("applied", "failed")
+            trigger = at_top and view.status == "absent" and not filtering
+        if not trigger:
+            return None
+        seen = getattr(run, "ladder_seen", None)
+        if seen is None:
+            seen = run.ladder_seen = []
+        if (order.key, order.direction) not in seen:
+            seen.append((order.key, order.direction))
+        record = {"stage": "List", "ladder": {"order": order.to_dict(), "status": view.status, "seen": list(seen)}}
+        current = getattr(run, "ladder_current", None)
+        if (current is not None and current[1] and order.key == ts.SORT_KEYS[current[0]]
+                and order.direction != current[1] and not getattr(run, "ladder_toggled", False)):
+            run.ladder_toggled = True
+            if ts.sort_wired(table):
+                run.sort_toggles = getattr(run, "sort_toggles", 0) + 1
+                run.sort_expected = current[1]
+                record["action"] = ts.SORT_ACTION
+                run.note(record)
+                return (ts.Decision("sort", "set_direction", direction=current[1], notes=("sort_ladder",)),
+                        ts.SORT_ACTION)
+        index = getattr(run, "ladder_next", 0)
+        while index < len(ts.SORT_LADDER):
+            label, direction = ts.SORT_LADDER[index]
+            index += 1
+            key = ts.SORT_KEYS[label]
+            if any(k == key and (direction is None or d == direction) for k, d in seen):
+                continue
+            run.ladder_next, run.ladder_current, run.ladder_toggled = index, (label, direction), False
+            run.sort_key_want, run.sort_key_why, run.ladder_started = label, f"sort_ladder:{index}", True
+            record["ladder"]["next"] = label + (f"/{direction}" if direction else "")
+            return self._open_sort_key(record)
+        run.ladder_next, run.ladder_current = index, None
+        record["ladder"]["exhausted"] = True
+        run.note(record)
+        if spec is None:
+            return None
+        run.finish("target_not_visible", "sort_fallbacks_exhausted", spec.name, f"order={order.key}/{order.direction}")
+        return ts.Decision("stop", "target_not_visible", notes=("sort_fallbacks_exhausted",)), None
+
+    def _unknown_order_fallback(self, reasons):
+        """The list header names no known order (an unread or new sort key / direction, live list states the user left):
+        open 並び替え once and choose the first ladder key (デフォルト) by popup OCR instead of stopping. A filter
+        reason, a missing table entry or a second time still stops as before."""
+        run = self.run
+        if (getattr(run, "ladder_unknown_used", False) or run.phase != "active"
+                or not all(r.startswith(("sort_", "direction_")) for r in reasons)
+                or not ts.sort_key_wired(self.table()) or getattr(run, "sort_key_phase", None) not in (None, "done", "closed")):
+            return None
+        run.ladder_unknown_used = True
+        label, direction = ts.SORT_LADDER[0]
+        run.ladder_next, run.ladder_current, run.ladder_toggled = 1, (label, direction), False
+        run.sort_key_want, run.sort_key_why, run.ladder_started = label, "sort_ladder:unknown_order", True
+        run.list_unreadable = 0
+        return self._open_sort_key({"stage": "List", "ladder": {"unknown_order": list(reasons), "next": label}})
 
     def _default_direction_step(self, order, view, table):
         """Default mode (训练卡留空) on Lv順▼降順: every maxed (grey) card comes first and the first trainable one sits
@@ -446,6 +565,15 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if run.finished:
                 return not run.halted
             held = run.list_frame is not None and run.list_frame[1].kind == "hold"
+            if not held and run.list_frame is not None and run.list_frame[1].kind in LIST_INPUT_KINDS:
+                # 2026-12-03 live: this frame's input decision did not become a click (its node's frame permit was
+                # refused as stale). Wait on the list instead of falling through to SC.Nav.BackOne; bounded.
+                run.unsent_holds = getattr(run, "unsent_holds", 0) + 1
+                run.note({"stage": "List", "unsent": run.list_frame[1].to_dict(), "holds": run.unsent_holds})
+                held = run.unsent_holds <= MAX_UNSENT_HOLDS
+                if not held:
+                    run.finish("list_input_unverified", "decision_not_sent:" + run.list_frame[1].kind)
+                    return False
             if held:
                 # The hold ends this round: the next capture (even pixel-identical = a still list) is a new reading.
                 # Consuming here, never on a timer, keeps every Want of one capture on the same decision.
@@ -465,7 +593,16 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return False
         decision, action = self.list_decision(context, image)
         ok = decision.kind == want and action == requested
+        if (ok and getattr(run, "list_frame_cost", 0.0) > SLOW_DECISION_S and not run.list_frame_carried
+                and not getattr(run, "list_deferred", False)):
+            # Too slow for this frame's input permit: answer on the next list frame (``_carried``), not this one.
+            run.list_carry = (getattr(run, "list_frame_order", None), self._grid(image), decision, action)
+            run.list_frame = (run.list_frame[0], ts.Decision("hold", "decision_slow"), None)
+            run.list_frame_cost, run.list_deferred = 0.0, True      # at most once in a row
+            run.note({"stage": "List", "slow": decision.to_dict()})
+            return False
         if ok:
+            run.unsent_holds, run.list_deferred = 0, False
             run.list_frame = None
             run.list_settle = None       # the frames after this input need their own settled reading
             # default mode, tile without DB identity: only the detail page this tap opens may bind the card name
@@ -502,6 +639,10 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if action is None:
                 run.note(record)
                 run.sort_key_phase = "abandon"
+                if getattr(run, "ladder_current", None) is not None:
+                    # a ladder key not bound to one cell on this popup: close it unchanged (決定) and try the next key
+                    run.ladder_current = None
+                    return False
                 run.finish("sort_key_unavailable", ("lv" if want_label == "Lv順" else ts.SORT_KEYS[want_label]) + "_key_not_bound_to_one_cell")
                 return False
             if action != p.get("action") or ts.binding_refusal(table, p.get("node"), action) is not None:

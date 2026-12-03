@@ -816,3 +816,8 @@ body:has(> .app.layout-panel) { overflow: hidden; }
 .wing-library-banner { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--sc-border); border-radius: var(--r-m); background: var(--sc-surface-2); font-size: var(--fs-12); }
 .wing-library-banner .grow { flex: 1 1 auto; min-width: 0; }
+
+/* 消耗待核对: 全部已核对 beside the title; records older than 24 h fold into one line */
+.attention-card-head .btn { margin-left: auto; }
+.ledger-older > summary { cursor: pointer; padding: var(--sp-2) 0; }
+.ledger-older[open] > summary { margin-bottom: var(--sp-1); }

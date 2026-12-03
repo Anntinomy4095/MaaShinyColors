@@ -69,6 +69,7 @@ LIVE_STAGE = "TensionDecided"
 # LIVE REPORT OK; waiting before it (loading, フェス再開, the takeover check) is excluded. After OK, separate bounds apply.
 LIVE_WATCH_SECONDS = 1800
 LIVE_AFTER_REPORT_SECONDS = 60   # LIVE REPORT OK -> Fes main with readable rights (popups via the shared whitelist only)
+LOADING_CAP_SECONDS = 120    # one continuous 「Now Loading」 spell after the report OK (slow network); no fixed delay
 LIVE_STUCK_SECONDS = 8       # a tap whose next stage did not appear within this time: stop, never repeat it
 LIVE_REPORT_SETTLE_SECONDS = 10  # LIVE REPORT numbers count up: press OK on stable complete readings or after this time
 # B5j (live 2026-10-03 10:16): OK pressed ~1 s after the report appeared (所持マニー still counting, mission rewards still
@@ -110,6 +111,13 @@ LIVE_MEMORY_GO_SETTLE_SECONDS = 2.0
 # the LIVE_FILM_MAX_ROUNDS-th film frame or LIVE_FILM_DEADLINE_SECONDS after the first one.
 LIVE_FILM_MAX_ROUNDS = 3
 LIVE_FILM_DEADLINE_SECONDS = 1.0
+# 2026-12-03 (user: tap anywhere skips the memory performance; sampled captures-20261203-064719Z frames 042/043): after
+# the film tap, one neutral tap (``live-memory-skip``) per fresh cut-in frame, at most LIVE_SKIP_MAX_TAPS per memory
+# appeal, LIVE_SKIP_SPACING_SECONDS apart, only within LIVE_SKIP_WINDOW_SECONDS of the film tap; the 60 s waits remain the
+# fallback when the cut-in is never recognised.
+LIVE_SKIP_MAX_TAPS = 3
+LIVE_SKIP_SPACING_SECONDS = 1.0
+LIVE_SKIP_WINDOW_SECONDS = 40.0
 # 2026-10-12: 「NEW RECORD」/「グレードランキング」 overlay over LIVE REPORT (unchanged for 105 s live: needs a tap);
 # tapped once it has been shown this long on two fresh frames.
 LIVE_RECORD_SETTLE_SECONDS = 2.0
@@ -648,7 +656,9 @@ class GradeRun(tc.TaskRun):
             result["completed_in_run"] = max(0, self.daily_progress.completed -
                                              (self.daily_start.completed if self.daily_start else 0))
         result["lives"] = list(self.batch_results)
-        result["takeover_required"] = self.outcome == "manual_takeover"
+        # live_unfinished: the right is spent and the game may still be inside the live: stop the queue,
+        # never click on, never retry (no safe in-game way to end a live from here).
+        result["takeover_required"] = self.outcome in ("manual_takeover", "live_unfinished")
         if result["takeover_required"]:
             result["status"] = "takeover"
         return result

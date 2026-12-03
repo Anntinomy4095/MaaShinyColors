@@ -20,7 +20,7 @@ import { loadGameAssets } from "./components/game-assets.js";
 import { openItemPicker } from "./components/card-picker.js";
 import { openTrainingCardPicker } from "./components/team-picker.js";
 import { openTaskPicker } from "./components/task-add.js";
-import { loadPlanStore, savePlanStore, upsertPlan, removePlan, profileFromPlan, openSavePlanDialog } from "./components/plans.js";
+import { loadPlanStore, savePlanStore, upsertPlan, removePlan, renamePlan, renamePreset, visiblePresets, setWeekday, targetForDay, syncPlans, syncPreset, profileFromPlan, profileFromPresetEdit, openPlanDialog } from "./components/plans.js";
 import { openLevelImport } from "./components/team-levels-import.js";
 import { ownedCards } from "./components/team-store.js";
 import { readingTiles, refreshHoldings } from "./components/resource-panel.js";
@@ -31,8 +31,9 @@ import { attentionItems, startNotice } from "./components/daily-panel.js";
 import { liveModel, liveRunning, liveBanner, updateLiveTick } from "./components/live-panel.js";
 import protocol from "./protocol.js";
 import { applyAppearance, loadDockSide, panelSide, saveDockSide, VISITOR_LABEL, windowLayout } from "./components/appearance-settings.js?v=6";
+import { loadTicks, saveTicks, emptyTicks, untickDone, forgetTicks, retickForDay } from "./components/day-ticks.js";
 import { loadLayout, saveLayout, watchLayout } from "./components/layout-mode.js";
-import { startupNotice } from "./components/support-settings.js";
+import { availableUpdateVersion, startupNotice } from "./components/support-settings.js";
 import { liveProblems, dailyRunView } from "./components/task-panel.js";
 import { wingRunView } from "./components/wing-panel.js";
 import { haloStartNotice } from "./components/wing-run.js";
@@ -127,12 +128,14 @@ function tabBadges(state) {
   const wing = Object.entries(state.taskStatus).filter(([n, s]) => ["uncertain", "takeover"].includes(s.status) && n === WING_TASK);
   const home = attentionItems(state, gameDay(state.now ? new Date(state.now) : new Date())).filter((i) => i.key !== "host");  // host state is already in the header
   const ledger = openLedger(state);   // 已核对 entries drop out (acks.js)
+  const update = availableUpdateVersion(state.host, state.prefs.update_channel === "beta" ? "beta" : "stable");
   const badge = (list, title, sig) => (list.length ? { text: String(list.length), tone: "uncertain", title: `${list.length} ${title}`, sig: JSON.stringify(sig) } : null);
   return {
     home: badge(home, "项待处理", home.map((i) => i.key)),
     tasks: badge(attention, "个任务待核对", attention.map(([n, s]) => [n, s.status])),
     produce: badge(wing, "个结果待核对", wing.map(([n, s]) => [n, s.status])),
     resources: badge(ledger, "条消耗待核对", ledger.map((l) => l.id ?? l.ts ?? l.status)),
+    settings: update ? { text: "更新", tone: "primary", title: `发现新版本 ${update}`, sig: update } : null,
   };
 }
 
@@ -267,6 +270,12 @@ async function main() {
     expanded: params.get("expand") ? params.get("expand").split(",") : [],
     plans: planStore.plans,
     activePlan: planStore.active,
+    presetDays: planStore.presetDays,   // 预设 weekdays ({ daily: [1..5] }); shared with the plans' weekdays
+    presetNames: planStore.presetNames,   // per-device display names of built-in 预设
+    presetEdits: planStore.presetEdits,   // per-device edited contents of built-in 预设 (auto-saved; 恢复默认 drops one)
+    hiddenPresets: planStore.hiddenPresets,   // 预设 removed from the 方案 row on this device (恢复预设 in 新建)
+    presetSince: planStore.presetSince,   // when each 预设 first got weekdays (ranks it against plans created later)
+    planDay: planStore.day,   // game day whose plan choice is settled (weekday auto-select or a manual pick)
     saveStatus: { state: "saved", at: null },  // U17: 已自动保存 / 保存失败 + 重试
     planUndo: null,  // { name, index, enabled } of the last task taken out of the 方案 (inline 撤销)
     logFilter: { level: "", task: "", text: "" },
@@ -302,12 +311,54 @@ async function main() {
       persist();
     } } });
   };
+  // 2026-12-03 (user): the selected plan saves itself (debounced); a selected built-in 预设 saves itself the same way,
+  // as a per-device override (恢复默认 drops it). A failed write shows the 保存失败 / 重试 state.
+  let planTimer = null;
+  const storageFailed = () => store.set({ saveStatus: { state: "failed", at: null, error: "方案保存失败，请检查本机存储" } }, "save-status");
+  const flushPlan = () => {
+    if (planTimer === null) return true;
+    clearTimeout(planTimer);
+    planTimer = null;
+    const s = store.get();
+    if (s.activePlan) {
+      const next = syncPlans(s.plans, s.activePlan, s.profile);
+      if (!next.changed) return true;
+      store.set({ plans: next.plans });
+      if (savePlanStore(next.plans, next.active)) return true;
+      storageFailed();
+      return false;
+    }
+    const name = s.profile.preset;
+    if (!name || !schema.presets.some((p) => p.name === name)) return true;
+    const next = syncPreset(s.presetEdits, name, s.profile, actions.presetProfile(name));
+    if (!next.changed) return true;
+    store.set({ presetEdits: next.edits });
+    if (savePlanStore(s.plans, null, undefined, undefined, undefined, undefined, undefined, next.edits)) return true;
+    storageFailed();
+    return false;
+  };
+  const commitProfile = () => {
+    clearTimeout(planTimer);
+    planTimer = setTimeout(flushPlan, 400);
+    return persist();
+  };
+  // the profile a 预设 loads on this device: its override, else the shipped contents
+  const loadPreset = (name) => place(profileFromPresetEdit(schema, name, store.get().presetEdits[name], null) || profileFromPreset(schema, name));
+  const settleDay = () => {
+    const day = gameDay(store.get().now ? new Date(store.get().now) : new Date());
+    store.set({ planDay: day });
+    savePlanStore(store.get().plans, store.get().activePlan, day);
+  };
+  // 2026-12-03 (user): a task done today is unticked by itself, and ticked again the next game day (components/day-ticks.js)
+  let ticks = loadTicks();
+  const dayNow = () => gameDay(store.get().now ? new Date(store.get().now) : new Date());
+  const forgetManual = (names) => { const next = forgetTicks(ticks, names); if (next !== ticks) { ticks = next; saveTicks(ticks); } };
   const updateProfile = (mutate) => {
     const s = store.get();
     const tasks = s.profile.tasks.map((t) => ({ ...t, option: { ...t.option } }));
     mutate(tasks);
     store.set({ profile: clampFesProfile(schema, applyConsent({ ...s.profile, preset: s.profile.preset, tasks }, consent)) });
-    persist();
+    commitProfile();
   };
 
   let storageAskedAt = 0;
@@ -324,32 +375,81 @@ async function main() {
         if (fold) { fold.open = true; fold.scrollIntoView({ block: "nearest" }); }
       });
     },
+    // 2026-12-03: choosing a 预设 or a plan settles today's plan choice (a weekday auto-select no longer overrides it).
     selectPreset: (name) => {
-      if (!name) { store.set({ profile: { ...store.get().profile, preset: null }, activePlan: null }); savePlanStore(store.get().plans, null); persist(); return; }
-      replaceProfile(place(profileFromPreset(schema, name)), null, "已恢复为预设方案");
+      if (!name) return;
+      flushPlan();
+      settleDay();
+      replaceProfile(loadPreset(name), null, "已切换到预设方案");
     },
-    // U17: 我的方案. Choosing one replaces the current settings (撤销 available); 另存为 snapshots the current settings.
     selectPlan: (name) => {
       const plan = store.get().plans.find((p) => p.name === name);
       if (!plan || store.get().run.active) return;
+      flushPlan();
+      settleDay();
       replaceProfile(place(profileFromPlan(schema, plan)), plan.name, `已切换到方案「${plan.name}」`);
     },
-    savePlanAs: (rawName) => {
+    // 新建: copy the current settings into a new named plan and select it.
+    createPlan: (rawName, days = []) => {
       const s = store.get();
-      const result = upsertPlan(s.plans, s.profile, rawName);
+      flushPlan();
+      const result = upsertPlan(store.get().plans, s.profile, rawName);
       if (result.error) return result;
-      if (!savePlanStore(result.plans, result.name)) {
+      if (result.replaced) return { error: "已有同名方案" };
+      let weekdays = { plans: result.plans, presetDays: store.get().presetDays, presetSince: store.get().presetSince };
+      for (const d of days) weekdays = setWeekday(weekdays.plans, weekdays.presetDays, { kind: "plan", name: result.name }, d, true, weekdays.presetSince);
+      result.plans = weekdays.plans;
+      if (!savePlanStore(result.plans, result.name, undefined, weekdays.presetDays, weekdays.presetSince)) {
         const error = "方案保存失败，请检查本机存储后重试";
         toast(error, "danger");
         return { error };
       }
-      store.set({ plans: result.plans, activePlan: result.name });
-      toast(result.replaced ? `已更新方案「${result.name}」` : `已保存方案「${result.name}」`);
+      settleDay();
+      store.set({ plans: result.plans, activePlan: result.name, presetDays: weekdays.presetDays, presetSince: weekdays.presetSince });
+      toast(`已新建方案「${result.name}」`);
       return result;
     },
-    updatePlan: () => {
+    renamePlan: (from, rawName) => {
       const s = store.get();
-      if (s.activePlan) actions.savePlanAs(s.activePlan);
+      flushPlan();
+      const result = renamePlan(store.get().plans, from, rawName);
+      if (result.error) return result;
+      const activePlan = s.activePlan === from ? result.name : s.activePlan;
+      if (!savePlanStore(result.plans, activePlan)) return { error: "方案保存失败，请重试" };
+      store.set({ plans: result.plans, activePlan });
+      return result;
+    },
+    // target = { kind: "plan" | "preset", name }: weekdays may overlap (the newest plan wins, see targetForDay)
+    setPlanDay: (target, weekday, on) => {
+      flushPlan();
+      const next = setWeekday(store.get().plans, store.get().presetDays, target, weekday, on, store.get().presetSince);
+      if (!savePlanStore(next.plans, store.get().activePlan, undefined, next.presetDays, next.presetSince)) { toast("保存失败，请重试", "danger"); return; }
+      store.set({ plans: next.plans, presetDays: next.presetDays, presetSince: next.presetSince });
+    },
+    // the game day's weekday plan (also when the panel stays open over the reset); a manual pick settles the day
+    applyWeekdayPlan: () => {
+      const s = store.get();
+      if (s.run.active) return;
+      const day = gameDay(s.now ? new Date(s.now) : new Date());
+      if (s.planDay === day) return;
+      flushPlan();
+      const shownDays = Object.fromEntries(Object.entries(store.get().presetDays).filter(([n]) => !store.get().hiddenPresets.includes(n)));
+      const target = targetForDay(store.get().plans, shownDays, day, store.get().presetSince);
+      settleDay();
+      const plan = target.kind === "plan" ? store.get().plans.find((p) => p.name === target.name) : null;
+      if (target.kind === "plan" ? !plan || plan.name === s.activePlan : !s.activePlan && s.profile.preset === target.name) return;
+      if (target.kind === "preset" && !schema.presets.some((p) => p.name === target.name)) return;
+      const before = { profile: s.profile, activePlan: s.activePlan };
+      const label = target.kind === "plan" ? target.name : visiblePresets(schema.presets, store.get().presetNames).find((p) => p.name === target.name).shown;
+      store.set({ profile: plan ? place(profileFromPlan(schema, plan)) : loadPreset(target.name), activePlan: plan ? plan.name : null, taskStatus: {}, planUndo: null });
+      savePlanStore(store.get().plans, plan ? plan.name : null);
+      persist();
+      toast(`任务方案已切换为：${label}`, "neutral", { action: { label: "撤销", onclick: () => {
+        if (store.get().run.active) return;
+        store.set({ ...before, taskStatus: {}, planUndo: null }, "undo-replace");
+        savePlanStore(store.get().plans, before.activePlan);
+        persist();
+      } } });
     },
     // the built-in 预设 as it would load now (placement and Grade consent applied), for 「与预设不同」
     presetProfile: (name) => {
@@ -360,7 +460,8 @@ async function main() {
       const s = store.get();
       const plan = s.plans.find((p) => p.name === name);
       if (!plan) return;
-      const plans = removePlan(s.plans, name);
+      flushPlan();
+      const plans = removePlan(store.get().plans, name);
       const activePlan = s.activePlan === name ? null : s.activePlan;
       if (!savePlanStore(plans, activePlan)) { toast("方案删除失败，请重试", "danger"); return; }
       store.set({ plans, activePlan });
@@ -372,7 +473,64 @@ async function main() {
         store.set({ plans: restored, activePlan: restoredActive });
       } } });
     },
-    openSavePlan: () => openSavePlanDialog(store.get(), { onSave: (name) => actions.savePlanAs(name), onDelete: (name) => actions.deletePlan(name) }),
+    // a built-in 预设: rename = per-device display name, delete = hide on this device (日常 has neither delete nor hide)
+    renamePreset: (name, rawName) => {
+      const s = store.get();
+      const result = renamePreset(s.presetNames, schema.presets, s.plans, name, rawName);
+      if (result.error) return result;
+      if (!savePlanStore(s.plans, s.activePlan, undefined, undefined, undefined, result.names)) return { error: "保存失败，请重试" };
+      store.set({ presetNames: result.names });
+      return result;
+    },
+    hidePreset: (name) => {
+      const s = store.get();
+      if (name === "daily" || s.hiddenPresets.includes(name) || !schema.presets.some((p) => p.name === name)) return;
+      flushPlan();
+      const hiddenPresets = [...s.hiddenPresets, name];
+      if (!savePlanStore(store.get().plans, store.get().activePlan, undefined, undefined, undefined, undefined, hiddenPresets)) { toast("删除失败，请重试", "danger"); return; }
+      store.set({ hiddenPresets });
+      if (!store.get().activePlan && store.get().profile.preset === name) actions.selectPreset("daily");
+      const label = s.presetNames[name] || schema.presets.find((p) => p.name === name).label.replace(/（.*?）/g, "");
+      toast(`已删除预设「${label}」`, "neutral", { action: { label: "撤销", onclick: () => {
+        const now = store.get();
+        const back = now.hiddenPresets.filter((n) => n !== name);
+        if (savePlanStore(now.plans, now.activePlan, undefined, undefined, undefined, undefined, back)) store.set({ hiddenPresets: back });
+      } } });
+    },
+    // 恢复默认: drop this device's override of a built-in 预设 (撤销 puts it back)
+    restorePresetDefault: async (name) => {
+      const s = store.get();
+      const edit = s.presetEdits[name];
+      if (!edit || s.run.active) return;
+      const label = visiblePresets(schema.presets, s.presetNames).find((p) => p.name === name)?.shown || name;
+      if (!await openConfirm({ title: `恢复「${label}」的默认内容？`, lines: ["本机对这个预设的修改会被丢弃。"], confirmText: "恢复默认" })) return;
+      flushPlan();
+      const prior = store.get().presetEdits[name] || edit;
+      const { [name]: _gone, ...rest } = store.get().presetEdits;
+      if (!savePlanStore(store.get().plans, store.get().activePlan, undefined, undefined, undefined, undefined, undefined, rest)) { toast("恢复失败，请重试", "danger"); return; }
+      const before = { profile: store.get().profile, activePlan: store.get().activePlan };
+      store.set({ presetEdits: rest });
+      if (!store.get().activePlan && store.get().profile.preset === name) { store.set({ profile: place(profileFromPreset(schema, name)), taskStatus: {}, planUndo: null }); persist(); }
+      toast(`已恢复「${label}」的默认内容`, "neutral", { action: { label: "撤销", onclick: () => {
+        if (store.get().run.active) return;
+        const now = store.get();
+        const back = { ...now.presetEdits, [name]: prior };
+        if (!savePlanStore(now.plans, now.activePlan, undefined, undefined, undefined, undefined, undefined, back)) { toast("撤销失败，请重试", "danger"); return; }
+        store.set({ presetEdits: back, ...(!now.activePlan && now.profile.preset === name ? { profile: before.profile, taskStatus: {} } : {}) }, "undo-replace");
+        persist();
+      } } });
+    },
+    restorePresets: () => {
+      const s = store.get();
+      if (!savePlanStore(s.plans, s.activePlan, undefined, undefined, undefined, undefined, [])) { toast("恢复失败，请重试", "danger"); return; }
+      store.set({ hiddenPresets: [] });
+      toast("已恢复预设");
+    },
+    openNewPlan: () => openPlanDialog(store.get(), { on: { create: (name, days) => actions.createPlan(name, days), restorePresets: () => actions.restorePresets() } }),
+    openPlanEditor: (name) => openPlanDialog(store.get(), { plan: name, on: {
+      rename: (from, to) => actions.renamePlan(from, to), day: (t, weekday, on) => actions.setPlanDay(t, weekday, on), remove: (n) => actions.deletePlan(n) } }),
+    openPresetEditor: (name) => openPlanDialog(store.get(), { presetName: name, presetLabel: visiblePresets(schema.presets, store.get().presetNames).find((p) => p.name === name)?.shown,
+      on: { day: (t, weekday, on) => actions.setPlanDay(t, weekday, on), renamePreset: (n, to) => actions.renamePreset(n, to), hidePreset: (n) => actions.hidePreset(n), restoreDefault: (n) => actions.restorePresetDefault(n) } }),
     importSettings: async ({ profile: imported, prefs: rawPrefs, plans: importedPlans }) => {
       const s = store.get();
       if (s.run.active || !imported) return;
@@ -399,12 +557,38 @@ async function main() {
       toast("设置已导入", "success");
     },
     retrySave: () => { persist(); },
-    setEnabled: (name, enabled) => updateProfile((tasks) => { tasks.find((t) => t.name === name).enabled = enabled; }),
+    // a new game day ticks again what the auto-untick took (before the weekday plan is chosen)
+    retickNewDay: () => {
+      const s = store.get();
+      if (s.run.active) return;
+      const day = dayNow();
+      const back = retickForDay(s.plans, s.profile, s.activePlan, ticks, day);
+      ticks = back.ticks;
+      saveTicks(ticks);
+      if (!back.changed) return;
+      flushPlan();
+      store.set({ plans: back.plans, profile: back.profile });
+      savePlanStore(back.plans, s.activePlan);
+      commitProfile();
+    },
+    // tasks that succeeded today (runs not handled yet) are unticked in the current plan
+    untickDoneToday: () => {
+      const s = store.get();
+      if (s.run.active) return;
+      const result = untickDone(s.profile, s.runs || [], dayNow(), ticks, s.activePlan);
+      ticks = result.ticks;
+      saveTicks(ticks);
+      if (!result.changed) return;
+      store.set({ profile: result.profile });
+      commitProfile();
+    },
+    setEnabled: (name, enabled) => { forgetManual([name]); updateProfile((tasks) => { tasks.find((t) => t.name === name).enabled = enabled; }); },
     // 2026-10-14 user: 全选 / 全取消 of the shown 任务 rows (one profile change)
-    setEnabledMany: (names, enabled) => updateProfile((tasks) => { for (const t of tasks) if (names.includes(t.name)) t.enabled = enabled; }),
+    setEnabledMany: (names, enabled) => { forgetManual(names); updateProfile((tasks) => { for (const t of tasks) if (names.includes(t.name)) t.enabled = enabled; }); },
     // 只勾选此项 (row menu) ticks one 任务 row and unticks the other shown rows
     setOnly: (name) => {
       const s = store.get();
+      forgetManual(s.profile.tasks.map((t) => t.name));
       updateProfile((tasks) => { for (const t of tasks) if (t.name === name || taskShown(s, t.name)) t.enabled = t.name === name; });
     },
     setOption: (name, key, value) => updateProfile((tasks) => { tasks.find((t) => t.name === name).option[key] = value; }),
@@ -423,7 +607,7 @@ async function main() {
       if (profile === s.profile) return;
       if (conflict) profile = { ...profile, tasks: profile.tasks.map((t) => (t.name === name ? { ...t, enabled: false } : t)) };
       store.set({ profile, planUndo: null });
-      persist();
+      commitProfile();
     },
     removeTask: (name) => {
       const s = store.get();
@@ -431,13 +615,13 @@ async function main() {
       const { profile, undo } = removeTaskFromPlan(s.profile, name);
       if (!undo) return;
       store.set({ profile, planUndo: undo, expanded: s.expanded.filter((n) => n !== name) });
-      persist();
+      commitProfile();
     },
     undoRemove: () => {
       const s = store.get();
       if (s.run.active || !s.planUndo) return;
       store.set({ profile: restoreTaskToPlan(s.profile, s.planUndo), planUndo: null });
-      persist();
+      commitProfile();
     },
     dismissUndo: () => store.set({ planUndo: null }),
     selectTask: (name) => store.set({ taskSelected: name }),
@@ -470,6 +654,15 @@ async function main() {
       const s = store.get();
       const live = new Set((s.ledger || []).map((l) => `${l.ts || ""}|${l.task || ""}`));
       const acks = { ...s.acks, ledger: [...new Set([...s.acks.ledger.filter((k) => live.has(k)), key])] };
+      saveAcks(acks);
+      store.set({ acks });
+      toast("已核对");
+    },
+    // 全部已核对 (资源 → 消耗待核对): every listed record, the same mark as the per-row 已核对
+    ackLedgerMany: (keys) => {
+      const s = store.get();
+      const live = new Set((s.ledger || []).map((l) => `${l.ts || ""}|${l.task || ""}`));
+      const acks = { ...s.acks, ledger: [...new Set([...s.acks.ledger.filter((k) => live.has(k)), ...keys])] };
       saveAcks(acks);
       store.set({ acks });
       toast("已核对");
@@ -515,6 +708,7 @@ async function main() {
       const devRun = devMode(s) && ["offline_replay", "read_only"].includes(s.runMode) ? s.runMode : null;
       const wing = wingRun && wingOnly(s) && !devRun;
       const mode = wing ? "supervised_wing" : devRun || "supervised_daily";
+      // 2026-12-03 (user): no same-day prompt; a task done today is unticked by itself (applyDayTicks) and a ticked one runs.
       const config = profileToRunConfig(schema, profile);
       const request = { mode, config, spend_flags: profileSpendFlags(schema, profile) };
       // The 开始 buttons are disabled while the host cannot operate the game (liveStartProblems); a stale click still
@@ -526,11 +720,10 @@ async function main() {
       // each daily task shows its 「消耗：…」 in its settings, so pressing 开始 is the consent.
       // The host still requires confirmed:true and re-derives every spend from the saved profile.
       if (wing || mode === "supervised_daily") request.confirmed = true;
-      // Tasks may run again on the same day, also after an uncertain result; one warning, never a
-      // block (each task re-reads the game screen). W.I.N.G. may run many times a day: only its uncertain result warns.
+      // An uncertain result or an open ledger entry only warns (each task re-reads the game screen).
       const notice = devRun ? { lines: [] } : startNotice(s, gameDay(s.now ? new Date(s.now) : new Date()),
         wingRun ? [WING_TASK] : config.tasks.filter((t) => t.enabled && taskInQueue(s, t.name)).map((t) => t.name),
-        { done: !wingRun });
+        { done: false });
       if (notice.lines.length && !await openConfirm({ title: notice.title, lines: notice.lines, confirmText: "继续运行" })) return;
       try {
         // First use and migrated profiles can exist only in the page. Save the full plan (not this run's temporary
@@ -686,7 +879,7 @@ async function main() {
     storageAuto: async (enabled, days) => {
       try {
         await bridge.request("storage.auto", { enabled: Boolean(enabled), days });
-        toast(enabled ? `自动清理已开启：保留 ${days} 天` : "自动清理已关闭");
+        toast(enabled ? "自动清理已开启" : "自动清理已关闭");
       } catch (error) { toast(`自动清理：${error.message}`, "danger"); }
     },
     // 资源 → 扫描持有卡: the host launches the supervised scan (the panel has already shown its own confirmation).
@@ -772,6 +965,7 @@ async function main() {
     gachaToastDay = gameDay();
     notify("free_draw", `免费ガシャ「${reminder.tag}」`, "accent");
   };
+  // 2026-12-03 (user): a running event seen on the Home banner shows as a 待处理 line on 主页 (home-panel.js), not as a toast.
   const refreshPassive = () => loadPassiveReadings({ force: true })
     .then(() => { store.set({ readings: tilesFor(store.get().runReadings) }, "readings"); gachaToast(); }).catch(() => {});
   bridge.addEventListener("readings.update", (event) => {
@@ -782,9 +976,10 @@ async function main() {
     const runs = Array.isArray(event.detail.runs) ? event.detail.runs : [];
     const runReadings = runs.slice().reverse().flatMap((r) => (Array.isArray(r.readings) ? r.readings : [])).slice(-500);
     store.set({ runs, runReadings, readings: tilesFor(runReadings) }, "history");
+    actions.untickDoneToday();
   });
-  let startupPromptHandled = false;
   const startupPromptKey = "sc-ui-startup-prompt";
+  let startupPromptSeen = loadLocal(startupPromptKey);
   bridge.addEventListener("status.update", (event) => {
     const prev = store.get().host;
     const host = { ...prev, ...event.detail };
@@ -792,18 +987,18 @@ async function main() {
     if (change === "same") return;
     if (prev?.game_assets?.modules?.["knowhow.js"] !== host.game_assets?.modules?.["knowhow.js"]) invalidateKnowhowData();
     store.set({ host }, change === "tick" ? "status-tick" : "status");
-    if (!startupPromptHandled) {
-      const channel = store.get().prefs.update_channel === "beta" ? "beta" : "stable";
-      const messages = startupNotice(host, channel);
-      if (messages) {
-        startupPromptHandled = true;
-        const id = host.startup_check.id;
-        if (messages.length && (!id || loadLocal(startupPromptKey) !== id)) {
-          if (id) saveLocal(startupPromptKey, id);
-          toast(messages.join("，"), "warning", { dismissible: true,
-            action: { label: "查看", onclick: () => actions.openUpdateSection("settings", "settings-about") } });
-        }
-      }
+    const channel = store.get().prefs.update_channel === "beta" ? "beta" : "stable";
+    const prompt = startupNotice(host, channel, startupPromptSeen);
+    if (prompt) {
+      startupPromptSeen = prompt.seen;
+      saveLocal(startupPromptKey, startupPromptSeen);
+      const cards = prompt.target === "cards";
+      toast(prompt.messages.join("，"), "warning", { dismissible: true,
+        action: {
+          label: prompt.target === "update" ? "查看更新" : "查看",
+          onclick: () => cards ? actions.openUpdateSection("resources", "res-card-library")
+                               : actions.openUpdateSection("settings", "settings-about"),
+        } });
     }
     // auto-takeover: a new live run (also one started outside the panel, e.g. a supervised W.I.N.G. segment) opens
     // 「运行中」 once; the user may switch tabs afterwards and is not pulled back for the same run.
@@ -879,6 +1074,7 @@ async function main() {
         tasks: s.run.tasks.map((n) => ({ name: n, status: TERMINAL.has(statuses[n]?.status) ? statuses[n].status : "skipped", reason: statuses[n]?.reason || null })),
       };
       store.set({ taskStatus: statuses, run: { active: false, id: null, mode: null, tasks: [] }, runs: [record, ...s.runs] });
+      actions.untickDoneToday();
       // A supervised W.I.N.G. run may have saved a new 编队快照 (the host copied team-snapshot.js); re-read it.
       if (s.run.mode === "supervised_wing") loadTeamSnapshot({ force: true }).then(() => store.set({}, "snapshot"));
       // ANN-17: the host published this run's passive readings (资源 page).
@@ -995,6 +1191,10 @@ async function main() {
     store.set({ run: { active: true, id: "preview-wing", mode: "read_only", tasks: ["Wing"], startedAt: new Date().toISOString() }, activeTab: "live", liveTakeover: "pending" });
   }
   if (bridge.kind !== "mock") refreshPassive();
+  // 2026-12-03: today's weekday plan when the panel opens and at each game-day reset (JST 05:00) while it stays open
+  const dayStep = () => { actions.retickNewDay(); actions.applyWeekdayPlan(); actions.untickDoneToday(); };
+  dayStep();
+  setInterval(dayStep, 60_000);
   bridge.request("status.subscribe", { enabled: true }).catch(() => {});
   bridge.request("log.subscribe", { enabled: true }).catch(() => {});
   document.documentElement.dataset.ready = "true";

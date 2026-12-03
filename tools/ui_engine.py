@@ -127,7 +127,10 @@ def daily_main(args, *, run=None, sleep=None, clock=None, interface=None):
         owned_cards = profile.pop("owned_cards", None) if isinstance(profile, dict) else None
         schema = ui_schema.export_schema()
         target = knowhow_target(profile)
-        training = training_default_card(schema, profile, owned_cards, interface=interface)
+        # 2026-12-03 user: an empty 训练卡 is 「列表第一张」 as the UI says (in-game default mode); the 11-21 auto-pick of a
+        # recommended card made Maa search and filter for a card the user never chose. training_default_card stays
+        # available for an explicit option later.
+        training = None
         config = daily_run_config(profile, schema)
         prep = auto_team_prep(schema, profile, config, owned_cards, interface=interface,
                               colors=(target or {}).get("colors"))

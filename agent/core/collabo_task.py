@@ -144,6 +144,7 @@ class CollaboConfig:
     unit: int = 1
     level: str = "auto"            # "auto" = push the level, lock below the first loss; or "1".."30" fixed
     backup: str = ""               # stage played while ``stage`` shows 満員御礼 ("" = wait for it)
+    event_only: bool = False       # 有活动时: no Collabo banner on home = no event: skip quietly, not a failure
 
     @classmethod
     def from_params(cls, p):
@@ -158,7 +159,9 @@ class CollaboConfig:
         tc.require(type(unit) is int and 1 <= unit <= UNIT_TABS, "Collabo 编队无效")
         tc.require(level == "auto" or (level.isdigit() and 1 <= int(level) <= LEVEL_MAX), "Collabo 等级无效")
         tc.require(backup == "" or backup in STAGES, "Collabo 满员时会场无效")
-        return cls(stage, count, unit, level, "" if backup == stage else backup)
+        event_only = p.get("event_only", False)
+        tc.require(type(event_only) is bool, "Collabo 活动设置无效")
+        return cls(stage, count, unit, level, "" if backup == stage else backup, event_only)
 
     def to_dict(self):
         return dataclasses.asdict(self)
@@ -450,6 +453,14 @@ class CollaboPlay:
         self.outcome, self.reason, self.phase = outcome, reason, "ended"
         self._log({"event": "collabo_fail", "outcome": outcome, "reason": reason})
 
+    def _absent(self, reason):
+        """The banner never shows: with 有活动时 that is no event (a quiet skip), else the usual failure."""
+        if self.config.event_only and not self.lives:
+            self.outcome, self.reason, self.phase = "no_event", reason, "ended"
+            self._log({"event": "collabo_no_event", "reason": reason})
+        else:
+            self._fail("collabo_banner_not_found", reason)
+
     def _tap(self, kind, reason=""):
         if kind not in ("banner_next", "level_plus", "level_minus", "drag_second", "panel_confirm", "skill"):
             self.counters["nav"] += 1
@@ -536,7 +547,7 @@ class CollaboPlay:
             # decides, and another event's page is left with ← (_other_event).
             self.counters["probe"] += 1
             if self.counters["probe"] > MAX_BANNER_PROBES:
-                self._fail("collabo_banner_not_found", "banner_pages_exhausted")
+                self._absent("banner_pages_exhausted")
                 return Decision("none", "banner_not_found")
             return self._tap("banner", "banner_probe")
         return Decision("banner_next", "banner_page")
@@ -544,7 +555,7 @@ class CollaboPlay:
     def _other_event(self, reader, image):
         self.counters["wrong"] += 1
         if self.counters["wrong"] > MAX_WRONG_EVENTS:
-            self._fail("collabo_banner_not_found", "other_event_pages")
+            self._absent("other_event_pages")
             return Decision("none", "other_event")
         return self._tap("wrong_event_back", "banner_rotated")
 

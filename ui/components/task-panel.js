@@ -23,10 +23,13 @@ import { taskIcon } from "./task-icons.js";
 import { addTaskEntry, undoBar, openContextMenu, rowMenuItems } from "./task-add.js";
 import { logStrip } from "./log-panel.js";
 import { outcomeText } from "./outcomes.js";
-import { todayStatuses, liveProblems, liveStartProblems } from "./daily-panel.js";
+import { todayStatuses, liveTodayStatuses, todayMark, liveProblems, liveStartProblems } from "./daily-panel.js";
+
+const DAY_FLASH_MS = 2600;
+const dayFlash = { value: null, at: 0 };
 
 export { liveProblems, liveStartProblems };   // moved to daily-panel.js (主页 uses them without the task page element)
-import { saveIndicator, ensureStyles as ensurePlanStyles } from "./plans.js";
+import { saveIndicator, daysText, visiblePresets, ensureStyles as ensurePlanStyles } from "./plans.js";
 import { SELL_SWITCH, sellPromptDue } from "./knowhow-scan.js";
 
 // Only the card the user just expanded animates; later re-renders must not replay the reveal.
@@ -322,7 +325,6 @@ function taskRow(state, actions, entry, index, neighbours, conflictNames, pick =
     onchange: (e) => actions.setEnabled(task.name, e.target.checked),
   });
   checkbox.checked = entry.enabled;
-
   const title = pick
     ? h("button", { class: "task-title task-pick", type: "button", "aria-current": pick.selected ? "true" : null, "aria-controls": "task-detail",
       title: devMode(state) ? task.label : null, dataset: { focusKey: `pick-${task.name}` }, onclick: pick.onSelect,
@@ -341,7 +343,7 @@ function taskRow(state, actions, entry, index, neighbours, conflictNames, pick =
     class: "icon-btn expand", type: "button", "aria-expanded": String(expanded),
     "aria-label": `${name}设置`, title: expanded ? "收起" : "设置",
     dataset: { focusKey: `exp-${task.name}` }, onclick: () => { revealOnce = expanded ? null : task.name; actions.toggleExpanded(task.name); },
-  }, icon("chevron", { size: 16 })) : null;
+  }, icon("chevron", { size: 16 })) : !pick ? h("span", { class: "icon-btn expand expand-spacer", "aria-hidden": "true" }) : null;  // keeps ⋯ aligned on rows without settings
   // UI audit #21: 「移出方案」 and the other row actions live in this menu (also right-click on the row).
   const more = h("button", {
     class: "icon-btn row-more", type: "button", "aria-haspopup": "menu", "aria-label": `「${name}」更多操作`, title: "更多",
@@ -355,7 +357,15 @@ function taskRow(state, actions, entry, index, neighbours, conflictNames, pick =
 
   const summary = rowSummary(state, task, entry);
   // 2026-10-09 (user): no item / cost icon on the right of a row; only a run status takes that place.
-  const tail = status?.status ? statusPill(status.status) : null;
+  // Without a live status: today's result from the run history (✓ done, ! needs a look, nothing = not run).
+  const todayStatus = liveTodayStatuses(state.runs || [], gameDay(state.now ? new Date(state.now) : new Date()))[task.name];
+  const mark = todayMark(todayStatus);
+  // 2026-12-03 user: only a normal finish is a ✓; any other result keeps the usual status light + text (不确定 / 失败 …)
+  const tail = status?.status ? statusPill(status.status)
+    : mark === "done" ? h("span", { class: "today-mark is-done", role: "img", dataset: { today: mark }, "aria-label": "今天已完成",
+      title: "今天已完成，明天 05:00 自动重新勾选" }, icon("check", { size: 16 }))
+    : mark ? h("span", { class: "today-mark is-problem", dataset: { today: mark }, title: "今天未完成，仍会运行" }, statusPill(todayStatus))
+    : null;
   // One plain line under the name: what is set. A click toggles the settings (the chevron is the keyboard control).
   const sub = h("span", { class: `task-sub${summary.changed ? " is-changed" : ""}`, title: summary.title || null,
     onclick: !pick && hasSettings ? () => { revealOnce = expanded ? null : task.name; actions.toggleExpanded(task.name); } : null }, jaText(summary.text));
@@ -500,20 +510,40 @@ class TaskPanel extends HTMLElement {
     const { state, actions } = this._data;
     clear(this);
     this.className = "panel task-panel";
-    // U17: built-in 预设 first, then 我的方案 (value "plan:<name>"), then 自定义 (current settings, not a saved plan).
-    // 2026-10-24 (user: dropdowns are slow): one pill each, the current one highlighted.
+    // U17: built-in 预设 first, then 我的方案 (value "plan:<name>"). 2026-12-03: a selected plan saves itself, a 预设 never
+    // changes (the first edit starts a new plan). 2026-10-24 (user: dropdowns are slow): one pill each, current highlighted.
     const current = state.activePlan ? `plan:${state.activePlan}` : state.profile.preset || "";
+    const presetDays = state.presetDays || {};
+    // The weekdays flash on the chosen pill after a switch, then fade (the tooltip keeps them)
+    if (current !== dayFlash.value) { dayFlash.value = current; dayFlash.at = Date.now(); }
+    const flashAge = Date.now() - dayFlash.at;
+    const dayTag = (days, value) => ((days || []).length && value === current && flashAge < DAY_FLASH_MS
+      ? { text: daysText(days), title: "这几天自动选用", cls: "chip-tag-flash", delay: flashAge } : null);
+    const presets = visiblePresets(state.schema.presets, state.presetNames, state.hiddenPresets);
     const presetChips = choiceChips({ label: "方案", value: current, focusKey: "preset", disabled: state.run.active, cls: "grow plan-chips",
-      options: [...state.schema.presets.map((p) => [p.name, p.label.replace(/（.*?）/g, ""), "预设"]),
-        ...(state.plans || []).map((plan) => [`plan:${plan.name}`, plan.name, "我的方案"]),
-        ["", "自定义", "当前设置，未存为方案"]],
+      options: [...presets.map((p) => [p.name, p.shown, `预设 · 右键编辑${(presetDays[p.name] || []).length ? `
+${daysText(presetDays[p.name])}` : ""}`, dayTag(presetDays[p.name], p.name)]),
+        ...(state.plans || []).map((plan) => [`plan:${plan.name}`, plan.name, `我的方案（右键编辑）${(plan.days || []).length ? `
+${daysText(plan.days)}` : ""}`, dayTag(plan.days, `plan:${plan.name}`)]),
+        ],
       onPick: (v) => (v.startsWith("plan:") ? actions.selectPlan(v.slice(5)) : actions.selectPreset(v)) });
+    // right-click on a pill edits it: a plan's name / weekdays / 删除, a 预设' weekdays (the ⋯ button does the same for the selected one)
+    presetChips.addEventListener("contextmenu", (event) => {
+      const chip = event.target.closest?.(".chip");
+      const index = chip ? [...presetChips.querySelectorAll(".chip")].indexOf(chip) : -1;
+      if (index < 0 || state.run.active) return;
+      event.preventDefault();
+      if (index < presets.length) actions.openPresetEditor(presets[index].name);
+      else if ((state.plans || [])[index - presets.length]) actions.openPlanEditor(state.plans[index - presets.length].name);
+    });
+    const editTarget = state.activePlan || state.profile.preset || null;
     const head = h("div", { class: `panel-head${(state.plans || []).length >= 3 ? " has-many-plans" : ""}` },
       h("span", { class: "eyebrow", text: "方案" }),
       presetChips,
       h("div", { class: "panel-head-actions" },
-        h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: "把当前设置存为新方案", dataset: { focusKey: "plan-save-as" }, onclick: () => actions.openSavePlan() }, "另存为"),
-        h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: state.activePlan ? "恢复为方案已保存的设置；可撤销" : "恢复为预设方案；可撤销", onclick: () => (state.activePlan ? actions.selectPlan(state.activePlan) : actions.selectPreset(state.profile.preset || state.schema.presets[0]?.name)) }, "重置")));
+        editTarget ? h("button", { class: "icon-btn", type: "button", disabled: state.run.active, "aria-haspopup": "dialog", "aria-label": `编辑方案「${editTarget}」`, title: state.activePlan ? "改名、自动选用的星期、删除" : "改名、自动选用的星期、恢复默认",
+          dataset: { focusKey: "plan-edit" }, onclick: () => (state.activePlan ? actions.openPlanEditor(state.activePlan) : actions.openPresetEditor(state.profile.preset)) }, icon("more", { size: 16 })) : null,
+        h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: "把当前设置复制成新方案", dataset: { focusKey: "plan-new" }, onclick: () => actions.openNewPlan() }, "新建")));
     const planRow = h("div", { class: "plan-row" }, saveIndicator(state, actions));
     ensurePlanStyles();
 

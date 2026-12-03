@@ -278,7 +278,7 @@ class OutcomeTextTests(unittest.TestCase):
     def test_every_mapped_code_is_a_real_outcome_or_note(self):
         known = (st.SUCCESS_OUTCOMES | st.FAILURE_OUTCOMES | gt.SUCCESS_OUTCOMES | gt.FAILURE_OUTCOMES | gt.HALT_OUTCOMES
                  | bt.SUCCESS_OUTCOMES | bt.HALT_OUTCOMES | bt.RETURN_FAILURE_OUTCOMES | mt.SUCCESS_OUTCOMES | mt.FAILURE_OUTCOMES
-                 | {"config_invalid"} | WING_STOPS | resource_read_reasons()
+                 | {"config_invalid", "event_absent"} | WING_STOPS | resource_read_reasons()
                  | common_stop_reasons() | pipeline_stop_reasons())
         codes = mapped_codes()
         self.assertEqual(len(codes), len(set(codes)))

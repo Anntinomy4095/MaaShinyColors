@@ -937,6 +937,14 @@
             "nodes": ["SC.Grade.Live.MemoryFilm"]
         },
         {
+            "id": "live-memory-skip",
+            "family": "grade-live",
+            "consuming": false,
+            "rect": [240, 90, 50, 50],
+            "source": "Grade Fes live: 思い出アピール performance after the film tap (2026-12-03, user: tap anywhere skips it; captures-20261203-064719Z frames 042 full-screen memory art and 043 blur, no TURN/pause/スキル履歴; issue #2 white frame). A neutral point x 240..290, y 90..140: stage rigging on the TURN screen (right of the judge panels and their info buttons, x<=138), blank background left of the LIVE REPORT panel (x>=340), above the film strip (y>=262); node-bound to SC.Grade.Live.MemorySkip (guard SC.Grade.Live.CutIn.Guard), at most 3 taps per memory appeal",
+            "nodes": ["SC.Grade.Live.MemorySkip"]
+        },
+        {
             "id": "live-judge-vo",
             "family": "grade-live",
             "consuming": false,
@@ -3515,7 +3523,16 @@
             "enabled": true,
             "rect": [224, 532, 813, 162],
             "source": "wing_nav.TARGETS[tap_textbox] (W.I.N.G. demo recordings, native 1280x720; clean before/after click pair)",
-            "nodes": ["SC.Wing.Click.ProduceEndCommu.tap_textbox", "SC.Wing.Click.ReporterCommu.tap_textbox", "SC.Wing.Click.ResultJudge.tap_textbox", "SC.Wing.Click.WingQualified.tap_textbox"]
+            "nodes": ["SC.Wing.Click.HazukiCommu.tap_textbox", "SC.Wing.Click.ProduceEndCommu.tap_textbox", "SC.Wing.Click.ReporterCommu.tap_textbox", "SC.Wing.Click.ResultJudge.tap_textbox", "SC.Wing.Click.WingQualified.tap_textbox"]
+        },
+        {
+            "id": "wing-event-cutin-next",
+            "family": "wing-nav",
+            "consuming": false,
+            "enabled": true,
+            "rect": [590, 380, 100, 60],
+            "source": "Public samples: https://gameo.jp/imassc/20730 and https://note.com/evanskyoryu/n/nb22bd929cce7; offline screen replay passed; user approved the guarded, non-consuming tap on 2026-12-03; native before/after tap pair pending",
+            "nodes": ["SC.Wing.Click.AffectionSurge.event_cutin_next", "SC.Wing.Click.MemoryLevelUp.event_cutin_next"]
         },
         {
             "id": "wing-rank-next",

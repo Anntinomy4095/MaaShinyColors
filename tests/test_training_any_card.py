@@ -489,9 +489,18 @@ class RuntimeTests(unittest.TestCase):
         return dataclasses.replace(TABLE, actions=tuple(dataclasses.replace(a, enabled=True) if a.id.startswith("training-list-")
                                                         else a for a in TABLE.actions))
 
+    def without_sort_keys(self):
+        """2026-12-03: with the 並び替え keys the sort ladder runs first (test_training_sort_fallback); these tests keep
+        the older fallbacks that remain when the keys are not in the table."""
+        import dataclasses
+        keys = (ts.SORT_OPEN_ACTION, ts.SORT_APPLY_ACTION, *ts.SORT_KEY_ACTIONS)
+        self.runtime._table = dataclasses.replace(TABLE, actions=tuple(
+            dataclasses.replace(a, enabled=False) if a.id in keys else a for a in TABLE.actions))
+
     def test_default_mode_turns_lv_desc_to_asc_before_scrolling(self):
         # Live 2026-10-31 (ui-20261031-043350): the list opened as Lv順▼降順, 21 grey maxed cards on the first screen;
         # the default search scrolled to the list end and stopped with target_slot_unbound. Now: one toggle to ▲昇順.
+        self.without_sort_keys()
         run = self.start()
         self.order_text = ("Lv順", "▼降順")
         self.view = ts.ListView("absent", 184, (), (), 21, "d0", ("dimmed:r1c1",))
@@ -507,6 +516,7 @@ class RuntimeTests(unittest.TestCase):
     def test_toggle_decided_but_never_sent_is_decided_again(self):
         # 2026-11-21 live: the toggle was decided, its click node never ran, the next frame still read ▼降順 -> the run
         # stopped with sort_toggle_unverified. Not sent = decide again.
+        self.without_sort_keys()
         run = self.start()
         self.order_text = ("Lv順", "▼降順")
         self.view = ts.ListView("absent", 184, (), (), 21, "d0", ("dimmed:r1c1",))
@@ -520,6 +530,7 @@ class RuntimeTests(unittest.TestCase):
     def test_plan_yes_without_the_click_is_not_sent(self):
         # 2026-11-21 live (external-run-20261121j): Plan.Sort answered yes but SortToggle never hit (no click); the next
         # frame read the old direction and the run stopped. Only SC.Training.List.Sorted (after the click) marks it sent.
+        self.without_sort_keys()
         run = self.start()
         self.order_text = ("Lv順", "▼降順")
         self.view = ts.ListView("absent", 184, (), (), 21, "d0", ("dimmed:r1c1",))
@@ -529,6 +540,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((run.sort_toggles, run.sort_expected), (1, "asc"))
 
     def test_default_mode_toggle_without_effect_stops_and_other_orders_are_kept(self):
+        self.without_sort_keys()
         run = self.start()
         self.order_text = ("Lv順", "▼降順")
         self.view = ts.ListView("absent", 184, (), (), 21, "d0", ("dimmed:r1c1",))
@@ -543,6 +555,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(getattr(run, "sort_toggles", 0), 0, order_text)
 
     def test_default_mode_ambiguity_stops_and_never_scrolls(self):
+        self.without_sort_keys()
         run = self.start()
         look = ts.TileCheck("r1c1", FIRST_BOX, 0.0, None, None, None, "lookalike", ("first_tile_unidentified:low_score",))
         self.view = ts.ListView("ambiguous", 184, (), (look,), 21, "d0", look.reasons)

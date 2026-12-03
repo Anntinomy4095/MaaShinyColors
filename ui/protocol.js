@@ -576,7 +576,7 @@ export default {
       }
     },
     "storage.clean": {
-      "description": "设置 → 存储「清理」：删除一个分类（samples 截图样本 / logs 运行记录 / cache 手牌识别）中宿主认可的文件，须 confirmed=true（界面已弹出确认框）。只删 dev_assets/private 内的已分类文件，从不进入或删除符号链接/联接；设置、档案、游戏登录（WebView2）、扫描记录、W.I.N.G. 记忆/设置/消耗账本、读数、各类账本与策略文件从不删除；运行记录保留最近 48 小时。任务运行或扫描期间拒绝。结果见 status.update storage.last。页面不能提供路径。",
+      "description": "设置 → 存储「清理」：删除一个分类（samples 截图样本 / videos 录像 / logs 运行记录 / cache 手牌识别）或一行（failures 失败截图 / diag 诊断样本 / manual 手动采样 / scanframes 扫描记录帧）中宿主认可的文件，diagnostics = 截图样本 + 运行记录，all = 全部分类。2 小时内写入的文件一律保留。须 confirmed=true（界面已弹出确认框）。只删 dev_assets/private 内的已分类文件，从不进入或删除符号链接/联接；设置、档案、游戏登录（WebView2）、扫描记录、W.I.N.G. 记忆/设置/消耗账本、读数、各类账本与策略文件从不删除；运行记录保留最近 48 小时；正在写入的录像跳过。任务运行或扫描进行中拒绝。结果见 status.update storage.last。页面不能提供路径。",
       "params": {
         "type": "object",
         "required": [
@@ -588,8 +588,15 @@ export default {
           "category": {
             "enum": [
               "samples",
+              "videos",
               "logs",
-              "cache"
+              "cache",
+              "diagnostics",
+              "failures",
+              "diag",
+              "manual",
+              "scanframes",
+              "all"
             ]
           },
           "confirmed": {
@@ -637,7 +644,7 @@ export default {
       }
     },
     "storage.auto": {
-      "description": "设置 → 存储「自动清理」：宿主把开关与保留天数（7/14/30）保存在自己的设置里（默认关闭）。开启后宿主在启动时和每次运行结束后，删除超过保留天数的已分类文件（规则同 storage.clean；cache 手牌识别不自动删除）。",
+      "description": "设置 → 存储「自动清理」：宿主把开关（默认开）保存在自己的设置里；days 为兼容字段（7/14/30，界面固定 7）。开启时宿主在启动时和每次运行结束后清理：失败截图只留最近 20 个且不超过 7 天，诊断样本与扫描记录帧留 24 小时，运行记录留 7 天；手动采样、录像、手牌识别缓存、设置、登录与账本从不自动删除，2 小时内的文件一律保留。关闭后不自动删除任何文件。",
       "params": {
         "type": "object",
         "required": [

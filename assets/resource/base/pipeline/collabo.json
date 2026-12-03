@@ -9,7 +9,8 @@
                 "SC.Collabo.Config.Count",
                 "SC.Collabo.Config.Unit",
                 "SC.Collabo.Config.Level",
-                "SC.Collabo.Config.Backup"
+                "SC.Collabo.Config.Backup",
+                "SC.Collabo.Config.EventOnly"
             ]
         },
         "pre_delay": 0,
@@ -102,6 +103,12 @@
         "recognition": "DirectHit",
         "attach": {
             "backup": ""
+        }
+    },
+    "SC.Collabo.Config.EventOnly": {
+        "recognition": "DirectHit",
+        "attach": {
+            "event_only": true
         }
     },
     "SC.Collabo.Home.Guard": {

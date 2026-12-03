@@ -99,13 +99,15 @@ SP_MIN_NODE_COST = 10               # 2026-10-14 native discounted inner node (T
 
 KINDS = ("wait", "fixed", "decide", "stop", "finish")
 
-# Click rects on the 1280x720 canvas. verified=True: measured on native frames (demo 2026-10-05 or the catalog's
-# native-scaled samples with an OCR box at that place); False: not observed yet -> Act refuses even when enabled.
+# Click rects on the 1280x720 canvas. The flag admits the target for live input, normally based on native
+# frames or a catalog sample. False means Act refuses the target even if the action is enabled.
 TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     "commu_skip": ((1175, 35, 85, 60), True),
     "commu_ff_toggle": ((1075, 624, 77, 64), True),
     "commu_ok": ((1117, 630, 70, 45), True),
     "tap_textbox": ((224, 532, 813, 162), True),
+    # Public game frames confirm both full-screen cut-ins. The user enabled their guarded tap on 2026-12-03.
+    "event_cutin_next": ((590, 380, 100, 60), True),
     # rank_next corrected 2026-10-06: the 次へ button sits at x ~1110–1210 (old rect started at 1180); 9 clicks on
     # アイドルランク frames, clean pairs #856->#857, #1076->#1077, #2601->transition.
     "rank_next": ((1105, 635, 110, 60), True),
@@ -508,7 +510,7 @@ PREVIEW_CHECK_MAX = 3
 # the After node keeps polling within its timeout.
 COMMU_FLOW = ("Commu", "CommuSkip", "CommuFastForwardOff", "Choice", "PromiseKept", "PromiseBroken", "PassCommu",
               "RankUpCommu", "SeasonEndCommu", "TrueEndCommu", "Loading", "WeekCard", "TimeCard", "NoticeNext",
-              "ReporterChoice", "ReporterCommu")
+              "ReporterChoice", "ReporterCommu", "HazukiCommu", "AffectionSurge", "MemoryLevelUp")
 WEEK_PAGES = ("Hub", "HubBanner", "HubSemiFinal", "HubFinal", "Schedule", "AuditionTab", "ScheduleBusy",
               "SupportSkillCutIn")
 RESULT_FLOW = ("ResultJudge", "AuditionPass", "ResultList", "OnAir", "RankPyramid", "WingQualified")
@@ -746,6 +748,12 @@ SCREENS: tuple[ScreenRule, ...] = (
     # + END_FLOW: live 2026-10-10 seg41, the commu after the W.I.N.G. final led to 社長からの評価 (clickUnconfirmed).
     _r("CommuSkip", "fixed", intent="commu_skip", expect=COMMU_FLOW + WEEK_PAGES + RESULT_FLOW + LIVE_FLOW + END_FLOW),
     _r("CommuFastForwardOff", "fixed", intent="commu_ff_toggle", expect=COMMU_FLOW),
+    _r("AffectionSurge", "fixed", intent="event_cutin_next", fallback="wait",
+       expect=tuple(s for s in COMMU_FLOW if s != "AffectionSurge") + WEEK_PAGES + RESULT_FLOW,
+       note="等待亲爱度急上升演出"),
+    _r("MemoryLevelUp", "fixed", intent="event_cutin_next", fallback="wait",
+       expect=tuple(s for s in COMMU_FLOW if s not in ("AffectionSurge", "MemoryLevelUp")) + WEEK_PAGES + RESULT_FLOW,
+       note="等待回忆演出升级"),
     _r("Commu", "wait", note="早送り ON：文字自动推进"),
     # 2026-10-14 live (S3 week start): 記者 event 「密着取材の依頼」 is a commu without the commu menu, then a two-button
     # choice. User default: refuse (敏腕/悪徳 reporter is random). Accepting is not automated.
@@ -834,6 +842,10 @@ SCREENS: tuple[ScreenRule, ...] = (
     # tap_textbox). Other menu-less lines of the event are still unknown frames (sampled, then a safe stop).
     _r("ReporterCommu", "fixed", intent="tap_textbox", expect=COMMU_FLOW + WEEK_PAGES + RESULT_FLOW,
        note="記者事件剧情（无菜单）：点文字框推进"),
+    # Menu-less Hazuki dialogue uses the same textbox advance. Known menus and choices take priority.
+    _r("HazukiCommu", "fixed", intent="tap_textbox", fallback="wait",
+       expect=COMMU_FLOW + WEEK_PAGES + RESULT_FLOW + END_FLOW,
+       note="叶月无菜单剧情：等对白停稳，再点文字框推进"),
 )
 RULES = {r.screen: r for r in SCREENS}
 # Screens that exist only inside (or at the end of) a running Produce: proof that a プロデュース開始 took effect
@@ -842,7 +854,9 @@ IN_PRODUCE_SCREENS = frozenset(
     set(WEEK_PAGES) | set(COMMU_FLOW) | set(RESULT_FLOW) | set(LIVE_FLOW) | set(END_FLOW)
     | {"Review", "Owned", "UnitCheck", "SkillPanelReadOnly", "LearnConfirm", "ReplaceConfirm", "ReplaceDialog",
        "ForgetSelect", "RestConfirm", "LiveConfirm", "ItemPopup", "ItemUseConfirm", "Trend", "ActiveSkills",
-       "AuditionLocked", "Choice", "AuditionHelp", "HelpList"}) - {"Loading", "Home", "MissionPopup"}
+       "AuditionLocked", "Choice", "AuditionHelp", "HelpList"}) - {
+           "Loading", "Home", "MissionPopup", "HazukiCommu", "AffectionSurge", "MemoryLevelUp"
+       }
 # Screens that feed / are gated like another end screen (same readings, same produce_end gate).
 END_ALIASES = {"RewardDetail": "Reward"}
 
@@ -1675,6 +1689,12 @@ class WingNavRuntime:
         if rule.kind == "finish":
             return NavDecision("finish", reason=rule.reason, detail={"true_end_seen": self.memory.true_end_seen})
         if rule.kind == "fixed":
+            if screen == "HazukiCommu" and not readings.get("hazuki_dialogue_stalled"):
+                return _wait("hazuki_dialogue_settling")
+            if rule.intent == "event_cutin_next" and (
+                not TARGETS[rule.intent][1] or not readings.get("event_cutin_settled")
+            ):
+                return _wait(rule.note)
             if screen == "UnitCheck":
                 checked = self._resume_team_verdict(readings)
                 if checked is not None:

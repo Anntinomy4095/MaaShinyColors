@@ -87,6 +87,8 @@ def resources(report):
     gacha = gacha_hint(report.get("gacha"))
     if gacha is not None:
         out.append(("gacha.home", gacha, None))
+    if isinstance(report.get("event"), dict) and report["event"].get("collabo") is True:
+        out.append(("event.collabo", {"seen": True}, None))   # Home banner read (agent.core.home_event): positive only
     return out
 
 

@@ -80,6 +80,10 @@ class DraftPipelineContract(unittest.TestCase):
         for refs in guards.values():
             self.assertNotIn("SC.Wing.Anchor.Reward.RerollDanger", refs)
 
+    def test_fes_detail_total_fans_roi_covers_longer_idol_names(self):
+        x, _y, w, _h = self.pipeline["SC.Wing.Anchor.FesDetail.TotalFans"]["roi"]
+        self.assertGreaterEqual(x + w, 560)
+
     def test_validate_draft_rejects_enabled_click_and_template(self):
         bad = {"SC.Wing.X": {"recognition": "OCR", "roi": [0, 0, 10, 10], "action": "Click"},
                "SC.Wing.Y": {"recognition": "TemplateMatch", "template": "wing/x.png", "enabled": False},

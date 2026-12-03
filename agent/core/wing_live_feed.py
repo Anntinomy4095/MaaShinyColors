@@ -17,7 +17,9 @@ ATTRS = ("Vo", "Da", "Vi", "Me")
 SCREEN_TEXT = {
     "Hub": "主页", "HubBanner": "主页", "HubSemiFinal": "主页", "HubFinal": "主页",
     "Schedule": "日程", "AuditionTab": "试镜", "ScheduleBusy": "日程", "Choice": "事件",
-    "Commu": "剧情", "CommuSkip": "剧情", "Live": "Live", "LiveSkillCutIn": "Live", "ResultJudge": "Live 结果",
+    "Commu": "剧情", "CommuSkip": "剧情", "HazukiCommu": "叶月剧情",
+    "AffectionSurge": "亲爱度急上升", "MemoryLevelUp": "回忆演出升级",
+    "Live": "Live", "LiveSkillCutIn": "Live", "ResultJudge": "Live 结果",
     "Review": "技能", "LearnConfirm": "学习", "ReplaceConfirm": "替换", "ReplaceDialog": "替换",
     "ForgetSelect": "忘记技能", "Owned": "已有技能", "Evaluation": "评价", "TotalEval": "总评",
     "Home": "游戏主页", "StartConfirm": "开始确认", "AuditionLocked": "试镜", "ProduceSelect": "育成选择",

@@ -614,7 +614,7 @@ class UiControlTests(unittest.TestCase):
     def test_rows_have_no_right_side_item_icon(self):
         panel = (ROOT / "ui" / "components" / "task-panel.js").read_text(encoding="utf-8")
         self.assertNotIn("itemIcon(", panel)
-        self.assertIn("const tail = status?.status ? statusPill(status.status) : null;", panel)
+        self.assertIn("const tail = status?.status ? statusPill(status.status)", panel)
 
     def test_match_stepper_all_mode_never_renders_null_text(self):
         out = self.run_js(

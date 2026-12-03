@@ -13,11 +13,11 @@ from agent.core import task_custom
 
 PREFIX = "SC.Collabo"
 CONFIG_NODES = ("SC.Collabo.Config.Stage", "SC.Collabo.Config.Count", "SC.Collabo.Config.Unit",
-                "SC.Collabo.Config.Level", "SC.Collabo.Config.Backup")
+                "SC.Collabo.Config.Level", "SC.Collabo.Config.Backup", "SC.Collabo.Config.EventOnly")
 
 
 class CollaboRun(tc.TaskRun):
-    SUCCESS = frozenset({"done"})
+    SUCCESS = frozenset({"done", "no_event"})
     HALT = frozenset({"spend_uncertain", "spend_refused", "timeout"})
 
 

@@ -95,6 +95,11 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(d.intent, "resume_ok")
         self.assertEqual(rt.memory.resume_info["user_choice"], "continue")
 
+    def test_idol_ocr_homoglyph_matches(self):
+        info = {"idol": "ハ宮めぐる", "title": "ハロー・ワールド", "scenario": "wing", "difficulty": "middle"}
+        self.assertEqual(wr.compare(info, p_idol="八宮めぐる", p_title="ハロー・ワールド")["verdict"], "match")
+        self.assertEqual(wr.compare(info, p_idol="風野灯織", p_title="ハロー・ワールド")["verdict"], "mismatch")
+
     def test_unverified_and_unreadable(self):
         # attach without a configured P card: continue with the warning; start mode stops
         rt = runtime(p_idol=None, p_title=None)

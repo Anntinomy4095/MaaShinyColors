@@ -15,14 +15,14 @@ import { gameDay } from "./store.js";
 import { linePlate, readingItemKey } from "./game-assets.js";
 import { taskIcon } from "./task-icons.js";
 import { taskName, taskShown, startBlockers, RESOURCE_TASK } from "./display.js";
-import { attentionItems, liveStartProblems, dailyDefinition, dailyPlanProgress, itemPlanned, itemStatus, nextRollover, resetText, runCounts, runOutcome, stoppedAt } from "./daily-panel.js";
+import { attentionItems, liveTodayStatuses, liveStartProblems, dailyDefinition, dailyPlanProgress, itemPlanned, itemStatus, nextRollover, resetText, runCounts, runOutcome, stoppedAt } from "./daily-panel.js";
 import { holdingRows, loadHoldings, resIcon, compactNumber, autoApplyHoldings, refreshHoldings } from "./resource-panel.js";
 import { cardEntries, freshness, STALE_NOTE, loadAuto, loadDeclined } from "./resource-cards.js";
 import { lastReadSummary, readAge, openResourceUpdate } from "./resource-update.js";
 import { ownedCards } from "./team-store.js";
 import { cardDetailsStatus } from "./card-library.js";
 import { noteKey, openNotes } from "./acks.js";
-import { passiveGachaHint, gachaReminder, passiveMissionPages, weeklyProduceFromMissions, dailyMissionSummary, weeklyProduceNudge } from "./passive-readings.js";
+import { passiveGachaHint, gachaReminder, passiveMissionPages, weeklyProduceFromMissions, dailyMissionSummary, weeklyProduceNudge, passiveEventHints, eventOffer } from "./passive-readings.js";
 
 const RES_STYLE_HREF = "styles/resource-inventory.css";  // resIcon wells are the 资源 tab's own component
 const TAB_LABEL = { tasks: "去任务", resources: "去资源", produce: "去 Produce" };
@@ -126,13 +126,15 @@ function hero(state, actions, { done, total, now, rollover }) {
       run.started_at ? h("span", { class: "muted", text: relativeTime(run.started_at, now.getTime()) }) : null) : null);
 }
 
-function attentionView(attention, actions) {
+function attentionView(attention, actions, running = false) {
   return attentionCard({
     title: `待处理 ${attention.length} 项`, label: "待处理",
     // a result to check gets 已核对 right here (the same mark as 任务 / 资源); a setting opens that task. Every other
     // line has ×: a task result closes like 已核对, any other note until its text changes.
     items: attention.map((item) => ({ text: item.text, tone: item.tone,
-      action: item.ack ? { label: "已核对", focusKey: `ack-${item.key}`, title: "已在游戏里核对：隐藏这条提醒", onclick: () => actions.ackStatus(item.ack) }
+      action: item.event ? { label: item.event.action === "add" ? "添加任务" : "勾选", focusKey: `event-${item.event.task}`,
+        onclick: () => { if (running) return; if (item.event.action === "add") actions.addTask(item.event.task); else actions.setEnabled(item.event.task, true); } }
+        : item.ack ? { label: "已核对", focusKey: `ack-${item.key}`, title: "已在游戏里核对：隐藏这条提醒", onclick: () => actions.ackStatus(item.ack) }
         : item.task ? { label: "去修改", focusKey: `goto-${item.key}`, onclick: () => actions.openTask(item.task) }
           : item.tab ? { label: TAB_LABEL[item.tab] || "查看", focusKey: `goto-${item.key}`, onclick: () => actions.setTab(item.tab) } : null,
       close: item.ack ? null : { focusKey: `close-${item.key}`, title: "关闭这条提醒",
@@ -291,6 +293,9 @@ class HomePanel extends HTMLElement {
     const facts = weeklyFacts(state, statuses, day, now);
     const nudge = weeklyProduceNudge(facts.produce, now);
     if (nudge) attention.push({ key: "weekly-produce", tone: "accent", tab: "produce", text: nudge });
+    // a running Collabo Fes (Home banner read): offer its task; once added or closed it is gone for the game day
+    const offer = eventOffer(passiveEventHints(), state.profile, state.schema, liveTodayStatuses(state.runs || [], day), day);
+    if (offer) attention.push({ key: `event:${offer.task}`, tone: "accent", text: offer.text, event: offer });
     const shown = openNotes(state, attention, day);
     const gacha = gachaReminder(passiveGachaHint(), now);
     const firstRun = firstRunSteps(state);
@@ -298,7 +303,7 @@ class HomePanel extends HTMLElement {
     this.append(h("div", { class: "panel-scroll home-scroll", dataset: { scrollKey: "home" } },
       hero(state, actions, { done, total: items.length, now, rollover: daily.rollover || {} }),
       gacha ? gachaBanner(gacha) : null,
-      shown.length ? attentionView(shown, actions) : null,
+      shown.length ? attentionView(shown, actions, state.run?.active === true) : null,
       firstRun.length ? firstRunView(firstRun, actions, firstRunTip(state)) : null,
       ribbon("已选任务", tag(`${done}/${items.length}`)),
       h("ul", { class: "home-checks" }, items.map((item) => checkCell(state, item, statuses))),

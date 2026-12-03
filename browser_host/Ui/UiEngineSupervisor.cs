@@ -670,7 +670,12 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         var mapped = MapTaskStatus(raw);
         if (task["reports_incomplete"] is JsonValue incomplete && incomplete.TryGetValue<bool>(out var yes) && yes)
         { mapped = ("uncertain", "报告不完整，需人工核对"); }
-        if (raw == "skipped") { mapped = ("skipped", "未开始"); }
+        if (raw == "skipped")
+        {
+            // 有活动时 and no event on the home banner (run_tasks ``event_absent``): a quiet skip the page words itself.
+            var absent = task["event_absent"] is JsonValue flag && flag.TryGetValue<bool>(out var isAbsent) && isAbsent;
+            mapped = ("skipped", absent ? "event_absent" : "未开始");
+        }
         else if (LayoutHint(task) is { } hint) { mapped = (mapped.Status, hint); }
         mapped = (mapped.Status, UiTaskResult.Reason(name, mapped.Status, mapped.Reason, readings));
         // A Pipeline stop (SC.FailTask reason such as maintenance / gacha_announcement_unhandled) names a failed task's cause.

@@ -7,8 +7,8 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// The docked game host's own window settings: restored window width and height (physical px; the game column
 /// scales to the height and the panel takes the remaining width, so there is no separate panel-width setting),
 /// maximized, 静音 (game WebView IsMuted) and 后台运行 (minimize hides to tray and keeps running; default off),
-/// Stored in dev_assets/private/ui/host-window.json, separate from the page's profile.json (the page cannot write it).
-/// 设置 → 存储: 自动清理 (storage_auto, default off: a missing key is off)
+/// Stored in dev_assets/private/ui/host-window.json, separate from the page's
+/// profile.json (the page cannot write it). 设置 → 存储: 自动清理 (storage_auto, default ON: a missing key is on; keeps only recent error diagnostics)
 /// and its retention days (storage_days: 7 / 14 / 30, default 14; see <see cref="UiStorage"/>). 面板位置 (panel_side, 2026-10-16:
 /// right by default, left mirrors the dock; 2026-10-25 "detached" puts the panel in its own window, whose restored bounds
 /// are panel_window {x, y, width, height}; panel_dock = the side it docks back to). Display preferences only: nothing here
@@ -16,7 +16,7 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// Unknown or out-of-range values fall back to the defaults (an old file's panel_width is ignored); writes are atomic.
 /// </summary>
 internal sealed record UiHostPrefs(int Width, int Height, bool Maximized, bool Muted, bool BackgroundRun = false,
-    bool StorageAuto = false, int StorageDays = UiStorage.DefaultDays,
+    bool StorageAuto = true, int StorageDays = UiStorage.DefaultDays,
     bool StopHotkey = true, bool PanelLeft = false, bool PanelDetached = false, Rectangle PanelWindow = default,
     bool StartHidden = false, string AfterRun = "none")
 {
@@ -41,7 +41,7 @@ internal sealed record UiHostPrefs(int Width, int Height, bool Maximized, bool M
                 height is >= MinHeight and <= MaxHeight ? height.Value : Default.Height,
                 Bool(root["maximized"]), Bool(root["muted"]),
                 root["background_run"] is JsonValue run && run.TryGetValue<bool>(out var background) ? background : Default.BackgroundRun,
-                Bool(root["storage_auto"]),
+                root["storage_auto"] is JsonValue autoClean && autoClean.TryGetValue<bool>(out var autoOn) ? autoOn : Default.StorageAuto,
                 Int(root["storage_days"]) is int days && UiStorage.RetentionDays.Contains(days) ? days : UiStorage.DefaultDays,
                 // 紧急停止热键: on unless explicitly turned off.
                 root["stop_hotkey"] is JsonValue hotkey && hotkey.TryGetValue<bool>(out var stopHotkey) ? stopHotkey : Default.StopHotkey,

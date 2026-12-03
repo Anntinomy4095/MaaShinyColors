@@ -141,7 +141,19 @@ internal static class Launcher
         try { process = Process.Start(info); }
         catch (Exception exception) { return Fail(quiet, root, "宿主启动失败：" + exception.Message, 7); }
         if (process == null) { return Fail(quiet, root, "宿主启动失败。", 7); }
-        if (args.Length == 0 || supervised || args[0] == "--ui-preview") { return 0; }
+        if (args.Length == 0 || supervised || args[0] == "--ui-preview")
+        {
+            // 2026-12-03 report: the host flashed in Task Manager and vanished with no log. A start that ends within
+            // a few seconds is a crash: say so, with the exit code and the crash log the host writes (if it got that far).
+            if (!quiet && process.WaitForExit(8000) && process.ExitCode != 0)   // closed by the user = exit code 0
+            {
+                string crash = Path.Combine(Path.Combine(data, "run_logs"), "host-crash.log");
+                string detail = File.Exists(crash) ? "\n\n" + Tail(crash, 1500) : "\n\n没有崩溃记录：可能被安全软件拦截，或 WebView2 组件损坏。";
+                return Fail(false, root, "宿主启动后立即退出（代码 " + process.ExitCode + "）。" + detail +
+                    "\n\n请把 dev_assets/private/run_logs 文件夹和「事件查看器 → Windows 日志 → 应用程序」里的错误发给开发者。", 9);
+            }
+            return 0;
+        }
         process.WaitForExit();
         return process.ExitCode;
     }
@@ -421,6 +433,16 @@ internal static class Launcher
             File.WriteAllText(Path.Combine(dir, "last-apply.json"), json, new UTF8Encoding(false));
         }
         catch (Exception) { }
+    }
+
+    private static string Tail(string path, int max)
+    {
+        try
+        {
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            return text.Length <= max ? text : text.Substring(text.Length - max);
+        }
+        catch (Exception) { return ""; }
     }
 
     private static int Fail(bool quiet, string root, string message, int code)

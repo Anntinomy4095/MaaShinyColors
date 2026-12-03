@@ -293,7 +293,7 @@ internal static class PipelineInputSelfTest
             "match-play-unit-6", "match-play-unit-7", "match-play-unit-8", "match-play-unit-9", "match-play-unit-10",
             "match-play-omakase", "match-play-live-start", "match-play-touch", "match-play-skip", "match-play-next-stage",
             "match-play-area-select", "match-play-lose-close", "live-card-1", "live-card-2", "live-card-3",
-            "live-memory-appeal", "live-memory-film", "live-judge-vo", "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle",
+            "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo", "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle",
             "live-report-ok", "live-record-dismiss", "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
             "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
             "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page", "business-reward-redispatch",
@@ -450,7 +450,7 @@ internal static class PipelineInputSelfTest
         // 2026-11-15: 带书「ノウハウ页指定」 (slot 1 + 15 picker tiles + 決定) and the S2 disband (チーム編集, 4 x 離脱させる, confirm) -> 76.
         // 2026-11-28: + 7 picker 絞り込み (open, 2 wheels, dynamic idol tick, 決定, リセット, キャンセル) -> 83.
         check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 83);
-        check(wing.Length == 381 && table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
+        check(wing.Length == 382 && /* 2026-12-03: + wing-event-cutin-next (叶月 event) */  table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
             action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Nodes?.Count > 0 &&
             action.Nodes.All(node => node.StartsWith("SC.Wing.Click.", StringComparison.Ordinal))));
         var trustAdvance = table.Get("wing-trust-level-max-next");
@@ -559,7 +559,7 @@ internal static class PipelineInputSelfTest
         // B5d live play: every live action is non-consuming. B5j: LIVE REPORT OK has its own action well inside the pink OK
         // button (x 1097..1258, y 630..699); training-submit keeps the left part of the トレーニング button.
         check(table.Actions.Where(a => a.Family == "grade-live").All(a => !table.IsConsuming(a.Id)) &&
-            table.Actions.Count(a => a.Family == "grade-live") == 12 && table.Get("live-speed-toggle").Rect == new Rectangle(1134, 12, 40, 58));
+            table.Actions.Count(a => a.Family == "grade-live") == 13 && /* + live-memory-skip 2026-12-03 */ table.Get("live-speed-toggle").Rect == new Rectangle(1134, 12, 40, 58));
         check(table.Get("live-report-ok").Rect == new Rectangle(1141, 640, 34, 50) &&
             table.Inner("live-report-ok") == new Rectangle(1148, 650, 20, 30) && !table.IsConsuming("live-report-ok") &&
             table.Get("training-submit").Rect == new Rectangle(1097, 635, 44, 57) &&

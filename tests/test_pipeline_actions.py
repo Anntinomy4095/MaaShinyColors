@@ -50,7 +50,7 @@ class ActionTableTests(unittest.TestCase):
                # 2026-10-31 Match 推进 (match_play): node-bound; ライブ開始 consumes one フェス参加権.
                "match-play-area-next", "match-play-area-open", "match-play-stage-decide", "match-play-back", "match-play-unit-open",
                *(f"match-play-unit-{n}" for n in range(1, 11)), "match-play-omakase", "match-play-live-start", "match-play-touch",
-               "match-play-skip", "match-play-next-stage", "match-play-area-select", "match-play-lose-close", "live-card-1", "live-card-2", "live-card-3", "live-memory-appeal", "live-memory-film", "live-judge-vo",
+               "match-play-skip", "match-play-next-stage", "match-play-area-select", "match-play-lose-close", "live-card-1", "live-card-2", "live-card-3", "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo",
                "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle", "live-report-ok", "live-record-dismiss",
                "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
                "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
@@ -125,7 +125,7 @@ class ActionTableTests(unittest.TestCase):
                              action_id)
         # W.I.N.G.: generated catalog appended last, bound to SC.Wing.Click.* only. 2026-10-10/11: after the
         # supervised live win the user approved the W.I.N.G. operations, so live-verified wing-* actions ship enabled;
-        # the rule (not a hard-coded list): a target whose source is still UNVERIFIED stays disabled.
+        # Explicit user approval after offline replay also covers the two W.I.N.G. event cut-ins.
         from tools import wing_nav_build
         catalog = wing_nav_build.action_catalog()
         self.assertEqual([i for i in self.table.ids if i.startswith("wing-")], [a["id"] for a in catalog])
@@ -138,8 +138,7 @@ class ActionTableTests(unittest.TestCase):
             self.assertTrue(all(n.startswith("SC.Wing.Click.") for n in entry.nodes), action["id"])
             if "UNVERIFIED" in str(raw_actions[action["id"]].get("source", "")):
                 self.assertFalse(entry.enabled, action["id"])
-            # 2026-10-11 review P1-5: enabled exactly when the Agent target is verified live (2026-11-04 H2c: the say "Halo"
-            # in-run taps too; the two untapped 目標ライブ cards stay unverified).
+            # Match the Agent's live target admission (2026-10-11 review P1-5).
             self.assertEqual(entry.enabled, verified[action["id"]], action["id"])
         self.assertEqual([a for a in raw_actions.values() if a["id"].startswith("wing-")],
                          wing_nav_build.action_catalog(enabled=True))
@@ -149,6 +148,7 @@ class ActionTableTests(unittest.TestCase):
         # Consuming wing-* actions are gated: the start only by --allow-produce-spend (one grant per launcher run),
         # the re-roll OK never (not a launcher spend action, and disabled).
         from tools import run_tasks
+        self.assertIn("wing-event-cutin-next", run_tasks.wing_task_actions())
         self.assertTrue(self.table.get("wing-produce-start").consuming)
         self.assertNotIn("wing-produce-start", run_tasks.wing_task_actions(()))
         self.assertIn("wing-produce-start", run_tasks.wing_task_actions(("wing-produce-start",)))

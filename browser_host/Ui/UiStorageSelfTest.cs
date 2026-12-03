@@ -8,7 +8,7 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// <summary>
 /// Phase S of --self-test-ui: 设置 → 存储 (UiStorage) in a throw-away private folder under the self-test output. Checks the
 /// category mapping, that protected files (settings, WebView2 profiles, scan records, ledgers, memory, readings, live status)
-/// are never deleted, that a junction (reparse point) is neither followed nor deleted, legacy videos stay outside cleanup, recent run logs
+/// are never deleted, that a junction (reparse point) is neither followed nor deleted, the active recording is skipped, recent run logs
 /// are kept, prune-by-age, refusal while busy, the router / protocol side and the host prefs. Zero game input.
 /// </summary>
 internal static partial class UiSelfTest
@@ -22,8 +22,8 @@ internal static partial class UiSelfTest
         // ---- classification table (relative paths; no files needed)
         var expected = new (string Path, string? Category)[]
         {
-            ("videos/maa-20261012T175932Z-panel.mp4", null),
-            ("recordings/wing-demo-20261005-01/frame-000001.png", UiStorage.Samples),
+            ("videos/maa-20261012T175932Z-panel.mp4", UiStorage.Videos),
+            ("recordings/wing-demo-20261005-01/frame-000001.png", UiStorage.Videos),
             ("run_logs/samples/business-top-20261003T055049Z/frame-001.png", UiStorage.Samples),
             ("run_logs/diagnostics/20261002T060501589272Z.png", UiStorage.Samples),
             ("card-scan/card-scan-20261008T130307Z/frame-001.png", UiStorage.Samples),
@@ -37,6 +37,10 @@ internal static partial class UiSelfTest
             ("knowhow-scan-ui/20261012T191034Z/events.jsonl", UiStorage.Logs),
             ("wing-ui/decision-log/20261013T025236.jsonl", UiStorage.Logs),
             ("wing-cache/hand-cards.json", UiStorage.Cache),
+            ("wing_unknown/20261202/20261202T010101-ab.png", UiStorage.Samples), ("wing_timing_burst/20261130T131436491Z/00.png", UiStorage.Samples),
+            ("ocr-eval/20261202/x.png", UiStorage.Samples), ("wing_timing/20261202/x.png", UiStorage.Samples),
+            ("run_logs/diagnostics/failures/20261202T010101Z.png", UiStorage.Samples), ("wing_samples/2026-11-18/x.png", UiStorage.Samples),
+            ("decision-live.jsonl", null),
             // protected / 其他: never categorised
             ("ui/profile.json", null), ("ui/host-window.json", null), ("ui/replay/x/frame.png", null),
             ("ui-webview2-profile/EBWebView/Default/Cookies", null), ("webview2-profile/x", null), ("browser-demo-profile/x.png", null),
@@ -73,7 +77,7 @@ internal static partial class UiSelfTest
             Make("dev-only/notes.bin", 1000),
         };
         var oldVideo = Make("videos/maa-20261001T000000Z.mp4", 5000);
-        var otherVideo = Make("videos/maa-20261014T000000Z-panel.mp4", 700);
+        var activeVideo = Make("videos/maa-20261014T000000Z-panel.mp4", 700);
         var oldFrame = Make("run_logs/samples/match-20261001T000000Z/frame-001.png", 300);
         var scanFrame = Make("card-scan/card-scan-20261008T222234Z/frame-001.png", 200);
         var oldLog = Make("run_logs/2026-10-01.jsonl", 50);
@@ -88,23 +92,27 @@ internal static partial class UiSelfTest
         string? busy = null;
         bool auto = false;
         int days = UiStorage.DefaultDays;
-        var storage = new UiStorage(root, () => busy, () => (auto, days), (a, d) => { auto = a; days = d; return true; });
+        var storage = new UiStorage(root, () => busy, () => (auto, days), (a, d) => { auto = a; days = d; return true; })
+            { ActiveFile = () => activeVideo };
         var scan = storage.ScanNow();
         long Bytes(JsonObject s, string key, string field) => s["categories"]!.AsArray().First(c => (string?)c!["key"] == key)![field]!.GetValue<long>();
-        checks.Add(P, "scan_sizes_by_category", Bytes(scan, "samples", "bytes") == 500 && Bytes(scan, "logs", "bytes") == 150
-            && Bytes(scan, "logs", "cleanable_bytes") == 90 && scan["other_bytes"]!.GetValue<long>() >= 6700, scan);
-        checks.Add(P, "junction_not_followed", !junctionMade || scan["other_bytes"]!.GetValue<long>() >= 6700, new { junctionMade });
+        checks.Add(P, "scan_sizes_by_category", Bytes(scan, "videos", "bytes") == 5700 && Bytes(scan, "videos", "cleanable_bytes") == 5000
+            && Bytes(scan, "samples", "bytes") == 500 && Bytes(scan, "logs", "bytes") == 150 && Bytes(scan, "logs", "cleanable_bytes") == 90
+            && scan["other_bytes"]!.GetValue<long>() >= 1000, scan);
+        checks.Add(P, "junction_not_followed", !junctionMade || Bytes(scan, "videos", "bytes") == 5700, new { junctionMade });
 
         busy = "engine_active";
-        var refusal = storage.Clean(UiStorage.Samples);
+        var refusal = storage.Clean(UiStorage.Videos);
         checks.Add(P, "clean_refused_while_running", refusal == UiStorage.BusyText("engine_active") && File.Exists(oldVideo), refusal);
-        storage.HostBusy = () => "external_run";
+        storage.HostBusy = () => "video_active";
         busy = null;
-        checks.Add(P, "clean_refused_for_external_run", storage.Clean(UiStorage.Logs) == UiStorage.BusyText("external_run") && File.Exists(oldLog));
+        checks.Add(P, "clean_refused_while_recording", storage.Clean(UiStorage.Logs) == UiStorage.BusyText("video_active") && File.Exists(oldLog));
         storage.HostBusy = null;
         checks.Add(P, "clean_unknown_category_refused", storage.Clean("everything") is not null);
 
-        checks.Add(P, "legacy_videos_unmanaged", File.Exists(oldVideo) && File.Exists(otherVideo));
+        var videos = storage.DeleteNow(UiStorage.Videos, null);
+        checks.Add(P, "clean_videos", !File.Exists(oldVideo) && File.Exists(activeVideo) && videos.FreedBytes == 5000 && videos.Files == 1,
+            new { videos.FreedBytes, videos.Files, videos.Failed });
         checks.Add(P, "junction_target_kept", File.Exists(outsideFile) && (!junctionMade || Directory.Exists(junction)), new { junctionMade });
         var samples = storage.DeleteNow(UiStorage.Samples, null);
         checks.Add(P, "clean_samples_keeps_records", !File.Exists(oldFrame) && !File.Exists(scanFrame)
@@ -116,16 +124,16 @@ internal static partial class UiSelfTest
         var missing = protectedFiles.Where(path => !File.Exists(path)).ToList();
         checks.Add(P, "protected_never_deleted", missing.Count == 0, missing);
 
-        // ---- 自动清理: off by default (nothing pruned at start); on = only files older than the retention days
+        // ---- 自动清理: off = nothing pruned at start; on = AutoPrune (see below)
         var tenDays = Make("videos/maa-ten-days.mp4", 11, DateTime.UtcNow - TimeSpan.FromDays(10));
         var twentyDays = Make("run_logs/samples/s-20d/frame.png", 13, DateTime.UtcNow - TimeSpan.FromDays(20));
         var oldCache = Make("wing-cache/hand-cards.json", 7, DateTime.UtcNow - TimeSpan.FromDays(40));
         var startup = new UiStorage(root, () => null, () => (false, 14), (_, _) => true);
         startup.Tick();
         startup.Wait(TimeSpan.FromSeconds(30));
-        checks.Add(P, "auto_off_by_default_keeps_files", File.Exists(tenDays) && File.Exists(twentyDays));
+        checks.Add(P, "auto_off_keeps_files", File.Exists(tenDays) && File.Exists(twentyDays));
         var pruneBusy = "engine_active";
-        var pruner = new UiStorage(root, () => pruneBusy, () => (true, 14), (_, _) => true);
+        var pruner = new UiStorage(root, () => pruneBusy, () => (true, 14), (_, _) => true) { ActiveFile = () => activeVideo };
         pruner.Tick();                   // host start while a run is active: waits
         checks.Add(P, "prune_waits_for_run", !pruner.Working && File.Exists(twentyDays));
         pruneBusy = null;
@@ -133,7 +141,7 @@ internal static partial class UiSelfTest
         pruner.Wait(TimeSpan.FromSeconds(30));
         var last = pruner.Snapshot()["last"] as JsonObject;
         checks.Add(P, "prune_keeps_hand_cache", File.Exists(oldCache));
-        checks.Add(P, "prune_by_age", File.Exists(tenDays) && !File.Exists(twentyDays) && File.Exists(otherVideo)
+        checks.Add(P, "prune_by_age", File.Exists(tenDays) && !File.Exists(twentyDays) && File.Exists(activeVideo)
             && (string?)last?["op"] == "prune" && last?["freed_bytes"]?.GetValue<long>() == 13, last);
         checks.Add(P, "protected_never_deleted_after_prune", protectedFiles.All(File.Exists));
 
@@ -151,12 +159,14 @@ internal static partial class UiSelfTest
         var status = router.Handle(Home, Req("storage.status", "{}"));
         checks.Add(P, "router_status", Ok(status) && JsonNode.Parse(status!)!["result"]!["storage"]!["auto"]!["days"]!.GetValue<int>() == 14, status);
         storage.Wait(TimeSpan.FromSeconds(30));
-        checks.Add(P, "router_clean_needs_confirmed", !Ok(router.Handle(Home, Req("storage.clean", "{\"category\":\"samples\"}")))
-            && !Ok(router.Handle(Home, Req("storage.clean", "{\"category\":\"videos\",\"confirmed\":true}")))
+        checks.Add(P, "router_clean_needs_confirmed", !Ok(router.Handle(Home, Req("storage.clean", "{\"category\":\"videos\"}")))
             && !Ok(router.Handle(Home, Req("storage.clean", "{\"category\":\"profile\",\"confirmed\":true}"))));
         checks.Add(P, "router_auto_days_enum", !Ok(router.Handle(Home, Req("storage.auto", "{\"enabled\":true,\"days\":5}")))
             && Ok(router.Handle(Home, Req("storage.auto", "{\"enabled\":true,\"days\":30}"))) && auto && days == 30);
-        checks.Add(P, "router_legacy_videos_unmanaged", File.Exists(tenDays) && File.Exists(otherVideo));
+        var cleaned = router.Handle(Home, Req("storage.clean", "{\"category\":\"videos\",\"confirmed\":true}"));
+        storage.Wait(TimeSpan.FromSeconds(30));
+        checks.Add(P, "router_clean_accepted", Ok(cleaned) && !File.Exists(tenDays) && File.Exists(activeVideo)
+            && (string?)(storage.Snapshot()["last"] as JsonObject)?["category"] == "videos", cleaned);
         checks.Add(P, "protected_never_deleted_after_router", protectedFiles.All(File.Exists) && File.Exists(outsideFile));
 
         var resetRepo = Path.Combine(output, "knowhow-reset");
@@ -208,12 +218,135 @@ internal static partial class UiSelfTest
         checks.Add(P, "knowhow_reset_preserves_settings_and_diagnostics",
             File.Exists(diagnostic) && File.Exists(profile) && File.Exists(oldInvalid));
 
-        // ---- host prefs: missing key = off, retention default 14, invalid days fall back
+        // ---- 自动清理 (MAA-like): only the newest 20 failure snapshots (< 7 days) stay; samples 24 h, logs 7 days; the rest is untouched
+        var capRoot = Path.Combine(output, "storage-cap", "dev_assets", "private");
+        if (Directory.Exists(Path.Combine(output, "storage-cap"))) { Directory.Delete(Path.Combine(output, "storage-cap"), recursive: true); }
+        var capNow = DateTime.UtcNow;
+        string CapMake(string relative, int bytes, TimeSpan age)
+        {
+            var full = Path.Combine(capRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllBytes(full, new byte[bytes]);
+            File.SetLastWriteTimeUtc(full, capNow - age);
+            return full;
+        }
+        for (var i = 0; i < 30; i++) { CapMake($"run_logs/diagnostics/failures/{i:00}.png", 10, TimeSpan.FromHours(5 + i)); }
+        var freshFailure = CapMake("run_logs/diagnostics/failures/fresh.png", 10, TimeSpan.FromMinutes(5));
+        var weekOldFailure = CapMake("run_logs/diagnostics/failures/week.png", 10, TimeSpan.FromDays(8));
+        var oldSample = CapMake("wing_unknown/20261101/old.png", 100, TimeSpan.FromDays(3));
+        var daySample = CapMake("run_logs/samples/t-1/frame.png", 100, TimeSpan.FromHours(30));
+        var newSample = CapMake("wing_unknown/20261102/new.png", 100, TimeSpan.FromHours(5));
+        var oldScanFrame = CapMake("knowhow-scan/scan-9/frame.png", 100, TimeSpan.FromDays(2));
+        var oldManual = CapMake("wing_samples/d/x.png", 100, TimeSpan.FromDays(60));
+        var oldLogFile = CapMake("run_logs/2026-11-01.jsonl", 100, TimeSpan.FromDays(9));
+        var weekLog = CapMake("run_logs/2026-11-30.jsonl", 100, TimeSpan.FromDays(3));
+        var capVideo = CapMake("videos/keep.mp4", 1024, TimeSpan.FromDays(90));
+        var capCache = CapMake("wing-cache/hand-cards.json", 10, TimeSpan.FromDays(90));
+        var capProfile = CapMake("ui/profile.json", 10, TimeSpan.FromDays(90));
+        var capLedger = CapMake("wing-spend-ledger.json", 10, TimeSpan.FromDays(90));
+        var capProtected = new[] { capProfile, capLedger, CapMake("card-scan/card-scan-1.json", 10, TimeSpan.FromDays(90)),
+            CapMake("ui-webview2-profile/EBWebView/Cookies", 10, TimeSpan.FromDays(90)), CapMake("knowhow/inventory.json", 10, TimeSpan.FromDays(90)) };
+        var capOff = new UiStorage(capRoot, () => null, () => (false, UiStorage.DefaultDays), (_, _) => true, () => capNow);
+        capOff.Tick();
+        capOff.Wait(TimeSpan.FromSeconds(30));
+        checks.Add(P, "auto_off_deletes_nothing", File.Exists(oldSample) && File.Exists(oldLogFile) && File.Exists(weekOldFailure));
+        var capStorage = new UiStorage(capRoot, () => null, () => (true, UiStorage.DefaultDays), (_, _) => true, () => capNow);
+        capStorage.Tick();
+        capStorage.Wait(TimeSpan.FromSeconds(30));
+        var failuresLeft = Directory.GetFiles(Path.Combine(capRoot, "run_logs", "diagnostics", "failures")).Length;
+        checks.Add(P, "auto_failures_newest_20_within_7_days", failuresLeft == 20 && File.Exists(freshFailure) && !File.Exists(weekOldFailure), $"left={failuresLeft}");
+        checks.Add(P, "auto_samples_24h", !File.Exists(oldSample) && !File.Exists(daySample) && !File.Exists(oldScanFrame) && File.Exists(newSample));
+        checks.Add(P, "auto_logs_7_days", !File.Exists(oldLogFile) && File.Exists(weekLog));
+        checks.Add(P, "auto_keeps_manual_videos_cache_protected", File.Exists(oldManual) && File.Exists(capVideo) && File.Exists(capCache) && capProtected.All(File.Exists));
+        checks.Add(P, "auto_default_on", UiHostPrefs.Default.StorageAuto);
+        var capPrefs = Path.Combine(output, "storage-cap-prefs.json");
+        File.WriteAllText(capPrefs, "{\"width\":1680,\"height\":788,\"storage_cap_mb\":500,\"storage_days\":30}");   // an old file with the retired cap
+        var oldPrefs = UiHostPrefs.Load(capPrefs);
+        checks.Add(P, "prefs_old_cap_key_still_loads", oldPrefs.StorageAuto && oldPrefs.Width == 1680 && oldPrefs.StorageDays == 30);
+        File.WriteAllText(capPrefs, "{\"storage_auto\":false}");
+        checks.Add(P, "prefs_auto_off_is_kept", !UiHostPrefs.Load(capPrefs).StorageAuto);
+
+        // ---- 空间清理 kinds: each row deletes only its own folders; recent (< 2 h), today's logs and protected files stay
+        var kindTable = new (string Path, string Kind)[]
+        {
+            ("run_logs/diagnostics/failures/a.png", UiStorage.Failures), ("run_logs/diagnostics/b.png", UiStorage.Diag),
+            ("run_logs/samples/x/f.png", UiStorage.Diag), ("wing_unknown/d/a.png", UiStorage.Diag), ("wing_timing_burst/d/00.png", UiStorage.Diag),
+            ("ocr-eval/d/a.png", UiStorage.Diag), ("wing_samples/d/a.png", UiStorage.Manual), ("captures-20261011-164549Z/f.png", UiStorage.Manual),
+            ("card-scan/card-scan-1/frame-001.png", UiStorage.ScanFrames), ("knowhow-scan/scan-1/frame-1.png", UiStorage.ScanFrames),
+            ("run_logs/2026-10-01.jsonl", UiStorage.Logs), ("ui/runs/r/events.jsonl", UiStorage.Logs), ("videos/a.mp4", UiStorage.Videos),
+            ("wing-cache/hand-cards.json", UiStorage.Cache),
+        };
+        var wrongKind = kindTable.Where(item => UiStorage.Classify(item.Path) is not { } c || UiStorage.KindOf(item.Path, c.Category) != item.Kind)
+            .Select(item => item.Path).ToList();
+        checks.Add(P, "kind_mapping", wrongKind.Count == 0, wrongKind);
+        var kindRoot = Path.Combine(output, "storage-kinds", "dev_assets", "private");
+        if (Directory.Exists(Path.Combine(output, "storage-kinds"))) { Directory.Delete(Path.Combine(output, "storage-kinds"), recursive: true); }
+        var kindNow = DateTime.UtcNow;
+        string KindMake(string relative, TimeSpan age)
+        {
+            var full = Path.Combine(kindRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllBytes(full, new byte[100]);
+            File.SetLastWriteTimeUtc(full, kindNow - age);
+            return full;
+        }
+        var oldAge = TimeSpan.FromDays(10);
+        var kindOld = kindTable.ToDictionary(item => item.Kind + ":" + item.Path, item => KindMake(item.Path, oldAge));
+        string OldOf(string kind) => string.Join("|", kindTable.Where(item => item.Kind == kind).Select(item => item.Path));
+        var freshFiles = new[]
+        {
+            KindMake("run_logs/diagnostics/failures/fresh.png", TimeSpan.FromMinutes(30)), KindMake("wing_samples/d/fresh.png", TimeSpan.FromMinutes(90)),
+            KindMake("card-scan/card-scan-1/fresh.png", TimeSpan.FromMinutes(10)), KindMake("run_logs/2026-12-03.jsonl", TimeSpan.FromHours(3)),
+            KindMake("videos/fresh.mp4", TimeSpan.FromMinutes(5)), KindMake("wing-cache/fresh.json", TimeSpan.FromMinutes(5)),
+        };
+        var kindProtected = new[]
+        {
+            KindMake("ui/profile.json", oldAge), KindMake("ui-webview2-profile/EBWebView/Cookies", oldAge), KindMake("webview2-profile/Default/Cache/data_0", oldAge),
+            KindMake("card-scan/card-scan-20261008T222234Z.json", oldAge), KindMake("knowhow-scan/knowhow-scan-1-partial.json", oldAge),
+            KindMake("knowhow/inventory.json", oldAge), KindMake("wing-ui/memory.json", oldAge), KindMake("wing-spend-ledger.json", oldAge),
+            KindMake("readings/readings.json", oldAge), KindMake("resource_native/x.bin", oldAge), KindMake("models/m.onnx", oldAge),
+            KindMake("shinycolorsdb/x.json", oldAge), KindMake("run_logs/host-spend-2026-10-02.jsonl", oldAge), KindMake("daily_shop/2026-10-13.json", oldAge),
+        };
+        var kindStorage = new UiStorage(kindRoot, () => null, () => (false, UiStorage.DefaultDays), (_, _) => true);
+        var kindScan = kindStorage.ScanNow();
+        JsonNode KindRow(JsonObject scanned, string key) => scanned["kinds"]!.AsArray().First(c => (string?)c!["key"] == key)!;
+        checks.Add(P, "scan_reports_kinds", KindRow(kindScan, UiStorage.Diag)["files"]!.GetValue<long>() == 5
+            && KindRow(kindScan, UiStorage.Diag)["bytes"]!.GetValue<long>() == 500 && KindRow(kindScan, UiStorage.Manual)["files"]!.GetValue<long>() == 3
+            && KindRow(kindScan, UiStorage.Manual)["cleanable_files"]!.GetValue<long>() == 2   // the 90-minute-old frame is counted but not cleanable
+            && KindRow(kindScan, UiStorage.Failures)["oldest"] is not null && KindRow(kindScan, UiStorage.Logs)["cleanable_files"]!.GetValue<long>() == 2, kindScan["kinds"]);
+        var kindBusy = new UiStorage(kindRoot, () => "engine_active", () => (false, 14), (_, _) => true);
+        checks.Add(P, "kind_clean_refused_while_running", kindBusy.Clean(UiStorage.Failures) == UiStorage.BusyText("engine_active")
+            && kindOld.Values.All(File.Exists));
+        int Left(string kind) => kindTable.Count(item => item.Kind == kind && File.Exists(kindOld[item.Kind + ":" + item.Path]));
+        foreach (var kind in new[] { UiStorage.Failures, UiStorage.Diag, UiStorage.Manual, UiStorage.ScanFrames })
+        {
+            var before = kindOld.ToDictionary(pair => pair.Key, pair => File.Exists(pair.Value));
+            var result = kindStorage.DeleteNow(kind, null);
+            var others = kindOld.Where(pair => !pair.Key.StartsWith(kind + ":")).All(pair => File.Exists(pair.Value) == before[pair.Key]);
+            checks.Add(P, "kind_clean_" + kind, Left(kind) == 0 && others && result.Files == kindTable.Count(item => item.Kind == kind), OldOf(kind));
+        }
+        checks.Add(P, "kind_clean_keeps_recent", freshFiles.Take(4).All(File.Exists) && File.Exists(freshFiles[4]) && File.Exists(freshFiles[5])
+            && Directory.Exists(Path.Combine(kindRoot, "card-scan")));
+        var kindAll = kindStorage.DeleteNow(null, null);
+        var allGone = new[] { UiStorage.Logs, UiStorage.Videos, UiStorage.Cache }.All(kind => Left(kind) == 0);
+        checks.Add(P, "kind_clean_all", allGone && freshFiles.All(File.Exists) && kindAll.Files == 4 && kindProtected.All(File.Exists)
+            && kindStorage.Clean("failures") is null, new { kindAll.Files });
+        kindStorage.Wait(TimeSpan.FromSeconds(30));
+        checks.Add(P, "kind_clean_protected_never_deleted", kindProtected.All(File.Exists) && kindStorage.Clean("webview2-profile") is not null);
+        // 手动采样 is never touched by 自动清理 or the cap, only by its own 清理
+        var manualOld = KindMake("wing_samples/d/keep-me.png", TimeSpan.FromDays(60));
+        var autoStorage = new UiStorage(kindRoot, () => null, () => (true, 7), (_, _) => true);
+        autoStorage.DeleteNow(null, kindNow - TimeSpan.FromDays(7));
+        autoStorage.AutoPrune();
+        checks.Add(P, "manual_samples_not_auto_pruned", File.Exists(manualOld));
+        checks.Add(P, "kind_clean_manual_by_hand", autoStorage.DeleteNow(UiStorage.Manual, null).Files == 1 && !File.Exists(manualOld));
+
+        // ---- host prefs: missing key = on, retention default 14, invalid days fall back
         var prefsPath = Path.Combine(output, "storage-prefs.json");
         File.WriteAllText(prefsPath, "{\"width\":1680,\"height\":788}");
         var loaded = UiHostPrefs.Load(prefsPath);
-        checks.Add(P, "prefs_storage_default_off", !UiHostPrefs.Default.StorageAuto && UiHostPrefs.Default.StorageDays == 14
-            && !loaded.StorageAuto && loaded.StorageDays == 14);
+        checks.Add(P, "prefs_storage_default_on", UiHostPrefs.Default.StorageAuto && UiHostPrefs.Default.StorageDays == 14
+            && loaded.StorageAuto && loaded.StorageDays == 14);
         var on = UiHostPrefs.Default with { StorageAuto = true, StorageDays = 7 };
         checks.Add(P, "prefs_storage_round_trip", on.Save(prefsPath) && UiHostPrefs.Load(prefsPath) == on, File.ReadAllText(prefsPath));
         File.WriteAllText(prefsPath, "{\"storage_auto\":true,\"storage_days\":9}");

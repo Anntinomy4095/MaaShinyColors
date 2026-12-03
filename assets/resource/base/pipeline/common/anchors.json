@@ -251,6 +251,47 @@
         "threshold": 0.95,
         "method": 5
     },
+    "SC.Common.Anchor.Loading.TextBusy": {
+        "recognition": "TemplateMatch",
+        "template": "native/loading/text.png",
+        "roi": [
+            826,
+            660,
+            306,
+            47
+        ],
+        "threshold": 0.7,
+        "method": 5
+    },
+    "SC.Common.Color.LoadingWhite": {
+        "recognition": "ColorMatch",
+        "roi": [
+            826,
+            660,
+            306,
+            47
+        ],
+        "lower": [
+            235,
+            235,
+            235
+        ],
+        "upper": [
+            255,
+            255,
+            255
+        ],
+        "count": 2000,
+        "method": 4,
+        "connected": false
+    },
+    "SC.Common.Anchor.Loading.Busy": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Anchor.Loading.TextBusy",
+            "SC.Common.Color.LoadingWhite"
+        ]
+    },
     "SC.Common.Anchor.Loading.Text": {
         "recognition": "TemplateMatch",
         "template": "native/loading/text.png",

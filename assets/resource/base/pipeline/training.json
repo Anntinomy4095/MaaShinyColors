@@ -3507,7 +3507,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 1200,
-        "max_hit": 1,
+        "max_hit": 3,
         "timeout": 10000,
         "next": [
             "SC.Training.List.Sorted"
@@ -3585,7 +3585,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 800,
-        "max_hit": 1,
+        "max_hit": 5,
         "timeout": 10000,
         "next": [
             "SC.Training.SortPopup.Opened"
@@ -3637,7 +3637,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3674,7 +3674,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3711,7 +3711,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3748,7 +3748,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3785,7 +3785,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3822,7 +3822,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3859,7 +3859,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3896,7 +3896,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3933,7 +3933,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 600,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 10000,
         "on_error": [
             "SC.Training.List.ScrollFailed"
@@ -3969,7 +3969,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 1000,
-        "max_hit": 1,
+        "max_hit": 5,
         "timeout": 10000,
         "next": [
             "SC.Training.SortPopup.Applied"

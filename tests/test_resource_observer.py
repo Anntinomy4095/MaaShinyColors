@@ -114,6 +114,17 @@ class ObserverRuleTests(unittest.TestCase):
         self.assertEqual((report["items"], report["gacha"]["state"]), ({}, "no_tag"))
         self.assertNotIn("無料", json.dumps(report, ensure_ascii=False))
 
+    def test_collabo_banner_on_home_is_reported_as_a_positive_event_read(self):
+        banner = [("COLLABOFE", 0.62, (1030, 470, 200, 40))]
+        obs, sink = observer(FakeVision(texts=ANCHORS + COUNTERS + banner))
+        obs.observe(None, frame())
+        report, = sink.drain()
+        self.assertEqual(report["event"], {"collabo": True})
+        obs, sink = observer(FakeVision(texts=ANCHORS + COUNTERS + [("MASTERSFES", 0.9, (1030, 470, 200, 40))]))   # another banner page
+        obs.observe(None, frame())
+        report, = sink.drain()
+        self.assertNotIn("event", report)
+
     def test_wrong_screen_overlay_dialog_and_canvas_are_refused_without_ocr(self):
         for vision, image, reason in ((FakeVision(home=False), frame(), "not_home"),
                                       (FakeVision(foreign=True), frame(), "home_overlay"),

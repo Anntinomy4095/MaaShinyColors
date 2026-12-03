@@ -37,7 +37,7 @@ DAY = 86400.0
 STALE_AFTER_S = {
     "resource.stamina": 6 * 3600.0, "resource.money": DAY, "resource.jewel": DAY, "resource.fes_rights": DAY,
     "resource.bronze_ticket": DAY, "shop.offers": DAY, "missions.mission_daily": DAY, "missions.mission_weekly": 3 * DAY,
-    "present.box": DAY, "gacha.home": DAY, "wing.hub": 12 * 3600.0, "match.main": DAY,
+    "present.box": DAY, "gacha.home": DAY, "event.collabo": DAY, "wing.hub": 12 * 3600.0, "match.main": DAY,
 }
 DEFAULT_STALE_S = 3 * DAY
 MANUAL_SOURCES = ("manual", "user")

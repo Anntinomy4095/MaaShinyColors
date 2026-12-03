@@ -216,6 +216,21 @@ ANCHORS = {
     "FesBirth.SkillBody": ocr([440, 310, 400, 50], [r"スキルを変更せず"]),
     "EndCommu.Speaker": ocr([265, 528, 125, 50], [r"^はづき$"]),
     "EndCommu.Text": ocr([250, 580, 520, 45], [r"プロデュースお疲れ様"]),
+    # Issue #2: this menu-less dialogue has a visible green textbox. Recognize the layout, not a specific line.
+    "HazukiCommu.Text": ocr([248, 584, 774, 100], [r"[ぁ-ヿ一-鿿].*[ぁ-ヿ一-鿿]"]),
+    "HazukiCommu.Box": {
+        "recognition": "ColorMatch", "roi": [235, 617, 20, 55], "lower": [224, 234, 206],
+        "upper": [252, 255, 240], "count": 820, "method": 4, "connected": False, "enabled": False,
+    },
+    # Two public samples (2019 announcement, 2024 player) show a large pink title in the lower third.
+    "AffectionSurge.Title": ocr([215, 465, 850, 243], [r"^[親亲][愛爱]度急上[昇升異异][!！]*$"]),
+    "AffectionSurge.Pink": {
+        "recognition": "ColorMatch", "roi": [260, 500, 750, 160], "lower": [150, 0, 90],
+        "upper": [255, 150, 250], "count": 14000, "method": 4, "connected": False, "enabled": False,
+    },
+    "MemoryLevelUp.Header": ocr([480, 24, 720, 165], [r"^思い出ア[ピビ]?[ー\-]ル$"]),
+    "MemoryLevelUp.Badge": ocr([790, 120, 459, 160], [r"^Level\s*Up[!！]+$"]),
+    "MemoryLevelUp.OldSkill": ocr([525, 450, 735, 210], [r"思い出ア[ピビ][ー\-]ル\s*[\[［【(]\s*Lv\.?\s*[1-5]"]),
     "UnitSwitch.Title": ocr([140, 0, 450, 70], [r"^ユニット(切り替え|コピー)$"]),
     "UnitDialog.Cancel": ocr([520, 590, 240, 110], [r"キャンセル"]),
     "UnitCopyConfirm.Title": ocr([390, 165, 300, 50], [r"ユニットコピー確認"]),
@@ -391,6 +406,9 @@ SCREENS = {
     "WingReviewWarning": ["WingWarning.Title", "WingWarning.ReviewBody", "WingWarning.ReviewButton"],
     "ReporterChoice": ["Reporter.Accept", "Reporter.Refuse"],
     "ReporterCommu": ["ReporterCommu.Speaker", "ReporterCommu.Text"],
+    "HazukiCommu": ["EndCommu.Speaker", "HazukiCommu.Box", "HazukiCommu.Text"],
+    "AffectionSurge": ["AffectionSurge.Title", "AffectionSurge.Pink"],
+    "MemoryLevelUp": ["MemoryLevelUp.Header", "MemoryLevelUp.Badge", "MemoryLevelUp.OldSkill"],
     "BookmarkDialog": ["Bookmark.Title", "Bookmark.Cancel"],
     "PickerSort": ["PickerSort.Title", "PickerSort.Decide", "IdolPicker.Title"],
     "ItemPopup": ["ItemPopup.Title", "ItemPopup.Uses"],
@@ -685,6 +703,10 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
         elif intent == "trust_level_max_next":
             source = (f"wing_nav.TARGETS[{intent}] (full-screen trust Lv.10, advance arrow visible in all three "
                       "2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)")
+        elif intent == "event_cutin_next":
+            source = ("Public samples: https://gameo.jp/imassc/20730 and https://note.com/evanskyoryu/n/nb22bd929cce7; "
+                      "offline screen replay passed; user approved the guarded, non-consuming tap on 2026-12-03; "
+                      "native before/after tap pair pending")
         elif intent in ("giveup_open", "giveup_hold"):
             source = (f"wing_nav.TARGETS[{intent}] (say \"Halo\" H0 live frames 2026-11-01: Hub 「諦める ホームに戻る」 "
                       "tap pair 20261101T072141 r03c30 -> dialog; dialog 「諦める」 [735,440,165,75], long press only "

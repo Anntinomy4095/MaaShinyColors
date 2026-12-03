@@ -222,7 +222,8 @@ WING_OPTION_KEYS = {"mode", "team_confirmed", "sp_mode", "sp_done", "live_mode",
                     "picker_sort", "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
                     "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_goals"}
 # Options removed from a task (2026-11-07 user 「只做掘书线」: Halo路线); a saved profile may still carry them.
-RETIRED_OPTIONS = {"AutoProduce": ("Halo路线",), "MatchSkip": ("Match只采样",), "GradeFes": ("Grade采样每日上限",)}   # 2026-12-02 sampling options
+RETIRED_OPTIONS = {"AutoProduce": ("Halo路线",), "MatchSkip": ("Match只采样",), "GradeFes": ("Grade采样每日上限",),
+                   "CollaboFes": ("Collabo有活动时",)}   # 2026-12-02 sampling options
 # Durable プロデュース開始 ledger of live runs (agent.core.wing_ledger, review P0-1); offline replays use an in-memory one.
 WING_SPEND_LEDGER = PRIVATE / "wing-spend-ledger.json"
 # In-game プロデュース設定 record of live runs (agent.core.wing_options, 2026-10-13); offline replays skip the check.
@@ -1522,9 +1523,15 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
             takeover_pending = True
             if control is not None:
                 control.request_stop("manual_takeover")
+        event_absent = status == "succeeded" and any(r.get("kind") == "collabo" and r.get("outcome") == "no_event" for r in reports)
+        if event_absent:   # 有活动时 and no event on the home banner: a quiet skip, not a result
+            status = "skipped"
         entry = {"name": plan.name, "entry": plan.entry, "status": status, "node_trace": trace[-80:],
                  "reports": reports, "fail_reasons": [r.get("reason") for r in reports if r.get("kind") == "fail"],
                  "elapsed_seconds": round(clock() - started, 3)}
+        if event_absent:
+            entry["fail_reasons"].append("event_absent")
+            entry["event_absent"] = True
         for r in reports:   # a CardScan stop / swallowed exception must never leave fail_reasons empty
             if r.get("kind") == "card_scan" and str(r.get("outcome", "")).startswith("stopped:"):
                 entry["fail_reasons"].append(f"card_scan_{r['outcome']}" + (f":{r['session_outcome']}" if r.get("session_outcome") else ""))
@@ -2133,7 +2140,7 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
         "order": [p.name for p in plans],
         "tasks": results,
         "succeeded": sum(r["status"] == "succeeded" for r in results),
-        "failed": sum(r["status"] != "succeeded" for r in results),
+        "failed": sum(r["status"] != "succeeded" and not r.get("event_absent") for r in results),
     }
     observer = getattr(tasker, "_sc_resource_observer", None)
     if observer is not None:

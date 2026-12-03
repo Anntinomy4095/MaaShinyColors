@@ -956,7 +956,8 @@ internal sealed class CompositionDemoForm : Form
     private async Task<NavigationResult> AfterTimedAppeal(Task<NavigationResult> click, AppealTimingObservation? observation)
     {
         var result = await click;
-        if (result.ok) { _ = AppealBurst(observation); }
+        // Calibration burst: 12 full PNGs (~14 MB) per timed APPEAL, so it is a developer option only (MAA_APPEAL_BURST=1, issue #2).
+        if (result.ok && Environment.GetEnvironmentVariable("MAA_APPEAL_BURST") == "1") { _ = AppealBurst(observation); }
         return result;
     }
 

@@ -150,7 +150,7 @@ class StaticPageTests(unittest.TestCase):
             self.assertIn(needle, home)
         for gone in ("summaryTile", "sum-grid", "statCard("):
             self.assertNotIn(gone, home)
-        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote"})
+        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote", "addTask", "setEnabled"})
         self.assertNotIn("free-draw", home)        # 2026-10-12: the manual 免费十连 tick is gone (read-only ガシャ reminder)
 
     def test_no_page_has_the_forced_four_tile_header(self):

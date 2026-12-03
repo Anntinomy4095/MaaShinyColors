@@ -925,6 +925,55 @@
             "SC.Grade.Live.Anchor.Pause"
         ]
     },
+    "SC.Grade.Live.Anchor.TurnLabelFaint": {
+        "recognition": "TemplateMatch",
+        "template": "native/grade_live/turn_label.png",
+        "roi": [
+            516,
+            9,
+            112,
+            42
+        ],
+        "threshold": 0.6,
+        "method": 5
+    },
+    "SC.Grade.Live.Anchor.PauseFaint": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "native/grade_live/pause.png",
+            "native/grade_live/pause_pink.png",
+            "native/grade_live/pause_pink_mid.png"
+        ],
+        "roi": [
+            1199,
+            6,
+            74,
+            72
+        ],
+        "threshold": 0.6,
+        "method": 5
+    },
+    "SC.Grade.Live.Anchor.CutInBlockers": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Grade.Live.Anchor.TurnLabelFaint",
+            "SC.Grade.Live.Anchor.PauseFaint",
+            "SC.Grade.Live.Anchor.History",
+            "SC.Grade.Live.Film.Guard",
+            "SC.Grade.Live.Anchor.ReportTitle",
+            "SC.Grade.Live.Anchor.RecordAny",
+            "SC.Loading.Present",
+            "SC.Common.Anchor.Error.Title",
+            "SC.Common.Presence.MissionCompleted.Title"
+        ]
+    },
+    "SC.Grade.Live.CutIn.Guard": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Live",
+        "custom_recognition_param": {
+            "step": "cutin"
+        }
+    },
     "SC.Grade.Live.Selected": {
         "recognition": "Or",
         "any_of": [
@@ -960,6 +1009,18 @@
             "SC.Grade.Live.Film.Guard",
             "SC.Grade.Live.Turn.Guard",
             "SC.Grade.Live.Report.AnyGuard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Grade.Live.Skipped": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Grade.Live.CutIn.Guard",
+            "SC.Grade.Live.Turn.Guard",
+            "SC.Grade.Live.Report.AnyGuard",
+            "SC.Grade.Live.Record.Guard",
             "SC.Loading.Present"
         ],
         "pre_delay": 0,
@@ -1020,6 +1081,13 @@
         "custom_recognition": "SC.Grade.Live",
         "custom_recognition_param": {
             "step": "film"
+        }
+    },
+    "SC.Grade.Live.Step.MemorySkip": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.Live",
+        "custom_recognition_param": {
+            "step": "memory_skip"
         }
     },
     "SC.Grade.Live.Step.Card1": {
@@ -1893,6 +1961,7 @@
         "next": [
             "SC.Grade.Watch.Concluded",
             "[JumpBack]SC.Grade.Live.MemoryFilm",
+            "[JumpBack]SC.Grade.Live.MemorySkip",
             "[JumpBack]SC.Grade.Live.Report.Ok",
             "[JumpBack]SC.Grade.Live.Record.Dismiss",
             "[JumpBack]SC.Grade.Live.Timing",
@@ -2012,7 +2081,7 @@
         "pre_delay": 0,
         "post_delay": 800,
         "max_hit": 4,
-        "timeout": 10000,
+        "timeout": 60000,
         "focus": {
             "Node.Action.Starting": "Live：思い出アピール 选完审查员、胶片演出结束后，画面停在本回合（无「流行」标记，箭头指向所选审查员）等待一次点击：两帧一致且 ≥2 s 后点箭头所指的 Vo. 审查员（日志 live_memory_go）；无效果时 ≥3 s 后最多重点一次。"
         },
@@ -2040,7 +2109,7 @@
         "pre_delay": 0,
         "post_delay": 800,
         "max_hit": 4,
-        "timeout": 10000,
+        "timeout": 60000,
         "focus": {
             "Node.Action.Starting": "Live：思い出アピール 选完审查员、胶片演出结束后，画面停在本回合（无「流行」标记，箭头指向所选审查员）等待一次点击：两帧一致且 ≥2 s 后点箭头所指的 Da. 审查员（日志 live_memory_go）；无效果时 ≥3 s 后最多重点一次。"
         },
@@ -2068,7 +2137,7 @@
         "pre_delay": 0,
         "post_delay": 800,
         "max_hit": 4,
-        "timeout": 10000,
+        "timeout": 60000,
         "focus": {
             "Node.Action.Starting": "Live：思い出アピール 选完审查员、胶片演出结束后，画面停在本回合（无「流行」标记，箭头指向所选审查员）等待一次点击：两帧一致且 ≥2 s 后点箭头所指的 Vi. 审查员（日志 live_memory_go）；无效果时 ≥3 s 后最多重点一次。"
         },
@@ -2096,12 +2165,40 @@
         "pre_delay": 0,
         "post_delay": 800,
         "max_hit": 2,
-        "timeout": 10000,
+        "timeout": 60000,
         "focus": {
             "Node.Action.Starting": "Live：思い出アピール 胶片（Good/Bad 回忆从右向左滚过青色框）：右侧即将到框的那格是 Good 时点框内一次停下；第 3 轮或 1 s 内未等到就直接点（不点必定 miss）。每次回忆最多一次（日志 live_memory_film）。"
         },
         "next": [
             "SC.Grade.Live.Filmed"
+        ],
+        "on_error": [
+            "SC.Grade.SpendError"
+        ]
+    },
+    "SC.Grade.Live.MemorySkip": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Live.Step.MemorySkip",
+            "SC.Grade.Live.CutIn.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            240,
+            90,
+            50,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 800,
+        "max_hit": 6,
+        "timeout": 60000,
+        "focus": {
+            "Node.Action.Starting": "Live：思い出アピール 胶片点击后的回忆演出（整屏插画/模糊/闪白，无 TURN、暂停、技能履历、胶片、报告、Loading）：点左上空白处一次跳过（live_memory_skip）；每次回忆最多 3 次、每次都在新的一帧上，看到 TURN 画面或报告后不再点。从未识别到演出时照旧等待。"
+        },
+        "next": [
+            "SC.Grade.Live.Skipped"
         ],
         "on_error": [
             "SC.Grade.SpendError"

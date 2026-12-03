@@ -24,7 +24,8 @@ export function choiceChips({ options, value, onPick, focusKey, label = null, la
         onPick(list[next][0]);
         focusAfterRender(`${focusKey}:${next}`);
       },
-    }, h("span", {}, textNode(text)), tag ? h("span", { class: "chip-tag", title: tag.title || null }, tag.text) : null)));
+    }, h("span", {}, textNode(text)), tag ? h("span", { class: `chip-tag${tag.cls ? ` ${tag.cls}` : ""}`, title: tag.title || null,
+      style: tag.delay ? `animation-delay:-${tag.delay}ms` : null }, tag.text) : null)));
 }
 
 const PICKER_OPEN = new Set();      // focus keys of open list pickers (survive re-renders)

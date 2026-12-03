@@ -31,16 +31,33 @@ export function supportModel(host) {
   };
 }
 
-export function startupNotice(host, channel) {
-  const check = host?.startup_check;
+export function availableUpdateVersion(host, channel) {
   const update = host?.support?.update;
-  if (!check?.recognition || check.cards === "checking" || (check.app_check_accepted && update?.state === "checking")) return null;
+  return update?.state === "done" && update.newer === true && update.channel === channel && typeof update.latest === "string"
+    ? update.latest || null : null;
+}
+
+export function startupNotice(host, channel, seen) {
+  const check = host?.startup_check;
+  if (!check?.id) return null;
+  const keys = seen?.id === check.id && Array.isArray(seen.keys) ? [...seen.keys] : [];
   const messages = [];
-  if (update?.newer === true && update.latest && update.channel === channel) messages.push(`程序可更新到 ${update.latest}`);
-  if (check.recognition === "missing") messages.push("缺少游戏识别资源");
-  if (check.cards === "missing") messages.push("缺少卡资料");
-  if (check.cards === "update_available") messages.push("卡资料可更新");
-  return messages;
+  const add = (key, text) => {
+    if (keys.includes(key)) return false;
+    keys.push(key);
+    messages.push(text);
+    return true;
+  };
+  // The release check and card-index check can finish in either order.
+  const version = availableUpdateVersion(host, channel);
+  const app = version && add(`app:${version}`, `发现新版本 ${version}`);
+  const recognition = check.recognition === "missing" && add("recognition", "缺少游戏识别资源");
+  if (check.cards === "missing") add("cards", "缺少卡资料");
+  if (check.cards === "update_available") add("cards", "卡资料可更新");
+  return messages.length ? {
+    messages, seen: { id: check.id, keys },
+    target: app ? "update" : recognition ? "recognition" : "cards",
+  } : null;
 }
 
 const percent = (u) => (Number.isFinite(u.total) && u.total > 0 && Number.isFinite(u.bytes) ? ` ${Math.floor((u.bytes / u.total) * 100)}%` : "");

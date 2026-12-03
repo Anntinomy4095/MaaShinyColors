@@ -665,6 +665,11 @@ class ListReplayTests(unittest.TestCase):
         self.root = PRIVATE / "run_logs" / ("_unittest_tsel_" + self.id().rsplit(".", 1)[-1])
         shutil.rmtree(self.root, ignore_errors=True)
         self.addCleanup(shutil.rmtree, self.root, True)
+        # 2026-12-03: the private owned-level store changes with the account (target Lv19 -> ▼ wanted, no toggle);
+        # these replays fix "level unknown" (-> ▲昇順) so the planned toggle does not depend on local data.
+        patcher = mock.patch.object(ts, "owned_levels", return_value={})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def run_training(self, frames, spend=(), card=tt.CARD_IDS[tt.CARD_ID]):
         option = {"训练卡": card} if card is not None else {}
@@ -728,8 +733,7 @@ class ListReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_actions"], TO_LIST + ["training-list-direction-toggle", "nav-back", "nav-back"])
 
     def test_stops_without_tapping_the_list(self):
-        cases = ((F.SORT_UNKNOWN, "list_sort_unknown"),
-                 (F.FILTER_ON, "list_filter_active"), (F.LOOKALIKE_GOLD, "target_ambiguous"))
+        cases = ((F.FILTER_ON, "list_filter_active"), (F.LOOKALIKE_GOLD, "target_ambiguous"))
         for name, outcome in cases:
             with self.subTest(frame=name):
                 shutil.rmtree(self.root, ignore_errors=True)
@@ -738,6 +742,15 @@ class ListReplayTests(unittest.TestCase):
                 self.assertEqual(task["simulated_actions"], TO_LIST + ["nav-back", "nav-back"])
                 self.assertEqual(task["simulated_spends"], [])
                 self.assertEqual(self.events(), [])
+
+    def test_unknown_sort_key_opens_the_sort_popup_once(self):
+        """2026-12-03 sort fallback: an unknown key re-sorts to デフォルト instead of stopping; no popup -> one tap only."""
+        task, report = self.run_training([b5.HOME, b5.IDOL, F.SORT_UNKNOWN, b5.IDOL, b5.HOME], SPEND)
+        self.assertEqual((task["status"], report["outcome"]), ("failed", "list_input_unverified"), report)
+        acts = task["simulated_actions"]
+        self.assertEqual(acts[:len(TO_LIST) + 1], TO_LIST + [ts.SORT_OPEN_ACTION])
+        self.assertTrue(all(a == "nav-back" for a in acts[len(TO_LIST) + 1:]), acts)
+        self.assertEqual((task["simulated_spends"], self.events()), ([], []))
 
     def test_an_unverified_slot_tap_stops_after_exactly_one_click(self):
         """ANN-47: the target slot has its own action; the tap is one-shot and, when the detail never opens, final."""

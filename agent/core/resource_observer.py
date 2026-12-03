@@ -35,6 +35,7 @@ import threading
 import time
 
 from agent.core import gacha_hint as gh
+from agent.core import home_event as he
 from agent.core import item_inventory as ii
 
 LOGGER = logging.getLogger(__name__)
@@ -129,6 +130,15 @@ def readings_from_result(result, min_ocr):
             reading["indicator_only"] = True
         items[key] = reading
     return items, sorted(rejected)
+
+
+def event_reading(vision, image):
+    """Positive Home banner read of a running Collabo Fes ({"collabo": True}) or None. Never raises."""
+    try:
+        return he.read(image, vision.ocr)
+    except Exception:
+        LOGGER.exception("home event read failed")
+        return None
 
 
 def gacha_reading(vision, image):
@@ -319,23 +329,26 @@ class ResourceObserver:
             return self._refuse(str(result.get("refused") or "screen_guard_failed"))
         items, rejected = readings_from_result(result, self.options["min_ocr"])
         gacha = gacha_reading(vision, image)
-        if not items and gacha is None:
+        event = event_reading(vision, image)
+        if not items and gacha is None and event is None:
             return self._refuse("no_confident_counter")
-        self._emit("home_counters", items, rejected, gacha)
+        self._emit("home_counters", items, rejected, gacha, event)
         return None
 
-    def _emit(self, layout, items, rejected, gacha=None):
+    def _emit(self, layout, items, rejected, gacha=None, event=None):
         clock = self.clock()
-        if ((items, gacha) == self.last_items and self.last_emit is not None
+        if ((items, gacha, event) == self.last_items and self.last_emit is not None
                 and clock - self.last_emit < self.options["refresh_s"]):
             self._refuse("unchanged")
             return
-        self.last_items, self.last_emit = (items, gacha), clock
+        self.last_items, self.last_emit = (items, gacha, event), clock
         self.emitted += 1
         payload = {"ok": True, "source": "passive_observer", "layout": layout,
                    "observed_at": self.now().isoformat(), "items": items, "rejected": rejected}
         if gacha is not None:
             payload["gacha"] = gacha
+        if event is not None:
+            payload["event"] = event
         if self.sink is not None:
             self.sink.add("resources", payload)
 

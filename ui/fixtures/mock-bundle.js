@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.8",
-    "version": "0.1.8",
+    "title": "MaaShinyColors v0.1.9",
+    "version": "0.1.9",
     "interface_version": 2
   },
   "run_config": {
@@ -3127,10 +3127,21 @@ export const schema = {
         {
           "name": "MissionStatus",
           "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "weekly",
+      "label": "周常",
+      "description": "每周：启动 → Auto Produce（周常）。其余任务不勾选，可在「添加任务」里加回。",
+      "task": [
+        {
+          "name": "Startup",
+          "enabled": true
         },
         {
-          "name": "CollaboFes",
-          "enabled": false
+          "name": "WeeklyProduce",
+          "enabled": true
         }
       ]
     }
@@ -3178,6 +3189,62 @@ export const demo = {
           "files": 310,
           "cleanable_bytes": 39845888,
           "cleanable_files": 262
+        }
+      ],
+      "kinds": [
+        {
+          "key": "failures",
+          "bytes": 52428800,
+          "files": 20,
+          "cleanable_bytes": 52428800,
+          "cleanable_files": 20,
+          "oldest": "2026-10-02T03:00:00Z",
+          "newest": "2026-10-13T03:00:00Z"
+        },
+        {
+          "key": "diag",
+          "bytes": 1153433600,
+          "files": 4980,
+          "cleanable_bytes": 1153433600,
+          "cleanable_files": 4980,
+          "oldest": "2026-10-01T03:00:00Z",
+          "newest": "2026-10-13T03:00:00Z"
+        },
+        {
+          "key": "manual",
+          "bytes": 83886080,
+          "files": 120,
+          "cleanable_bytes": 83886080,
+          "cleanable_files": 120,
+          "oldest": "2026-10-05T03:00:00Z",
+          "newest": "2026-10-10T03:00:00Z"
+        },
+        {
+          "key": "scanframes",
+          "bytes": 60817408,
+          "files": 90,
+          "cleanable_bytes": 60817408,
+          "cleanable_files": 90,
+          "oldest": "2026-10-08T03:00:00Z",
+          "newest": "2026-10-12T03:00:00Z"
+        },
+        {
+          "key": "logs",
+          "bytes": 48234496,
+          "files": 310,
+          "cleanable_bytes": 39845888,
+          "cleanable_files": 262,
+          "oldest": "2026-10-01T03:00:00Z",
+          "newest": "2026-10-14T03:00:00Z"
+        },
+        {
+          "key": "videos",
+          "bytes": 2254438400,
+          "files": 24,
+          "cleanable_bytes": 2254438400,
+          "cleanable_files": 24,
+          "oldest": "2026-10-01T03:00:00Z",
+          "newest": "2026-10-13T03:00:00Z"
         }
       ],
       "other_bytes": 641728512,

@@ -53,10 +53,6 @@
                 {
                     "name": "MissionStatus",
                     "enabled": true
-                },
-                {
-                    "name": "CollaboFes",
-                    "enabled": false
                 }
             ]
         }

@@ -43,10 +43,21 @@ export function todayStatuses(runs, day) {
   return result;
 }
 
-/** Of ``names``, the tasks that already succeeded on that game day (warn 「已完成，是否继续」, never block). */
+/** Like todayStatuses, but only runs that played the game (a 只识别 / 离线回放 run did not do the task). */
+export function liveTodayStatuses(runs, day) {
+  return todayStatuses(runs.filter((run) => !run.mode || run.mode === "supervised_daily"), day);
+}
+
+/** Of ``names``, the tasks that already succeeded on that game day (开始 asks 只跑其余 / 全部再跑). */
 export function doneToday(runs, day, names) {
-  const today = todayStatuses(runs, day);
+  const today = liveTodayStatuses(runs, day);
   return names.filter((name) => today[name] === "succeeded");
+}
+
+/** Row mark of today's result: "done" (✓), "problem" (!) or null (not run; a skipped task is not a result). */
+export function todayMark(status) {
+  if (status === "succeeded") return "done";
+  return ["failed", "uncertain", "takeover", "guard_refused"].includes(status) ? "problem" : null;
 }
 
 /**

@@ -10,6 +10,7 @@ const LABELS = { money: "マニー", fes: "Fes 参加权", stamina: "体力", br
 let cached = null;
 let cachedGacha = null;
 let cachedMissions = null;
+let cachedEvents = {};
 /** Tag text per kind (agent/core/gacha_hint.py); `free` = 「無料」 read without the rest. */
 const GACHA_TAG = { free_daily: "1日1回無料", free_ten: "無料10連", free_single: "単発無料", free: "無料" };
 const GACHA_KINDS = Object.keys(GACHA_TAG);
@@ -72,6 +73,38 @@ export function gachaReminder(hint, now = new Date()) {
   const at = Date.parse(hint.observed_at || "");
   if (!Number.isFinite(at) || gameDay(new Date(at)) !== gameDay(now)) return null;
   return { tag: GACHA_TAG[hint.kind], kind: hint.kind, at: hint.observed_at };
+}
+
+/**
+ * Running events seen on the Home banner (`event.collabo`, agent/core/home_event.py: a positive read only, the banner
+ * rotates so a missing read says nothing): { CollaboFes: { observed_at } }.
+ */
+export function passiveEvents(data) {
+  const entry = data?.readings?.["event.collabo"];
+  const observedAt = iso(entry?.observed_at);
+  return entry?.value?.seen === true && observedAt ? { CollaboFes: { observed_at: observedAt } } : {};
+}
+
+export const EVENT_TASKS = { CollaboFes: "コラボフェス开催中" };
+
+/**
+ * The notification for a running event (pure): { task, text, action: "add" | "tick" } when the event was seen on today's
+ * game day, its task is not done today and is not ticked in the current plan (removed from it: add; unticked: tick).
+ */
+export function eventOffer(events, profile, schema, doneToday, day) {
+  for (const [task, hint] of Object.entries(events || {})) {
+    const at = Date.parse(hint?.observed_at || "");
+    if (!EVENT_TASKS[task] || !Number.isFinite(at) || gameDay(new Date(at)) !== day) continue;
+    if (!schema.tasks.some((t) => t.name === task) || doneToday?.[task] === "succeeded") continue;
+    const entry = (profile.tasks || []).find((t) => t.name === task);
+    if (entry?.enabled && !(profile.removed_tasks || []).includes(task)) continue;
+    return { task, text: EVENT_TASKS[task], action: (profile.removed_tasks || []).includes(task) || !entry ? "add" : "tick" };
+  }
+  return null;
+}
+
+export function passiveEventHints() {
+  return cachedEvents;
 }
 
 const MISSION_STATUS = ["claimable", "claimed", "incomplete", "unknown"];
@@ -160,10 +193,12 @@ export async function loadPassiveReadings({ force = false } = {}) {
     cached = passiveTiles(module.default);
     cachedGacha = passiveGacha(module.default);
     cachedMissions = passiveMissions(module.default);
+    cachedEvents = passiveEvents(module.default);
   } catch {
     cached = [];
     cachedGacha = null;
     cachedMissions = null;
+    cachedEvents = {};
   }
   return cached;
 }

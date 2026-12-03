@@ -9,7 +9,7 @@ export const TRAINING_OUTCOME_TEXT = {
   card_not_selected: "未选择训练用 S 卡；未消耗",
   list_sort_unknown: "读不清训练列表的排序，已停止；未消耗；列表加载完成后再运行",
   list_filter_active: "训练列表开着筛选，已停止；未消耗；在游戏里取消筛选后再运行",
-  target_not_visible: "训练列表里找不到所选 S 卡，已停止；未消耗；确认持有该卡后再运行",
+  target_not_visible: "没找到所选卡，已停止；未消耗",
   target_ambiguous: "列表里有多张相同的卡，分不清是哪张，已停止；未消耗",
   target_slot_unbound: "所选 S 卡所在的位置暂不能点选，已停止；未消耗",
   identity_reference_missing: "缺少所选 S 卡的识别资料，已停止；未消耗",
@@ -73,6 +73,7 @@ export const OUTCOME_TEXT = {
   // Form: what happened；whether anything was used；what to do next (only the parts that are known).
   // common
   config_invalid: "任务设置无效，请检查设置后再运行",
+  event_absent: "没有活动，已跳过",
   timeout: "操作超时，是否已消耗待核对；请在游戏中核对",
   spend_not_enabled: "本次未允许消耗，只读取；未消耗",
   spend_uncertain: "可能已消耗资源，结果待核对；已停止",
@@ -172,7 +173,7 @@ export const OUTCOME_TEXT = {
   unit_choice_failed: "没能切到所选编队，已停止；未消耗；请在游戏里核对",
   unit_choice_not_enabled: "编队选择尚未开放，已返回；未消耗；请把「编队」设为当前编队",
   tension_uncertain: "テンション決定结果不确定；请在游戏中核对是否已开演",
-  live_unfinished: "演出未结束（已消耗参加权）；请在游戏里核对",
+  live_unfinished: "Live 未打完（已消耗参加权），后续任务已停止；请在游戏里打完这场 Live",
   attempt_unresolved: "有一局结果未确认，未开始新的一局；请先在游戏中核对",
   // Match skip
   skipped: "已跳过关卡，参加权减少已核对",

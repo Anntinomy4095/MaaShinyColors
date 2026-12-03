@@ -7,6 +7,7 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        InstallCrashLog();
         if (args.SequenceEqual(new[] { "--self-test-appeal-timing" }))
         {
             AppealTimingSelfTest.RunStandalone().GetAwaiter().GetResult();
@@ -87,6 +88,7 @@ internal static class Program
         }
         catch (Exception exception)
         {
+            WriteCrash("startup", exception);
             MessageBox.Show(
                 string.Format(
                     CultureInfo.CurrentCulture,
@@ -96,5 +98,42 @@ internal static class Program
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
         }
+    }
+
+    /// <summary>2026-12-03 report (host flashes and vanishes, no log): record every unhandled exception — UI thread,
+    /// background threads, unobserved tasks — in dev_assets/private/run_logs/host-crash.log before the process dies.
+    /// The launcher shows the tail of this file when the host exits right after starting.</summary>
+    private static void InstallCrashLog()
+    {
+        try
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (_, e) =>
+            {
+                WriteCrash("ui-thread", e.Exception);
+                MessageBox.Show($"MaaShinyColors 出错：{e.Exception.Message}", BrowserHostOptions.DefaultWindowTitle,
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => WriteCrash("unhandled", e.ExceptionObject as Exception);
+            TaskScheduler.UnobservedTaskException += (_, e) => { WriteCrash("task", e.Exception); e.SetObserved(); };
+        }
+        catch (Exception) { }  // never let the crash log itself stop the start
+    }
+
+    private static void WriteCrash(string kind, Exception? exception)
+    {
+        try
+        {
+            var dir = Path.Combine(AppContext.BaseDirectory, "..", "dev_assets", "private", "run_logs");
+            if (!Directory.Exists(Path.Combine(AppContext.BaseDirectory, "..", "dev_assets")))
+            {
+                dir = Path.Combine(Environment.CurrentDirectory, "dev_assets", "private", "run_logs");
+            }
+            Directory.CreateDirectory(dir);
+            var arch = Environment.Is64BitProcess ? "x64" : "x86";
+            File.AppendAllText(Path.Combine(dir, "host-crash.log"),
+                $"{DateTimeOffset.Now:O} [{kind}] {Environment.OSVersion} {arch}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch (Exception) { }
     }
 }

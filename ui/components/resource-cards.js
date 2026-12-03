@@ -22,6 +22,13 @@ const DECLINED_KEY = "sc-ui-resources-declined";
 const AUTO_KEY = "sc-ui-resources-auto";
 
 /** Readings at or above this confidence are applied without per-card confirmation (= owned_levels.AUTO_ACCEPT_CONFIDENCE). */
+
+// 「本次已确认 N 张」 notice closed for this batch (per device; a new batch shows it again)
+const AUTO_NOTICE_KEY = "sc-ui-auto-notice-closed";
+const batchKey = (batch) => `${batch.length}:${[...batch].sort().join(",").slice(0, 400)}`;
+const autoNoticeClosed = (batch) => remembered(AUTO_NOTICE_KEY) === batchKey(batch);
+const saveAutoNoticeClosed = (batch) => remember(AUTO_NOTICE_KEY, batchKey(batch));
+
 export const AUTO_MIN = 0.7;
 /** Risk added to a reading from an older recording than its scan (the card may have been trained since; ~1 card a day). */
 export const STALE_RISK = 0.03;
@@ -513,14 +520,17 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
       null);
 
     const kindBatch = autoBatch.filter((id) => (id.startsWith("1") ? "p" : "s") === view.kind);
-    const autoBox = autoBatch.length
+    const autoBox = autoBatch.length && !autoNoticeClosed(autoBatch)
       ? h("div", { class: "rc-auto", role: "status" },
         h("span", { class: "rc-auto-mark", "aria-hidden": "true", text: "✓" }),
         h("span", { class: "rc-auto-text" }, `本次已确认 ${autoBatch.length} 张`,
           kindBatch.length !== autoBatch.length ? h("span", { class: "muted", text: `（${view.kind === "p" ? "P" : "S"} 卡 ${kindBatch.length}）` }) : null),
         h("span", { class: "grow" }),
         h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "rc-auto-undo" },
-          title: `撤销这 ${autoBatch.length} 张的确认（回到「待确认」）`, onclick: () => onUndoAuto?.(autoBatch) }, "撤销本次确认"))
+          title: `撤销这 ${autoBatch.length} 张的确认（回到「待确认」）`, onclick: () => onUndoAuto?.(autoBatch) }, "撤销本次确认"),
+        // 2026-12-03 user: the notice can be closed (the confirmations stay)
+        h("button", { type: "button", class: "toast-close rc-auto-close", "aria-label": "关闭", title: "关闭", dataset: { focusKey: "rc-auto-close" },
+          onclick: (event) => { saveAutoNoticeClosed(autoBatch); event.currentTarget.closest(".rc-auto")?.remove(); } }, "×"))
       : null;
     const hint = rejected ? h("p", { class: "rc-hint muted small", title: `${AUTO_HINT}；未识别的格可重新扫描` },
       h("span", { class: "rc-rejected", text: `${rejected} 格未识别` })) : null;

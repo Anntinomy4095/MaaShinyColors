@@ -41,6 +41,18 @@ judge, timing tap, 倍速, LIVE REPORT OK) and goes through its own table action
   when the tile at the right edge (about where the strip will stand when a tap lands, ~0.3-0.45 s) reads Good, at the
   latest on the ``LIVE_FILM_MAX_ROUNDS``-th film frame / ``LIVE_FILM_DEADLINE_SECONDS`` after the first. The readings
   before and after the tap are logged to calibrate the timing.
+- 2026-12-03 (public issue #2): a Good film tap is followed by the memory cut-in / live-end animation, which showed no turn
+  or report guard for more than 10 s (frames near white); the 10 s node timeouts of ``MemoryFilm`` / ``MemoryGo*`` then
+  ended the live (``live_stage_timeout``). Those nodes now wait up to 60 s like ``Timing``; the loop's own 120 s and the
+  Agent's rules still stop an unknown screen. From ``film_tapped`` the next TURN screen is accepted directly (no arrow
+  screen between), and a ``live_unfinished`` run stops the queue (``takeover_required``) instead of letting the later
+  tasks fail one by one on a game that is still inside the live.
+- 2026-12-03 sampled (captures-20261203-064719Z; user: tap anywhere skips the memory performance): after a Good film the
+  arrow screen continues by itself (< 1 s), then a full-screen memory cut-in (card art, blur) and the stage performance
+  follow (~13 s untouched). ``live_memory_skip`` taps a neutral point (``live-memory-skip``) once per fresh cut-in frame
+  (``SC.Grade.Live.CutIn.Guard``: no known screen, no ``CutInBlockers`` anchor, not near-black), at most
+  ``LIVE_SKIP_MAX_TAPS`` per memory appeal and never after a TURN screen / report followed the cut-in; the stage machine
+  is unchanged (the next TURN is accepted from ``film_tapped``).
 
 Decisions come from the pure ``fes_live_policy`` and are written to the run log (``live_turn`` / ``live_target``).
 """
@@ -66,6 +78,9 @@ REPORT_MONEY2X = "SC.Grade.Live.Anchor.ReportMoney2x"  # 「獲得マニー 2倍
 REPORT_MISSION = "SC.Grade.Live.Anchor.ReportMission"  # 「ミッション報酬獲得」 row (record only)
 RANKING_GUARD = "SC.Grade.Live.Ranking.Guard"    # B5k: LIVE REPORT title + OK + row 1 スコア詳細/ユニット詳細
 RECORD_GUARD = "SC.Grade.Live.Record.Guard"      # LIVE REPORT title + 「NEW RECORD」/「グレードランキング」 overlay banner
+CUTIN_BLOCKERS = "SC.Grade.Live.Anchor.CutInBlockers"  # TURN/pause/スキル履歴/film/report/record/Loading/error/popup title
+TURN_GUARD = "SC.Grade.Live.Turn.Guard"          # TURN label + pause (also on the performance frames)
+CUTIN_MIN_LUMA = 40                              # a near-black frame is never taken for the cut-in
 STUCK_PAIRS = {("card_tapped", "wait"), ("judge_tapped", "target"), ("timing_tapped", "timing"),
                ("memory_go_tapped", "memory_wait"), ("film_tapped", "film"),
                ("report_tapped", "report"), ("ranking_tapped", "ranking")}
@@ -109,6 +124,8 @@ class LivePlay:
     ranking_first: float = None
     ranking_reading: dict = None
     active_since: float = None    # first recognised live screen (turn or LIVE REPORT): the time cap starts here
+    loading_since: float = None   # first frame of the current 「Now Loading」 spell after the report OK
+    loading_seen_at: float = None
     fes_main_since: float = None  # Fes main seen after the live without rights - 1
     turns: list = dataclasses.field(default_factory=list)
     taps: int = 0
@@ -124,7 +141,12 @@ class LivePlay:
     film_rounds: int = 0
     film_seen: list = dataclasses.field(default_factory=list)
     film_after: list = dataclasses.field(default_factory=list)
-    timing: dict = None           # grade_timing (opt-in): this turn's bar frames and plan or fallback
+    skip_taps: int = 0            # 2026-12-03: cut-in skip taps of the current memory appeal (<= LIVE_SKIP_MAX_TAPS)
+    skip_frame: str = None        # digest of the frame the last skip tap was made on (each tap needs a new frame)
+    skip_at: float = None
+    cutin_seen: bool = False      # the post-film cut-in was recognised for the current memory appeal
+    skip_done: bool = False       # a TURN screen / report followed the cut-in: no more skip taps
+    timing: dict = None          # grade_timing (opt-in): this turn's bar frames and plan or fallback
 
     def summary(self):
         return {"turns_played": len(self.turns), "last_turn": self.turn, "stage": self.stage,
@@ -271,6 +293,10 @@ class LiveMixin:
             return self.live_report(live, image)
         if step == "record":
             return self.live_record(live, image)
+        if step == "memory_skip":
+            return self.live_memory_skip(live, image)
+        if step == "cutin":
+            return self.is_cutin(live, image)
         kind = self.screen_kind(live, image)
         if kind is None or kind in ("report", "ranking", "record"):
             return False
@@ -313,7 +339,7 @@ class LiveMixin:
         run = self.run
         if kind == "wait" and live.stage == "card_tapped" and step in ("card", "memory"):
             return self.live_card_retap(live, image, p if step == "card" else None)
-        if kind != "wait" or live.stage not in ("wait", "timing_tapped", "memory_go_tapped"):
+        if kind != "wait" or live.stage not in ("wait", "timing_tapped", "memory_go_tapped", "film_tapped"):
             return False
         state, raw, reasons = self._wait_state(live, image)
         digest = live.frame
@@ -459,6 +485,48 @@ class LiveMixin:
         self.run.note({"live": "memory_film", "turn": live.turn, "rule": rule})
         live.turns[-1]["film"] = rule
         self._commit(live, "film_tapped")
+        live.skip_taps, live.skip_frame, live.skip_at, live.cutin_seen, live.skip_done = 0, None, None, False, False
+        return True
+
+    def is_cutin(self, live, image):
+        """The post-film memory cut-in (``SC.Grade.Live.CutIn.Guard``): a full-screen picture without any of the live HUD
+        or known screens (``CUTIN_BLOCKERS`` all miss, no screen kind) that is not near-black."""
+        def check():
+            if self.screen_kind(live, image) is not None:
+                return False
+            try:
+                if float(image.mean()) < CUTIN_MIN_LUMA:
+                    return False
+            except Exception:
+                return False
+            return not self.vision(self.context_for_live).hit(CUTIN_BLOCKERS, image)
+        return self._cached(live, image, "cutin", check)
+
+    def live_memory_skip(self, live, image):
+        """2026-12-03 (user: tap anywhere skips the memory performance): after the film tap, one tap at a neutral point
+        per fresh cut-in frame, at most ``LIVE_SKIP_MAX_TAPS`` per memory appeal, never after a TURN screen / report."""
+        plan = live.plan
+        if (live.stage != "film_tapped" or plan is None or plan.kind != "memory"
+                or live.skip_done or live.skip_taps >= gt.LIVE_SKIP_MAX_TAPS):
+            return False
+        now = self.clock()
+        if now - live.stage_since > gt.LIVE_SKIP_WINDOW_SECONDS:
+            return False
+        if not self.is_cutin(live, image):
+            return False
+        live.cutin_seen = True
+        if live.frame == live.skip_frame or (live.skip_at is not None and now - live.skip_at < gt.LIVE_SKIP_SPACING_SECONDS):
+            return False  # each tap on a new cut-in frame
+        record = {"event": "live_memory_skip", "turn": live.turn, "tap": live.skip_taps + 1,
+                  "since_film": round(now - live.stage_since, 2)}
+        if not self._log(record):
+            self.live_unfinished("log_write_failed")
+            return False
+        self.run.note({"live": "memory_skip", "turn": live.turn, "tap": live.skip_taps + 1})
+        live.skip_taps += 1
+        live.skip_frame, live.skip_at = live.frame, now
+        live.taps += 1
+        live.pair_since = now
         return True
 
     def live_memory_go(self, live, image, kind, attribute):
@@ -639,6 +707,10 @@ class LiveMixin:
         kind = self.screen_kind(live, image)
         if kind == "film" and live.stage == "film_tapped" and len(live.film_after) < 4:
             live.film_after.append(dict(live.cache["film"], t=round(now - live.stage_since, 2)))
+        if live.cutin_seen and not live.skip_done and (kind is not None or self._cached(
+                live, image, "turn_guard", lambda: self.vision(context).hit(TURN_GUARD, image))):
+            live.skip_done = True  # the cut-in is over (TURN screen / report): no further skip taps
+            self.run.note({"live": "memory_skip_done", "turn": live.turn, "taps": live.skip_taps})
         if kind is not None:
             live.seen = True
             if live.active_since is None:

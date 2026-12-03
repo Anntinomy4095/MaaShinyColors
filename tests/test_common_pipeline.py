@@ -299,6 +299,16 @@ class CommonPipelineContractTests(unittest.TestCase):
         for name, node in self.nodes.items():
             if node.get("recognition") == "TemplateMatch":
                 expected = 0.80 if name.startswith("SC.Common.Presence.") else 0.95
+                if name == "SC.Common.Anchor.Loading.TextBusy":
+                    # Documented exception: the semi-transparent 「Now Loading」 overlay scores ~0.70; the template is
+                    # only valid inside the And with the white-pixel colour check.
+                    expected = 0.7
+                    users = [n for n, v in self.nodes.items() if "SC.Common.Anchor.Loading.TextBusy" in json.dumps(v)
+                             and n != name]
+                    self.assertEqual(users, ["SC.Common.Anchor.Loading.Busy"])
+                    busy = self.nodes[users[0]]
+                    self.assertEqual(busy["recognition"], "And")
+                    self.assertIn("SC.Common.Color.LoadingWhite", busy["all_of"])
                 self.assertEqual(node["threshold"], expected, name)
                 self.assertTrue(node["template"].startswith(bundle_tool.TEMPLATE_PREFIX), name)
 

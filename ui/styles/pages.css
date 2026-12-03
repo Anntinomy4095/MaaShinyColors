@@ -311,7 +311,6 @@
 .storage-size { text-align: right; white-space: nowrap; }
 .storage-row .btn { justify-self: end; }
 .storage .form-row { margin-top: var(--sp-2); }
-.storage-days .segment { min-width: 56px; }
 
 
 /* 免费ガシャ reminder: only when the Home ガシャ 「無料」 tag was read today */

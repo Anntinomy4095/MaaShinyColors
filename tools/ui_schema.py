@@ -312,7 +312,7 @@ LEGACY_CASES = {"Produce目标": {"粉丝": "只过季门槛"},
 # 2026-10-09: settings removed from the UI (no shop budget at all since 2026-10-28; reserve is visible as of 10-12),
 # 训练 once-per-day (always) and list scroll steps (3). A saved profile drops them instead of failing the run config.
 REMOVED_OPTIONS = {"Shop": ("商店预算",), "Training": ("训练每日一次", "训练列表滚动"), "GradeFes": ("Grade彩排次数", "Grade参加ユニット", "Grade一次消耗", "Grade采样每日上限"),
-                   "MatchSkip": ("Match只采样",),
+                   "MatchSkip": ("Match只采样",), "CollaboFes": ("Collabo有活动时",),
                    "AutoProduce": ("Produce开新一局",),
                    "WeeklyProduce": ("Auto核对P偶像", "Auto设定オート1", "Auto核对ユニット名")}
 LEGACY_REHEARSAL = "Grade彩排次数"

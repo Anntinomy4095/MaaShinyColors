@@ -14,3 +14,27 @@
 .plan-item { display: inline-flex; align-items: center; border: 1px solid var(--sc-line); border-radius: var(--r-pill); padding-left: 4px; }
 .toast .toast-action { pointer-events: auto; margin-left: var(--sp-2); }
 .toast.has-action { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.plan-days { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.plan-day { min-width: 36px; justify-content: center; }
+.today-mark { display: inline-flex; align-items: center; flex: none; }
+.today-mark.is-done { color: var(--sc-success); }
+.today-mark.is-problem { }  /* holds the usual status pill (light + text) */
+.plan-day-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.plan-chip-days { opacity: .75; font-size: var(--fs-12); }
+
+/* 2026-12-03: weekdays flash on the chosen plan pill after a switch, then fade out */
+.chip-tag-flash { display: inline-block; overflow: hidden; white-space: nowrap; max-width: 8em;
+  animation: chip-tag-flash 2.6s ease forwards; }
+@keyframes chip-tag-flash {
+  0% { opacity: 0; max-width: 0; }
+  12% { opacity: 1; max-width: 8em; }
+  75% { opacity: 1; max-width: 8em; }
+  100% { opacity: 0; max-width: 0; margin: 0; padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .chip-tag-flash { animation-duration: 0.01s; animation-delay: 2.5s !important; } }
+.toast-close { pointer-events: auto; margin-left: 2px; padding: 0 6px; border: 0; background: none; color: inherit; opacity: .6;
+  font-size: 16px; line-height: 1; cursor: pointer; }
+.toast-close:hover, .toast-close:focus-visible { opacity: 1; }
+
+/* rows without settings (启动, 礼物箱): an empty slot where the chevron would be, so ⋯ lines up */
+.expand-spacer { visibility: hidden; pointer-events: none; }

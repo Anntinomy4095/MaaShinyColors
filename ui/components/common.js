@@ -88,7 +88,8 @@ export function toast(message, tone = "neutral", options = {}) {
     document.body.append(toastHost);
   }
   // options.action = { label, onclick }: a 撤销-style button; such a toast stays longer (8 s) and closes once clicked.
-  const action = options.action;
+  const actions = options.actions || (options.action ? [options.action] : []);   // options.actions: several buttons (撤销 + 改名)
+  const action = actions.length > 0;
   const item = h("div", { class: `toast tone-${tone}${action ? " has-action" : ""}` }, h("span", { text: message }));
   const lifetime = action ? 8000 : 3200;
   let gone = false;
@@ -98,11 +99,15 @@ export function toast(message, tone = "neutral", options = {}) {
     item.classList.add("leaving");
     setTimeout(() => item.remove(), 400);
   };
-  if (action) {
-    item.append(h("button", { class: "btn btn-small btn-text toast-action", type: "button", onclick: () => { dismiss(); action.onclick(); } }, action.label));
+  for (const entry of actions) {
+    item.append(h("button", { class: "btn btn-small btn-text toast-action", type: "button", onclick: () => { dismiss(); entry.onclick(); } }, entry.label));
   }
   if (options.dismissible) {
     item.append(h("button", { class: "btn btn-small btn-text toast-action", type: "button", onclick: dismiss }, "稍后"));
+  }
+  // A notice with buttons can be closed at once instead of holding its place
+  if (action || options.dismissible) {
+    item.append(h("button", { class: "toast-close", type: "button", "aria-label": "关闭", title: "关闭", onclick: dismiss }, "×"));
   }
   toastHost.append(item);
   if (!options.dismissible) setTimeout(dismiss, lifetime);

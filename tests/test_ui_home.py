@@ -79,7 +79,7 @@ class TabLayoutTests(unittest.TestCase):
             self.assertNotIn(forbidden, home)
         # 2026-10-26: 已核对 (hides a reminder, retries nothing) and 去修改 (opens the task's settings); 2026-10-27: × closes
         # any other line (closeNote: hidden for the day while its text is unchanged)
-        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote"})
+        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote", "addTask", "setEnabled"})
         self.assertIn('{ id: "jewel", label: "ジュエル" }', home)
         self.assertNotIn('id: "bronze_ticket"', home)
         self.assertEqual(home.count("actions.startRun()"), 1)

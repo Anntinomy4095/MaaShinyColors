@@ -54,8 +54,8 @@ class NamedPlanTests(unittest.TestCase):
             "const { plans } = P.upsertPlan([], changed, '我的');"
             "const hostile = { ...plans[0], tasks: [...plans[0].tasks, { name: 'Evil', enabled: true, option: { x: 'y' } }] };"
             "const applied = P.profileFromPlan(schema, hostile);"
-            "console.log(JSON.stringify({ dirty: P.planDirty(base, plans[0]), clean: P.planDirty(changed, plans[0]),"
-            "  noEvil: !applied.tasks.some((t) => t.name === 'Evil'), same: P.planDirty(applied, plans[0]),"
+            "console.log(JSON.stringify({ dirty: P.syncPlans(plans, '我的', base).changed, clean: P.syncPlans(plans, '我的', changed).changed,"
+            "  noEvil: !applied.tasks.some((t) => t.name === 'Evil'), same: P.syncPlans(plans, '我的', applied).changed,"
             "  shop: [applied.tasks.find((t) => t.name === 'Shop').enabled, changed.tasks.find((t) => t.name === 'Shop').enabled] }));")
         self.assertTrue(out["dirty"])
         self.assertFalse(out["clean"])
@@ -63,31 +63,83 @@ class NamedPlanTests(unittest.TestCase):
         self.assertFalse(out["same"])
         self.assertEqual(out["shop"][0], out["shop"][1])
 
-    def test_indicator_shows_failure_with_retry_and_unsaved_plan_changes(self):
+    def test_indicator_shows_only_a_failed_save_with_retry(self):
+        out = run_node(
+            "const P = await import('./ui/components/plans.js');"
+            "const text = (nodes) => nodes.map((n) => n.textContent).join('|');"
+            "console.log(JSON.stringify({ saved: text(P.saveIndicator({ saveStatus: { state: 'saved' } }, {})),"
+            "  failed: text(P.saveIndicator({ saveStatus: { state: 'failed', error: 'x' } }, {})) }));")
+        self.assertEqual(out["saved"], "")                                           # 2026-10-28: saved needs no line
+        self.assertIn("保存失败", out["failed"])
+        self.assertIn("重试", out["failed"])
+
+    def test_selected_plan_and_preset_save_themselves_without_new_plans(self):
         out = run_node(
             "const P = await import('./ui/components/plans.js');"
             "const S = await import('./ui/components/store.js');"
             "const base = S.profileFromPreset(schema, 'daily');"
-            "const plan = P.snapshotOf(base, '方案');"
-            "const text = (nodes) => nodes.map((n) => n.textContent).join('|');"
-            "const state = (extra) => ({ schema, profile: base, plans: [plan], activePlan: '方案', run: { active: false }, saveStatus: { state: 'saved' }, ...extra });"
-            "const dirtyProfile = { ...base, tasks: base.tasks.map((t, i) => (i === 0 ? { ...t, enabled: !t.enabled } : t)) };"
-            "console.log(JSON.stringify({ saved: text(P.saveIndicator(state(), {})),"
-            "  failed: text(P.saveIndicator(state({ saveStatus: { state: 'failed', error: 'x' } }), {})),"
-            "  dirty: text(P.saveIndicator(state({ profile: dirtyProfile }), {})),"
-            "  dirtyPreset: text(P.saveIndicator(state({ activePlan: null, profile: dirtyProfile }), { presetProfile: (k) => S.profileFromPreset(schema, k) })) }));")
-        self.assertEqual(out["saved"], "")                                           # 2026-10-28: saved needs no line
-        self.assertIn("保存失败", out["failed"])
-        self.assertIn("重试", out["failed"])
-        self.assertEqual(out["dirty"], "更新方案")
-        self.assertEqual(out["dirtyPreset"], "")                                     # no duplicate 「存为方案」 next to 「另存为」
+            "const edited = { ...base, tasks: base.tasks.map((t) => (t.name === 'Shop' ? { ...t, enabled: !t.enabled } : t)) };"
+            "const { plans } = P.upsertPlan([], base, '我的');"
+            "const same = P.syncPlans(plans, '我的', base);"
+            "const saved = P.syncPlans(plans, '我的', edited);"
+            "const none = P.syncPlans([], null, edited);"
+            "const shop = (p) => p.tasks.find((t) => t.name === 'Shop').enabled;"
+            # preset override: edit -> stored; same again -> unchanged; back to shipped -> dropped
+            "const e1 = P.syncPreset({}, 'daily', edited, base, 5);"
+            "const e2 = P.syncPreset(e1.edits, 'daily', edited, base, 6);"
+            "const e3 = P.syncPreset(e1.edits, 'daily', base, base, 7);"
+            "const e0 = P.syncPreset({}, 'daily', base, base);"
+            "const loaded = P.profileFromPresetEdit(schema, 'daily', e1.edits.daily, base);"
+            "console.log(JSON.stringify({ sameChanged: same.changed, savedChanged: saved.changed, savedShop: shop(saved.plans[0]), baseShop: shop(plans[0]),"
+            "  noneChanged: none.changed, nonePlans: none.plans.length,"
+            "  e1: [e1.changed, Object.keys(e1.edits)], e2: e2.changed, e3: [e3.changed, Object.keys(e3.edits)], e0: e0.changed,"
+            "  loadedShop: shop(loaded), builtinKept: P.profileFromPresetEdit(schema, 'daily', undefined, base) === base,"
+            "  cleaned: Object.keys(P.cleanPresetEdits({ daily: e1.edits.daily, bad: { tasks: 1 }, x: null })) }));")
+        self.assertFalse(out["sameChanged"])
+        self.assertTrue(out["savedChanged"])
+        self.assertNotEqual(out["savedShop"], out["baseShop"])                      # the selected plan took the change
+        self.assertFalse(out["noneChanged"])                                         # no 「自定义」 plan is made any more
+        self.assertEqual(out["nonePlans"], 0)
+        self.assertEqual(out["e1"], [True, ["daily"]])                               # a preset keeps its edit as an override
+        self.assertFalse(out["e2"])
+        self.assertEqual(out["e3"], [True, []])                                      # equal to the shipped preset: override dropped
+        self.assertFalse(out["e0"])
+        self.assertNotEqual(out["loadedShop"], out["baseShop"])                      # selecting it loads the override
+        self.assertTrue(out["builtinKept"])                                          # no override: the shipped contents
+        self.assertEqual(out["cleaned"], ["daily"])
 
-    def test_app_wires_undoable_reset_and_plans(self):
+    def test_weekday_plans_overlap_and_newest_wins(self):
+        out = run_node(
+            "const P = await import('./ui/components/plans.js');"
+            "const S = await import('./ui/components/store.js');"
+            "const base = S.profileFromPreset(schema, 'daily');"
+            "let plans = P.upsertPlan(P.upsertPlan([], base, 'A', 1000).plans, base, 'B', 2000).plans;"
+            "plans = P.setPlanDay(plans, 'A', 1, true); plans = P.setPlanDay(plans, 'A', 7, true); plans = P.setPlanDay(plans, 'B', 1, true);"
+            # 2026-12-07 is a Monday; JST 04:59 on it is still Sunday's game day
+            "const monday = S.gameDay(new Date('2026-12-07T10:00:00+09:00')), early = S.gameDay(new Date('2026-12-07T04:59:00+09:00'));"
+            "console.log(JSON.stringify({ days: plans.map((p) => p.days), monday: P.planForDay(plans, monday)?.name, early: P.planForDay(plans, early)?.name,"
+            "  none: P.planForDay(plans, '2026-12-09'), kept: P.upsertPlan(plans, base, 'A', 5000).plans[0], cleaned: P.cleanPlans(plans.map((p) => ({ ...p, days: [1, 1, 9, 'x'] }))).map((p) => p.days) }));")
+        self.assertEqual(out["days"], [[1, 7], [1]])                                 # Monday is on both
+        self.assertEqual(out["monday"], "B")                                         # the newer plan wins
+        self.assertEqual(out["early"], "A")                                          # before the 05:00 reset it is still Sunday
+        self.assertIsNone(out["none"])
+        self.assertEqual((out["kept"]["days"], out["kept"]["created_at"]), ([1, 7], 1000))   # auto-save keeps weekdays and creation time
+        self.assertEqual(out["cleaned"], [[1], [1]])
+
+    def test_app_wires_plans_without_manual_save(self):
         app = (UI / "app.js").read_text(encoding="utf-8")
-        for needle in ("replaceProfile(", 'label: "撤销"', "selectPlan:", "savePlanAs:", "deletePlan:", "retrySave:", 'state: "failed"'):
+        for needle in ("replaceProfile(", 'label: "撤销"', "selectPlan:", "createPlan:", "deletePlan:", "applyWeekdayPlan", "retrySave:", 'state: "failed"', "commitProfile"):
             self.assertIn(needle, app, needle)
+        for gone in ("savePlanAs", "updatePlan", "openSavePlan"):
+            self.assertNotIn(gone, app, gone)
+        # manual selection settles the day, so the weekday plan never overrides it again that day
+        for name in ("selectPreset: (name)", "selectPlan: (name)", "createPlan: (rawName, days = [])"):
+            body = app[app.index(name):app.index(name) + 1100]
+            self.assertIn("settleDay()", body, name)
         panel = (UI / "components" / "task-panel.js").read_text(encoding="utf-8")
-        self.assertIn("另存为", panel)
+        self.assertEqual(panel.count('"新建"'), 1)                                   # one button for making a plan
+        for gone in ("另存为", "更新方案", "重置"):
+            self.assertNotIn(gone, panel, gone)
         self.assertIn("我的方案", panel)
         self.assertIn("saveIndicator(state, actions)", panel)
         # The host profile sanitiser drops unknown keys, so named plans must not travel in profile.save.

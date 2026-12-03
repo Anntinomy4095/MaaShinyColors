@@ -115,10 +115,14 @@ def parse_resume_dialog(panel: Texts, buttons: Texts) -> dict:
     return out
 
 
+_OCR_HOMOGLYPHS = str.maketrans("ハロカニエ", "八口力二工")
+
+
 def _same_name(a: str | None, b: str | None) -> bool | None:
     if not a or not b:
         return None
-    a, b = _clean(a), _clean(b)
+    a = _clean(a).translate(_OCR_HOMOGLYPHS)
+    b = _clean(b).translate(_OCR_HOMOGLYPHS)
     return a == b or (len(a) >= 2 and b.endswith(a)) or (len(b) >= 2 and a.endswith(b))
 
 

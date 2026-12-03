@@ -245,7 +245,7 @@ class RecordReplayTests(unittest.TestCase):
         task, report, _ = self.run_live(tail)
         self.assertEqual(task["simulated_actions"][-2:], ["live-record-dismiss", "live-record-dismiss"])
         self.assertNotIn("live-report-ok", task["simulated_actions"])
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "live_unfinished"))
+        self.assertEqual((task["status"], report["outcome"]), ("takeover", "live_unfinished"))
         self.assertEqual(self.events()[-1]["reason"], "record_overlay_no_effect")
         state = gt.log_state(self.events())
         self.assertEqual((state.attempts, state.uncertain), (1, 1))   # spent, counted, never retried

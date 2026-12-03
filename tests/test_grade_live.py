@@ -485,6 +485,110 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertEqual(live.stage, "memory_go_tapped")
         self.assertEqual(live.summary()["film"]["seen"][0]["right2"], "bad")
 
+    ISSUE2_FRAME = PRIVATE / "work/issues/20261203-issue2/x/failures/20261203T042740755786Z.png"
+
+    def test_long_animation_after_a_good_film_does_not_stop_the_live_then_next_turn_is_played(self):
+        """Public issue #2: after the film tap the memory cut-in / white-out showed no guard for > 10 s.
+        Nothing is tapped meanwhile and nothing stops; the next TURN screen is accepted straight from ``film_tapped``."""
+        live = self.memory_judged()
+        self.rt._commit(live, "film_tapped")
+        FakeVision.hits = set()                                    # white-out: no guard hits
+        if self.ISSUE2_FRAME.is_file():                            # the bundle frame (private) is not a film either
+            import numpy as np
+            from PIL import Image
+            white = np.asarray(Image.open(self.ISSUE2_FRAME).convert("RGB"))[:, :, ::-1].copy()
+            self.assertIsNone(reader.read_film(white))
+        for i in range(40):                                        # the animation keeps changing the screen
+            self.image[200:300, 200:300] = (i * 7) % 250
+            self.assertEqual(self.round(*self.CARDS, *self.GO, *self.FILM), [False] * 9)
+        self.assertIsNone(self.rt.run.outcome)
+        self.assertEqual(live.stage, "film_tapped")
+        FakeVision.hits, FakeVision.texts = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.TrendWord"}, wait_texts(7)
+        self.round(*self.CARDS)                                    # first frame of the next turn: not yet stable
+        result = self.round(*self.CARDS)
+        self.assertEqual(sum(bool(x) for x in result), 1, result)
+        self.assertEqual(live.stage, "card_tapped")
+        self.assertEqual(live.turn, 7)
+
+    SKIP = ({"step": "memory_skip"},)
+
+    def cutin(self):
+        """A full-screen memory cut-in: bright picture, no live HUD or known screen (no guard hits)."""
+        FakeVision.hits, FakeContext.arrow_y = set(), None
+        if not hasattr(self, "turn_image"):
+            self.turn_image = self.image.copy()
+        self.image[:] = 150
+
+    def test_memory_cutin_is_skipped_with_at_most_three_taps_each_on_a_new_frame(self):
+        """2026-12-03 (user: tap anywhere skips the memory performance): one neutral tap per fresh cut-in frame after
+        the film tap, at most three per memory appeal, then the next TURN screen is played as before."""
+        live = self.memory_judged()
+        self.rt._commit(live, "film_tapped")
+        self.cutin()
+        self.assertEqual(self.round(*self.FILM, *self.SKIP, *self.GO), [False, True, False, False, False])
+        self.assertEqual(self.round(*self.SKIP, dt_=0.4), [False])         # < 1 s after the last tap
+        self.assertEqual(self.round(*self.SKIP), [True])
+        self.assertEqual(self.round(*self.SKIP), [True])
+        self.assertEqual(self.round(*self.SKIP), [False])                  # three taps per memory appeal
+        self.assertEqual(live.stage, "film_tapped")                        # the stage machine is unchanged
+        events = [(e["event"], e["tap"]) for e in self.rt.log.events()]
+        self.assertEqual(events, [("live_memory_skip", 1), ("live_memory_skip", 2), ("live_memory_skip", 3)])
+        FakeVision.hits, FakeVision.texts = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.TrendWord"}, wait_texts(7)
+        self.image[:] = self.turn_image
+        self.round(*self.CARDS, *self.SKIP)
+        result = self.round(*self.CARDS, *self.SKIP)
+        self.assertEqual(sum(bool(x) for x in result), 1, result)
+        self.assertEqual((live.stage, live.turn), ("card_tapped", 7))
+        self.assertIsNone(self.rt.run.outcome)
+
+    def test_memory_skip_never_taps_the_same_frame_or_after_the_turn_screen(self):
+        live = self.memory_judged()
+        self.rt._commit(live, "film_tapped")
+        self.cutin()
+        self.assertEqual(self.round(*self.SKIP), [True])
+        self.time[0] += 2.0
+        self.assertFalse(self.rt.live(self.ctx, self.image, self.SKIP[0]))  # same screenshot: no second tap
+        FakeVision.hits = {"SC.Grade.Live.Turn.Guard"}                     # performance on the stage (TURN + pause)
+        self.assertEqual(self.round(*self.SKIP), [False])
+        self.assertTrue(live.skip_done)
+        self.cutin()                                                       # a later flash looks like a cut-in again
+        self.assertEqual(self.round(*self.SKIP), [False])
+        self.assertEqual(live.skip_taps, 1)
+
+    def test_memory_skip_needs_the_film_tap_a_bright_frame_and_no_known_screen(self):
+        live = self.memory_judged()                                        # judge tapped, film not yet tapped
+        self.cutin()
+        self.assertEqual(self.round(*self.SKIP), [False])
+        self.rt._commit(live, "film_tapped")
+        for hits in ({"SC.Grade.Live.Anchor.CutInBlockers"}, {"SC.Grade.Live.Screen.Guard"},
+                     {"SC.Grade.Live.Report.Guard"}):
+            FakeVision.hits = set(hits)
+            self.assertEqual(self.round(*self.SKIP), [False], hits)
+        FakeVision.hits = set()
+        self.image[:] = 20                                                 # near-black: never the cut-in
+        self.assertEqual(self.round(*self.SKIP), [False])
+        self.image[:] = 150
+        self.time[0] += gt.LIVE_SKIP_WINDOW_SECONDS                        # long after the film tap
+        self.assertEqual(self.round(*self.SKIP), [False])
+        self.assertEqual(self.rt.log.events(), [])
+        # A card turn never skips (no memory plan).
+        self.setUp()
+        live = self.memory_judged()
+        live.plan = pol.Decision("card", 1, "Vi", {}, ("card",))
+        self.rt._commit(live, "film_tapped")
+        self.cutin()
+        self.assertEqual(self.round(*self.SKIP), [False])
+
+    def test_live_unfinished_stops_the_queue_instead_of_failing_later_tasks(self):
+        """Issue #2: the game may still be inside the live; the task reports ``takeover`` so run_tasks skips the rest."""
+        FakeVision.hits = {"SC.Grade.Live.Screen.Guard"}
+        self.round()
+        self.rt.spend_error(None, {})
+        summary = self.rt.run.summary()
+        self.assertEqual(self.rt.run.outcome, "live_unfinished")
+        self.assertTrue(summary["takeover_required"])
+        self.assertEqual(summary["status"], "takeover")
+
     def test_memory_film_taps_at_the_deadline(self):
         live = self.memory_judged()
         self.image = self.film_image("bad")
@@ -895,7 +999,7 @@ class LiveFilesTests(unittest.TestCase):
         nodes = pipeline_nodes()
         live = [a for a in TABLE.actions if a.family == "grade-live"]
         self.assertEqual([a.id for a in live], ["live-card-1", "live-card-2", "live-card-3", "live-memory-appeal",
-                                                "live-memory-film", "live-judge-vo", "live-judge-da", "live-judge-vi",
+                                                "live-memory-film", "live-memory-skip", "live-judge-vo", "live-judge-da", "live-judge-vi",
                                                 "live-appeal-timing", "live-speed-toggle", "live-report-ok"]
                          # 2026-10-12: NEW RECORD overlay close, staged until the live run releases the table
                          + (["live-record-dismiss"] if "live-record-dismiss" in TABLE.ids else []))
@@ -955,6 +1059,9 @@ class LiveFilesTests(unittest.TestCase):
         for name, cap in (("Card1", 14), ("JudgeVi", 16), ("Timing", 10), ("Memory", 2), ("MemoryGoVi", 4),
                           ("MemoryFilm", 2)):
             self.assertEqual(nodes[f"SC.Grade.Live.{name}"]["max_hit"], cap, name)  # re-tap: cards/judges/memory only
+        # 2026-12-03 (issue #2): the cut-in after a film/memory tap can take longer than 10 s: same wait as the timing tap.
+        for name in ("MemoryFilm", "MemoryGoVo", "MemoryGoDa", "MemoryGoVi"):
+            self.assertGreaterEqual(nodes[f"SC.Grade.Live.{name}"]["timeout"], 60000, name)
         # 2026-10-24: the film tap sits inside the cyan frame its guard checks (four colour edges), first in the loop.
         film = nodes["SC.Grade.Live.MemoryFilm"]
         self.assertEqual(film["target"], list(TABLE.get("live-memory-film").rect))
@@ -964,6 +1071,27 @@ class LiveFilesTests(unittest.TestCase):
         self.assertIn("SC.Grade.Live.Film.Guard", nodes["SC.Grade.Live.Targeted"]["any_of"])
         x, y, w, h = film["target"]
         self.assertTrue(508 + 12 < x and x + w < 771 - 12 and 262 + 10 < y and y + h < 457 - 10)
+        # 2026-12-03: the post-film cut-in skip — node-bound, non-consuming, Agent step + cut-in guard, right after the
+        # film tap in the loop; a neutral point away from the judge panels (x<=138), the film strip (y>=262) and the
+        # LIVE REPORT panel (x>=340); at most 3 taps per memory appeal x 2 appeals (max_hit), 60 s wait like the film.
+        skip = nodes["SC.Grade.Live.MemorySkip"]
+        action = TABLE.get("live-memory-skip")
+        self.assertEqual((action.family, action.consuming, action.enabled, action.nodes),
+                         ("grade-live", False, True, ("SC.Grade.Live.MemorySkip",)))
+        self.assertEqual(skip["target"], list(action.rect))
+        self.assertEqual(skip["all_of"], ["SC.Grade.Live.Step.MemorySkip", "SC.Grade.Live.CutIn.Guard"])
+        self.assertEqual(nodes["SC.Grade.Live.Step.MemorySkip"]["custom_recognition_param"], {"step": "memory_skip"})
+        self.assertEqual(nodes["SC.Grade.Live.CutIn.Guard"]["custom_recognition_param"], {"step": "cutin"})
+        self.assertEqual((skip["max_hit"], skip["next"]), (2 * gt.LIVE_SKIP_MAX_TAPS, ["SC.Grade.Live.Skipped"]))
+        self.assertGreaterEqual(skip["timeout"], 60000)
+        self.assertEqual(loop["next"][2], "[JumpBack]SC.Grade.Live.MemorySkip")
+        blockers = nodes["SC.Grade.Live.Anchor.CutInBlockers"]["any_of"]
+        for anchor in ("SC.Grade.Live.Anchor.TurnLabelFaint", "SC.Grade.Live.Anchor.PauseFaint", "SC.Grade.Live.Anchor.History",
+                       "SC.Grade.Live.Film.Guard", "SC.Grade.Live.Anchor.ReportTitle", "SC.Loading.Present"):
+            self.assertIn(anchor, blockers)
+        self.assertNotIn("inverse", nodes["SC.Grade.Live.Anchor.CutInBlockers"])  # And sub-nodes ignore inverse
+        x, y, w, h = skip["target"]
+        self.assertTrue(x > 138 + 40 and y + h < 262 - 40 and x + w < 340 - 20, skip["target"])
         for edge in ("Top", "Bottom", "Left", "Right"):
             anchor = nodes[f"SC.Grade.Live.Anchor.Film{edge}"]
             self.assertEqual((anchor["recognition"], anchor["method"]), ("ColorMatch", 4))
@@ -1151,7 +1279,7 @@ class LiveReplayTests(unittest.TestCase):
     def test_real_policy_choice_differs_from_the_recorded_frames_and_stops(self):
         """The policy picks card 2 (LINK); the recorded next frame shows card 3 selected: stop, never retry."""
         task, report = self.run_live(FES_MAIN_19, decide=None)
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "live_unfinished"))
+        self.assertEqual((task["status"], report["outcome"]), ("takeover", "live_unfinished"))
         self.assertEqual(task["simulated_actions"], NAV_ACTIONS + ["live-speed-toggle", "live-speed-toggle", "live-card-2"])
         events = self.events()
         self.assertEqual(events[-1]["reason"], "selected_card_differs")
@@ -1203,7 +1331,7 @@ class LiveReplayTests(unittest.TestCase):
         steps = [(ROOT / f, "click") for f in self.RESUME_PREFIX] + [(ROOT / FES_RESUME, "click")]
         task, report = self.run_live(FES_MAIN_19, steps=steps)
         self.assertEqual(task["simulated_actions"], ["home-fes", "fes-grade-entry", "grade-fes-resume"])  # once
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "live_unfinished"))
+        self.assertEqual((task["status"], report["outcome"]), ("takeover", "live_unfinished"))
         events = self.events()
         self.assertEqual([e["event"] for e in events], ["resume", "live_unfinished"])
         self.assertEqual(events[-1]["reason"], "resumed_live_not_observed_15s")
@@ -1233,7 +1361,7 @@ class LiveReplayTests(unittest.TestCase):
         task, report = self.run_live(FES_MAIN_19, decide=None, steps=steps, spend=False)
         self.assertEqual(task["simulated_actions"], ["live-card-2", "live-card-2"])
         self.assertEqual(task["simulated_spends"], [])
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "live_unfinished"))
+        self.assertEqual((task["status"], report["outcome"]), ("takeover", "live_unfinished"))
         events = self.events()
         self.assertEqual([e["event"] for e in events], ["live_takeover", "live_turn", "live_retap", "live_unfinished"])
         turn = events[1]
@@ -1450,7 +1578,7 @@ class LiveReplayTests(unittest.TestCase):
         steps = [(RANKING_FRAME, "click")] * 3
         task, report = self.run_live(FES_MAIN_19, decide=None, steps=steps, spend=False)
         self.assertEqual(task["simulated_actions"], ["live-report-ok", "live-report-ok"])
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "live_unfinished"))
+        self.assertEqual((task["status"], report["outcome"]), ("takeover", "live_unfinished"))
         events = self.events()
         self.assertEqual([e["event"] for e in events], ["ranking_takeover", "live_ranking", "live_retap", "live_unfinished"])
         self.assertEqual((events[2]["tap"], events[-1]["reason"]), ("ranking", "ranking_tapped_no_effect"))
