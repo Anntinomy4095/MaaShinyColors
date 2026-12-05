@@ -101,7 +101,36 @@ MANUAL_OPTIONAL = {"live_mode": "policy", "event_default_choice": 0, "accept_pro
                    "tuning": {}, "sp_spend_down": False, "reward_read": True, "reward_protect_lv5": False,
                    "reward_reroll": False, "reward_ok": False, "knowhow_lock": False, "knowhow_sell": False,
                    "knowhow_sell_strategy": "useless_only",
-                   "special_s1": True, "special_s2": True, "special_s3": True, "special_s4": True}
+                   "special_s1": True, "special_s2": True, "special_s3": True, "special_s4": True,
+                   "learn_plan": []}
+# 推荐编队 v2 learn plan: set by tools/ui_wing.py only when the run's team is the adopted v2 proposal; the
+# SP planner (wing_sp params["learn_plan"]) then prefers that order. Empty = the planner's own order.
+LEARN_PLAN_MAX = 64
+LEARN_PLAN_KEYS = {"order": int, "card_id": str, "slot": str, "panel_id": str, "kind": str, "name": str,
+                   "skill_identity": str, "sp": int, "target": bool, "week_by": int}
+
+
+def clean_learn_plan(value: Any) -> list[dict]:
+    """A v2 ``learn_plan`` reduced to its known keys and types (None allowed for name / skill_identity); raises
+    ValueError on anything else. At most LEARN_PLAN_MAX entries."""
+    if not isinstance(value, (list, tuple)) or len(value) > LEARN_PLAN_MAX:
+        raise ValueError(f"manual.learn_plan 必须是至多 {LEARN_PLAN_MAX} 项的数组")
+    out = []
+    for entry in value:
+        if not isinstance(entry, Mapping):
+            raise ValueError("manual.learn_plan[] 必须是对象")
+        row = {}
+        for key, kind in LEARN_PLAN_KEYS.items():
+            item = entry.get(key)
+            if item is None:
+                continue
+            if type(item) is not kind or (kind is str and len(item) > 120):
+                raise ValueError(f"manual.learn_plan[].{key} 类型无效")
+            row[key] = item
+        if not row.get("panel_id") or not row.get("card_id"):
+            raise ValueError("manual.learn_plan[] 需要 card_id 与 panel_id")
+        out.append(row)
+    return out
 # 強化週間 limited auditions per season (「默认自动 按季度分开设」, agent/core/wing_special.py): on = enter
 # the season's limited audition when its checks hold (a bonus only), off = always the ordinary route.
 SPECIAL_KEYS = ("special_s1", "special_s2", "special_s3", "special_s4")
@@ -211,6 +240,10 @@ def validate_team(value: Any) -> dict:
     clash = duplicate_idols([p_card, *slots, team["guest"]])
     if clash:
         raise ValueError(f"同一偶像不能在编队中出现两次（P/S/Guest）：{sorted(clash)}")
+    from agent.core.team_slot_rules import guest_only
+    support_only = [card for card in slots if card and guest_only(card)]
+    if support_only:
+        raise ValueError(f"支援角色只能放在 Guest：{support_only}")
     return copy.deepcopy(dict(team))
 
 
@@ -313,7 +346,8 @@ def auto_team_plan(team: Mapping[str, Any], owned: Mapping[str, Any] | None = No
            "needs_parsing": list(info.get("needs_parsing") or []), "notes": list(info.get("notes") or []),
            "card_gaps": list(info.get("card_gaps") or []), "gap_counts": dict(info.get("gap_counts") or {}),
            "library": info.get("library"), "assume": dict(info.get("assume") or {}),
-           "training_hints": list(info.get("training_hints") or [])}
+           "training_hints": list(info.get("training_hints") or []), **({"v2": info["v2"]} if info.get("v2") else {}),
+           **({"constraint_error": dict(info["constraint_error"])} if info.get("constraint_error") else {})}
     starters = list(info.get("starters") or [])
     if status not in ("ok", "needs_confirmation") or len(starters) != S_SLOTS or not info.get("p_card") \
             or not info.get("guest"):
@@ -389,6 +423,7 @@ def _number(value: Any, lo: float, hi: float, field: str) -> float:
 def _validate_wing_settings(manual: Mapping[str, Any]) -> None:
     """W.I.N.G. T.E. settings in ``manual`` (all optional; MANUAL_OPTIONAL gives the defaults)."""
     get = lambda key: manual.get(key, MANUAL_OPTIONAL[key])  # noqa: E731
+    clean_learn_plan(get("learn_plan"))
     _enum(get("audition_style"), AUDITION_STYLES, "manual.audition_style")
     _enum(get("fallback"), FALLBACKS, "manual.fallback")
     _enum(get("sp_order"), SP_ORDERS, "manual.sp_order")
@@ -468,7 +503,8 @@ def wing_params(config: "ProduceConfig") -> dict:
         "policy": policy,
         "live": live,
         "sp": {"cap_margin": get("cap_margin"), "tier_order": wsp.TIER_PRESETS[get("sp_order")],
-               "spend_down_last_chance": get("sp_spend_down")},
+               "spend_down_last_chance": get("sp_spend_down"),
+               **({"learn_plan": tuple(clean_learn_plan(get("learn_plan")))} if get("learn_plan") else {})},
         # 獲得報酬 handling (wing_nav reward review; produce_end.EndGateConfig.pause_at_reward = not reward_ok).
         "end": {"read": get("reward_read"), "protect_lv5": get("reward_protect_lv5"), "reroll": get("reward_reroll"),
                 "press_ok": get("reward_ok"),

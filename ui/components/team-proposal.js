@@ -103,7 +103,7 @@ export function cleanProposal(data) {
   const out = { status: "", reason: "", primary: "", confidence: null, reasons: [], proposal: null, generatedAt: "", owned: "",
     engine: "", fallbackReason: "", recommender: null, needsParsing: [], coverage: {}, cardGaps: [], gapCounts: null, assume: {},
     ownedCounts: null, ownedSource: "" };
-  if (!data || typeof data !== "object" || data.version !== 1) return out;
+  if (!data || typeof data !== "object" || ![1, 2].includes(data.version)) return out;
   out.engine = ENGINES[data.engine] ? data.engine : "";
   out.fallbackReason = out.engine === "true_end" ? "" : text(data.fallback_reason, 48);
   out.recommender = out.engine === "true_end" ? cleanRecommender(data.recommender) : null;
@@ -157,6 +157,8 @@ export function cleanProposal(data) {
   out.ownedFingerprint = text(data.owned_fingerprint, 64);
   out.alternatives = out.proposal ? cleanAlternatives(data.alternatives, out) : [];
   out.trainingHints = out.proposal ? cleanTrainingHints(data.training_hints) : [];
+  // v2 (2026-12-05 recommender): reasons / risk / swap alternatives / data gaps; version-1 files leave `v2` null.
+  out.v2 = data.version === 2 && out.proposal ? cleanV2(data, out) : null;
   return out;
 }
 
@@ -173,6 +175,134 @@ export function cleanTrainingHints(rows) {
     if (out.length === 3) break;
   }
   return out;
+}
+
+/** v2 reason kinds the view has an icon for; anything else is shown with the generic one. */
+export const REASON_KINDS = ["sp", "hand", "passive", "synergy"];
+const intOrNull = (v) => (Number.isInteger(v) ? v : null);
+const cardIds = (v, max = 6) => (Array.isArray(v) ? v : []).filter((id) => /^[12]\d{9}$/.test(id || "")).slice(0, max);
+
+/** 版本 2 推荐的解释字段 (display only; every field optional): {reasons, risk, swaps, gaps, learnPlan, timing, truncated, score}. */
+// UI wording: 手牌 not 札; 「（22 周前）」 -> 「 · 第 22 周前」; 「可学「x」」 -> 「可学 x」
+// Plain-language terms: 同团精通 -> 同组加成, 手牌输出 -> 试镜打分, 得分 -> 评分; labels + tooltips: METRIC_LABELS (team-v2-view.js).
+const TERM_FIXES = [[/同团精通/g, "同组加成"], [/手牌输出/g, "试镜打分"], [/得分/g, "评分"], [/未解析效果\s*(\d+)\s*[（(]按 ?0 ?计[）)]/g, "$1 项效果未计算"],
+  [/未解析[，,]\s*按 ?0 ?计算?/g, "未计算，按无效果估算"]];
+export const plainTerms = (t) => TERM_FIXES.reduce((x, [re, to]) => x.replace(re, to), String(t ?? ""));
+const handWord = (v, n) => plainTerms(text(v, n).replace(/札/g, "手牌").replace(/\s*[（(](?:第 ?)?(\d+) ?周前[）)]/g, " · 第 $1 周前")
+  .replace(/(可学)「([^」]*)」/g, "$1 $2"));
+/** Segments of a backend line 「名 · 同团精通 +97 · 可学 x · 第 22 周前」 after the leading card / swap names. */
+const segments = (t) => t.split(" · ").map((x) => x.trim()).filter(Boolean).reduce((out, x) => {
+  const week = /^第 (\d+) 周前$/.exec(x);
+  // the week belongs to the item before it: 「可学 x · 22 周前学会」, 「试镜打分 −3.9% · 22 周前」
+  if (week && out.length > 1) out[out.length - 1] += ` · ${week[1]} 周前${/^可学/.test(out[out.length - 1]) ? "学会" : ""}`;
+  else out.push(x);
+  return out;
+}, []);
+const cleanDeltas = (arr) => (Array.isArray(arr) ? arr : [])
+  .filter((x) => x && typeof x === "object" && /^[a-z_]{1,24}$/.test(x.metric || "") && num(x.delta) !== null)
+  .slice(0, 3)
+  .map((x) => ({ metric: x.metric, delta: num(x.delta), unit: text(x.unit, 16) }));
+export function cleanV2(data, main) {
+  const reasons = (Array.isArray(data.reasons_v2) ? data.reasons_v2 : []).filter((r) => r && typeof r === "object" && text(r.text_zh, 1))
+    .slice(0, 6).map((r) => ({ kind: /^[a-z_]{1,16}$/.test(r.kind || "") ? r.kind : "",
+      synergy: /^[a-z_]{1,24}$/.test(r.synergy || "") ? r.synergy : "", slot: text(r.slot, 8),
+      cards: cardIds(r.cards), metric: handWord(r.metric, 24), delta: num(r.delta), unit: text(r.unit, 8),
+      week: intOrNull(r.week), skill: text(r.skill, 60), text: handWord(r.text_zh, 160) }))
+    .map((r) => {
+      // 「card」 reasons (real v2 output): name + contribution items, shown as label / value rows
+      const parts = segments(r.text);
+      return parts.length > 1 && r.cards.length === 1 ? { ...r, name: parts[0], items: parts.slice(1) } : { ...r, name: "", items: [] };
+    });
+  const rk = data.risk && typeof data.risk === "object" && text(data.risk.text_zh, 1) ? data.risk : null;
+  const risk = rk ? { kind: text(rk.kind, 24), metric: handWord(rk.metric, 24), value: num(rk.value), text: handWord(rk.text_zh, 80) } : null;
+  const gaps = (Array.isArray(data.data_gaps) ? data.data_gaps : []).filter((g) => /^[12]\d{9}$/.test(g?.card || ""))
+    .slice(0, 12).map((g) => ({ card: g.card, items: strings(Array.isArray(g.items_zh) && g.items_zh.length ? g.items_zh : g.items, 8, 40).map((t) => t.replace(/札/g, "手牌")),
+      text: handWord(g.text_zh, 100) }));
+  // roles[] (engine): one entry per S / Guest card: {card, slot, metric, replaceable, skill, role_zh}
+  const roles = {};
+  for (const r of Array.isArray(data.roles) ? data.roles : []) {
+    if (!r || typeof r !== "object" || !/^[12]\d{9}$/.test(r.card || "")) continue;
+    roles[r.card] = { slot: text(r.slot, 8), metric: /^[a-z_]{1,24}$/.test(r.metric || "") ? r.metric : "", replaceable: r.replaceable === true,
+      skill: text(r.skill, 40), text: plainTerms(text(r.role_zh, 24)) };
+  }
+  const ids = new Set([main.proposal.p_card, ...main.proposal.s_cards, main.proposal.guest]);
+  const swaps = [];
+  for (const [i, a] of (Array.isArray(data.alternatives) ? data.alternatives : []).entries()) {
+    const out = cardIds(a?.swap?.out, 5), inn = cardIds(a?.swap?.in, 5);
+    if (!out.length || out.length !== inn.length || !out.every((id) => ids.has(id)) || inn.some((id) => ids.has(id))) continue;
+    const team = swapTeam(main.proposal, out, inn);
+    if (!team) continue;
+    const items = segments(handWord(a.text_zh, 160)).slice(1).filter((t) => !/^(得分|评分)/.test(t));
+    swaps.push({ id: `swap-${i}`, swap: { out, in: inn }, scoreDelta: num(a.rating_delta) ?? num(a.score_delta),
+      gains: cleanDeltas(a.gains), losses: cleanDeltas(a.losses),
+      text: handWord(a.text_zh, 160), items, proposal: team });
+    if (swaps.length === 3) break;
+  }
+  const timing = data.timing && typeof data.timing === "object" ? data.timing : {};
+  const truncated = [data.truncated, timing.truncated, timing.timed_out, data.recommender?.truncated].some((v) => v === true);
+  const optimal = typeof data.search?.optimal === "boolean" ? data.search.optimal : null;   // false = fast result, true = exact search done
+  return { reasons, risk, swaps, gaps, roles, truncated, optimal, learnPlan: Array.isArray(data.learn_plan) ? data.learn_plan.length : 0,
+    seconds: num(timing.seconds ?? timing.total_seconds), score: num(data.recommender?.ProxyTERating) };
+}
+
+/** The team after replacing `out[i]` with `inn[i]` (P, S1-S4 or Guest), or null when the result is not six distinct cards. Pure. */
+export function swapTeam(team, out, inn) {
+  const map = new Map(out.map((id, i) => [id, inn[i]]));
+  const pick = (id) => map.get(id) ?? id;
+  return cleanTeam({ p_card: pick(team.p_card), s_cards: team.s_cards.map(pick), guest: pick(team.guest) });
+}
+
+/**
+ * Plain-language label + one-line tooltip per engine metric / risk key / reason kind (labels <= ~8 chars,
+ * facts only). 「{P}」 is the primary attribute (Vo / Da / Vi). Unknown keys fall back to the engine's text_zh.
+ */
+export const METRIC_LABELS = {
+  sp_early: { label: "SP 供给", tip: "前期能用来学技能的 SP（技能点）" },
+  sp_final: { label: "SP 供给", tip: "整局能用来学技能的 SP（技能点）" },
+  sp: { label: "SP 供给", tip: "能用来学技能的 SP（技能点）" },
+  opening_early: { label: "起手手牌", tip: "关键试镜起手时，手牌里有 {P} 卡的概率" },
+  s_live_early: { label: "{P} 手牌", tip: "前期能学到的 {P} 手牌技能数" },
+  s_live: { label: "{P} 手牌", tip: "能学到的 {P} 手牌技能数" },
+  skill: { label: "{P} 手牌", tip: "能学到的 {P} 手牌技能数" },
+  hand: { label: "试镜打分", tip: "关键试镜时手牌的预计打分" },
+  hand_early: { label: "试镜打分", tip: "关键试镜时手牌的预计打分" },
+  hand_final: { label: "试镜打分", tip: "决赛试镜时手牌的预计打分" },
+  passive: { label: "被动", tip: "决赛时被动技能的加成" },
+  unit: { label: "同组加成", tip: "与同组合偶像同房时多得 SP/属性" },
+  synergy: { label: "组合加成", tip: "两张卡同时在队时的额外加成" },
+  effective_stat: { label: "{P} 成长", tip: "决赛时 {P} 属性的预计值" },
+  cap: { label: "{P} 上限", tip: "{P} 属性上限，越高后期越能涨" },
+  mental_final: { label: "Me", tip: "决赛时 Me 属性的预计值" },
+  score: { label: "评分", tip: "相对评分，越高越好" },
+  unknown_effects: { label: "效果未计算", tip: "这些卡面效果暂不支持，按无效果估算，实际可能更强" },
+  no_main_card_probability: { label: "起手无 {P} 手牌", tip: "关键试镜起手时，手牌里没有 {P} 卡的概率" },
+  data_gap: { label: "效果未计算", tip: "这些卡面效果暂不支持，按无效果估算，实际可能更强" },
+};
+/** {label, tip} of a metric / kind key for the primary attribute, or null when unknown. Pure. */
+export function metricLabel(key, primary = "") {
+  const m = METRIC_LABELS[key];
+  if (!m) return null;
+  const p = /^(Vo|Da|Vi)$/.test(primary) ? primary : "主属性";
+  return { label: m.label.replace("{P}", p), tip: m.tip.replace(/\{P\}/g, p) };
+}
+
+/** Short per-card line of a v2 proposal ({id: role label}): the engine role's metric label, else the first reason naming the card. Pure. */
+export function cardLines(v2, primary = "") {
+  const out = {};
+  for (const [id, r] of Object.entries(v2?.roles || {})) {
+    const m = r.metric ? metricLabel(r.metric, primary) : null;
+    if (m) out[id] = m.label; else if (r.text && r.text !== "可替换") out[id] = r.text;
+  }
+  for (const r of v2?.reasons || []) {
+    const short = r.items?.[0] ? r.items[0].replace(/\s*[+\-−]?\d+(\.\d+)?%?$/, "") : r.metric || r.text;
+    for (const id of r.cards) if (!out[id]) out[id] = short;
+  }
+  return out;
+}
+
+/** Cards of a v2 proposal that have data gaps ({id: gap}). Pure. */
+export function gapByCard(v2) {
+  return Object.fromEntries((v2?.gaps || []).map((g) => [g.card, g]));
 }
 
 const cleanId = (v) => (typeof v === "string" && /^[\w.:-]{1,48}$/.test(v) ? v : "");
@@ -218,7 +348,9 @@ export function proposalCandidates(proposal) {
   return [{ id: proposal.candidateId || "main", label: "综合推荐", feature: proposal.feature || "", tradeoff: proposal.tradeoff || "",
     reasons: [], primary: proposal.primary || "", rating: rec?.rating ?? null, routeInfeasible: rec?.growth.routeInfeasible === true,
     proposal: pp, main: true, cardTags: proposal.cardTags || {}, style: proposal.style || null },
-  ...(proposal.alternatives || []).map((a) => ({ ...a, main: false }))];
+  ...(proposal.alternatives || []).map((a) => ({ ...a, main: false })),
+  ...(proposal.v2?.swaps || []).map((a) => ({ id: a.id, label: "备选", feature: "", tradeoff: "", reasons: a.items || [],
+    primary: proposal.primary || "", rating: null, routeInfeasible: false, proposal: a.proposal, main: false, swap: true, cardTags: {}, style: null }))];
 }
 
 // 基本持平 (92.3 against 92.0 is within the estimate): a team whose rating is less than TIE_MARGIN below
@@ -257,7 +389,7 @@ function storeSet(key, value) {
   try { globalThis.localStorage?.setItem(key, JSON.stringify(value)); } catch { /* preview or blocked storage */ }
 }
 
-/** Id of the candidate the player adopted last (「使用这队」), or "". */
+/** Id of the candidate the player adopted last (「应用编队」), or "". */
 export function selectedCandidateId() { const v = storeGet(SELECTED_KEY); return typeof v === "string" ? v : ""; }
 export function setSelectedCandidateId(id) { storeSet(SELECTED_KEY, id || ""); }
 
@@ -316,8 +448,11 @@ export function setTeamProposal(data) { cachedProposal = data == null ? null : c
  * Browser preview only (no host): ?proposal=auto shows the local proposal file as a 推荐编队 one; ?proposal=alts also
  * adds two made-up alternatives (other owned S cards) to look at the 「其他编队」 layout. Screenshots only.
  */
+function previewMode() {
+  return typeof window !== "undefined" && !window.chrome?.webview ? new URLSearchParams(window.location?.search || "").get("proposal") : null;
+}
 function previewProposal(data) {
-  const mode = typeof window !== "undefined" && !window.chrome?.webview ? new URLSearchParams(window.location?.search || "").get("proposal") : null;
+  const mode = previewMode();
   if (!["auto", "alts"].includes(mode) || !data || typeof data !== "object") return data;
   const out = { ...data, requested_p_card: "auto", requested_primary: "auto" };
   const pp = data.proposal;
@@ -338,6 +473,10 @@ function previewProposal(data) {
 
 export async function loadTeamProposal(version = 0) {
   try {
+    if (previewMode() === "v2") {   // browser preview: made-up version-2 sample, no local file needed
+      cachedProposal = cleanProposal((await import("../fixtures/team-proposal-v2-demo.js")).default);
+      return cachedProposal;
+    }
     // a regenerated file (U05) is a new module URL; the first load keeps the plain path
     const module = await import(version ? `../game-assets/team-proposal.js?v=${version}` : "../game-assets/team-proposal.js");
     cachedProposal = cleanProposal(previewProposal(module.default));
@@ -354,7 +493,7 @@ const NO_PROPOSAL = [
   [["no_eligible_p_card", "p_card_unavailable"], "持有 P 卡缺少 Lv/凸 或卡牌资料：需扫描持有卡", true],
   [["owned_cards_unknown"], SCAN_FIRST, true],
   [["too_few_s_cards"], "可用 S 卡不足 5 名偶像：需扫描持有卡", true],
-  [["card_db_empty", "id_map_missing"], "无本地卡资料：需下载卡资料", false],
+  [["card_db_empty", "id_map_missing"], "无本地卡牌数据：需下载卡牌数据", false],
 ];
 
 function noProposalEntry(proposal) {

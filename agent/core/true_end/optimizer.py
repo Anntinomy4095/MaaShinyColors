@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from .battle import (BattleSkill, BattleSupport, Passive, ProducedIdol, Scenario, calculate_p_appeal,
                      calculate_support_appeal, evaluate_scenarios, excellent_components, middle_audition)
+from ..team_slot_rules import guest_only
 from .features import GUEST_ROLES, ROLES, score_card_prior
 from .growth import (UNIT_MEMBERS, GrowthConfig, GrowthProjection, estimate_partial_growth, estimate_team_growth,
                      on_stage, passive_buffs)
@@ -232,7 +233,8 @@ def overstates(unknown: str) -> bool:
 def beam_search(p: CardFeatures, supports: tuple[CardFeatures, ...], strategy: str,
                 growth: GrowthConfig, cfg: SearchConfig) -> tuple[list[TeamCandidate], dict]:
     # Guest-only cards (e.g. owned Live unknown) may fill the Guest slot but never an Active slot.
-    active_pool = prune_candidates(tuple(s for s in supports if s.ready), strategy, "active", cfg)
+    # team_slot_rules: support characters (Hazuki, Akane) only ever take the Guest slot.
+    active_pool = prune_candidates(tuple(s for s in supports if s.ready and not guest_only(s)), strategy, "active", cfg)
     guest_pool = prune_candidates(tuple(s for s in supports if s.ready_as_guest), strategy, "guest", cfg)
     states = [((), g, -1, 0.0) for g in guest_pool]
     spent, limited = 0, False
@@ -291,7 +293,7 @@ def best_slotting(p: CardFeatures, active: tuple[CardFeatures, ...], guest: Card
     beam's split stays."""
     best = TeamCandidate(p, active, guest, strategy, estimate_team_growth(p, active, guest, strategy, growth))
     score = deck_order(best)
-    for index in range(len(active)) if guest.ready else ():
+    for index in range(len(active)) if guest.ready and not guest_only(guest) else ():
         swapped = tuple(guest if i == index else c for i, c in enumerate(active))
         candidate = TeamCandidate(p, swapped, active[index], strategy,
                                   estimate_team_growth(p, swapped, active[index], strategy, growth))
@@ -510,8 +512,9 @@ def evaluate_team(candidate: TeamCandidate, scenarios: tuple[Scenario, ...], cfg
 
 # 回体 = recovery in the build's own lesson room (or by unit members); 省体 = 体力サポート's random discount.
 # おやすみブースト never earns a tag (no value).
-_TAG_KINDS = (("mastery_sp", "SP"), ("unit_mastery_sp", "SP"), ("audition_mastery_sp", "SP"), ("mastery_cap", "上限"),
-              ("unit_mastery_cap", "上限"), ("mastery_stamina", "回体"), ("unit_mastery_stamina", "回体"),
+_TAG_KINDS = (("mastery_sp", "SP"), ("unit_mastery_sp", "SP"), ("audition_mastery_sp", "SP"),
+              ("tension_mastery_sp", "SP"), ("mastery_cap", "上限"), ("unit_mastery_cap", "上限"),
+              ("tension_mastery_cap", "上限"), ("mastery_stamina", "回体"), ("unit_mastery_stamina", "回体"),
               ("stamina_support", "省体"))
 _SHORT = {"Vo": "Vo", "Da": "Da", "Vi": "Vi", "Me": "Me", "Vocal": "Vo", "Dance": "Da", "Visual": "Vi", "Mental": "Me"}
 
@@ -652,7 +655,8 @@ def _swap_alternatives(best: TeamCandidate, supports: tuple[CardFeatures, ...], 
     out = []
     for slot in (*range(4), "guest"):
         kind = "guest" if slot == "guest" else "active"
-        pool = prune_candidates(tuple(c for c in supports if (c.ready_as_guest if kind == "guest" else c.ready)),
+        pool = prune_candidates(tuple(c for c in supports if (c.ready_as_guest if kind == "guest"
+                                                             else c.ready and not guest_only(c))),
                                 best.strategy, kind, cfg)
         current = best.guest if slot == "guest" else best.active[slot]
         others = {c.card.idol for c in (best.p, *best.active, best.guest)} - {current.card.idol}
@@ -798,7 +802,7 @@ def training_hints(cards: Mapping[str, CardData], inventory: Mapping[str, Owners
         same = [i for i, c in enumerate(team) if c.card.idol == f.card.idol]
         best = None
         for slot in same or range(5):
-            if slot < 4 and not f.ready:
+            if slot < 4 and (not f.ready or guest_only(f)):
                 continue
             act, g = list(active), guest
             if slot < 4:

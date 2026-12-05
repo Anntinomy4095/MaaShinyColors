@@ -32,7 +32,7 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertEqual(out["before"], 0)
         self.assertEqual(out["updates"], 1)
         self.assertIsNone(out["disabled"])
-        self.assertIn("下载卡资料", out["text"])
+        self.assertIn("下载卡牌数据", out["text"])
         self.assertIn("不含持有卡、Lv、凸", out["title"])   # 2026-10-24: the explanation is the button tooltip
         self.assertNotIn("持有卡", out["text"])
 
@@ -63,7 +63,7 @@ class CardLibraryUiTests(unittest.TestCase):
                                 encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
-        self.assertIn("Produce 需要卡资料", out["miss"])
+        self.assertIn("Produce 需要卡牌数据", out["miss"])
         self.assertEqual(out["clicks"], 1)
         self.assertIn("10 / 100", out["busy"])
         self.assertFalse(out["busyButton"])

@@ -29,11 +29,11 @@ export function cardLibraryResult(model) {
     // 2026-10-31: the host also refreshes the library by itself when it is read (UiCardLibrary.StartIfStale).
     const lead = model.auto ? "自动" : "正在";
     if (model.phase === "icons") return `${lead}补卡图`;
-    if (model.phase === "cards") return model.total ? `${lead}下载卡资料：${model.updated} / ${model.total}` : `${lead}更新卡资料`;
+    if (model.phase === "cards") return model.total ? `${lead}下载卡牌数据：${model.updated} / ${model.total}` : `${lead}更新卡牌数据`;
     return `${lead}检查卡目录`;
   }
-  if (model.state === "stopped") return "已停止，已下载的卡资料保留";
-  if (model.error === "publish_failed") return "卡资料已保存，卡选择列表未更新，请重试";
+  if (model.state === "stopped") return "已停止，已下载的卡牌数据保留";
+  if (model.error === "publish_failed") return "卡牌数据已保存，卡选择列表未更新，请重试";
   if (model.state === "failed") {
     if (model.error === "python_env_missing") return "找不到更新程序，请重新解压完整应用";
     if (model.error === "timeout") return "下载超时，可再次更新继续";
@@ -42,7 +42,7 @@ export function cardLibraryResult(model) {
   const last = model.last;
   if (!last || !["done", "partial"].includes(model.state)) return "";
   if (last.cards_complete !== true) return `已更新 ${count(last.updated_cards)} 张，剩余 ${count(last.remaining_cards)} 张；再次更新继续`;
-  const result = last.status === "unchanged" ? "卡资料已是最新" : `新增 ${count(last.added_cards)} 张 · 更新 ${count(last.changed_cards)} 张`;
+  const result = last.status === "unchanged" ? "卡牌数据已是最新" : `新增 ${count(last.added_cards)} 张 · 更新 ${count(last.changed_cards)} 张`;
   if (count(last.icons_failed) || last.icons_stopped === true) {
     return `${result}；${last.icons_stopped ? "部分图片未下载" : `${count(last.icons_failed)} 张图片未下载`}，可再次补图`;
   }
@@ -65,9 +65,9 @@ export function cardLibraryView(state, actions) {
     h("div", { class: "dev-tool-row" },
       h("button", { type: "button", class: "btn btn-small", disabled: !model.supported || model.busy ? "" : null,
         title: !model.supported ? "需要更新程序"
-          : "下载公开卡资料与图片（不含持有卡、Lv、凸）；首次较慢，可停止后继续。读取卡库时每 12 小时自动检查一次",
+          : "下载公开卡牌数据与图片（不含持有卡、Lv、凸）；首次较慢，可停止后继续。读取卡库时每 12 小时自动检查一次",
         dataset: { focusKey: "card-library-update" }, onclick: () => actions.cardLibraryUpdate?.() },
-      model.busy ? "正在更新" : model.last ? "更新卡资料" : "下载卡资料"),
+      model.busy ? "正在更新" : model.last ? "更新卡牌数据" : "下载卡牌数据"),
       model.busy ? h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "card-library-stop" },
         onclick: () => actions.cardLibraryStop?.() }, "停止") : null),
     cardLibraryResult(model) ? h("p", { class: "small", role: "status", text: cardLibraryResult(model) }) : null);

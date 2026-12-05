@@ -59,7 +59,7 @@ const SUMMARY_OPTIONS = {
   MatchSkip: ["Match关卡", "Match次数", "Match参加权保留"],
   GradeFes: ["Grade模式", "Grade难度", "Grade编队", "Grade每日次数", "Grade自动演出"],
   MissionsClaim: ["任务奖励领取"],
-  Business: ["营业收取后", "营业模式", "营业一括派出"],
+  Business: ["营业收取后", "营业内容", "营业模式", "营业一括派出"],
   CollaboFes: ["Collabo会场", "Collabo局数", "Collabo编队", "Collabo等级"],
 };
 
@@ -109,7 +109,7 @@ function compactPart(state, key, value, changed) {
   if (ON.has(value)) return label;
   if (OFF.has(value)) return changed ? `${label} ${value}` : null;
   if (/^\d+$/.test(value)) return `${label} ${value}`;
-  return key === "营业收取后" && value === "再营业" ? "再营业 12 小时" : value;
+  return value;
 }
 
 const GROUP_LABEL = { common: "常用", spend: "消耗", advanced: "高级" };

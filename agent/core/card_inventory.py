@@ -52,6 +52,20 @@ DEFAULT_THRESHOLDS = {"min_score": 0.80, "min_margin": 0.06, "min_verify": 0.60,
 # A winner whose rarity disagrees with the frame is a variant missing from the reference set -> rejected.
 FRAME_TIERS = {"N": "silver", "R": "silver", "SR": "gold", "SSR": "rainbow", "UR": "rainbow"}
 EDGE = 32
+# Corner badges over the art (MV, loop and new marks; top-right of a list tile): the masked re-match drops this region
+# of the tile (fractions of the tile side, same for every rarity frame since the badge sits inside the frame).
+BADGE_MASK = (0.62, 0.0, 1.0, 0.42)
+BADGE_RETRY_REASONS = ("low_score", "verify_failed", "structure_mismatch")
+# Less of the art is compared, so the masked decision needs a clearer win: on 240 library cards rendered as tiles with
+# the true card left out of the library (a card missing from the reference set), plain thresholds let 4 wrong masked
+# matches through (margin <= 0.11, score <= 0.85); the 2026-10-08 badge tiles it rescues have margin >= 0.18.
+MASKED_THRESHOLDS = {"min_score": 0.85, "min_margin": 0.15, "min_verify": 0.65, "min_edge": 0.40, "min_variant_margin": 0.08}
+ALTERNATIVES = 8
+# Masked agreement gate for every list-scan acceptance (``recognise(badge_retry=True)``): the masked match must name the
+# same card and lead the best other idol by this much (240-card negative sample: cross-idol false matches 0.033 / 0.066).
+GATE_MIN_MASKED_MARGIN = 0.07
+GATE_LOOSE = {"min_score": 0.0, "min_margin": -1.0, "min_verify": -1.0, "min_edge": -1.0, "min_variant_margin": -1.0}
+BLANK_MIN_BACKGROUND = 0.97
 
 # kind: "grid" (scrolling selection list) or "boxes" (fixed slots). Boxes are (x, y, w, h) of the outer tile.
 LAYOUTS = {
@@ -115,9 +129,12 @@ class TileMatch:
     reason: str
     runner_up: str | None = None
     variant: str | None = None  # the closest same-idol card even when rejected (never an identity by itself)
+    alternatives: tuple = ()    # top fine-ranked candidates of the tile's kind and frame rarity: ({id, score, fine}, ...)
+    blank: bool = False         # an empty list slot (no card drawn)
+    masked: bool = False        # decided on the badge-masked vectors (corner badge over the art)
 
     def to_dict(self) -> dict:
-        return dataclasses.asdict(self) | {"box": list(self.box)}
+        return dataclasses.asdict(self) | {"box": list(self.box), "alternatives": [dict(a) for a in self.alternatives]}
 
 
 def _normalise(array):
@@ -209,15 +226,35 @@ class CardIndex:
     def tier_of(self, index: int) -> str | None:
         return FRAME_TIERS.get(str(self.meta.get(self.ids[index], {}).get("rarity", "")))
 
+    def _masked_refs(self):
+        """Reference matrices without the badge corner (``BADGE_MASK``): a sub-vector of a zero-mean unit vector,
+        re-centred and re-normalised, equals the normalised vector of the same pixels, so no image is kept."""
+        if getattr(self, "_mask_cache", None) is None:
+            keep = _mask_keep()
+            self._mask_cache = (keep, _normalise(self.coarse[:, keep[0]]), _normalise(self.fine[:, keep[1]]),
+                                _normalise(self.edge[:, keep[2]]))
+        return self._mask_cache
+
     def match(self, tile, slot: str, box: tuple, thresholds: Mapping[str, float] | None = None,
-              scores=None, tier: str | None = None, kind: str | None = None) -> TileMatch:
+              scores=None, tier: str | None = None, kind: str | None = None, masked: bool = False) -> TileMatch:
         """``tier`` is the tile's observed rarity frame (``frame_tier``) or None. When known, same-idol variants whose
         rarity contradicts it are dropped before the variant decision: the game reuses identical art across rarities
-        (R【白いツバサ】 vs the SR 93… re-release in the ShinyColorsDB set), which only the frame separates."""
+        (R【白いツバサ】 vs the SR 93… re-release in the ShinyColorsDB set), which only the frame separates.
+        ``masked``: compare without the top-right badge corner (MV / loop / new marks over the art), same thresholds,
+        same full library."""
         import numpy as np
 
         th = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
-        row = self.coarse_scores([tile])[0] if scores is None else scores
+        fine_raw = _vector(tile, FINE_CROP, FINE).reshape(-1)
+        edge_raw = _edges(tile, FINE_CROP).reshape(-1)
+        if masked:
+            keep, ref_coarse, ref_fine, ref_edge = self._masked_refs()
+            coarse_vec = _vector(tile, COARSE_CROP, COARSE).reshape(-1)[keep[0]]
+            fine_raw, edge_raw = fine_raw[keep[1]], edge_raw[keep[2]]
+            row = _normalise(coarse_vec[None])[0] @ ref_coarse.T
+        else:
+            ref_fine, ref_edge = self.fine, self.edge
+            row = self.coarse_scores([tile])[0] if scores is None else scores
         full_order = np.argsort(row)[::-1]
         lead = {"P": "1", "S": "2"}.get(kind)
         if lead is not None:
@@ -229,17 +266,17 @@ class CardIndex:
         else:
             order = full_order[:256]
         # Re-rank top-16 coarse candidates at 40x40 fine colour so near-ties pick the true match.
-        fine = _normalise(_vector(tile, FINE_CROP, FINE)[None])[0]
+        fine = _normalise(fine_raw[None])[0]
         top_cands = [int(i) for i in order[:16]]
-        top_fine = {i: float(fine @ self.fine[i]) for i in top_cands}
+        top_fine = {i: float(fine @ ref_fine[i]) for i in top_cands}
         best_cand = max(top_cands, key=top_fine.get)
         best_idol = self.idols[best_cand]
         coarse_others = [int(i) for i in order if self.idols[i] != best_idol]
         other_pool = list(dict.fromkeys([i for i in top_cands if self.idols[i] != best_idol] + coarse_others[:4]))
         runner_coarse = coarse_others[0] if coarse_others else None
-        runner_fine = max(other_pool, key=lambda i: float(fine @ self.fine[i])) if other_pool else None
+        runner_fine = max(other_pool, key=lambda i: float(fine @ ref_fine[i])) if other_pool else None
         coarse_margin = float(row[best_cand] - row[runner_coarse]) if runner_coarse is not None else 1.0
-        fine_margin = float(top_fine[best_cand] - float(fine @ self.fine[runner_fine])) if runner_fine is not None else 1.0
+        fine_margin = float(top_fine[best_cand] - float(fine @ ref_fine[runner_fine])) if runner_fine is not None else 1.0
         if fine_margin >= coarse_margin and runner_fine is not None:
             runner, margin = runner_fine, fine_margin
         else:
@@ -253,12 +290,13 @@ class CardIndex:
             fitting = [i for i in same if self.tier_of(i) in (None, tier)]
             tier_conflict = not fitting      # no variant of this idol has the observed frame -> never accepted
             same = fitting or same
-        fine_scores = {i: float(fine @ self.fine[i]) for i in same}
+        fine_scores = {i: float(fine @ ref_fine[i]) for i in same}
         best = max(same, key=fine_scores.get)
         ranked = sorted(fine_scores.values(), reverse=True)
         variant_margin = ranked[0] - ranked[1] if len(ranked) > 1 else 1.0
         verify = fine_scores[best]
-        edge = float(_normalise(_edges(tile, FINE_CROP)[None])[0] @ self.edge[best])
+        edge_vec = _normalise(edge_raw[None])[0]
+        edge = float(edge_vec @ ref_edge[best])
         score = float(row[best])
         reason = "ok"
         if score < th["min_score"] and not (verify >= th["min_score"] and score >= th["min_score"] - 0.08):
@@ -274,9 +312,49 @@ class CardIndex:
         elif variant_margin < th["min_variant_margin"]:
             reason = "ambiguous_variant"
         status = "accepted" if reason == "ok" else "rejected"
+        # Alternatives for the scan's elimination step (never an identity by themselves): the fine-ranked candidates
+        # of the tile's kind whose rarity fits the observed frame, with their art scores and structure agreement.
+        pool = list(dict.fromkeys(top_cands + same))
+        alts = sorted(((float(fine @ ref_fine[i]), i) for i in pool if tier is None or self.tier_of(i) in (None, tier)),
+                      reverse=True)[:ALTERNATIVES]
+        alternatives = tuple({"id": self.ids[i], "score": round(float(row[i]), 4), "fine": round(f, 4),
+                              "edge": round(float(edge_vec @ ref_edge[i]), 4)} for f, i in alts)
         return TileMatch(slot, tuple(box), status, self.ids[best] if status == "accepted" else None, round(score, 4),
                          round(margin, 4), round(verify, 4), round(edge, 4), round(variant_margin, 4), reason,
-                         self.ids[runner] if runner is not None else None, self.ids[best])
+                         self.ids[runner] if runner is not None else None, self.ids[best], alternatives,
+                         masked=masked)
+
+
+def _mask_keep():
+    """Indices of the coarse / fine / edge vector components outside ``BADGE_MASK`` (tile fractions)."""
+    import numpy as np
+
+    def keep(size, channels):
+        left, top, right, bottom = COARSE_CROP
+        bx0, by0, bx1, by1 = BADGE_MASK
+        idx = []
+        for r in range(size):
+            v = top + (bottom - top) * (r + 0.5) / size
+            for c in range(size):
+                u = left + (right - left) * (c + 0.5) / size
+                if not (bx0 <= u <= bx1 and by0 <= v <= by1):
+                    idx.extend(range((r * size + c) * channels, (r * size + c + 1) * channels))
+        return np.array(idx, dtype=np.int64)
+
+    return keep(COARSE, 3), keep(FINE, 3), keep(EDGE, 1)
+
+
+def is_blank(frame, box) -> bool:
+    """An empty list slot: the tile box is (almost) only the list panel's white background (2026-12-05: the last row
+    of each tab holds up to 6 such slots; they must never produce a card or a 待确认 candidate)."""
+    import numpy as np
+
+    x, y, w, h = box
+    hsv = np.asarray(frame.convert("HSV").crop((x, y, x + w, y + h)), dtype=np.float32) / 255.0
+    if hsv.size == 0:
+        return False
+    background = (hsv[..., 1] <= 0.10) & (hsv[..., 2] >= 0.85)
+    return float(background.mean()) >= BLANK_MIN_BACKGROUND
 
 
 def frame_tier(frame, box) -> str | None:
@@ -328,9 +406,13 @@ def _grid_rows(layout, offset):
     return rows
 
 
-def recognise(frame, index: CardIndex, layout_name: str = "idol_list", thresholds: Mapping[str, float] | None = None) -> dict:
+def recognise(frame, index: CardIndex, layout_name: str = "idol_list", thresholds: Mapping[str, float] | None = None,
+              *, badge_retry: bool = False) -> dict:
     """Recognise every tile of ``layout_name`` in a 1280x720 PIL image. Returns
-    {layout, offset, tiles: [TileMatch dict], accepted: [ids], rejected: n}. Raises ValueError for a wrong canvas."""
+    {layout, offset, tiles: [TileMatch dict], accepted: [ids], rejected: n}. Raises ValueError for a wrong canvas.
+    ``badge_retry`` (the owned-card list scan, 2026-12-05): an empty grid slot is marked ``blank``; a tile rejected on
+    its art is matched once more without the badge corner (stricter thresholds, full library); every plain acceptance
+    must pass the masked agreement gate (``GATE_MIN_MASKED_MARGIN``) or is rejected as ``masked_gate``."""
     import numpy as np
 
     frame = _check_frame(frame)
@@ -360,6 +442,31 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
                for i, (tile, (slot, box)) in enumerate(zip(tiles, boxes))]
     if layout.get("frame_check"):
         results = [_rarity_check(m, frame, index) for m in results]
+    if badge_retry and layout["kind"] == "grid":
+        for i, (tile, (slot, box)) in enumerate(zip(tiles, boxes)):
+            m = results[i]
+            kind = slot_kinds.get(slot, layout.get("card_kind"))
+            if m.status == "accepted":
+                # Second, independent look: the same art without the badge corner must name the same card
+                # with a clear lead over every other idol. Full library (1,528 rendered cards): 0 wrong. On the
+                # 2026-10-08 / 11-27 scans it sends 3 of 1,384 slots to 待确认 (one a duplicate misread). A card missing
+                # from the local library can still pass as a look-alike of another idol (research doc section 7.1).
+                gate = index.match(tile, slot, box, GATE_LOOSE, None, tiers[i], kind=kind, masked=True)
+                if gate.variant != m.card_id or gate.margin < GATE_MIN_MASKED_MARGIN:
+                    results[i] = dataclasses.replace(m, status="rejected", card_id=None, reason="masked_gate",
+                                                     variant=m.card_id)
+                continue
+            if is_blank(frame, box):
+                results[i] = dataclasses.replace(m, reason="blank", blank=True, alternatives=(), variant=None,
+                                                 runner_up=None)
+                continue
+            if m.reason in BADGE_RETRY_REASONS:
+                retry = index.match(tile, slot, box, {**(thresholds or {}), **MASKED_THRESHOLDS}, None, tiers[i],
+                                    kind=kind, masked=True)
+                if layout.get("frame_check"):
+                    retry = _rarity_check(retry, frame, index)
+                if retry.status == "accepted":
+                    results[i] = retry
     accepted = [m.card_id for m in results if m.status == "accepted"]
     return {"layout": layout_name, "offset": offset, "tiles": [m.to_dict() for m in results],
             "accepted": list(dict.fromkeys(accepted)), "rejected": sum(m.status == "rejected" for m in results)}

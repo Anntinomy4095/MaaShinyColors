@@ -117,11 +117,39 @@ class StaticWiringTests(unittest.TestCase):
 
 class ScenarioRailTests(unittest.TestCase):
     def test_rail_lists_game_scenarios_with_placeholders(self):
-        # 2026-10-25 (user): later scenarios appear as placeholders on the Produce tab, 育成 then 特化
+        # 2026-12-05: single-row segmented bar for active scenarios + collapsible 「其他剧本」 drawer for upcoming ones.
         out = run_js("""
+globalThis.HTMLElement ??= class {}; globalThis.customElements ??= { define() {}, get() {} };
 const W = await import('./ui/components/wing-run.js');
-console.log(JSON.stringify({ one: W.scenarioItems(['wing']), two: W.scenarioItems(['wing', 'step'], 'step') }));
-""")
+const P = await import('./ui/components/wing-panel.js');
+const findAll = (root, cls) => {
+  const hits = [];
+  const walk = (n) => {
+    for (const c of n.childNodes || []) {
+      if ((c.attributes?.class || '').split(/\\s+/).includes(cls)) hits.push(c);
+      walk(c);
+    }
+  };
+  walk(root);
+  return hits;
+};
+const click = (el) => (el.listeners?.click || []).forEach((fn) => fn({ currentTarget: el }));
+const entry = { name: 'AutoProduce', enabled: true, option: {} };
+let picked = null;
+const rail = P.scenarioRail(state({ tasks: [entry] }), entry, { setOption: (_t, _o, v) => { picked = v; } }, false);
+const segBefore = findAll(rail, 'produce-rail-btn').map((b) => b.textContent);
+const drawerBefore = findAll(rail, 'produce-rail-drawer').length > 0;
+click(findAll(rail, 'produce-rail-more')[0]);
+const drawerAfter = findAll(rail, 'produce-rail-drawer').length > 0;
+const soonAfter = findAll(rail, 'is-soon').map((el) => el.textContent);
+click(findAll(rail, 'produce-rail-btn')[1]);
+click(findAll(rail, 'produce-rail-more')[0]);
+const drawerClosedAgain = findAll(rail, 'produce-rail-drawer').length > 0;
+console.log(JSON.stringify({
+  one: W.scenarioItems(['wing']), two: W.scenarioItems(['wing', 'step'], 'step'),
+  segBefore, drawerBefore, drawerAfter, soonAfter, picked, drawerClosedAgain,
+}));
+""", dom=True)
         self.assertEqual([s["label"] for s in out["one"]], ["W.I.N.G.", "感謝祭", "G.R.A.D.", "Landing Point", "S.T.E.P.", 'say "Halo"'])
         self.assertEqual([s["group"] for s in out["one"]], ["growth"] * 4 + ["special"] * 2)
         self.assertEqual([s["key"] for s in out["one"] if s["ready"]], ["wing"])
@@ -129,6 +157,12 @@ console.log(JSON.stringify({ one: W.scenarioItems(['wing']), two: W.scenarioItem
         self.assertEqual(out["one"][1]["title"], "ファン感謝祭：未开放")
         self.assertEqual(out["one"][0]["title"], "W.I.N.G.")
         self.assertEqual([s["key"] for s in out["two"] if s["current"]], ["step"])
+        self.assertEqual(out["segBefore"], ["W.I.N.G.", 'say "Halo"'])
+        self.assertFalse(out["drawerBefore"])
+        self.assertTrue(out["drawerAfter"])
+        self.assertEqual(len(out["soonAfter"]), 4)
+        self.assertEqual(out["picked"], 'say "Halo"')
+        self.assertFalse(out["drawerClosedAgain"])
         panel = (UI / "components" / "wing-panel.js").read_text(encoding="utf-8")
         self.assertIn("scenarioRail(state, entry, actions, running), summaryCard(", panel)
         self.assertNotIn('"wing-hero-name"', panel)   # the lit rail item names the scenario
@@ -149,6 +183,8 @@ console.log(JSON.stringify({
   fold: W.sectionSummary(s, halo, '培养目标'),
   shown: D.visibleOptions(s, t, halo),
   wingShown: D.visibleOptions(state({ tasks: [wing] }), t, wing),
+  devHaloShown: D.visibleOptions({ ...s, prefs: { developer: true } }, t, halo),
+  devWingShown: D.visibleOptions({ ...s, prefs: { developer: true } }, t, wing),
   bar: D.wingRunBar(state({ tasks: [entry({ 'Produce剧本': 'say "Halo"', 'Produce次数': '3' })] })),
   blockers: D.wingBlockers(state({ tasks: [entry({ 'Produce剧本': 'say "Halo"', 'Produce次数': '3', 'Produce报酬后OK': 'No' })] })),
 }));
@@ -158,6 +194,9 @@ console.log(JSON.stringify({
         self.assertEqual(out["fold"], "設定履歴")         # 掘书线 only since 2026-11-07: no route row
         self.assertIn("Halo带书", out["shown"])
         self.assertNotIn("Halo带书", out["wingShown"])
+        self.assertIn("Halo带书", out["devHaloShown"])
+        self.assertNotIn("Produce目标", out["devHaloShown"])
+        self.assertNotIn("Halo带书", out["devWingShown"])
         self.assertNotIn("Halo路线", out["shown"] + out["wingShown"])
         for key in ("Produce目标", "Produce难度", "Produce次数", "ProduceSP加点", "Produce试镜出牌"):
             self.assertNotIn(key, out["shown"])

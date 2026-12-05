@@ -432,7 +432,7 @@
       }
     },
     "team.propose": {
-      "description": "「重新生成推荐」：宿主在本机运行离线推荐（tools/auto_team_propose.py），p_card 为所选 P 卡，或 auto（推荐编队：Maa 在可计算的持有 P 卡中选评分最高的一队）；primary 为主属性，或 auto（每张 P 卡按其特长）；按持有卡与 Lv/凸 重新计算并改写本地 team-proposal.js。只读本地文件：不取帧、不发送输入、不联网，也不是运行授权。进度见 status.update.team_propose。",
+      "description": "「重新生成推荐」：宿主在本机运行离线推荐（tools/auto_team_propose.py），p_card 为所选 P 卡，或 auto（推荐编队：Maa 在可计算的持有 P 卡中选评分最高的一队）；primary 为主属性，或 auto（每张 P 卡按其特长）；按持有卡与 Lv/凸 重新计算并改写本地 team-proposal.js。只读本地文件：不取帧、不发送输入、不联网，也不是运行授权。v2 请求交给宿主的常驻推荐进程（卡库索引常驻内存，资料文件或规则版本变化时重建），它失败时改用单次运行。进度见 status.update.team_propose。",
       "params": {
         "type": "object",
         "required": [
@@ -452,6 +452,32 @@
               "Vi",
               "auto"
             ]
+          },
+          "engine": {
+            "enum": [
+              "old",
+              "v2"
+            ]
+          },
+          "lock": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[12][0-9]{9}$"
+            },
+            "description": "锁定（推荐引擎 v2）：这些卡必须在编队中。P 卡即固定 P；S 卡进出战，只能当 Guest 的卡进 Guest。不合法时 status.update.team_propose.error 为 lock_* 代码，原推荐保留。"
+          },
+          "exclude": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[12][0-9]{9}$"
+            },
+            "description": "排除（推荐引擎 v2）：这些卡不使用。给出 lock 或 exclude 即使用 v2。"
           }
         }
       },
@@ -1040,7 +1066,7 @@
               "object",
               "null"
             ],
-            "description": "「重新生成推荐」状态（U05）：state（idle/running/done/failed）/ error（短代码）/ p_card / finished_at / generation（每次开始加一）/ progress（运行中：{done, total}，每比较一张 P 卡加一，最后一步为练级提示；未报告时为 null）。只读，不含路径。"
+            "description": "推荐进度、状态和拒绝原因。cache 可含持有卡指纹和三色支援预览 shortlist。optimal 表示快评分前列是否经离线核查。只读，不含路径。"
           },
           "support": {
             "type": [

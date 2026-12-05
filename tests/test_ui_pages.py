@@ -87,6 +87,7 @@ class TaskPageJsTests(unittest.TestCase):
         # 2026-10-13 (user): no 「开始」 section (可开新局 is fixed to Yes and hidden, even for developers)
         self.assertEqual([x[1] for x in out["wing"]], ["培养目标", "P 偶像与编队", "行动与 SP", "试镜", "事件与道具", "收尾与结算"])
         self.assertEqual(out["wingDev"][-1][1], "高级")                             # developer-only heading
+        self.assertNotIn("常用", [x[1] for x in out["wingDev"]])
         self.assertNotIn("开始", [x[1] for x in out["wingDev"]])
         self.assertEqual(out["startup"], [])                                        # nothing to group: plain list
 

@@ -1286,11 +1286,13 @@ class LiveReplayTests(unittest.TestCase):
         self.assertEqual(events[4]["decision"]["slot"], 2)
         self.assertEqual(task["simulated_spends"], [["grade-tension-confirm", "sent"]] * 2)
 
-    def test_fes_main_without_rights_minus_one_is_live_unfinished(self):
+    def test_fes_main_without_rights_minus_one_continues_after_report_ok(self):
         task, report = self.run_live(ROOT / FES_MAIN_6)
-        self.assertEqual(report["outcome"], "live_unfinished")
-        self.assertEqual(self.events()[-1]["reason"], "fes_main_rights_not_decremented")
+        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "played"))
         self.assertEqual(task["simulated_actions"][-1], "live-report-ok")
+        self.assertEqual(self.events()[-1]["event"], "verified")
+        self.assertEqual(self.events()[-1]["rights_after"], [19, 20])
+        self.assertIn({"watch": "fes_main", "rights_read": "6/20", "rights_expected": [19, 20]}, report["decisions"])
 
     def test_live_play_off_never_touches_the_live(self):
         task, report = self.run_live(FES_MAIN_19, decide=None, live="关闭")

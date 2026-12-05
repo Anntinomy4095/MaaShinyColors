@@ -96,8 +96,8 @@ class HomeFollowupTests(unittest.TestCase):
             "const busyButtons = all(firstRunView([], {}, busy)).filter((e) => e.tagName === 'BUTTON').length;"
             "console.log(JSON.stringify({ missing, busy, ready, calls, busyButtons,"
             " unsupported: firstRunTip(lib({ supported: false })) }));")
-        self.assertEqual(out["missing"], {"text": "Produce 需要卡资料，首次约 45 分钟", "busy": False})
-        self.assertEqual(out["busy"]["text"], "卡资料下载中 400 / 1522 · 约 33 分钟")
+        self.assertEqual(out["missing"], {"text": "Produce 需要卡牌数据，首次约 45 分钟", "busy": False})
+        self.assertEqual(out["busy"]["text"], "卡牌数据下载中 400 / 1522 · 约 33 分钟")
         self.assertEqual((out["ready"], out["unsupported"]), (None, None))                # on this PC: no tip
         self.assertEqual((out["calls"], out["busyButtons"]), ([1], 0))
 
@@ -180,7 +180,7 @@ class PickerFollowupTests(unittest.TestCase):
         picker = read("components/team-picker.js")
         self.assertNotIn("tools/", picker)
         self.assertNotIn(".py", picker)                          # no command lines in the player view
-        self.assertIn("还没有卡牌资料：先在「资源」页的「卡资料」下载", picker)
+        self.assertIn("还没有卡牌数据：先在「资源」页的「卡牌数据」下载", picker)
         self.assertIn("去资源页下载", picker)
         self.assertIn("goResources", picker)
         self.assertIn("filters: all.length ? cardFilters(all) : []", picker)   # no empty filter rows without a card list
@@ -192,7 +192,7 @@ class PickerFollowupTests(unittest.TestCase):
         self.assertIn(".card-filter-label", css)
         self.assertIn(".card-tag.is-flag", css)
         field = read("components/team-field.js")
-        self.assertEqual(field.count("goResources: goResources()"), 3)         # P, S and the owned-cards picker
+        self.assertEqual(field.count("goResources: goResources()"), 4)         # P, S, the owned-cards picker and replaceV2
 
     def test_training_row_flags_a_card_that_left_the_owned_list(self):
         panel = read("components/task-panel.js")
@@ -267,7 +267,8 @@ class TeamFollowupTests(unittest.TestCase):
     def test_scenario_chips_say_unavailable(self):
         panel = read("components/wing-panel.js")
         self.assertIn('h("span", { class: "produce-rail-soon", text: "未开放" })', panel)
-        self.assertIn("if (!s.ready) {", panel)                   # 2026-11-04: ready chips are buttons that switch the scenario
+        self.assertIn("produce-rail-seg", panel)
+        self.assertIn("produce-rail-more", panel)
         self.assertIn(".produce-rail-soon", read("styles/wing-panel.css"))
 
 

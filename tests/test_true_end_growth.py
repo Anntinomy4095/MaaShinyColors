@@ -85,13 +85,28 @@ class GrowthTests(unittest.TestCase):
         baseline, saved = project(cfg), project(cfg, guest=stamina)
         self.assertGreater(saved.timeline[0]["stamina"], baseline.timeline[0]["stamina"])
         self.assertFalse(any("unsupported support" in u for u in saved.unknowns))
-        # おやすみブースト is worth nothing and is no data gap, whatever its text or rarity.
+        # おやすみブースト: each simulated rest adds Lv×3% × the rarity's bonus (SR +10: 15% × 10 = 1.5);
+        # a rarity without a verified bonus (UR, unknown) adds nothing and stays a named gap.
         cfg = config(actions=["rest"] * 32, starting_stamina=0)
-        for rarity in ("SR", "UR", None):
-            rest = supporter("rest_support", "「休む」を選択時に15%の確率で体力回復量+10", rarity)
-            result = project(cfg, guest=rest)
+        rest = supporter("rest_support", "「休む」を選択時に15%の確率で体力回復量+10", "SR")
+        result = project(cfg, guest=rest)
+        self.assertAlmostEqual(result.timeline[0]["stamina"], 51.5)
+        self.assertFalse(any("unsupported support" in u or "休む" in u for u in result.unknowns))
+        # Low weight -- only rests the route actually takes count; a route without rests gets nothing
+        no_rest = config(actions=["Vo"] * 32, rest_threshold=0)
+        unvalued = supporter("rest_support", "「休む」を選択時に15%の確率で体力回復量+10", "UR")
+        with_bonus, without = project(no_rest, guest=rest).timeline, project(no_rest, guest=unvalued).timeline
+        rests = 0
+        for a, b in zip(with_bonus, without):
+            rests += a["action"] == "rest"
+            if rests == 0:
+                self.assertEqual(a["stamina"], b["stamina"])          # identical until the route itself rests
+                self.assertLessEqual(a["stamina"] - b["stamina"], rests * 1.5 + 1e-9)   # at most 1.5 per rest taken
+        self.assertGreater(rests, 0)
+        for rarity in ("UR", None):
+            result = project(cfg, guest=supporter("rest_support", "「休む」を選択時に15%の確率で体力回復量+10", rarity))
             self.assertEqual(result.timeline[0]["stamina"], 50)
-            self.assertFalse(any("unsupported support" in u or "休む" in u for u in result.unknowns))
+            self.assertTrue(any("rest_support" in u or "休む" in u for u in result.unknowns))
         unknown = supporter("stamina_support", "レッスンかお仕事を選択する時に15%の確率で体力消費量-50%", None)
         conflict = supporter("stamina_support", "レッスンかお仕事を選択する時に15%の確率で体力消費量-30%")
         for guest in (unknown, conflict):

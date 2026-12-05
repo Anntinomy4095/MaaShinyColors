@@ -252,6 +252,7 @@ internal sealed class BrowserHostForm : Form
             };
             start.Environment["PYTHONIOENCODING"] = "utf-8";
             start.Environment["PYTHONUTF8"] = "1";
+            start.Environment["OPENBLAS_NUM_THREADS"] = "1";   // see UiEngineSupervisor.NewStartInfo
             start.ArgumentList.Add(runner);
             start.ArgumentList.Add("--session"); start.ArgumentList.Add(_sessionFile);
             start.ArgumentList.Add("--task"); start.ArgumentList.Add(task);

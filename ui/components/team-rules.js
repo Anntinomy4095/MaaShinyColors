@@ -119,7 +119,7 @@ export function teamCheck(state, taskName, entry) {
   const loaded = teamProposal();
   const proposal = auto && p ? autoProposal(loaded, p) : null;
   const adopted = Boolean(p) && team.s.every(Boolean) && Boolean(team.guest);
-  // the adopted cards may be the main recommendation or an alternative the player chose (「使用这队」)
+  // the adopted cards may be the main recommendation or an alternative the player chose (「应用编队」)
   const same = proposal && adopted && Boolean(matchingCandidate(loaded, { p_card: p, s_cards: team.s, guest: team.guest }));
   if (!p) errors.push("未选择 P 偶像");   // 推荐编队 too: the player picks the P, Maa recommends S/Guest for it
   else if (!owned.p.length) errors.push("持有卡牌为空：需在「资源」页扫描");

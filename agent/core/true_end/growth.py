@@ -6,7 +6,8 @@ import heapq
 import math
 import re
 from typing import Any, Mapping
-from ..support_effects import expected_stamina_multiplier, support_skill_expectation
+from ..support_effects import (TENSION_MAX_PROBABILITY, expected_event_probability, expected_stamina_multiplier,
+                               expected_trouble, room_placements, support_skill_expectation)
 
 from .models import ATTRIBUTES, STATS, ROOMS, CardFeatures, LiveSkill, Panel, integer, number
 from .skill_identity import mastered_identities, panel_skill_identity, priced_panel_sequence
@@ -19,11 +20,16 @@ BASE = {
 }
 SUPPORTED = {"mastery_stat", "mastery_sp", "mastery_stamina", "mastery_cap",
              "unit_mastery_stat", "unit_mastery_sp", "unit_mastery_cap", "unit_mastery_stamina",
-             "audition_mastery_stat", "audition_mastery_sp", "bond", "excellent_boost"}
-CONDITIONAL_SUPPORT = {"stamina_support"}
-# おやすみブースト only adds Lv×3% × 15 on a 休む week, and a good team avoids those weeks; it is
-# known and worth nothing here (not a data gap). The live week scorer (wing_score) still reads it on a real rest.
-ZERO_VALUE_SUPPORT = {"rest_support"}
+             "audition_mastery_stat", "audition_mastery_sp", "bond", "excellent_boost",
+             "stay_mastery", "tension_mastery_sp", "tension_mastery_cap", "tension_mastery_stat",
+             "event_boost"}
+CONDITIONAL_SUPPORT = {"stamina_support", "trouble_guard", "rest_support"}
+# おやすみブースト (2026-12-05, wikiwiki サポートスキル一覧: 「休む」で Lv×3% の確率で体力回復量 +15/10/5 for SSR/SR/R):
+# the route model rests when stamina runs low, so each simulated rest adds its expected bonus (CONDITIONAL_SUPPORT).
+# 約束リカバー: only acts on a broken 約束; the route model keeps every promise (no tension loss is
+# simulated), so it is known and worth nothing here. The live week scorer decides promises on the real screen.
+# ノウハウ発現マスタリー acts on Halo know-how books only.
+ZERO_VALUE_SUPPORT = {"promise_recovery", "unmodeled_know_how_mastery"}
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,7 @@ class GrowthConfig:
     perfect_probability: float = .1
     excellent_probability: float = .5
     event_completion_probability: float = .75
+    tension_max_probability: float = TENSION_MAX_PROBABILITY
     first_place_probability: float = .5
     rest_recovery: float = 50
     rest_threshold: float = 50
@@ -92,7 +99,8 @@ class GrowthConfig:
                 raise ValueError("facility_levels needs four season levels in 1..5")
             fields["facility_levels"] = levels
         for key in ("placement_probability", "perfect_probability", "excellent_probability",
-                    "event_completion_probability", "first_place_probability", "sensitivity_fraction"):
+                    "event_completion_probability", "tension_max_probability", "first_place_probability",
+                    "sensitivity_fraction"):
             if key in fields:
                 fields[key] = number(fields[key], key)
                 if fields[key] > 1:
@@ -536,6 +544,18 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
                        if skill.kind == "stamina_support"
                        and (effect := support_skill_expectation(skill, lv, card.card.rarity)) is not None]
     stamina_multiplier = expected_stamina_multiplier(stamina_effects)
+    # トラブルガード (selection-time, any team member incl. Guest): lowers the trouble rate of each lesson / work.
+    rest_bonus = sum(effect["expected_recovery"] for card in training for skill, lv in card.support_effects
+                     if skill.kind == "rest_support"
+                     and (effect := support_skill_expectation(skill, lv, card.card.rarity)) is not None)
+    trouble_guards = [effect for card in training for skill, lv in card.support_effects
+                      if skill.kind == "trouble_guard"
+                      and (effect := support_skill_expectation(skill, lv, card.card.rarity)) is not None]
+    placements = {card.card.card_id: room_placements(card.support_effects, cfg.placement_probability, ROOMS)
+                  for card in training}
+    event_boost_sum = sum(lv * .1 for card in training for s, lv in card.support_effects
+                          if s.kind == "event_boost" and not s.unsupported and lv > 0)
+    event_prob = expected_event_probability(cfg.event_completion_probability, event_boost_sum)
     cards = (p, *training)
     stage = live_context(p, supports, attrs)
     by_id = {c.card.card_id: c for c in cards}
@@ -617,7 +637,7 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
         if action == "blocked":
             pass
         elif action == "rest":
-            stamina = min(100, stamina + cfg.rest_recovery)
+            stamina = min(100, stamina + cfg.rest_recovery + rest_bonus)
         elif action == "audition":
             if fans < float(planned.get("required_fans", 0)):
                 route = False
@@ -646,25 +666,39 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
                 base = {"Vo" if action == "radio" else "Da" if action == "talk" else "Vi": main, "Me": mental}
             trouble_base = 20 if action == "magazine" else 70
             trouble = min(1, max(0, math.ceil(((trouble_base - stamina) / 10) ** 3) / 100))
+            if trouble_guards and trouble > 0:
+                trouble = expected_trouble(trouble, trouble_guards)
             success = 1 - trouble
             expected_perfect = success * cfg.perfect_probability
             mastery = dict.fromkeys(STATS, 0.0)
             corr = dict.fromkeys(STATS, 0.0)
             excellent = 0.0
             sp_mastery = 0.0
+            tension_stats = dict.fromkeys(STATS, 0.0)
+            tension_sp = 0.0
             for card in training:
-                placement = cfg.placement_probability
+                placement = placements[card.card.card_id][action]
                 bond = bonds[card.card.card_id]
                 same_unit = float(card.card.unit is not None and card.card.unit == p.card.unit)
-                same_unit += sum(placement for other in training if other.card.card_id != card.card.card_id
-                                and card.card.unit is not None and card.card.unit == other.card.unit)
+                same_unit += sum(placements[other.card.card_id][action] for other in training
+                                 if other.card.card_id != card.card.card_id
+                                 and card.card.unit is not None and card.card.unit == other.card.unit)
                 for a in STATS:
                     corr[a] += placement * .0004 * card.stats.get(a, 0) * (1 + .0001 * bond) * (1 + .1 * week)
                 exc = placement * cfg.excellent_probability if bond >= 50 else 0
                 boost = sum(lv * .02 for s, lv in card.support_effects if s.kind == "excellent_boost" and not s.unsupported)
                 excellent += exc * (1 + boost)
                 for skill, lv in card.support_effects:
-                    if skill.unsupported or (skill.kind.startswith("mastery_") and skill.room is None):
+                    if skill.unsupported or lv <= 0 or (skill.kind.startswith("mastery_") and skill.room is None):
+                        continue
+                    if skill.kind == "tension_mastery_sp":
+                        tension_sp += lv * placement * cfg.tension_max_probability * success
+                        continue
+                    if skill.kind == "tension_mastery_stat" and skill.attribute in STATS:
+                        tension_stats[skill.attribute] += lv * placement * cfg.tension_max_probability * success
+                        continue
+                    if skill.kind == "tension_mastery_cap" and skill.attribute in STATS:
+                        cap_gain[skill.attribute] += lv * placement * cfg.tension_max_probability * success
                         continue
                     if skill.room is not None and skill.room != action:
                         continue
@@ -682,10 +716,10 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
                 # Ceil at each success outcome before averaging. Failure penalties are unknown.
                 successful_gain = base.get(a, 0) * ((1 + corr[a]) * cfg.tension + .2 * excellent) + mastery[a]
                 gains[a] = ((success - expected_perfect) * math.ceil(successful_gain)
-                            + expected_perfect * math.ceil(2 * successful_gain)) * factor
+                            + expected_perfect * math.ceil(2 * successful_gain) + tension_stats[a]) * factor
             sp_preview = base_sp * (cfg.tension + .2 * excellent) + sp_mastery
             sp_gain = ((success - expected_perfect) * math.ceil(sp_preview)
-                       + expected_perfect * math.ceil(2 * sp_preview)) * factor
+                       + expected_perfect * math.ceil(2 * sp_preview) + tension_sp) * factor
             fan_gain = base_fans * (success + expected_perfect)  # Support stat correction for fans is zero.
             stamina = min(100, max(0, stamina - spending * stamina_multiplier + recovery))
         # Expected event increments have an explicit week; event-gated panels still need confirmed IDs.
@@ -702,8 +736,8 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
                     option = max(event["options"], key=lambda o: sum(float(o.get("gains", o.get("stats", {})).get(a, 0)) for a in attrs))
                     event_gains = option.get("gains", option.get("stats", {}))
                 for a in STATS:
-                    gains[a] += float(event_gains.get(a, 0)) * cfg.event_completion_probability * factor
-                sp_gain += float(event_gains.get("SP", 0)) * cfg.event_completion_probability * factor
+                    gains[a] += float(event_gains.get(a, 0)) * event_prob * factor
+                sp_gain += float(event_gains.get("SP", 0)) * event_prob * factor
         sp += sp_gain
         fans += fan_gain
         for a in STATS:
@@ -732,10 +766,12 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
 
 def estimate_team_growth(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFeatures,
                          strategy: str, config: GrowthConfig, *,
-                         replay_panel_ids: tuple[str, ...] | None = None) -> GrowthProjection:
+                         replay_panel_ids: tuple[str, ...] | None = None,
+                         evaluate_sensitivity: bool = True) -> GrowthProjection:
     if len(supports) != 4:
         raise ValueError("growth needs exactly four active supports and one guest")
-    return _estimate(p, supports, guest, strategy, config, replay_panel_ids=replay_panel_ids)
+    return _estimate(p, supports, guest, strategy, config, replay_panel_ids=replay_panel_ids,
+                     evaluate_sensitivity=evaluate_sensitivity)
 
 
 def estimate_partial_growth(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFeatures | None,
@@ -748,7 +784,8 @@ def estimate_partial_growth(p: CardFeatures, supports: tuple[CardFeatures, ...],
 
 def _estimate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFeatures | None,
               strategy: str, config: GrowthConfig, *, partial: bool = False,
-              replay_panel_ids: tuple[str, ...] | None = None) -> GrowthProjection:
+              replay_panel_ids: tuple[str, ...] | None = None,
+              evaluate_sensitivity: bool = True) -> GrowthProjection:
     config = bind_p_initial_state(p, config)
     attrs = _attributes(strategy)
     actions = config.actions or _default_actions(attrs)
@@ -782,8 +819,8 @@ def _estimate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
         if c.card.panel_topology is not None and not c.card.panel_topology["complete"]:
             unknowns.append(f"{c.card.card_id}:panel adjacency graph is incomplete")
         for s, _ in c.support_effects:
-            if s.kind not in SUPPORTED and s.kind not in ZERO_VALUE_SUPPORT and not (s.kind in CONDITIONAL_SUPPORT and
-                    support_skill_expectation(s, _, c.card.rarity) is not None):
+            if _ > 0 and s.kind not in SUPPORTED and s.kind not in ZERO_VALUE_SUPPORT and not (
+                    s.kind in CONDITIONAL_SUPPORT and support_skill_expectation(s, _, c.card.rarity) is not None):
                 unknowns.append(f"{c.card.card_id}:unsupported support {s.id}/{s.kind}")
             if s.kind.startswith("unit_mastery_") and c.card.unit is None:
                 unknowns.append(f"{c.card.card_id}:unit unknown")
@@ -828,8 +865,13 @@ def _estimate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
     result = _simulate(p, supports, guest, config, actions, attrs, purchases)
     if replay_panel_ids is not None and result["plan"].unlocked_panel_ids != (*config.starting_panel_ids, *replay_panel_ids):
         raise ValueError("replay could not fund and unlock the entire ordered plan within remaining weeks")
-    low = result if partial else _simulate(p, supports, guest, config, actions, attrs, purchases, 1 - config.sensitivity_fraction)
-    high = result if partial else _simulate(p, supports, guest, config, actions, attrs, purchases, 1 + config.sensitivity_fraction)
+    if partial or not evaluate_sensitivity:
+        kind = "partial_not_evaluated" if partial else "not_requested"
+        low = high = result["stats"] if partial else None
+    else:
+        kind = "sensitivity"
+        low = _simulate(p, supports, guest, config, actions, attrs, purchases, 1 - config.sensitivity_fraction)["stats"]
+        high = _simulate(p, supports, guest, config, actions, attrs, purchases, 1 + config.sensitivity_fraction)["stats"]
     assumptions = (
         f"绝对第{config.start_week}周起的{32 - config.start_week}周期望投影；普通试镜按已通过条件记粉丝，不是完整育成抽样或True End概率。",
         "默认行动表是可替换的路线假设：S1前4周杂志凑粉丝，其余非试镜周按メンタル进度线（各季末150/220/290/330）选ラジオ或主属性课程，体力低时休息；S3先4万SPOT LIGHT后5万增刊号；不称最优路线。自定义试镜奖励/门槛仅在其显式输入假设下成立。",
@@ -844,12 +886,12 @@ def _estimate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
         f"试镜第一名概率={config.first_place_probability:g}为显式假设，第二名通过不保证オデマス发动。",
         "SP省略未知全属性平均×0.525修正；普通试镜无SP，未计WING赛后或诞生偶像SP。",
         "失败仅按零成长保守近似；失败属性损失/情绪变化与事件相关性未校准。",
-        "敏感性范围按课程/事件增量参数变动，非概率分位数；包含SP路径可负担性变化。",
+        *(("敏感性范围按课程/事件增量参数变动，非概率分位数；包含SP路径可负担性变化。",)
+          if evaluate_sensitivity else ()),
     )
     return GrowthProjection(result["raw"], result["stats"], result["caps"], result["sp"], required,
                             1.0 if required <= 0 else min(1.0, result["sp"] / required),
                             result["stamina"], result["fans"], result["route"], result["plan"], assumptions,
                             tuple(sorted(set(unknowns))),
-                            {"kind": "partial_not_evaluated" if partial else "sensitivity", "fraction": config.sensitivity_fraction,
-                             "low": low["stats"], "high": high["stats"]}, result["timeline"],
+                            {"kind": kind, "fraction": config.sensitivity_fraction, "low": low, "high": high}, result["timeline"],
                             tuple(sorted(set(warnings))), result["final_fans"], dict(result["bonds"]))

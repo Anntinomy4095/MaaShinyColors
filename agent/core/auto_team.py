@@ -27,6 +27,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from agent.core.knowhow_auto_plan import HIRAMEKI
+from agent.core.team_slot_rules import guest_only
 
 MASTERY = "ノウハウ発現マスタリー"
 RARITY_RANK = {"UR": 4, "SSR": 3, "SR": 2, "R": 1, "N": 0}
@@ -126,19 +127,21 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *, 
                 key=lambda r: (-r["mastery"], -r["skills"], -r["level"], -r["rarity"], r["id"]))
     for p in ps:
         used, picked, quota = {p["idol"]}, [], dict(colors or {})
+        # Support characters (team_slot_rules.guest_only) may only take the Guest slot: at most one per team.
+        support = lambda s: guest_only(s["id"]) and any(guest_only(x["id"]) for x in picked)  # noqa: E731
         for s in ss if quota else ():
             color = HIRAMEKI.get(s["idol"])
-            if s["idol"] not in used and quota.get(color, 0) > 0 and len(picked) < 5:
+            if s["idol"] not in used and quota.get(color, 0) > 0 and len(picked) < 5 and not support(s):
                 picked.append(s)
                 used.add(s["idol"])
                 quota[color] -= 1
         for s in ss:
             if len(picked) == 5:
                 break
-            if s["idol"] not in used:
+            if s["idol"] not in used and not support(s):
                 picked.append(s)
                 used.add(s["idol"])
-        picked.sort(key=ss.index)       # S1–S4 and the guest keep the usual order
+        picked.sort(key=lambda s: (guest_only(s["id"]), ss.index(s)))   # usual order; a support character -> Guest
         if len(picked) == 5:
             team = [p, *picked]
             return {"p_card": p["id"], "s_cards": [s["id"] for s in picked[:4]], "guest": picked[4]["id"],

@@ -463,6 +463,27 @@
             "SC.Business.Anchor.Select.Decide"
         ]
     },
+    "SC.Business.Anchor.Change.Title": {
+        "recognition": "OCR",
+        "roi": [
+            45,
+            18,
+            295,
+            44
+        ],
+        "expected": [
+            "お手製差し入れ持ち込み",
+            "差し入れ持ち込み"
+        ]
+    },
+    "SC.Business.Change.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Anchor.Change.Title",
+            "SC.Business.Anchor.Select.Decide",
+            "SC.Business.BackKey.Ready"
+        ]
+    },
     "SC.Business.State.Fresh": {
         "recognition": "Custom",
         "custom_recognition": "SC.Business.State",
@@ -586,6 +607,51 @@
         "custom_recognition": "SC.Business.Plan",
         "custom_recognition_param": {
             "step": "select_back"
+        }
+    },
+    "SC.Business.Plan.SelectChange1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Plan",
+        "custom_recognition_param": {
+            "step": "select_change",
+            "slot": 1
+        }
+    },
+    "SC.Business.Plan.SelectChange2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Plan",
+        "custom_recognition_param": {
+            "step": "select_change",
+            "slot": 2
+        }
+    },
+    "SC.Business.Plan.SelectChange3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Plan",
+        "custom_recognition_param": {
+            "step": "select_change",
+            "slot": 3
+        }
+    },
+    "SC.Business.Plan.ChangePrev": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Plan",
+        "custom_recognition_param": {
+            "step": "change_prev"
+        }
+    },
+    "SC.Business.Plan.ChangeNext": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Plan",
+        "custom_recognition_param": {
+            "step": "change_next"
+        }
+    },
+    "SC.Business.Plan.ChangeDecide": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Plan",
+        "custom_recognition_param": {
+            "step": "change_decide"
         }
     },
     "SC.Business.Check.DispatchBack": {
@@ -716,6 +782,13 @@
             "[JumpBack]SC.Business.SelectWait",
             "[JumpBack]SC.Business.Select.Decide",
             "[JumpBack]SC.Business.Select.Back",
+            "[JumpBack]SC.Business.Select.Change1",
+            "[JumpBack]SC.Business.Select.Change2",
+            "[JumpBack]SC.Business.Select.Change3",
+            "[JumpBack]SC.Business.ChangeWait",
+            "[JumpBack]SC.Business.Change.Prev",
+            "[JumpBack]SC.Business.Change.Next",
+            "[JumpBack]SC.Business.Change.Decide",
             "[JumpBack]SC.Business.Observe.Popup",
             "[JumpBack]SC.Business.Hold",
             "[JumpBack]SC.Business.Return",
@@ -1086,7 +1159,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 500,
-        "max_hit": 1,
+        "max_hit": 4,
         "timeout": 10000,
         "next": [
             "SC.Business.Report.Sent"
@@ -1552,7 +1625,7 @@
         "post_delay": 300,
         "max_hit": 400,
         "focus": {
-            "Node.Recognition.Succeeded": "営業アイドル選択 页（3 个预填 12 小时槽位 + 決定）：两帧稳定后核对绑定（3 槽 / 营业名 / 所要時間 12時間00分 / 每槽 5 人已填 / 无资源词），再决定按 決定 或 ←。"
+            "Node.Recognition.Succeeded": "营业编队页稳定后，核对游戏预填的营业、时长与编队。核对通过后按决定，或按返回只收取。"
         }
     },
     "SC.Business.Select.Decide": {
@@ -1580,7 +1653,7 @@
             "SC.Business.Abort"
         ],
         "focus": {
-            "Node.Action.Starting": "2026-10-10：绑定核对通过且已写 bulk_intent(dispatch)，只按 決定 一次（派出预填的 3 个 12 小时槽位；不消耗资源）。动作 business-dispatch-decide 的矩形由 2026-10-10 12:15 单帧推得，尚未实机验证。"
+            "Node.Action.Starting": "营业时长、编队和派出记录已核对，确认再营业。"
         }
     },
     "SC.Business.Select.Sent": {
@@ -1634,6 +1707,223 @@
         "post_delay": 0,
         "focus": {
             "Node.Recognition.Succeeded": "← 已发送：等待营业首页或首页。"
+        }
+    },
+    "SC.Business.Select.Change1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Select.Guard",
+            "SC.Business.Plan.SelectChange1"
+        ],
+        "action": "Click",
+        "target": [
+            516,
+            102,
+            70,
+            34
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Business.Select.ChangeSent"
+        ],
+        "on_error": [
+            "SC.Business.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "槽位 1 需要切换营业内容/时长：按「変更」打开 お手製差し入れ持ち込み（非消费）。"
+        }
+    },
+    "SC.Business.Select.Change2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Select.Guard",
+            "SC.Business.Plan.SelectChange2"
+        ],
+        "action": "Click",
+        "target": [
+            516,
+            276,
+            70,
+            34
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Business.Select.ChangeSent"
+        ],
+        "on_error": [
+            "SC.Business.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "槽位 2 需要切换营业内容/时长：按「変更」打开 お手製差し入れ持ち込み（非消费）。"
+        }
+    },
+    "SC.Business.Select.Change3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Select.Guard",
+            "SC.Business.Plan.SelectChange3"
+        ],
+        "action": "Click",
+        "target": [
+            516,
+            450,
+            70,
+            34
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Business.Select.ChangeSent"
+        ],
+        "on_error": [
+            "SC.Business.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "槽位 3 需要切换营业内容/时长：按「変更」打开 お手製差し入れ持ち込み（非消费）。"
+        }
+    },
+    "SC.Business.Select.ChangeSent": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.State",
+        "custom_recognition_param": {
+            "is": "select_change_sent"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "focus": {
+            "Node.Recognition.Succeeded": "「変更」已发送：只读等待 お手製差し入れ持ち込み 页。"
+        }
+    },
+    "SC.Business.ChangeWait": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Check",
+        "custom_recognition_param": {
+            "stage": "change"
+        },
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 400,
+        "focus": {
+            "Node.Recognition.Succeeded": "お手製差し入れ持ち込み 页：两帧稳定读取营业内容、时长、圆点、差し入れ数量=0 与无加成提示，再切换或确认。"
+        }
+    },
+    "SC.Business.Change.Prev": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Change.Guard",
+            "SC.Business.Plan.ChangePrev"
+        ],
+        "action": "Click",
+        "target": [
+            46,
+            248,
+            42,
+            54
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 6,
+        "timeout": 10000,
+        "next": [
+            "SC.Business.Change.StepSent"
+        ],
+        "on_error": [
+            "SC.Business.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "切换到更短的营业时长：按左箭头「<」（已核对差し入れ为 0，非消费）。"
+        }
+    },
+    "SC.Business.Change.Next": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Change.Guard",
+            "SC.Business.Plan.ChangeNext"
+        ],
+        "action": "Click",
+        "target": [
+            546,
+            248,
+            42,
+            54
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 6,
+        "timeout": 10000,
+        "next": [
+            "SC.Business.Change.StepSent"
+        ],
+        "on_error": [
+            "SC.Business.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "切换到更长的营业时长：按右箭头「>」（已核对差し入れ为 0，非消费）。"
+        }
+    },
+    "SC.Business.Change.StepSent": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.State",
+        "custom_recognition_param": {
+            "is": "change_step_sent"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "focus": {
+            "Node.Recognition.Succeeded": "切换箭头已发送：只读等待圆点变化。"
+        }
+    },
+    "SC.Business.Change.Decide": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Business.Change.Guard",
+            "SC.Business.Plan.ChangeDecide"
+        ],
+        "action": "Click",
+        "target": [
+            1145,
+            650,
+            85,
+            34
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Business.Change.DecideSent"
+        ],
+        "on_error": [
+            "SC.Business.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "目标营业与时长已核对、差し入れ为 0：按右下「決定」返回 営業アイドル選択（非消费）。"
+        }
+    },
+    "SC.Business.Change.DecideSent": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.State",
+        "custom_recognition_param": {
+            "is": "change_decide_sent"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "focus": {
+            "Node.Recognition.Succeeded": "切换确认「決定」已发送：只读等待返回 営業アイドル選択。"
         }
     },
     "SC.Business.Hold": {

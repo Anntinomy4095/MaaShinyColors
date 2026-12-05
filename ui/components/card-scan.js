@@ -30,7 +30,7 @@ export const REASON_TEXT = {
   overlap_lost: "滚动后与上一页对不上（页面可能还在加载或有弹窗）",
   content_stuck: "列表滚不动了（没到底）",
   abort: "中途离开了列表页面",
-  card_library_missing: "本机还没有卡资料：先在「资源 → 卡资料」下载",
+  card_library_missing: "本机还没有卡牌数据：先在「资源 → 卡牌数据」下载",
   user_stop: "你停止了扫描",
   deadline: "超过预定时长（50 分钟）",
   killed_after_stop: "停止后进程未退出，已被终止",

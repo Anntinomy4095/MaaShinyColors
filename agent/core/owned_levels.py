@@ -101,6 +101,26 @@ def _hsv(frame):
     return arr
 
 
+# Star overhang: every star sticks out left of the tile frame (columns x-6..x-1), over the list panel's
+# white background; the frame itself never does. Measured on 1,501 accepted stars of the 10-08 / 11-27 scans (all
+# frames tiers): non-background fraction 0.09..0.40; 511 accepted empty slots and the empty gold slots: 0.00.
+OVERHANG_COLS = (-6, -1)
+OVERHANG_ROWS = (2, 15)            # rows inside a slot (slot top = y + STAR_Y0 + STAR_DY * k)
+OVERHANG_EMPTY_MAX = 0.02
+OVERHANG_STAR_MIN = 0.05
+
+
+def star_overhang(hsv, box, k) -> float:
+    """Fraction of non-background pixels left of the frame beside star slot ``k`` (0 = top)."""
+    x, y = box[0], box[1]
+    y0 = y + STAR_Y0 + STAR_DY * k
+    patch = hsv[y0 + OVERHANG_ROWS[0]:y0 + OVERHANG_ROWS[1], x + OVERHANG_COLS[0]:x + OVERHANG_COLS[1]]
+    if patch.size == 0:
+        return 1.0
+    background = (patch[..., 2] >= 0.85) & (patch[..., 1] <= 0.12)
+    return float(1.0 - background.mean())
+
+
 @dataclasses.dataclass(frozen=True)
 class StarReading:
     status: str                  # accepted | rejected
@@ -138,7 +158,14 @@ def read_stars(hsv, box) -> StarReading:
                     if fill + contrast > best[1] + best[2]:       # best alignment: filled core, dark outline
                         best = (name, fill, contrast, other)
         name, fill, contrast, other = best
-        if fill >= MIN_STAR_FILL and contrast >= MIN_RING_CONTRAST and other <= MAX_OTHER_FILL:
+        overhang = star_overhang(hsv, box, k)
+        if overhang <= OVERHANG_EMPTY_MAX:
+            # Nothing left of the frame: the slot is empty, whatever the frame colour under the core (a gold SR frame
+            # fills the core with star gold; 2026-12-05: 16/23 refused 凸 reads were empty slots of gold frames)
+            slots.append(None)
+            empties.append(0.0)
+        elif (fill >= MIN_STAR_FILL and contrast >= MIN_RING_CONTRAST and other <= MAX_OTHER_FILL
+              and overhang >= OVERHANG_STAR_MIN):
             slots.append(name)
             fills.append(fill)
             contrasts.append(contrast)
@@ -167,6 +194,25 @@ def read_stars(hsv, box) -> StarReading:
 def parse_level(text: str | None) -> int | None:
     match = re.fullmatch(LEVEL_PATTERN, (text or "").strip())
     return int(match.group(1)) if match else None
+
+
+# Tolerant Lv read: the gold/white ``Lv.N`` glyphs over bright art come back as 「1Lv.1」「LV.1」「1v.1」
+# 「Y1v1」「2Lv.3」「/Lv.5」: up to two stray characters, an L-like glyph, a v-like glyph, then the digits at the end.
+# Such a value is only *provisional*: the scan keeps it when it fits between its neighbours of an Lv-sorted list
+# (``card_list_scan.validate_levels``) and the card's level cap; otherwise the level stays unknown.
+TOLERANT_LEVEL_PATTERN = r"^[^\d]{0,1}\d?[Ll1I|/]?[vVyY]\.?(\d{1,3})$|^[^\d]{0,2}[Ll1I|][vVyY]\.?(\d{1,3})$"
+
+
+TOLERANT_MIN_OCR_SCORE = 0.50     # garbled reads score low (「1Lv.1」 0.54, 「1v1」 0.55); the list order is the check
+
+
+def parse_level_tolerant(text: str | None) -> int | None:
+    cleaned = re.sub(r"\s+", "", (text or "").strip())
+    match = re.fullmatch(TOLERANT_LEVEL_PATTERN, cleaned)
+    if not match:
+        return None
+    value = int(match.group(1) or match.group(2))
+    return value if 1 <= value <= 100 else None
 
 
 # OCR callable: (bgr_array, roi[x, y, w, h]) -> list of (text, score).
@@ -260,6 +306,13 @@ def read_level(ocr: OcrFn, bgr, box) -> tuple[int | None, float, str]:
         level2, score2, _ = _one_read(ocr, canvas, big_roi, pattern=retry_pattern, min_score=RETRY_MIN_OCR_SCORE)
         if level2 is not None and (not digits or digits == [str(level2)]):
             return level2, score2, "ok_upscaled"
+        if level2 is not None:
+            return None, score, reason              # the retry read another value: no tolerant guess either
+    # Provisional: a tolerant parse of the native read that clears the (low) OCR score floor.
+    for text, tscore in ([(reason.split(":", 1)[1], score)] if reason.startswith("unexpected_text:") else []):
+        value = parse_level_tolerant(text)
+        if value is not None and tscore >= TOLERANT_MIN_OCR_SCORE:
+            return value, tscore, "ok_tolerant"
     return None, score, reason
 
 
@@ -279,6 +332,7 @@ STAR_RISK = (("fill", MIN_STAR_FILL, 0.10, 0.06), ("contrast", MIN_RING_CONTRAST
 EMPTY_RISK = (AMBIGUOUS_FILL, 0.40, 0.05)       # an empty slot whose star-colour fill nears the ambiguity band
 OCR_RISK = (MIN_OCR_SCORE, 0.08, 0.08)
 UPSCALED_RISK = 0.03                            # Lv only read cleanly on the 3x retry
+TOLERANT_RISK = 0.05                            # Lv from the tolerant parse (kept only when the list order agrees)
 UNKNOWN_TIER_RISK = 0.05                        # rarity frame colour unclear (no frame agreement)
 AUTO_ACCEPT_CONFIDENCE = 0.70                   # UI: >= this is applied without per-card confirmation (resource-cards.js)
 
@@ -301,9 +355,13 @@ def reading_confidence(record: Mapping[str, Any]) -> float:
     """Confidence of one accepted tile reading: card match + rarity frame + stars + Lv OCR (see the table above)."""
     risk = 1.0 - match_confidence(record.get("match_signals") or {"verify": record.get("verify")}, record.get("tier"))
     stars = record.get("stars") or {}
-    if (record.get("limit_break") or 0) > 0:
+    if record.get("level_provisional"):
+        risk += TOLERANT_RISK
+    if record.get("limit_break") is None:
+        pass                                    # 凸 unknown: nothing is claimed about it
+    elif record["limit_break"] > 0:
         risk += sum(_ramp(stars.get(name, 1.0), thr, span, r) for name, thr, span, r in STAR_RISK)
-    if (record.get("limit_break") or 0) < STAR_SLOTS:
+    if record.get("limit_break") is not None and record["limit_break"] < STAR_SLOTS:
         thr, span, r = EMPTY_RISK
         risk += r * max(0.0, min(1.0, 1.0 - (thr - float(stars.get("empty_peak", 0.0))) / span))
     if record.get("level") is not None:
@@ -321,51 +379,83 @@ def read_frame(frame, index: "ci.CardIndex", ocr: OcrFn | None, *, frame_name: s
     frame = ci._check_frame(frame)
     hsv = _hsv(frame)
     bgr = np.ascontiguousarray(np.asarray(frame)[:, :, ::-1])
-    scan = ci.recognise(frame, index, layout)
+    scan = ci.recognise(frame, index, layout, badge_retry=True)
     records = []
     for tile in scan["tiles"]:
         box = tuple(tile["box"])
         record: dict[str, Any] = {"frame": frame_name, "slot": tile["slot"], "box": list(box),
                                   "card_id": tile["card_id"], "match": tile["status"], "match_reason": tile["reason"],
                                   "verify": tile["verify"], "candidate": tile.get("variant"),
+                                  "alternatives": tile.get("alternatives") or [],
                                   "match_signals": {k: tile[k] for k in ("score", "margin", "verify", "edge", "variant_margin")}}
+        if tile.get("blank"):
+            # an empty slot of the list's last row: no card, never a candidate
+            record.update(status="blank", blank=True, reasons=["tile:blank"], level=None, limit_break=None)
+            records.append(record)
+            continue
+        if tile.get("masked"):
+            record["masked"] = True
         stars = read_stars(hsv, box)
         record["stars"] = stars.to_dict()
         card_id = tile["card_id"]
-        reasons = []
+        reasons, soft = [], []
         if tile["status"] != "accepted":
             reasons.append(f"tile:{tile['reason']}")
+        lb = stars.count if stars.status == "accepted" else None
         if stars.status != "accepted":
-            reasons.append(f"stars:{stars.reason}")
+            soft.append(f"stars:{stars.reason}")
         level, ocr_score, level_reason = None, None, "not_read"
         kind = card_id[0] if card_id else None
+        record["frame_tier"] = ci.frame_tier(frame, box)
+        if card_id is None and str(tile.get("variant") or "").startswith("2") and ocr is not None:
+            # art not decided: still read the Lv band so the scan's elimination step has the value
+            level, ocr_score, level_reason = read_level(ocr, bgr, box)
+            record.update(level=level, ocr_score=ocr_score, level_reason=level_reason,
+                          level_provisional=level_reason == "ok_tolerant" and level is not None)
+            level, ocr_score, level_reason = None, None, "not_read"
         if kind == "2" and ocr is not None:
             level, ocr_score, level_reason = read_level(ocr, bgr, box)
             if level is None:
-                reasons.append(f"level:{level_reason}")
+                soft.append(f"level:{level_reason}")
         elif kind == "2":
-            reasons.append("level:no_ocr")
-        record.update(level=level, ocr_score=ocr_score, level_reason=level_reason)
+            soft.append("level:no_ocr")
         rarity = index.meta.get(card_id, {}).get("rarity") if card_id else None
         record["rarity"] = rarity
         if card_id:
-            record["tier"] = {"expected": ci.FRAME_TIERS.get(str(rarity or "")), "observed": ci.frame_tier(frame, box)}
-        if not reasons and kind == "2":
-            cap = level_cap(rarity, stars.count)
-            if cap is None and str(rarity or "").removeprefix("S_") == "N" and 0 <= int(stars.count) <= 4:
-                cap = N_LEVEL_CAPS[int(stars.count)]
-            if cap is None:
-                reasons.append(f"cap:unknown_for_{rarity}")
-            elif not 1 <= level <= cap:
-                reasons.append(f"cap:level_{level}_exceeds_LB{stars.count}_cap_{cap}")
+            record["tier"] = {"expected": ci.FRAME_TIERS.get(str(rarity or "")), "observed": record["frame_tier"]}
+        if kind == "2" and level is not None:
+            # the level must fit the rarity's cap at the read 凸 (unknown 凸: the 4凸 cap); a contradiction leaves the
+            # level (and a read 凸) unknown instead of guessing which of the two reads is wrong
+            cap = _cap(rarity, lb if lb is not None else STAR_SLOTS)
             record["cap"] = cap
-        record["status"] = "accepted" if not reasons else "rejected"
-        record["reasons"] = reasons
-        if not reasons:
-            record["limit_break"] = stars.count
+            if cap is None:
+                soft.append(f"cap:unknown_for_{rarity}")
+                level = None
+            elif not 1 <= level <= cap:
+                soft.append(f"cap:level_{level}_exceeds_LB{lb if lb is not None else '?'}_cap_{cap}")
+                level, lb = None, None
+        if card_id:
+            record.update(level=level, ocr_score=ocr_score if level is not None else None, level_reason=level_reason,
+                          level_provisional=level_reason == "ok_tolerant" and level is not None)
+        else:
+            record.setdefault("level", None)
+        if reasons:
+            record["status"] = "rejected"
+        else:
+            # the art matched: the card is owned even when its 凸 / Lv stays unknown (never drop an owned card)
+            record["status"] = "accepted" if not soft else "partial"
+            record["limit_break"] = lb
             record["confidence"] = reading_confidence(record)
+        record["reasons"] = reasons + soft
         records.append(record)
     return records
+
+
+def _cap(rarity, limit_break):
+    cap = level_cap(rarity, limit_break)
+    if cap is None and str(rarity or "").removeprefix("S_") == "N" and 0 <= int(limit_break) <= 4:
+        cap = N_LEVEL_CAPS[int(limit_break)]
+    return cap
 
 
 def _frame_date(name: str) -> str:
@@ -376,40 +466,45 @@ def _frame_date(name: str) -> str:
 
 def merge_readings(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Combine tile records of many frames. Strict majority wins if 2+ frames agree against a lone glitch read."""
+    """2026-12-05: a card whose art was accepted in any frame is owned. Lv and 凸 are voted separately over the frames
+    that read them (a frame that could not read a value does not vote); a value without a clear majority stays unknown
+    (None) and is listed in ``conflicts``. Fully read frames are preferred over partial ones for the card's evidence."""
     import collections
 
-    cards: dict[str, dict[str, Any]] = {}
-    counts: dict[str, collections.Counter] = {}
-    best_by_val: dict[tuple[str, tuple], dict[str, Any]] = {}
-    frames_by_val: dict[tuple[str, tuple], set[str]] = {}
-    frames_of: dict[str, set] = {}
+    by_card: dict[str, list] = {}
     rejected = 0
     for rec in records:
-        if rec.get("status") != "accepted":
+        if rec.get("status") not in ("accepted", "partial"):
             rejected += 1
             continue
-        cid = rec["card_id"]
-        value = (rec.get("level"), rec["limit_break"])
-        counts.setdefault(cid, collections.Counter())[value] += 1
-        frames_of.setdefault(cid, set()).add(rec.get("frame"))
-        frames_by_val.setdefault((cid, value), set()).add(rec.get("frame"))
-        prev = best_by_val.get((cid, value))
-        if prev is None or rec["confidence"] > prev["confidence"]:
-            best_by_val[(cid, value)] = dict(rec)
+        by_card.setdefault(rec["card_id"], []).append(rec)
+    cards: dict[str, dict[str, Any]] = {}
     conflicts = {}
-    for cid, cnt in counts.items():
-        total = sum(cnt.values())
-        ranked = cnt.most_common()
-        top_val, top_count = ranked[0]
-        if len(ranked) > 1 and not (top_count >= 2 and top_count * 2 > total):
-            conflicts[cid] = sorted([list(v) for v in cnt], key=str)
-            continue
-        winner = best_by_val[(cid, top_val)]
-        cards[cid] = {"level": winner.get("level"), "limit_break": winner["limit_break"],
+    for cid, recs in by_card.items():
+        values = {}
+        for field in ("level", "limit_break"):
+            cnt = collections.Counter(r.get(field) for r in recs if r.get(field) is not None)
+            ranked = cnt.most_common()
+            total = sum(cnt.values())
+            if not ranked:
+                values[field] = None
+            elif len(ranked) == 1 or (ranked[0][1] >= 2 and ranked[0][1] * 2 > total):
+                values[field] = ranked[0][0]
+            else:
+                values[field] = None
+                conflicts.setdefault(cid, {})[field] = sorted(cnt)
+        agree = [r for r in recs if all(r.get(f) == values[f] for f in values if values[f] is not None)
+                 and all(r.get(f) is not None for f in values if values[f] is not None)]
+        pool = agree or recs
+        winner = max(pool, key=lambda r: (r.get("status") == "accepted", r.get("confidence") or 0.0))
+        cards[cid] = {"level": values["level"], "limit_break": values["limit_break"],
                       "confidence": winner["confidence"], "frame": winner["frame"],
-                      "slot": winner["slot"], "star_colour": winner["stars"]["colour"],
-                      "frames": top_count if len(ranked) > 1 else total}
-        names = frames_by_val[(cid, top_val)] if len(ranked) > 1 else frames_of[cid]
+                      "slot": winner["slot"], "star_colour": (winner.get("stars") or {}).get("colour"),
+                      "frames": len(pool)}
+        if values["limit_break"] is None or (cid.startswith("2") and values["level"] is None):
+            cards[cid]["unknown"] = [f for f in ("level", "limit_break") if values[f] is None
+                                     and not (f == "level" and cid.startswith("1"))]
+        names = {r.get("frame") for r in pool}
         cards[cid]["frames_distinct"] = len(names)
         dated = sorted((_frame_date(n), n) for n in names if n)
         cards[cid]["latest_frame"] = dated[-1][1] if dated and dated[-1][0] else cards[cid]["frame"]
@@ -420,8 +515,11 @@ def details_for_import(merged: Mapping[str, Any]) -> dict[str, dict[str, int]]:
     """``prefs.owned_cards.details``-shaped suggestions ({id: {level?, limit_break}}); P cards carry no level."""
     out = {}
     for cid, card in merged.get("cards", {}).items():
-        entry = {"limit_break": int(card["limit_break"])}
+        entry = {}
+        if card.get("limit_break") is not None:
+            entry["limit_break"] = int(card["limit_break"])
         if card.get("level") is not None:
             entry["level"] = int(card["level"])
-        out[cid] = entry
+        if entry:
+            out[cid] = entry
     return out

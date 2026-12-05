@@ -52,8 +52,8 @@ export function startupNotice(host, channel, seen) {
   const version = availableUpdateVersion(host, channel);
   const app = version && add(`app:${version}`, `发现新版本 ${version}`);
   const recognition = check.recognition === "missing" && add("recognition", "缺少游戏识别资源");
-  if (check.cards === "missing") add("cards", "缺少卡资料");
-  if (check.cards === "update_available") add("cards", "卡资料可更新");
+  if (check.cards === "missing") add("cards", "缺少卡牌数据");
+  if (check.cards === "update_available") add("cards", "卡牌数据可更新");
   return messages.length ? {
     messages, seen: { id: check.id, keys },
     target: app ? "update" : recognition ? "recognition" : "cards",
@@ -134,10 +134,10 @@ export function updateView(state, actions, { showVersion = true } = {}) {
       text: m.lastApply.ok ? `已更新到 ${m.lastApply.version}` : `上次更新未完成，已恢复原版本：${m.lastApply.message || "未知原因"}` }) : null;
   const resources = state.host?.startup_check;
   const cardStatus = {
-    checking: "正在核对卡资料版本…",
-    missing: "缺少卡资料，可在「资源」中下载。",
-    update_available: "卡资料可更新。",
-    unavailable: "暂时无法检查卡资料版本。",
+    checking: "正在核对卡牌数据版本…",
+    missing: "缺少卡牌数据，可在「资源」中下载。",
+    update_available: "卡牌数据可更新。",
+    unavailable: "暂时无法检查卡牌数据版本。",
   }[resources?.cards];
   return h("div", { class: "support-block" },
     showVersion ? h("dl", { class: "kv" },
@@ -156,7 +156,7 @@ export function updateView(state, actions, { showVersion = true } = {}) {
     cardStatus ? h("p", { class: "small muted", text: cardStatus }) : null,
     resources && ["missing", "update_available", "unavailable"].includes(resources.cards)
       ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "update-card-library" },
-        onclick: () => actions.openUpdateSection?.("resources", "res-card-library") }, "打开卡资料") : null);
+        onclick: () => actions.openUpdateSection?.("resources", "res-card-library") }, "打开卡牌数据") : null);
 }
 
 export function aboutView(state, actions) {

@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from agent.core.card_id_map import DEFAULT_MAP, PRIVATE, CardIdMap
+from agent.core.team_slot_rules import TeamConstraintError
 
 DEFAULT_DATABASES = (PRIVATE / "true_end" / "cards.json", PRIVATE / "true_end" / "verified-cache-cards.json")
 SCDB_ROOT = PRIVATE / "shinycolorsdb"
@@ -62,6 +63,8 @@ MIN_SUPPORTS = 5   # four active + one guest, all different idols
 
 ENGINE_TRUE_END = "true_end"
 ENGINE_WING = "wing_team"
+ENGINE_V2 = "team_v2"
+ENGINES = ("old", "v2")      # 推荐引擎: "old" = per-P find_best_teams (default), "v2" = team_v2.search
 
 
 def clean_details(owned: Mapping[str, Any] | None) -> dict[str, dict[str, int]]:
@@ -572,7 +575,9 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
               sources: Mapping[str, str] | None = None, p_card: str | None = None, pick_p: bool = False,
               specialty: Callable[[str], str | None] | None = None,
               raw_cards: Mapping[str, Mapping] | None = None,
-              progress: Callable[[int, int], None] | None = None) -> dict:
+              progress: Callable[[int, int], None] | None = None, engine: str = "old",
+              timing: dict | None = None, lock: tuple[str, ...] = (), strict: bool = False,
+              cores: Mapping[str, Any] | None = None) -> dict:
     """True End attempt. Returns {"ok": bool, ...}; on failure ``fallback_reason`` explains why.
 
     ``pick_p`` (推荐编队): no P card is fixed; every data-ready owned P card (``MAX_P_CANDIDATES_PICK``) is searched, a P
@@ -658,6 +663,16 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
     if len({c.idol for c in supports}) < MIN_SUPPORTS:
         return {**base, "fallback_reason": "too_few_s_cards",
                 "notes": [f"可计算的持有 S 卡只有 {len(supports)} 张（{len({c.idol for c in supports})} 名偶像），至少需要 5 名不同偶像"]}
+    if engine == "v2":
+        attempt = _v2_attempt(base, parsed, owned_true_end, inventory, coverage, growth, search, scenarios,
+                              primary=primary, p_card=p_card, pick_p=pick_p, fixed_strategies=fixed_strategies,
+                              settings_used=bool(settings), assumed=assumed, assume=assume, progress=progress,
+                              timing=timing, lock=lock, cores=cores,
+                              upgrades=_level_upgrades(cards, inventory, raw_cards))
+        if attempt is not None or strict:
+            return attempt or {**base, "fallback_reason": "v2_unavailable"}
+        # v2 cannot run these settings (e.g. a non-mono strategy): the old engine decides, with a note.
+        base["notes"] = [*base["notes"], "v2 不支持当前设置，已改用原引擎"]
     best, best_stat, best_cfg, blocked, rejected, tried = None, None, cfg, [], {}, []
     specialty = specialty or p_specialty
     report = progress or (lambda done, total, stage=None: None)
@@ -747,6 +762,180 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
             "primary": best_stat if best_stat else (primary if primary in STRATEGY else None)}
 
 
+def _wiki_ids(value: Any, to_wiki: Mapping[str, str]) -> Any:
+    """Map true_end card keys to wiki ids inside the v2 explanation (card fields only)."""
+    if isinstance(value, list):
+        return [_wiki_ids(v, to_wiki) for v in value]
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if k in ("card", "card_id", "replacement", "p_card", "guest") and isinstance(v, str):
+                out[k] = to_wiki.get(v, v)
+            elif k in ("cards", "out", "in", "active") and isinstance(v, list):
+                out[k] = [to_wiki.get(x, x) if isinstance(x, str) else x for x in v]
+            else:
+                out[k] = _wiki_ids(v, to_wiki)
+        return out
+    return value
+
+
+def _v2_attempt(base: dict, parsed, owned_true_end, inventory, coverage, growth, search: Mapping[str, Any],
+                scenarios, *, primary, p_card, pick_p, fixed_strategies, settings_used, assumed, assume,
+                progress, timing, lock: tuple[str, ...] = (), cores: Mapping[str, Any] | None = None,
+                upgrades: Mapping | None = None) -> dict | None:
+    """推荐引擎 v2: one ``team_v2.search`` over every usable owned P card (or the fixed one), with the
+    counterfactual explanation. Same result shape as the old path plus ``v2``; None when v2 cannot run these settings."""
+    from time import perf_counter
+    from agent.core.true_end.optimizer import SearchConfig
+    from agent.core.true_end.team_v2 import search as v2_search
+    started = perf_counter()
+    report = progress or (lambda done, total, stage=None: None)
+    by_wiki = {o["wiki_id"]: key for key, o in inventory.items()}
+    unusable = [c for c in lock if by_wiki.get(c) not in parsed]
+    if unusable:
+        raise TeamConstraintError("lock_not_usable", unusable)
+    locked = tuple(by_wiki[c] for c in lock)
+    locked_p = [k for k in locked if parsed[k].kind == "P"]
+    if locked_p:
+        p_keys = locked_p[:1]
+    elif p_card:
+        p_keys = [k for k, c in parsed.items() if c.kind == "P"
+                  and (inventory.get(k, {}).get("wiki_id") == p_card or k == p_card)]
+    else:
+        p_keys = _p_order(parsed, inventory, limit=len(parsed), ready_only=pick_p)
+    if fixed_strategies:
+        strategies = list(search["strategies"])
+    elif primary in STRATEGY:
+        strategies = [STRATEGY[primary]]
+    else:
+        strategies = list(STRATEGY.values())  # rank complete teams before ruling out a colour
+    try:
+        cfg = SearchConfig.from_dict({**search, "strategies": strategies})
+        report(0, 2)
+        searched = perf_counter()
+        keyed_cores = None
+        if cores:
+            # cached cores use wiki ids; a card no longer usable stays out (apply_cores refills its slot)
+            keyed_cores = {stat: [{"active": [by_wiki.get(c, c) for c in core.get("active") or []],
+                                   "guest": by_wiki.get(core.get("guest"), core.get("guest"))}
+                                  for core in rows if isinstance(core, Mapping)]
+                           for stat, rows in cores.items() if isinstance(rows, list)}
+        result = v2_search(parsed, owned_true_end, tuple(p_keys), growth=growth, config=cfg, scenarios=scenarios,
+                           explain=True, lock=locked, cores=keyed_cores, upgrades=upgrades)
+    except TeamConstraintError as error:
+        raise TeamConstraintError(error.code, [to_wiki_id(inventory, k) for k in error.cards]) from None
+    except ValueError:
+        return None
+    report(1, 2)
+    to_wiki = {key: o["wiki_id"] for key, o in inventory.items()}
+    rejected = {to_wiki.get(k, k): "; ".join(map(str, why))[:200] for k, why in (result.get("rejected_cards") or {}).items()}
+    for wiki_id in rejected:
+        if coverage.get(wiki_id) in ("usable", "usable_assumed"):
+            coverage[wiki_id] = "not_ready"
+    base = {**base, "rejected_cards": rejected}
+    for row in base["card_gaps"]:
+        if row["id"] in rejected:
+            row["rejected"] = rejected[row["id"]]
+    rec = result.get("recommendation")
+    if not rec:
+        return {**base, "fallback_reason": "true_end_blocked", "notes": [str(result.get("reason"))[:120]]}
+    stats = result["search"]
+    if timing is not None:
+        mark = timing.pop("_mark", started)
+        timing["prepare_ms"] = round((searched - mark + stats["feature_seconds"]) * 1000, 1)
+        timing["search_ms"] = round(stats["shortlist_seconds"] * 1000, 1)
+        timing["rerank_ms"] = round((stats["exact_seconds"] + (stats.get("explain_seconds") or 0)) * 1000, 1)
+    usable = sum(1 for v in coverage.values() if v in ("usable", "usable_assumed"))
+    snapshot = json.dumps({"inventory": [inventory[k] for k in sorted(inventory)],
+                           "cards": [asdict(parsed[k]) for k in sorted(parsed)], "growth": asdict(growth),
+                           "search": asdict(cfg), "primary": primary, "pick_p": pick_p, "assume": assume,
+                           "engine": "v2"}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    summary = _summary(result, digest=sha256(snapshot).hexdigest(), excluded=len(coverage) - usable, usable=usable,
+                       settings_used=settings_used, assumed={k: v for k, v in assumed.items() if v})
+    summary["engine"] = ENGINE_V2
+    summary["search"] = {k: v for k, v in stats.items() if k != "finalist_keys"}
+    stat = next((s for s, code in STRATEGY.items() if code == rec["team_strategy"]), None)
+    explanation = _wiki_ids(result.get("explanation") or {}, to_wiki)
+    team = {"p_card": to_wiki[rec["p_card"]], "starters": [to_wiki[k] for k in rec["active"]],
+            "guest": to_wiki[rec["guest"]]}
+
+    def candidate_id(members: Mapping[str, Any]) -> str:
+        return sha256(json.dumps({**members, "strategy": rec["strategy"]["strategy"]}, sort_keys=True,
+                                 ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+    projection = rec["projection"]
+    candidates = [{**team, "id": candidate_id(team), "primary": stat, "strategy": rec["strategy"],
+                   "rating": rec["ProxyTERating"], "evaluation": rec.get("evaluation", "EXPERIMENTAL_V2"),
+                   "growth": {"stats": projection["effective_stats"], "sp": projection["sp"],
+                              "sp_required": projection["sp_required"], "stamina": projection["stamina"]},
+                   "tradeoffs": None, "style": rec.get("style"),
+                   "card_tags": {to_wiki.get(k, k): v for k, v in (rec.get("card_tags") or {}).items()},
+                   "unknowns": projection["unknowns"], "assumptions": projection["assumptions"]}]
+    for alt in explanation.get("alternatives") or ():
+        other = {"p_card": alt["team"]["p_card"], "starters": list(alt["team"]["active"]), "guest": alt["team"]["guest"]}
+        alt["id"] = candidate_id(other)
+        candidates.append({**other, "id": alt["id"], "primary": stat, "strategy": rec["strategy"],
+                           "rating": alt.get("rating"), "evaluation": "EXPERIMENTAL_V2", "v2": alt})
+    hints = [{**h, "card_id": to_wiki.get(h["card_id"], h["card_id"]), "replaces": to_wiki.get(h["replaces"], h["replaces"]),
+              "level": inventory.get(h["card_id"], {}).get("level")} for h in result.get("training_hints") or []]
+    return {**base, "ok": True, **team, "summary": summary, "notes": [], "candidates": candidates,
+            "training_hints": hints, "primary": stat, "cores": _wiki_ids(result.get("cores") or {}, to_wiki),
+            "v2": {"reasons": explanation.get("reasons") or [], "roles": explanation.get("roles") or [],
+                   "risk": explanation.get("risk"),
+                   "alternatives": explanation.get("alternatives") or [],
+                   "data_gaps": explanation.get("data_gaps") or [], "learn_plan": explanation.get("learn_plan") or [],
+                   "measures": explanation.get("measures") or {}, "main_rating": explanation.get("main_rating")}}
+
+
+def to_wiki_id(inventory: Mapping[str, Mapping[str, Any]], key: str) -> str:
+    return str((inventory.get(key) or {}).get("wiki_id") or key)
+
+
+def constraint_problem(owned: Mapping[str, Any], lock: tuple[str, ...], exclude: tuple[str, ...],
+                       p_card: str | None = None) -> dict | None:
+    """The first id-level problem of 锁定 / 排除 (before any card data is read), or None. Slot legality that needs the
+    card data (readiness, scenario) is checked by ``team_v2.search``."""
+    from agent.core.team_slot_rules import guest_only, identity
+    excluded = set(exclude)
+    both = [c for c in lock if c in excluded]
+    if both:
+        return {"code": "lock_excluded", "cards": both}
+    held = {str(c) for c in (*(owned.get("p") or ()), *(owned.get("s") or ()))}
+    missing = [c for c in lock if c not in held]
+    if missing:
+        return {"code": "lock_not_owned", "cards": missing}
+    ps = [c for c in lock if c.startswith("1")]
+    ss = [c for c in lock if c.startswith("2")]
+    fixed = p_card if p_card and p_card != "auto" else None
+    if len(ps) > 1:
+        return {"code": "lock_two_p", "cards": ps}
+    if ps and fixed and ps[0] != fixed:
+        return {"code": "lock_p_mismatch", "cards": ps}
+    if fixed and fixed in excluded:
+        return {"code": "exclude_selected_p", "cards": [fixed]}
+    if len(ss) > 5:
+        return {"code": "lock_too_many", "cards": ss}
+    idols: dict[str, str] = {}
+    for card in (*([fixed] if fixed and not ps else []), *lock):
+        idol = identity({"card_id": card})
+        if idol in idols:
+            return {"code": "lock_same_idol", "cards": [idols[idol], card]}
+        idols[idol] = card
+    guests = [c for c in ss if guest_only(c)]
+    if len(guests) > 1:
+        return {"code": "lock_guest_conflict", "cards": guests}
+    return None
+
+
+def constraint_result(problem: Mapping[str, Any], notes: list[str]) -> dict:
+    """``recommend`` result of a refused 锁定 / 排除 request (``auto_team_plan`` -> ``auto_team_rejected``)."""
+    return {"engine": ENGINE_V2, "fallback_reason": None, "status": "constraint_invalid", "p_card": None,
+            "starters": [], "guest": None, "confidence": None, "reasons": [f"constraint:{problem['code']}"],
+            "rejected_cards": {}, "summary": None, "candidates": [], "training_hints": [], "coverage": {},
+            "needs_parsing": [], "true_end_rejected": {}, "card_gaps": [], "gap_counts": {}, "library": None,
+            "assume": {}, "notes": notes[:6], "constraint_error": dict(problem)}
+
+
 def _search_one(parsed, owned_true_end, p_card, growth, config, scenarios):
     """(result, None) or (None, error text) for one P card (worker-process entry: module level, picklable)."""
     from agent.core.true_end.optimizer import find_best_teams
@@ -788,10 +977,28 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
               p_card: str | None = None, pick_p: bool = False,
               specialty: Callable[[str], str | None] | None = None,
               raw_cards: Mapping[str, Mapping] | None = None,
-              progress: Callable[[int, int], None] | None = None) -> dict:
+              progress: Callable[[int, int], None] | None = None, engine: str = "old",
+              index: Any = None, lock: Any = (), exclude: Any = (), cores: Mapping[str, Any] | None = None) -> dict:
     """Scorer-shaped result for ``auto_team_plan``. ``cards`` / ``id_map`` / ``settings`` default to the private files
     (the whole local library from :func:`load_library` / ``card_id_map.DEFAULT_MAP`` / ``DEFAULT_SETTINGS``); tests
-    inject their own. ``assume`` = ``{"lb4_cap": bool, "p_te_eligible": bool}``, both off by default."""
+    inject their own. ``assume`` = ``{"lb4_cap": bool, "p_te_eligible": bool}``, both off by default.
+    ``engine``: "old" (default) or "v2" (team_v2.search with counterfactual reasons; the result adds ``v2`` with
+    ``timing``).
+
+    ``index`` (worker, 2026-12-05): a ``team_index.PreparedIndex`` that supplies the library, id map, settings and card
+    texts from memory (rebuilt when a file key changes) instead of reading them on every call.
+    ``lock`` / ``exclude`` (wiki ids): locked cards must be in the team, excluded cards are never used. Either one
+    selects the v2 engine; an illegal lock returns ``status: "constraint_invalid"`` with ``constraint_error`` and never
+    falls back to another engine."""
+    from time import perf_counter
+    if engine not in ENGINES:
+        raise ValueError(f"engine 必须为 {ENGINES} 之一")
+    lock, exclude = tuple(dict.fromkeys(map(str, lock or ()))), tuple(dict.fromkeys(map(str, exclude or ())))
+    constrained = bool(lock or exclude)
+    if constrained:
+        engine = "v2"
+    started = perf_counter()
+    timing: dict = {}
     notes: list[str] = []
     library = None
     if (assume or {}).get("recognised_levels"):
@@ -802,7 +1009,25 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
     except ValueError as error:   # never trust malformed Lv/凸: drop them for both engines
         owned = {k: v for k, v in (owned or {}).items() if k != "details"}
         notes.append(f"Lv/凸 数据无效，已忽略：{error}")
+    if constrained:
+        problem = constraint_problem(owned, lock, exclude, p_card=None if pick_p else p_card)
+        if problem is not None:
+            return constraint_result(problem, notes)
+        if exclude:
+            gone = set(exclude)
+            owned = {**owned, "p": [c for c in owned.get("p") or () if c not in gone],
+                     "s": [c for c in owned.get("s") or () if c not in gone]}
     try:
+        if index is not None and cards is None:
+            prepared = index.prepare()
+            library = prepared["library"]
+            cards = library["cards"]
+            notes += library["notes"][:4]
+            id_map = id_map if id_map is not None else prepared["id_map"]
+            settings = settings if settings is not None else prepared["settings"]
+            if raw_cards is None:
+                raw_cards = index.texts(c for c in (*owned.get("p", ()), *owned.get("s", ())) if str(c) in cards)
+            timing["index_cached"] = not prepared["rebuilt"]
         if id_map is None:
             id_map = CardIdMap.load(DEFAULT_MAP)
         if cards is None:
@@ -815,9 +1040,14 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
                 raw_cards = _local_texts(owned_ids, root=library_root)
         if settings is None:
             settings = load_settings()
+        timing["index_ms"] = round((perf_counter() - started) * 1000, 1)
+        timing["_mark"] = perf_counter()
         attempt = _true_end(owned, primary, cards=cards, id_map=id_map, settings=settings, assume=assume,
                             sources=(library or {}).get("sources"), p_card=None if pick_p else p_card,
-                            pick_p=pick_p, specialty=specialty, raw_cards=raw_cards, progress=progress)
+                            pick_p=pick_p, specialty=specialty, raw_cards=raw_cards, progress=progress,
+                            engine=engine, timing=timing, lock=lock, strict=constrained, cores=cores)
+    except TeamConstraintError as error:
+        return constraint_result({"code": error.code, "cards": list(error.cards)}, notes)
     except (ValueError, TypeError, KeyError, OSError) as error:
         attempt = {"ok": False, "fallback_reason": "true_end_error", "notes": [str(error)[:200]], "coverage": {},
                    "needs_parsing": [], "rejected_cards": {}, "card_gaps": []}
@@ -827,6 +1057,23 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
               "library": {k: library[k] for k in ("counts", "snapshots")} if library else None,
               "assume": {k: bool(v) for k, v in (assume or {}).items() if k in ASSUME_KEYS and v},
               "notes": notes[:6] + attempt.get("notes", [])}
+    timing.pop("_mark", None)
+    if constrained and not (attempt["ok"] and attempt.get("v2") is not None):
+        # never another engine for a constrained request: its team could ignore the locks
+        return constraint_result({"code": "no_team_with_constraints", "cards": [],
+                                  "detail": attempt.get("fallback_reason")}, notes)
+    if attempt["ok"] and attempt.get("v2") is not None:
+        timing["total_ms"] = round((perf_counter() - started) * 1000, 1)
+        v2 = {**attempt["v2"], "timing": timing}
+        return {**common, "engine": ENGINE_V2, "fallback_reason": None, "status": "needs_confirmation",
+                "p_card": attempt["p_card"], "starters": attempt["starters"], "guest": attempt["guest"],
+                "confidence": None,
+                # Plain strings for UIs that predate reasons_v2: the rendered labels of the structured reasons.
+                "reasons": ["team_v2_recommender", f"ProxyTERating {attempt['summary']['ProxyTERating']:.1f} (ESTIMATED)",
+                            *(r["text_zh"] for r in v2["reasons"]), *([v2["risk"]["text_zh"]] if v2["risk"] else [])],
+                "rejected_cards": attempt["rejected_cards"], "summary": attempt["summary"],
+                "candidates": attempt.get("candidates", []), "training_hints": attempt.get("training_hints", []),
+                "primary": attempt.get("primary"), "v2": {**v2, "cores": attempt.get("cores") or {}}}
     if attempt["ok"]:
         return {**common, "engine": ENGINE_TRUE_END, "fallback_reason": None, "status": "needs_confirmation",
                 "p_card": attempt["p_card"], "starters": attempt["starters"], "guest": attempt["guest"],

@@ -1,7 +1,8 @@
 // Produce team pickers on top of the generic openGridPicker (card-picker.js):
 // - openTeamCardPicker: one slot (P / S1–S4 / Guest), single choice from 「持有卡牌」 only. 「全部」 shows the rest greyed
 //   out (「未持有」). First tile 「不登记」 clears the slot. Cards already in another slot and every card of an idol that
-//   is already in the team (P / S / Guest: one idol per unit) are greyed out with the reason.
+//   is already in the team (P / S / Guest: one idol per unit) are greyed out with the reason; support characters that may
+//   only be the Guest (七草はづき, 黒川あかね; team_slot_rules._GUEST_ONLY) are greyed out in P / S1–S4.
 // - openOwnedPicker: multi-select over the whole local wiki list to mark 「持有卡牌」.
 // Rarity / idol / specialty filters and search (space-separated words; Simplified names and aliases via name-fold.js).
 // Tiles show the specialty tag (Vo/Da/Vi/…) from the wiki list; support skill / stamina-recovery tags appear when the
@@ -13,9 +14,28 @@ import { idolWords, specialtyWords } from "./name-fold.js";
 import { ownedCards } from "./team-store.js";
 
 const RARITY_ORDER = ["UR", "SSR", "SR", "R", "N"];
+// Idol numbers whose every card may only take the Guest slot (mirror of team_slot_rules._GUEST_ONLY: 91 七草はづき,
+// 804 黒川あかね; test_team_v2_constraints checks that both lists agree).
+export const GUEST_ONLY_IDOLS = Object.freeze(["091", "804"]);
+
+/** True for a support character's card (Guest slot only). */
+export function guestOnly(id) {
+  return GUEST_ONLY_IDOLS.includes(idolNumber(id));
+}
+
+/** Why `card` cannot take `slot` ("p" | "active" | "guest") in a team that already holds `used` ({id: slot label}), or
+ *  null. Same card > same idol > Guest only; ownership is checked by the caller. */
+export function slotBlock(cardId, slot, used = {}) {
+  if (used[cardId]) return { lock: "已在编队", tip: `已在 ${used[cardId]}` };
+  const idol = idolNumber(cardId);
+  const other = Object.entries(used).find(([id]) => idolNumber(id) === idol);
+  if (idol && other) return { lock: "同一偶像", sub2: `同偶像在 ${other[1]}`, tip: `同一偶像已在 ${other[1]}：同一编队不能重复偶像（P / S / Guest）` };
+  if (slot !== "guest" && guestOnly(cardId)) return { lock: "仅 Guest", tip: "仅 Guest：这名偶像只能放在 Guest" };
+  return null;
+}
 const SPECIALTY_SHORT = { Vocal: "Vo", Dance: "Da", Visual: "Vi", Mental: "Me", Balanced: "均衡" };
-// No local card list yet: the player's way out is in the app (资源 → 卡资料 → 下载卡资料), never a command line.
-const NO_LIST = "还没有卡牌资料：先在「资源」页的「卡资料」下载";
+// No local card list yet: the player's way out is in the app (资源 → 卡牌数据 → 下载卡牌数据), never a command line.
+const NO_LIST = "还没有卡牌数据：先在「资源」页的「卡牌数据」下载";
 const noOwned = (manual) => `持有卡牌为空：先在「资源」页扫描持有卡${manual ? "，或点「编辑持有卡牌」手动标记" : ""}`;
 
 /** A footer button that closes the dialog first, then runs `go` (opening 资源 from inside a modal). */
@@ -92,14 +112,14 @@ const CLEAR_ENTRY = {
  * One team slot. `kind` "P" | "S"; `value` current id or ""; `used` {id: slotLabel} of the other slots;
  * `owned` Set of owned ids of this kind; `onSelect(id)` receives "" to clear.
  */
-export function openTeamCardPicker({ kind, slotLabel, value, used = {}, owned = new Set(), onSelect, editOwned = null, goResources = null, mark = null, clear = null, title = null, foot = null }) {
+export function openTeamCardPicker({ kind, slotLabel, value, used = {}, owned = new Set(), onSelect, editOwned = null, goResources = null, mark = null, clear = null, title = null, foot = null, slot = null }) {
   const all = cardsOf(kind);
   const clearEntry = clear ? { ...CLEAR_ENTRY, ...clear } : CLEAR_ENTRY;
-  const usedIdols = new Map(Object.entries(used).map(([id, label]) => [idolNumber(id), label]));
+  // team slot rules: P / 出战 S1–S4 / Guest; the training picker (no team) passes slot "any"
+  const role = slot || (kind === "P" ? "p" : /^guest$/i.test(slotLabel || "") ? "guest" : "active");
   const toEntry = (card) => {
-    if (used[card.id]) return cardEntry(card, { selectable: false, lock: "已在编队", tip: `已在 ${used[card.id]}` });
-    const idolSlot = usedIdols.get(idolNumber(card.id));
-    if (idolSlot) return cardEntry(card, { selectable: false, lock: "同偶像", sub2: `同偶像在 ${idolSlot}`, tip: `同一偶像已在 ${idolSlot}：同一编队不能重复偶像（P / S / Guest）` });
+    const blocked = role === "any" ? null : slotBlock(card.id, role, used);
+    if (blocked) return cardEntry(card, { selectable: false, ...blocked });
     if (!owned.has(card.id)) return cardEntry(card, { selectable: false, lock: "未持有", tip: "未持有" });
     return cardEntry(card, mark?.(card) || {});
   };
@@ -113,7 +133,7 @@ export function openTeamCardPicker({ kind, slotLabel, value, used = {}, owned = 
     searchPlaceholder: "搜索偶像 / 卡名 / 特长", className: "team-dialog",
     emptyText: !all.length ? NO_LIST : mine.length ? "没有匹配的卡牌" : noOwned(Boolean(editOwned)),
     gridNote: !all.length ? NO_LIST : mine.length ? null : noOwned(Boolean(editOwned)),
-    foot: h("span", { class: "card-cost" }, all.length ? `持有卡牌 ${mine.length} 张` : "没有卡牌资料", foot,
+    foot: h("span", { class: "card-cost" }, all.length ? `持有卡牌 ${mine.length} 张` : "没有卡牌数据", foot,
       all.length && editOwned ? leaveButton("编辑持有卡牌", editOwned) : null,
       goResources && (!all.length || !mine.length) ? leaveButton(all.length ? "去资源页扫描" : "去资源页下载", goResources) : null),
     countText: () => `共 ${all.length} 张`, onCommit: onSelect,
@@ -127,7 +147,7 @@ export function openOwnedPicker({ kind, owned = new Set(), onApply, onImport = n
     title: kind === "P" ? "我的 P 卡" : "我的 S 卡", entries: all.map((c) => cardEntry(c)), multi: true, initial: [...owned],
     filters: all.length ? cardFilters(all) : [], bulk: all.length > 0, searchPlaceholder: "搜索偶像 / 卡名 / 特长", className: "team-dialog",
     emptyText: all.length ? "没有匹配的卡牌" : NO_LIST,
-    foot: h("span", { class: "card-cost item-note" }, all.length ? "勾选持有的卡，或导入识别结果" : "没有卡牌资料",
+    foot: h("span", { class: "card-cost item-note" }, all.length ? "勾选持有的卡，或导入识别结果" : "没有卡牌数据",
       all.length && onImport ? leaveButton("导入识别结果", onImport) : null,
       !all.length && goResources ? leaveButton("去资源页下载", goResources) : null),
     countText: (chosen) => `已标记 ${chosen.size} / 共 ${all.length}`,
@@ -165,7 +185,7 @@ export function trainingCardButton(value, { id, disabled, focusKey, labelledBy, 
 export function openTrainingCardPicker(state, { value, onSelect, goResources = null }) {
   const owned = ownedCards(state);
   return openTeamCardPicker({
-    kind: "S", slotLabel: "训练卡", title: "训练卡牌", value: value || "", owned: new Set(owned.s), goResources, onSelect,
+    kind: "S", slotLabel: "训练卡", slot: "any", title: "训练卡牌", value: value || "", owned: new Set(owned.s), goResources, onSelect,
     mark: (card) => (card.calibrated ? null : { flag: "未校准", flagTip: UNCALIBRATED_TIP }),
     clear: { name: "默认", sub: "列表第一张可训练", tip: `${TRAINING_DEFAULT}：按当前排序，选择列表顶部第一张可训练的 S 卡` },
     foot: cardsOf("S").length ? h("span", { class: "item-note muted small", text: TRAINING_NOTE }) : null,

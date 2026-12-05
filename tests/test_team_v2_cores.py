@@ -1,0 +1,111 @@
+"""S cores, P × cores at request time, 练级提示 and the precompute cache. Invented fixtures only."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from agent.core.team_cache import TeamCache, best_entry, fingerprint, satisfies  # noqa: E402
+from agent.core.team_slot_rules import identity  # noqa: E402
+from agent.core.true_end.models import Ownership  # noqa: E402
+from agent.core.true_end.team_v2 import search  # noqa: E402
+from test_team_v2_constraints import AKANE, HAZUKI, P, S, box  # noqa: E402
+
+
+class CoreTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cards, cls.owned, cls.growth, cls.cfg = box()
+        cls.first = search(cls.cards, cls.owned, P, growth=cls.growth, config=cls.cfg, exact_limit=3, exhaustive=False)
+        cls.cores = cls.first["cores"]
+
+    def run_cores(self, owned=None, p_cards=P, lock=()):
+        return search(self.cards, owned or self.owned, p_cards, growth=self.growth, config=self.cfg, exact_limit=3,
+                      cores=self.cores, lock=lock)
+
+    def members(self, rec):
+        return [rec["p_card"], *rec["active"], rec["guest"]]
+
+    def test_cores_are_distinct_legal_sets_best_first(self):
+        rows = self.cores["Vo"]
+        self.assertTrue(rows)
+        self.assertEqual([r["score"] for r in rows], sorted((r["score"] for r in rows), reverse=True))
+        self.assertEqual(len({(tuple(r["active"]), r["guest"]) for r in rows}), len(rows))
+
+    def test_request_with_cores_matches_the_quick_search_and_is_not_exhaustive(self):
+        result = self.run_cores()
+        self.assertFalse(result["search"]["optimal"])
+        self.assertTrue(result["search"]["cores_used"]["Vo"]["cores"] >= 1)
+        self.assertGreaterEqual(result["recommendation"]["goal_score"] + 1e-6, self.first["recommendation"]["goal_score"] - 1.0)
+
+    def test_conflicting_slot_is_refilled_legally(self):
+        rec = self.run_cores()["recommendation"]
+        removed = rec["active"][0]
+        owned = {k: v for k, v in self.owned.items() if k != removed}         # excluded / no longer owned
+        again = self.run_cores(owned=owned)["recommendation"]
+        ids = self.members(again)
+        self.assertNotIn(removed, ids)
+        self.assertEqual(len({identity(self.cards[k]) for k in ids}), 6)
+
+    def test_lock_with_cores(self):
+        rec = self.run_cores(lock=(AKANE,))["recommendation"]
+        self.assertEqual(rec["guest"], AKANE)
+
+    def test_training_hint_for_a_card_below_its_cap(self):
+        from agent.core.true_end.models import CardData
+        low = {**self.owned, "s-6": Ownership("s-6", 4, 1)}
+        cards = dict(self.cards)
+        raw = cards["s-6"]
+        upgrades = {"s-6": (raw, Ownership("s-6", 4, 80))}
+        result = search(cards, low, P, growth=self.growth, config=self.cfg, exact_limit=3, exhaustive=False,
+                        upgrades=upgrades)
+        self.assertTrue(result["training_hints"])
+        for hint in result["training_hints"]:
+            self.assertEqual(hint["card_id"], "s-6")
+            self.assertGreater(hint["gain"], 0)
+            self.assertIn(hint["slot"], ("S1", "S2", "S3", "S4", "guest"))
+        self.assertIsNotNone(result["search"]["hint_seconds"])
+        self.assertIsInstance(CardData, type)
+
+
+class CacheTests(unittest.TestCase):
+    def test_fingerprint_moves_with_owned_levels_and_cache_round_trip(self):
+        owned = {"p": ["1040010010"], "s": ["2040020010"], "details": {"2040020010": {"level": 60, "limit_break": 3}}}
+        a = fingerprint("lib", owned, {"recognised_levels": True})
+        b = fingerprint("lib", {**owned, "details": {"2040020010": {"level": 70, "limit_break": 3}}},
+                        {"recognised_levels": True})
+        self.assertNotEqual(a, b)
+        self.assertNotEqual(a, fingerprint("lib2", owned, {"recognised_levels": True}))
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = TeamCache(a, Path(tmp))
+            self.assertIsNone(cache.read_cores())
+            cache.write_cores({"Vo": [{"active": ["2040020010"], "guest": "2040030010"}]})
+            self.assertEqual(cache.read_cores()["Vo"][0]["guest"], "2040030010")
+            self.assertIsNone(TeamCache(b, Path(tmp)).read_cores())
+            self.assertTrue(cache.try_lock())
+            self.assertFalse(cache.try_lock())
+            cache.unlock()
+            cache.set_progress(state="running", done=1, total=3)
+            current = json.loads((Path(tmp) / "current.json").read_text(encoding="utf-8"))
+            self.assertEqual((current["state"], current["done"], current["total"]), ("running", 1, 3))
+
+    def test_best_entry_and_constraint_check(self):
+        rows = [{"proposal": {"p_card": "1", "s_cards": ["a"], "guest": "g"}, "reason": "team_needs_confirmation",
+                 "summary": {"ProxyTERating": 90}},
+                {"proposal": {"p_card": "2", "s_cards": ["b"], "guest": "h"}, "reason": "team_needs_confirmation",
+                 "summary": {"ProxyTERating": 95}},
+                {"proposal": None, "reason": "auto_team_rejected", "summary": {"ProxyTERating": 99}}]
+        self.assertEqual(best_entry(rows)["proposal"]["p_card"], "2")
+        self.assertTrue(satisfies(rows[0], ["a"], ["x"]))
+        self.assertFalse(satisfies(rows[0], ["b"], []))
+        self.assertFalse(satisfies(rows[0], [], ["g"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

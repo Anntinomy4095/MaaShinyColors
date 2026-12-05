@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from agent.core.card_id_map import CardIdMap, WIKI_ID
 from agent.core.team_recommend import clean_details, load_card_database
+from agent.core.team_slot_rules import guest_only, identity
 from agent.core.true_end.models import CardData, Ownership, extract_card_features
 from agent.core.wing_score import SupportProfile, TeamProfile
 
@@ -120,9 +121,14 @@ def build_team_profile(team: Mapping[str, Any], owned: Mapping[str, Any] | None 
                 unit = card.unit
                 if card.kind == "P":
                     produce_unit = unit
-                if card.idol in idols:
+                # team_slot_rules: one idol per unit by canonical identity; a support character
+                # (七草はづき, 黒川あかね) may only be the Guest.
+                idol = identity(card) or card.idol
+                if idol in idols:
                     local.append("team:duplicate_idol")
-                idols.add(card.idol)
+                idols.add(idol)
+                if role.startswith("active.") and guest_only(card):
+                    local.append("team:guest_only_active")
                 source.update(source_url=card.source_url, provenance=dict(card.provenance), status=card.status)
                 if card.status == "PARSE_ERROR":
                     local.append("card:parse_error")

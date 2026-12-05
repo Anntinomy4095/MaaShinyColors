@@ -40,6 +40,7 @@ summary (``shifts``) for the supervised calibration run.
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import dataclasses
 import hashlib
@@ -652,63 +653,263 @@ class ScanSession:
     def result(self) -> dict:
         from agent.core import owned_levels as ol
 
-        merged = ol.merge_readings(self.records)
-        candidates, unread = unresolved_candidates(self.records, merged)
+        orders = {t.name: (t.order.key, t.order.direction) for t in self.tabs if t.order is not None}
+        out = scan_outcome(self.records, orders=orders)
         complete = all(t.complete for t in self.tabs)
         return {"version": 1, "complete": complete,
                 "outcome": None if self.final is None else self.final.reason,
                 "tabs": [t.summary() for t in self.tabs], "frames": self.frames, "settle": dict(self.settle),
-                "cards": merged["cards"], "conflicts": merged["conflicts"], "rejected_tiles": unread,
-                "candidates": candidates, "rejected_reads": merged["rejected"],
-                "details": ol.details_for_import(merged), "log": list(self.log)}
+                "cards": out["cards"], "conflicts": out["conflicts"], "rejected_tiles": sum(out["unread"].values()),
+                "candidates": out["candidates"], "rejected_reads": out["rejected"], "unresolved": out["unresolved"],
+                "details": ol.details_for_import(out), "log": list(self.log)}
 
 
 # 待确认 candidates (「reject了也不会显示未确认…没过再提示」: 353 P / 523 S owned, 336 / 454 read): a list
-# slot that no frame read cleanly (pale / dark SSR art fails the thumbnail verify; a Lv or star read failure drops a card
-# whose art matched) still names its best thumbnail match. Below the UI's auto-apply confidence (0.70), so the resource
-# page lists it under 待确认 instead of dropping it; nothing confirmed is changed.
-CANDIDATE_MATCHED = 0.5       # the art matched; only the Lv / star read failed (or two frames read different values)
+# slot that no frame read cleanly still names its best thumbnail match. Below the UI's auto-apply confidence (0.70), so
+# the resource page lists it under 待确认 instead of dropping it; nothing confirmed is changed.
+# 2026-12-05 (user: 全识别, never mis-identify a card the player does not own): an accepted art match is owned even
+# when its Lv / 凸 stays unknown ("partial"), so 待确认 is left for art that is not decided. Scan-level rules, all
+# independent of the account: a slot whose frames name different cards and a card named by several slots are demoted
+# to 待确认 (「帧间不一致」/「重复」); empty slots ("blank") never produce a candidate; an ambiguous art match is decided
+# by elimination only when exactly one frame-rarity-consistent candidate is left that is not read in another slot and
+# that candidate clears the elimination floors against every remaining candidate.
+CANDIDATE_MATCHED = 0.5       # the art matched, but the slot or the card is contested (frames / duplicate slots)
 CANDIDATE_GUESS = 0.3         # the art match itself was below the thresholds: best guess
 TAB_KIND = {"support": "2", "produce": "1"}
+OWNED = ("accepted", "partial")
+GRID_COLS = 7
+# Elimination floors (art of the last remaining candidate, full library; DEFAULT_THRESHOLDS + a safety step).
+ELIMINATION = {"min_score": 0.85, "min_fine": 0.70, "min_edge": 0.35, "min_margin": 0.06, "min_variant_margin": 0.02}
+ELIMINATION_BAND = 0.06
+ELIMINATION_REASONS = ("ambiguous_other_idol", "ambiguous_variant", "duplicate")
+ELIMINATION_CONFIDENCE = 0.72
+REASON_TEXT = {"duplicate": "重复", "frames_disagree": "帧间不一致"}
+
+
+def _slot_key(record):
+    return (record.get("tab"), tuple(record["abs_slot"])) if record.get("abs_slot") else None
+
+
+def _tab_kind(record, cid):
+    return isinstance(cid, str) and len(cid) == 10 and cid[0] == TAB_KIND.get(record.get("tab"), cid[0])
+
+
+def _demote(record, reason, exclude=None):
+    record["demoted_from"] = record.get("card_id")
+    record["status"] = "rejected"
+    record["reasons"] = list(record.get("reasons") or ()) + [f"slot:{reason}"]
+    record["contest"] = reason
+    record["exclude"] = sorted(set(record.get("exclude") or ()) | set(exclude or ()))
+    record["card_id"] = None
+
+
+def resolve_slots(records: list) -> dict:
+    """Demote contested owned readings in place: a slot read as different cards in different frames (all of them), and
+    a card read in several slots (all but the slot with the most / most confident frames). Returns {slot: reason}."""
+    notes = {}
+    by_slot = collections.defaultdict(list)
+    for r in records:
+        if r.get("status") in OWNED and _slot_key(r):
+            by_slot[_slot_key(r)].append(r)
+    for key, recs in by_slot.items():
+        ids = {r["card_id"] for r in recs}
+        if len(ids) > 1:
+            for r in recs:
+                _demote(r, "frames_disagree")
+            notes[key] = "frames_disagree"
+    slots_of = collections.defaultdict(dict)
+    for key, recs in by_slot.items():
+        owned = [r for r in recs if r.get("status") in OWNED]
+        if owned:
+            slots_of[owned[0]["card_id"]][key] = owned
+    for cid, slots in slots_of.items():
+        if len(slots) < 2:
+            continue
+        best = max(slots, key=lambda k: (len(slots[k]), max(r.get("confidence") or 0.0 for r in slots[k]), k))
+        for key, recs in slots.items():
+            if key != best:
+                for r in recs:
+                    _demote(r, "duplicate", exclude=[cid])
+                    r["duplicate_of"] = [best[0], list(best[1])]
+                notes[key] = "duplicate"
+    return notes
+
+
+def validate_levels(records: list, orders: Mapping[str, tuple] | None) -> None:
+    """Provisional (tolerant OCR) levels stay only when the tab is sorted by Lv and the value fits between the nearest
+    confidently read neighbours (desc: previous >= v >= next; asc: previous <= v <= next; at least one neighbour)."""
+    orders = orders or {}
+    for tab in {r.get("tab") for r in records}:
+        order = orders.get(tab)
+        recs = [r for r in records if r.get("tab") == tab and r.get("abs_slot")]
+        firm = collections.defaultdict(collections.Counter)
+        for r in recs:
+            if r.get("status") in OWNED and r.get("level") is not None and not r.get("level_provisional"):
+                firm[r["abs_slot"][0] * GRID_COLS + r["abs_slot"][1]][r["level"]] += 1
+        known = sorted((pos, cnt.most_common(1)[0][0]) for pos, cnt in firm.items() if len(cnt) == 1)
+        positions = [p for p, _ in known]
+        for r in recs:
+            if not r.get("level_provisional") or r.get("level") is None:
+                continue
+            ok = False
+            if order is not None and order[0] == "Lv順":
+                pos = r["abs_slot"][0] * GRID_COLS + r["abs_slot"][1]
+                i = bisect.bisect_left(positions, pos)
+                prev = known[i - 1][1] if i > 0 else None
+                nxt = None
+                for j in range(i, len(known)):
+                    if known[j][0] != pos:
+                        nxt = known[j][1]
+                        break
+                if prev is not None or nxt is not None:
+                    lo, hi = (nxt, prev) if order[1] == "desc" else (prev, nxt)
+                    ok = (lo is None or r["level"] >= lo) and (hi is None or r["level"] <= hi)
+            if not ok:
+                r["level"], r["level_provisional"] = None, False
+                r["reasons"] = list(r.get("reasons") or ()) + ["level:tolerant_not_in_order"]
+                if r.get("status") == "accepted":
+                    r["status"] = "partial"
+
+
+def _eliminate(record, taken):
+    """The one candidate left for an ambiguous tile once the cards read in other slots are removed, else None.
+    Candidates are the tile's alternatives of the tab's kind whose rarity fits the observed frame; the ambiguity band
+    (fine score within ``ELIMINATION_BAND`` of the best) must be one idol (the art names the idol, only the variant is
+    open), and the remaining candidate must clear the floors against every remaining alternative."""
+    if record.get("frame_tier") is None:
+        return None                               # the rarity frame is part of the evidence: unknown frame, no decision
+    exclude = set(record.get("exclude") or ())
+    alts = [a for a in record.get("alternatives") or () if _tab_kind(record, a["id"])]
+    if not alts:
+        return None
+    band = [a for a in alts if a["fine"] >= alts[0]["fine"] - ELIMINATION_BAND]
+    if len({a["id"][3:6] for a in band}) != 1:
+        return None
+    remaining = [a for a in alts if a["id"] not in taken and a["id"] not in exclude]
+    if not remaining or remaining[0] not in band:
+        return None
+    top = remaining[0]
+    if top["score"] < ELIMINATION["min_score"] or top["fine"] < ELIMINATION["min_fine"] or top["edge"] < ELIMINATION["min_edge"]:
+        return None
+    for other in remaining[1:]:
+        gap = ELIMINATION["min_margin"] if other["id"][3:6] != top["id"][3:6] else ELIMINATION["min_variant_margin"]
+        if top["fine"] - other["fine"] < gap:
+            return None
+    return top
+
+
+def eliminate(records: list, merged: Mapping[str, Any]) -> list:
+    """Decide ambiguous slots by elimination (module comment); repeated while a decision frees another slot."""
+    decided = []
+    taken = set(merged.get("cards") or {})
+    for _ in range(4):
+        owned_slots = {_slot_key(r) for r in records if r.get("status") in OWNED and _slot_key(r)}
+        by_slot = collections.defaultdict(list)
+        for r in records:
+            key = _slot_key(r)
+            if key and key not in owned_slots and r.get("status") == "rejected" and not r.get("blank"):
+                by_slot[key].append(r)
+        progress = False
+        for key, recs in sorted(by_slot.items(), key=str):
+            if not any((r.get("contest") or r.get("match_reason")) in ELIMINATION_REASONS for r in recs):
+                continue
+            if any(r.get("contest") == "frames_disagree" for r in recs):
+                continue
+            picks = {}
+            for r in recs:
+                if (r.get("contest") or r.get("match_reason")) not in ELIMINATION_REASONS:
+                    continue
+                top = _eliminate(r, taken)
+                picks[id(r)] = top["id"] if top else None
+            chosen = {v for v in picks.values() if v}
+            if len(chosen) != 1:
+                continue
+            cid = chosen.pop()
+            for r in recs:
+                if picks.get(id(r)) == cid:
+                    r.update(card_id=cid, status="partial", confidence=ELIMINATION_CONFIDENCE, eliminated=True)
+                    if r.get("stars", {}).get("status") == "accepted":
+                        r["limit_break"] = r["stars"]["count"]
+                    else:
+                        r.setdefault("limit_break", None)
+                    r["reasons"] = list(r.get("reasons") or ()) + ["tile:decided_by_elimination"]
+            taken.add(cid)
+            decided.append((key, cid))
+            progress = True
+        if not progress:
+            break
+    return decided
 
 
 def unresolved_candidates(records: Iterable[Mapping[str, Any]], merged: Mapping[str, Any]) -> tuple[dict, int]:
-    """({card_id: {confidence, frames, frame, slot, reason}}, list slots left without any card). One candidate per slot
-    that never had an accepted reading: its best tile (matched art first, then the highest match score). A candidate
-    already read elsewhere in the scan, or named by two slots, is not offered (one of the guesses is wrong)."""
+    """({card_id: {confidence, frames, frame, slot, reason, candidates?}}, list slots left without any card). One
+    candidate per slot without an owned reading (blank slots excluded): its best tile (matched art first, then the
+    highest match score), or for a contested slot its best alternative not read elsewhere. A candidate already read
+    elsewhere in the scan, or named by two slots, is not offered (one of the guesses is wrong)."""
     records = list(records)
-    accepted = {(r.get("tab"), tuple(r["abs_slot"])) for r in records if r.get("status") == "accepted" and r.get("abs_slot")}
+    owned = {_slot_key(r) for r in records if r.get("status") in OWNED and _slot_key(r)}
+    taken = set(merged.get("cards") or {})
     best: dict = {}
+    contest: dict = {}
     for r in records:
-        if not r.get("abs_slot"):
+        key = _slot_key(r)
+        if key is None or key in owned or r.get("blank") or r.get("status") == "blank":
             continue
-        key = (r.get("tab"), tuple(r["abs_slot"]))
-        if key in accepted:
-            continue
-        cid = r.get("card_id") or r.get("candidate")
-        if not (isinstance(cid, str) and len(cid) == 10 and cid[0] == TAB_KIND.get(r.get("tab"), cid[0])):
+        if r.get("contest"):
+            contest[key] = r["contest"]
+        cid = r.get("card_id") or r.get("demoted_from") or r.get("candidate")
+        if cid in taken or cid in set(r.get("exclude") or ()):
+            alts = [a["id"] for a in r.get("alternatives") or () if a["id"] not in taken
+                    and a["id"] not in set(r.get("exclude") or ()) and _tab_kind(r, a["id"])]
+            cid = alts[0] if alts else None
+        if not _tab_kind(r, cid):
             best.setdefault(key, None)
             continue
-        rank = (r.get("match") == "accepted", float((r.get("match_signals") or {}).get("score") or 0.0))
+        matched = r.get("match") == "accepted" or r.get("match_reason") == "masked_gate"
+        rank = (matched, float((r.get("match_signals") or {}).get("score") or 0.0))
         if best.get(key) is None or rank > best[key][0]:
             best[key] = (rank, r, cid)
-    taken = set(merged.get("cards") or {})
     named = collections.Counter(v[2] for v in best.values() if v is not None)
     out, unread = {}, 0
-    conflicted = set(merged.get("conflicts") or {})
-    for cid in conflicted - taken:       # same art in several frames, values differ: the card is there, values unknown
-        out[cid] = {"confidence": CANDIDATE_MATCHED, "frames": 0, "frame": None, "slot": None, "reason": "values_differ"}
     for key, value in best.items():
-        if value is None or value[2] in taken or named[value[2]] > 1:
+        if value is None or named[value[2]] > 1:
             unread += 1
             continue
         (matched, _score), r, cid = value
         if cid in out:
             continue
-        frames = sum(1 for x in records if x.get("abs_slot") and (x.get("tab"), tuple(x["abs_slot"])) == key)
-        out[cid] = {"confidence": CANDIDATE_MATCHED if matched else CANDIDATE_GUESS, "frames": frames,
-                    "frame": r.get("frame"), "slot": list(key[1]), "reason": ";".join(r.get("reasons") or ())[:120]}
+        frames = sum(1 for x in records if _slot_key(x) == key)
+        reason = ";".join(r.get("reasons") or ())[:120]
+        if key in contest:
+            reason = REASON_TEXT[contest[key]] + (f"：与 r{r['duplicate_of'][1][0] + 1}c{r['duplicate_of'][1][1] + 1} 同卡"
+                                                  if r.get("duplicate_of") else "") + ";" + reason
+        alts = [a["id"] for a in r.get("alternatives") or () if a["id"] not in taken and _tab_kind(r, a["id"])][:4]
+        out[cid] = {"confidence": CANDIDATE_MATCHED if matched or key in contest else CANDIDATE_GUESS, "frames": frames,
+                    "frame": r.get("frame"), "slot": list(key[1]), "tab": key[0], "reason": reason[:160],
+                    "candidates": alts}
     return dict(sorted(out.items())), unread
+
+
+def scan_outcome(records: Iterable[Mapping[str, Any]], index=None, orders: Mapping[str, tuple] | None = None) -> dict:
+    """Merged cards, conflicts, 待确认 candidates, per-tab unread slot counts and the per-slot open list of one scan's
+    tile records (records are copied; the scan-level rules above are applied in order)."""
+    from agent.core import owned_levels as ol
+
+    records = [dict(r) for r in records]
+    validate_levels(records, orders)
+    notes = resolve_slots(records)
+    merged = ol.merge_readings(records)
+    decided = eliminate(records, merged)
+    if decided:
+        merged = ol.merge_readings(records)
+    candidates, _ = unresolved_candidates(records, merged)
+    unread = {}
+    for tab in TAB_KIND:
+        _, unread[tab] = unresolved_candidates([r for r in records if r.get("tab") == tab], merged)
+    unresolved = [{"card_id": cid, **c} for cid, c in candidates.items()]
+    return {"cards": merged["cards"], "conflicts": merged["conflicts"], "candidates": candidates, "unread": unread,
+            "rejected": merged["rejected"], "unresolved": unresolved, "contested": {f"{k[0]}:{k[1]}": v for k, v in notes.items()},
+            "eliminated": [{"tab": k[0], "slot": list(k[1]), "card_id": c} for k, c in decided], "records": records}
 
 
 def import_payloads(result: Mapping[str, Any], generated_at: str) -> dict:

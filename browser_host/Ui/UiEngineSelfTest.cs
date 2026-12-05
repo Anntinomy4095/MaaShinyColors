@@ -257,6 +257,43 @@ internal static partial class UiSelfTest
             && UiTeamPropose.ParseProgressStage("{\"progress\": [9, 9], \"stage\": \"hints\"}") == "hints"
             && UiTeamPropose.ParseProgressStage("{\"progress\": [3, 9]}") is null
             && UiTeamPropose.ParseProgress("{\"progress\": [3, 9], \"stage\": \"x\"}") is null);
+        checks.Add(P, "team_propose_engine", UiTeamPropose.ResolveEngine(null, null) == "v2"
+            && UiTeamPropose.ResolveEngine(null, "{\"prefs\": {\"team_engine\": \"old\"}}") == "old"
+            && UiTeamPropose.ResolveEngine(null, "{\"prefs\": {\"team_engine\": \"v2\"}}") == "v2"
+            && UiTeamPropose.ResolveEngine(null, "{\"prefs\": {\"team_engine\": 2}}") == "v2"
+            && UiTeamPropose.ResolveEngine("old", "{\"prefs\": {\"team_engine\": \"v2\"}}") == "old"
+            && UiTeamPropose.ResolveEngine("v2", "not json") == "v2" && UiTeamPropose.ResolveEngine(null, "not json") == "v2");
+        // 2026-12-05 常驻推荐进程 / 锁定排除: the worker's done line, a refused lock's code, and the card id lists.
+        checks.Add(P, "team_propose_worker_lines", UiTeamPropose.ParseWorkerDone("{\"worker_done\": 4, \"exit\": 0, \"ms\": 812.4}") is (4, 0)
+            && UiTeamPropose.ParseWorkerDone("{\"worker_done\": null, \"exit\": 2}") is null && UiTeamPropose.ParseWorkerDone("{\"progress\": [1, 2]}") is null
+            && UiTeamPropose.ParseErrorLine("{\"error\": \"lock_same_idol\", \"cards\": [\"2040010010\"]}") == "lock_same_idol"
+            && UiTeamPropose.ParseErrorLine("{\"engine\": \"team_v2\"}") is null
+            && UiTeamPropose.ValidCards(null) && UiTeamPropose.ValidCards(new[] { "1040010010", "2040010010" })
+            && !UiTeamPropose.ValidCards(new[] { "2040010010", "2040010010" }) && !UiTeamPropose.ValidCards(new[] { "3040010010" })
+            && !UiTeamPropose.ValidCards(Enumerable.Range(0, 13).Select(i => $"20400100{i:00}").ToArray()));
+        // 2026-12-05 预计算: the cache progress file the status reads (state / done / total; anything else is ignored).
+        var cacheFile = Path.Combine(output, "team-cache-current.json");
+        File.WriteAllText(cacheFile, "{\"state\": \"running\", \"done\": 3, \"total\": 9, \"fingerprint\": \"x\"}");
+        var cacheOk = UiTeamPropose.ReadCacheStatus(cacheFile);
+        File.WriteAllText(cacheFile, "{\"state\": \"weird\"}");
+        checks.Add(P, "team_propose_cache_status", cacheOk?["state"]?.GetValue<string>() == "running"
+            && cacheOk["done"]?.GetValue<int>() == 3 && cacheOk["total"]?.GetValue<int>() == 9
+            && UiTeamPropose.ReadCacheStatus(cacheFile) is null && UiTeamPropose.ReadCacheStatus(cacheFile + ".missing") is null);
+        File.WriteAllText(cacheFile, """{"state":"done","owned_fingerprint":"fp","shortlist":{"Da":{"active":["2040110060","2040110060","invalid"],"guest":["2030070020"]}}}""");
+        var shortlist = UiTeamPropose.ReadCacheStatus(cacheFile);
+        checks.Add(P, "team_propose_first_scan_preview", UiTeamPropose.CanCheckPrecompute(0, null)
+            && !UiTeamPropose.CanCheckPrecompute(40, 0) && UiTeamPropose.CanCheckPrecompute(5_000, 0)
+            && shortlist?["owned_fingerprint"]?.GetValue<string>() == "fp"
+            && shortlist["shortlist"]?["Da"]?["active"] is JsonArray { Count: 1 }
+            && shortlist["shortlist"]?["Da"]?["guest"] is JsonArray { Count: 1 });
+        // 2026-12-05 精算: the published proposal's optimal flag, P and 主属性 decide whether the exact search follows.
+        var proposalFile = Path.Combine(output, "team-proposal-head.js");
+        File.WriteAllText(proposalFile, "// x" + Environment.NewLine + "export default {\"optimal\": false, \"primary\": \"Vo\", \"proposal\": {\"p_card\": \"1040080050\"}};");
+        var head = UiTeamPropose.ReadProposalHead(proposalFile);
+        File.WriteAllText(proposalFile, "export default {\"optimal\": true, \"proposal\": null};");
+        var done = UiTeamPropose.ReadProposalHead(proposalFile);
+        checks.Add(P, "team_propose_refine_head", head is { Optimal: false, PCard: "1040080050", Primary: "Vo" }
+            && done is { Optimal: true, PCard: null } && UiTeamPropose.ReadProposalHead(proposalFile + ".missing") is null);
 
         var refuse = Run("refuse", fast);
         var refuseFinal = Finished(refuse.Events);

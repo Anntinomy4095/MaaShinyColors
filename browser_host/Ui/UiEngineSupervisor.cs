@@ -132,6 +132,9 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         // UTF-8 mode: default text I/O stays UTF-8 on a Chinese or Japanese Windows code page (936/932), not only on 1252.
         info.Environment["PYTHONUTF8"] = "1";
         info.Environment["PYTHONUNBUFFERED"] = "1";
+        // Single-threaded BLAS: the card/scan readers' small numpy matrix products are ~70x slower multi-threaded
+        // (2026-12-05, section 7).
+        info.Environment["OPENBLAS_NUM_THREADS"] = "1";
         return info;
     }
 

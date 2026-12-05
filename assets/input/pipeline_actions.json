@@ -1105,6 +1105,54 @@
             "nodes": ["SC.Business.Select.Decide"]
         },
         {
+            "id": "business-select-change-1",
+            "family": "business",
+            "consuming": false,
+            "rect": [516, 102, 70, 34],
+            "source": "2026-12-06 sampled (captures-20261205-133954Z/frame-000015.png): white 「変更」 button of 営業アイドル選択 slot 1 (button x ~505..594, y ~96..144; opens お手製差し入れ持ち込み, non-consuming)",
+            "nodes": ["SC.Business.Select.Change1"]
+        },
+        {
+            "id": "business-select-change-2",
+            "family": "business",
+            "consuming": false,
+            "rect": [516, 276, 70, 34],
+            "source": "2026-12-06 sampled (captures-20261205-133954Z/frame-000015.png): white 「変更」 button of 営業アイドル選択 slot 2 (button x ~505..594, y ~270..318; opens お手製差し入れ持ち込み, non-consuming)",
+            "nodes": ["SC.Business.Select.Change2"]
+        },
+        {
+            "id": "business-select-change-3",
+            "family": "business",
+            "consuming": false,
+            "rect": [516, 450, 70, 34],
+            "source": "2026-12-06 sampled (captures-20261205-133954Z/frame-000015.png): white 「変更」 button of 営業アイドル選択 slot 3 (button x ~505..594, y ~445..492; opens お手製差し入れ持ち込み, non-consuming)",
+            "nodes": ["SC.Business.Select.Change3"]
+        },
+        {
+            "id": "business-change-prev",
+            "family": "business",
+            "consuming": false,
+            "rect": [46, 248, 42, 54],
+            "source": "2026-12-06 sampled (captures-20261205-133954Z/frame-000004.png): left arrow button 「<」 on お手製差し入れ持ち込み (x ~39..95, y ~237..312; switches to shorter business duration, non-consuming)",
+            "nodes": ["SC.Business.Change.Prev"]
+        },
+        {
+            "id": "business-change-next",
+            "family": "business",
+            "consuming": false,
+            "rect": [546, 248, 42, 54],
+            "source": "2026-12-06 sampled (captures-20261205-133954Z/frame-000004.png): right arrow button 「>」 on お手製差し入れ持ち込み (x ~539..596, y ~237..312; switches to longer business duration, non-consuming)",
+            "nodes": ["SC.Business.Change.Next"]
+        },
+        {
+            "id": "business-change-decide",
+            "family": "business",
+            "consuming": false,
+            "rect": [1145, 650, 85, 34],
+            "source": "2026-12-06 sampled (captures-20261205-133954Z/frame-000001.png): pink 「決定」 button on お手製差し入れ持ち込み (same geometry as 営業アイドル選択 決定; commits selected business/duration with お手製差し入れ=0, returns to 営業アイドル選択, non-consuming)",
+            "nodes": ["SC.Business.Change.Decide"]
+        },
+        {
             "id": "training-list-slot-r1c1",
             "family": "training-bronze",
             "consuming": false,

@@ -136,7 +136,7 @@
     "profile": {
       "p_card": "（示例）P 卡 A",
       "s_cards": ["（示例）S 卡 1", "（示例）S 卡 2", "（示例）S 卡 3", "（示例）S 卡 4"],
-      "guest": "（示例）客串卡",
+      "guest": "（示例）Guest 卡",
       "mode": "W.I.N.G.",
       "difficulty": null,
       "goal": "TE（示例）",

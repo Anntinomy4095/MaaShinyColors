@@ -108,6 +108,11 @@ DEFAULT_SP_PARAMS = {
     # support cards' Live skills (set by the caller) identify the held ones.
     "support_live_max": 2,
     "support_skill_names": (),
+    # Learn plan from the team recommender (team_v2 ``learn_plan``, 2026-12-05): ordered entries
+    # {"skill_identity", "name", "kind", "target", "week_by", ...}. A matching node (same strict identity, else the
+    # same normalised name and kind) is preferred within its tier in plan order; a planned support Live skill counts
+    # as a main skill and a planned passive skips ``passive_min_value``. Empty = the planner's own order (default).
+    "learn_plan": (),
 }
 # Weight of a Live-skill gain by tier in the run plan (P card skills first, user order 2026-10-05).
 LIVE_TIER_WEIGHT = {"p_card": 2.0, "main_skill": 1.0, "other_skill": 0.6}
@@ -132,6 +137,7 @@ class SPNode:
     source: str = "unknown"            # panel owner: p_card | s_main (the two main S cards) | s_other | unknown
     skill_identity: str | None = None  # complete effect identity; never inferred from multiplier alone
     duplicate_skill: bool = False     # already obtained elsewhere; opens a path without equipping a new skill
+    name: str = ""                     # panel title (info bar / catalog), used only to match ``learn_plan``
 
     def __post_init__(self) -> None:
         if self.kind not in NODE_KINDS:
@@ -210,6 +216,28 @@ def _forget_choice(skills: list[LiveSkill], new: SPNode, primary: str, stats=Non
     return True, victim, new_strength - weakest
 
 
+def learn_plan_ranks(nodes: Iterable[SPNode], plan) -> dict[str, int]:
+    """{node id: plan position} for nodes that a recommender learn plan names (targets only)."""
+    from agent.core.wing_skill_panel import normalise
+    by_identity, by_name = {}, {}
+    for rank, entry in enumerate(plan or ()):
+        if not isinstance(entry, dict) or entry.get("target") is False:
+            continue
+        kind = entry.get("kind")
+        if entry.get("skill_identity"):
+            by_identity.setdefault(str(entry["skill_identity"]), rank)
+        if entry.get("name") and kind in NODE_KINDS:
+            by_name.setdefault((kind, normalise(str(entry["name"]))), rank)
+    out = {}
+    for node in nodes:
+        rank = by_identity.get(node.skill_identity) if node.skill_identity else None
+        if rank is None and node.name:
+            rank = by_name.get((node.kind, normalise(node.name)))
+        if rank is not None:
+            out[node.id] = rank
+    return out
+
+
 def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int | None, cap: int | None,
             skills: Iterable[LiveSkill] = (), wing_won: bool = False, params: dict | None = None,
             projected_stat: int | None = None, stats: dict | None = None,
@@ -256,6 +284,8 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
                                       and (n.learned or n.duplicate_skill)}
     mastered.update(s.skill_identity for s in skills if s.skill_identity)
     budget = sp - params["reserve_sp"]
+    planned_rank = learn_plan_ranks(nodes, params.get("learn_plan"))
+    unplanned = len(params.get("learn_plan") or ())       # 0 without a plan: ordering keys stay as before
     steps: list[SPStep] = []
     reasons: list[str] = []
     blocked_live: set = set()
@@ -355,6 +385,15 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
         return cost
 
     def tier_of(node: SPNode) -> str | None:
+        tier = base_tier(node)
+        if tier == "other_skill" and node.id in planned_rank:
+            return "main_skill"
+        return tier
+
+    def plan_rank(node: SPNode) -> int:
+        return planned_rank.get(node.id, unplanned)
+
+    def base_tier(node: SPNode) -> str | None:
         weak_p = node.source == "p_card" and params.get("p_card_weak")
         if node.kind == "live_skill" and weak_p:
             if node.attributes and primary not in node.attributes and not params["allow_offattr_skills"]:
@@ -508,8 +547,8 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
                 continue
             # Pruning must preserve the user's tier order too: a cheap P skill must not disappear just because
             # enough S-card targets have a higher weighted gain.
-            cands.append((tier_order.index(tier), -gain, cost, node.id, node))
-        cands = [c[4] for c in sorted(cands)[:int(params["lookahead_candidates"])]]
+            cands.append((tier_order.index(tier), plan_rank(node), -gain, cost, node.id, node))
+        cands = [c[5] for c in sorted(cands)[:int(params["lookahead_candidates"])]]
         best, best_key = [], (0.0, 0.0, 0)
         for size in range(1, min(LIVE_SKILL_SLOTS, len(cands)) + 1):
             for subset in itertools.combinations(cands, size):
@@ -587,7 +626,8 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
             if node.kind == "passive" and caps_needed():
                 continue
             if (node.kind == "passive" and not last_chance and (future_sp or params.get("_run_plan_inner"))
-                    and float(node.value) < float(params.get("passive_min_value") or 0)):
+                    and float(node.value) < float(params.get("passive_min_value") or 0)
+                    and node.id not in planned_rank):
                 continue
             valued = value_of(node)
             if valued is None or valued[0] <= 0:
@@ -699,10 +739,11 @@ def plan_sp(nodes: Iterable[SPNode], *, sp: int | None, primary: str, stat: int 
             for per_sp, cost, nid, node, forget in candidates(tier, planned):
                 urgent = node.kind == "cap_up" and params.get("caps_first_near_cap", True) and near_cap()
                 if cap_jumps(node):
-                    options.append(((0, -1, per_sp, cost, nid), node, tier))
+                    options.append(((0, -1, plan_rank(node), per_sp, cost, nid), node, tier))
                     continue
                 within = -node.value if lookahead and node.kind == "live_skill" else per_sp
-                options.append(((0 if urgent else 1, 0 if urgent else tier_order.index(tier), within, cost, nid), node, tier))
+                options.append(((0 if urgent else 1, 0 if urgent else tier_order.index(tier), plan_rank(node), within,
+                                 cost, nid), node, tier))
         if not options:
             break
         _, best, tier = min(options, key=lambda v: v[0])

@@ -751,7 +751,7 @@ async function main() {
       const st = cardDetailsStatus(store.get().host);
       if (st.ready || !store.get().host?.card_library?.supported) return actions.startRun(WING_TASK);
       const ok = await openConfirm({ title: "开始 Produce？",
-        lines: ["Produce 需要卡资料（技能、属性）。", st.busy && st.total ? `本机还没下载完：${st.updated} / ${st.total}，约 ${st.minutes} 分钟。` : `本机还没下载：约 ${st.minutes} 分钟。`],
+        lines: ["Produce 需要卡牌数据（技能、属性）。", st.busy && st.total ? `本机还没下载完：${st.updated} / ${st.total}，约 ${st.minutes} 分钟。` : `本机还没下载：约 ${st.minutes} 分钟。`],
         confirmText: "下载完后自动开始" });
       if (!ok) return;
       store.set({ wingAfterLibrary: true });
@@ -786,11 +786,14 @@ async function main() {
     },
     // U05: 「按当前 P 重新生成」 — the host reruns the offline recommender for this P card and stat; resolves
     // true once status.update.team_propose reports this run finished (the caller then reloads the proposal file).
-    teamPropose: async ({ pCard, primary }) => {
+    // lock / exclude (recommender v2): sent only when the protocol (host) declares them; `teamConstraints` is the feature flag.
+    teamConstraints: Boolean(protocol.commands?.["team.propose"]?.params?.properties?.lock),
+    teamPropose: async ({ pCard, primary, lock, exclude }) => {
       const before = store.get().host?.team_propose?.generation ?? 0;
-      try { await bridge.request("team.propose", { p_card: pCard, primary }); }
+      const marks = actions.teamConstraints && (lock?.length || exclude?.length) ? { lock: lock || [], exclude: exclude || [] } : {};
+      try { await bridge.request("team.propose", { p_card: pCard, primary, ...marks }); }
       catch (error) { toast(`重新推荐：${error.message}`, "danger"); return false; }
-      toast(pCard === "auto" ? "正在推荐编队（比较持有的 P 卡，约 2 分钟）…" : "正在按所选 P 偶像推荐编队…");
+      toast("正在推荐编队…");
       for (let i = 0; i < 320; i += 1) {   // host timeout 300 s (推荐编队 compares up to 8 P cards)
         await new Promise((resolve) => setTimeout(resolve, 1000));
         const tp = store.get().host?.team_propose;
@@ -891,7 +894,7 @@ async function main() {
     },
     cardLibraryUpdate: async () => {
       try { await bridge.request("cards.library.update", {}); }
-      catch (error) { toast(`更新卡资料：${error.message}`, "danger"); }
+      catch (error) { toast(`更新卡牌数据：${error.message}`, "danger"); }
     },
     cardLibraryStop: async () => {
       try { await bridge.request("cards.library.stop", {}); }
@@ -1028,7 +1031,7 @@ async function main() {
       if (store.get().wingAfterLibrary) {
         store.set({ wingAfterLibrary: false });
         if (cardDetailsStatus(host).ready) actions.startRun(WING_TASK);
-        else notify("failed", "卡资料没有下载完，Produce 未开始", "warning");
+        else notify("failed", "卡牌数据没有下载完，Produce 未开始", "warning");
       }
     } else if (prev?.card_library?.phase === "icons" && host.card_library?.phase !== "icons") {
       // 2026-11-23: images come first and are published before the card details; show them right away

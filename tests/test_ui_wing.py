@@ -549,7 +549,7 @@ class TeamRulesJsTests(unittest.TestCase):
 
     def test_recommend_alternatives_and_outdated_key(self):
         """推荐编队 UX: at most two real alternatives (stable id, distinct
-        team), 「使用这队」 adopts at once and a re-render keeps it (no jump back to the first team); 重新推荐 keeps the
+        team), 「应用编队」 adopts at once and a re-render keeps it (no jump back to the first team); 重新推荐 keeps the
         chosen id; owned changes with the same counts (other cards, Lv/凸) mark the proposal outdated."""
         main = {"p_card": SNAP["p_card"], "s_cards": ["2010010020", "2020020020", "2030030020", "2060060020"], "guest": "2070070020"}
         alt_sp = {**main, "s_cards": main["s_cards"][:3] + ["2080080020"]}
@@ -594,7 +594,7 @@ class TeamRulesJsTests(unittest.TestCase):
             "  const more = all(field).find((e) => e.tagName === 'BUTTON' && e.textContent.startsWith('其他推荐') && e.attributes['aria-expanded'] === 'false');"
             "  if (more) more.listeners.click[0]();"
             "  const els = all(field);"
-            "  const use = els.filter((e) => e.tagName === 'BUTTON' && e.textContent === '使用这队');"
+            "  const use = els.filter((e) => e.tagName === 'BUTTON' && e.textContent === '应用编队');"
             "  return { text: field.textContent, changes, use, alts: els.filter((e) => e.dataset?.candidate).map((e) => e.dataset.candidate) };"
             "};"
             "TP.setTeamProposal(rec);"
@@ -761,6 +761,8 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertIn("前往资源扫描", out["pMissing"]["buttons"])
         self.assertIn("选择 P 偶像后推荐 S 卡与 Guest", out["noP"]["text"])
         self.assertIn("选择 P 偶像", out["noP"]["buttons"])
+        self.assertNotIn("自动挑 P 卡", out["noP"]["text"])
+        self.assertNotIn("自动挑 P 卡", rec_out["text"])
         self.assertEqual(out["none"]["changes"], [])
 
     def test_owned_fingerprint_matches_python_and_js(self):

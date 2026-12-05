@@ -16,7 +16,7 @@ from pathlib import Path
 
 from agent.core import business_task as bt
 from tests import test_business_task as tbt  # module import: its TestCase classes are not collected twice
-from tests.test_business_task import BULK, BULK_DEFAULT, HOME, REPORT, REPORT_ANIM, TOP_ALL_EMPTY, TOP_DONE, TOP_EMPTY1
+from tests.test_business_task import BULK, BULK_DEFAULT, HOME, REPORT, TOP_ALL_EMPTY, TOP_DONE, TOP_EMPTY1
 from tests.test_task_launcher import HAVE_MAA, pipeline_nodes
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,6 +77,39 @@ class DispatchBindingRuleTests(unittest.TestCase):
         self.assertIsNone(bt.dispatch_binding(["ホーム", "プレゼント", "ミッション"], config))
         self.assertIsNone(bt.dispatch_binding([], config))
 
+    def test_short_preview_rejects_other_hours_or_businesses(self):
+        config = bt.BusinessConfig.from_params({"business": "ミニライブ", "duration_hours": 3, "team": "芹沢あさひ"})
+        for duration in ("3時間", "０３時間００分"):
+            with self.subTest(duration=duration):
+                expected = ["一括営業確認", f"ミニライブ {duration}", "芹沢あさひ"]
+                self.assertTrue(bt.dispatch_binding(expected, config)["matched"])
+        for duration in ("13時間", "3時間30分", "3時間と6時間"):
+            with self.subTest(duration=duration):
+                self.assertEqual(bt.dispatch_binding(["一括営業確認", f"ミニライブ {duration}", "芹沢あさひ"], config)
+                                 ["missing"], ["duration"])
+        mixed = ["一括営業確認", "ミニライブ 3時間", "TV出演", "芹沢あさひ"]
+        self.assertEqual(bt.dispatch_binding(mixed, config)["missing"], ["business"])
+
+    def test_short_redispatch_requires_matching_duration_and_confirmed_cards_in_each_slot(self):
+        for business, header, hours in (("ミニライブ", "ﾐﾆﾗｲﾌﾞ", 3), ("TV出演", "ＴＶ出演", 6)):
+            with self.subTest(business=business):
+                config = bt.BusinessConfig.from_params({"business": business, "duration_hours": hours})
+                slot = {"name": header, "duration": f"所要時間：０{hours}時間００分", "filled": 1, "lv": 1, "badges": 1}
+                self.assertTrue(bt.select_binding([slot] * 3, config)["matched"])
+                failures = (
+                    ({"duration": f"1{hours}時間00分"}, "duration_slot2"),
+                    ({"duration": f"{hours}時間15分"}, "duration_slot2"),
+                    ({"name": "雑誌インタビュー"}, "business_slot2"),
+                    ({"filled": 0, "lv": 0, "badges": 0}, "not_filled_slot2"),
+                    ({"lv": 0}, "not_filled_slot2"),
+                    ({"badges": 0}, "not_filled_slot2"),
+                )
+                for changes, problem in failures:
+                    self.assertEqual(bt.select_binding([slot, {**slot, **changes}, slot], config)["problems"],
+                                     [problem], changes)
+                self.assertFalse(bt.select_binding([slot, slot], config)["matched"])
+                self.assertFalse(bt.select_binding([slot] * 3, config, ["スタミナ"])["matched"])
+
     def test_readback_records_slots_without_the_business_name(self):
         config = bt.BusinessConfig(team="x", bulk_dispatch="verify")
         before = ("empty", "completed", "empty")
@@ -108,7 +141,7 @@ class DispatchBindingRuleTests(unittest.TestCase):
 
 def frames_ready():
     return HAVE_MAA and FONT.is_file() and all((ROOT / f).is_file()
-                                               for f in (HOME, REPORT, REPORT_ANIM, TOP_ALL_EMPTY, TOP_DONE, TOP_EMPTY1))
+                                               for f in (HOME, REPORT, TOP_ALL_EMPTY, TOP_DONE, TOP_EMPTY1))
 
 
 @unittest.skipUnless(frames_ready(), "需要 MaaFramework v5.12.3、营业私有帧与日文字体")
@@ -126,11 +159,11 @@ class DispatchBindingReplayTests(unittest.TestCase):
         return [(e["event"], e.get("action")) for e in self.full_events()]
 
     def test_default_collects_and_leaves_empty_slots(self):
-        task, report = self.run_task([HOME, TOP_EMPTY1, REPORT, (REPORT_ANIM, 3), REPORT, TOP_ALL_EMPTY, HOME],
+        task, report = self.run_task([HOME, TOP_EMPTY1, REPORT, TOP_ALL_EMPTY, HOME],
                                      option=BULK_DEFAULT, bulk_observe_seconds=bt.BULK_OBSERVE_SECONDS)
         self.assertEqual((task["status"], report["outcome"]), ("succeeded", "collected_dispatch_disabled"), task)
         self.assertEqual(task["simulated_actions"], ["home-business", "business-bulk-complete", "business-report-next",
-                                                     "business-report-next", "nav-back"])
+                                                     "nav-back"])
         self.assertNotIn(("bulk_intent", "dispatch"), self.kinds())
 
     def test_default_on_an_all_empty_top_never_presses_dispatch(self):

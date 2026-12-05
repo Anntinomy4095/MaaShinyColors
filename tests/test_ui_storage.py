@@ -210,15 +210,15 @@ class StorageUiTests(unittest.TestCase):
         self.assertIsNone(out["checking"])
         self.assertEqual(out["first"]["messages"], ["发现新版本 v0.1.8"])
         self.assertEqual(out["first"]["target"], "update")
-        self.assertEqual(out["cards"]["messages"], ["卡资料可更新"])
+        self.assertEqual(out["cards"]["messages"], ["卡牌数据可更新"])
         self.assertEqual(out["cards"]["target"], "cards")
         self.assertIsNone(out["repeated"])
         self.assertEqual(out["anotherBoot"]["messages"], ["发现新版本 v0.1.8"])
         self.assertIsNone(out["otherChannel"])
         self.assertIsNone(out["current"])
         self.assertIsNone(out["offline"])
-        self.assertEqual(out["missing"]["messages"], ["缺少游戏识别资源", "缺少卡资料"])
-        self.assertEqual(out["simultaneous"]["messages"], ["发现新版本 v0.1.8", "卡资料可更新"])
+        self.assertEqual(out["missing"]["messages"], ["缺少游戏识别资源", "缺少卡牌数据"])
+        self.assertEqual(out["simultaneous"]["messages"], ["发现新版本 v0.1.8", "卡牌数据可更新"])
 
 
 if __name__ == "__main__":

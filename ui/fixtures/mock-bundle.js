@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.9",
-    "version": "0.1.9",
+    "title": "MaaShinyColors v0.1.10",
+    "version": "0.1.10",
     "interface_version": 2
   },
   "run_config": {
@@ -237,16 +237,16 @@ export const schema = {
     {
       "name": "Business",
       "label": "营业（收取并再营业）",
-      "description": "收取已完成的营业，在「獲得報酬」页按「再営業へ」，核对游戏预填的 12 小时队伍后按「決定」。不使用差し入れ、体力、ソーダ、ジュエル。出现错误（如 1012）或结果不确定：暂停，当天不重试。",
+      "description": "收取已完成的营业。再营业时核对游戏预填的营业、时长和编队。结果不确定将暂停。",
       "entry": "SC.Business.Entry",
       "default_check": true,
       "options": [
         "营业收取后",
+        "营业内容",
         "营业模式",
         "营业一括派出",
         "营业队伍",
-        "营业槽位数",
-        "营业内容"
+        "营业槽位数"
       ],
       "ui": {
         "spend_flag": null,
@@ -1824,7 +1824,7 @@ export const schema = {
       "key": "营业收取后",
       "type": "select",
       "label": "收取后",
-      "description": "再营业（默认）：按「再営業へ」，核对预填的 12 小时队伍后按「決定」。只收取：按「再営業へ」读取队伍后按 ← 返回，不派出。",
+      "description": "再营业沿用游戏预填的编队。只收取在领取奖励后返回。",
       "default_case": "再营业（默认）",
       "cases": [
         {
@@ -1863,7 +1863,7 @@ export const schema = {
       "key": "营业一括派出",
       "type": "select",
       "label": "一括営業（派出）",
-      "description": "默认关闭：只做一括完了与 WORK REPORT，空槽保留（collected_dispatch_disabled，成功）。“核对后派出”需同时填写“营业队伍”：按一次「一括営業」后只读取并核对确认画面（营业名、「12時間」、队伍名、无ジュエル/スタミナ/差し入れ/ソーダ/回復），本版本永不按确认；未填队伍 → team_not_configured。游戏若不经确认直接派出 → dispatched_binding_unverified（失败，当天不重试）。一括営業 尚无实机样本，首次只在监督下使用。",
+      "description": "默认关闭：只做一括完了与 WORK REPORT，空槽保留（collected_dispatch_disabled，成功）。“核对后派出”需同时填写“营业队伍”：按一次「一括営業」后只读取并核对确认画面（营业名、时长、队伍名、无ジュエル/スタミナ/差し入れ/ソーダ/回復），本版本永不按确认；未填队伍 → team_not_configured。游戏若不经确认直接派出 → dispatched_binding_unverified（失败，当天不重试）。一括営業 尚无实机样本，首次只在监督下使用。",
       "default_case": "关闭（只收取）",
       "cases": [
         {
@@ -1912,10 +1912,16 @@ export const schema = {
     "营业内容": {
       "key": "营业内容",
       "type": "select",
-      "label": "派出的营业",
-      "description": "派出的营业固定为 12 小时 雑誌インタビュー（核对后派出时，确认画面必须显示该营业与「12時間」）。差し入れ 固定关闭。",
+      "label": "营业时长",
+      "description": "先在游戏里派出对应时长的营业。收取后沿用游戏预填的营业和编队。",
       "default_case": "雑誌インタビュー（12小时）",
       "cases": [
+        {
+          "name": "ミニライブ（3小时）"
+        },
+        {
+          "name": "TV出演（6小时）"
+        },
         {
           "name": "雑誌インタビュー（12小时）"
         }
@@ -3670,7 +3676,7 @@ export const demo = {
         "（示例）S 卡 3",
         "（示例）S 卡 4"
       ],
-      "guest": "（示例）客串卡",
+      "guest": "（示例）Guest 卡",
       "mode": "W.I.N.G.",
       "difficulty": null,
       "goal": "TE（示例）",
@@ -4440,7 +4446,7 @@ export const annotations = {
     },
     "Business": {
       "name": "营业",
-      "blurb": "收取营业，再营业 12 小时"
+      "blurb": "收取营业，可沿用编队再营业"
     },
     "PresentClaim": {
       "name": "礼物箱",
@@ -5124,8 +5130,7 @@ export const annotations = {
       "cases": {
         "再营业（默认）": "再营业",
         "只收取": "只收取"
-      },
-      "note": "再营业：核对游戏预填的编队后营业 12 小时"
+      }
     },
     "营业模式": {
       "label": "模式",
@@ -5162,8 +5167,17 @@ export const annotations = {
       "dev": true
     },
     "营业内容": {
-      "label": "派出营业",
-      "dev": true
+      "label": "营业时长",
+      "control": "segmented",
+      "show_when": {
+        "营业收取后": "再营业（默认）"
+      },
+      "cases": {
+        "ミニライブ（3小时）": "3 小时",
+        "TV出演（6小时）": "6 小时",
+        "雑誌インタビュー（12小时）": "12 小时"
+      },
+      "note": "先在游戏里派出对应时长的营业。收取后沿用游戏预填的编队。"
     },
     "Produce策略": {
       "label": "策略"

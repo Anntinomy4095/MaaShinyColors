@@ -32,8 +32,10 @@ from agent.core import task_common as tc
 
 MODES = ("bulk_default", "sample", "sample_collect_one", "sample_dispatch_open", "collect_and_dispatch")
 DEFAULT_MODE = "bulk_default"
-BUSINESSES = {"雑誌インタビュー": 12}  # the only 12 h business; ミニライブ 3 h / TV出演 6 h are never chosen
-DURATION_HOURS = 12
+BUSINESSES = {"ミニライブ": 3, "TV出演": 6, "雑誌インタビュー": 12}
+BUSINESS_ORDER = ("ミニライブ", "TV出演", "雑誌インタビュー")
+DEFAULT_BUSINESS = "雑誌インタビュー"
+DURATION_HOURS = BUSINESSES[DEFAULT_BUSINESS]
 MAX_SLOTS = 3  # the account has all three slots open (2 and 3 were unlocked earlier with jewels; never unlock here)
 SLOT_STATES = ("completed", "in_progress", "empty", "locked", "unknown")
 
@@ -84,10 +86,10 @@ BUTTON_STATES = ("enabled", "disabled", "unknown")
 # Words that make a dialog after 一括営業 never confirmable (resources): jewels, stamina, 差し入れ, soda, recovery.
 FORBIDDEN_DIALOG_WORDS = ("ジュエル", "スタミナ", "差し入れ", "ソーダ", "回復")
 
-# Batch 4: 一括営業 must be bound to the user's business / team / 12 h before anything is confirmed.
+# Batch 4: 一括営業 must be bound to the user's business, team and duration before anything is confirmed.
 # ``bulk_dispatch``: ``off`` (default: 一括完了 and its reports only; empty slots are left, ``collected_dispatch_disabled``)
 # or ``verify`` (explicit; needs ``team``): press 一括営業 once, then the dispatch confirmation text must name the
-# configured business, 「12時間」 and every configured team name, with no resource word. No confirm action exists in the
+# configured business, its duration and every configured team name, with no resource word. No confirm action exists in the
 # action table yet (no native sample of that dialog), so a matching preview stops ``dispatch_confirm_not_enabled`` and a
 # different one ``dispatch_binding_mismatch`` -- nothing is confirmed either way. If the game dispatched without any
 # confirmation dialog, the binding was never checked before the dispatch: ``dispatched_binding_unverified`` (failed,
@@ -96,6 +98,8 @@ BULK_DISPATCH_MODES = ("off", "verify")
 DEFAULT_BULK_DISPATCH = "off"
 # Text that marks a screen after 一括営業 as a dispatch confirmation / preview (rather than an unknown screen).
 DISPATCH_PREVIEW_CUE = re.compile(r"営業(開始|確認|する|先)|一括営業|[0-9０-９]+時間")
+PREVIEW_DURATION = re.compile(r"(?<![0-9])([0-9]{1,2})時間(?:([0-9]{1,2})分)?(?![0-9])")
+SELECT_DURATION = re.compile(r"(?:所要時間:?)?([0-9]{1,2})時間0{1,2}分")
 TEAM_SPLIT = re.compile(r"[、,，/／・\s]+")
 
 # 2026-10-10 live bulk_default: after the last report page (and the ファンからのプレゼント page) come 獲得報酬 (Exスキル list,
@@ -114,8 +118,7 @@ SUCCESS_OUTCOMES = frozenset({"sampled", "claimed", "no_completed_slot", "report
                               "no_empty_slot", "collected_and_dispatched", "nothing_to_do",
                               "collected_dispatch_disabled", "collected_and_redispatched"})
 # Batch 4: not success, not halt (the back key still returns Home).
-RETURN_FAILURE_OUTCOMES = frozenset({"team_not_configured", "dispatched_binding_unverified",
-                                     "redispatch_binding_mismatch", "tea_time_wait"})
+RETURN_FAILURE_OUTCOMES = frozenset({"team_not_configured", "dispatched_binding_unverified", "tea_time_wait"})
 HALT_OUTCOMES = frozenset({"needs_sampling", "sampled_not_returned", "return_unverified", "not_opened", "timeout",
                            "spend_uncertain", "spend_refused", "claim_uncertain", "business_error_uncertain",
                            "uncertain_slot_today", "uncertain_result_today", "slot_changed", "log_failed",
@@ -125,7 +128,8 @@ HALT_OUTCOMES = frozenset({"needs_sampling", "sampled_not_returned", "return_unv
                            "bulk_button_unavailable", "bulk_complete_incomplete", "bulk_dispatch_incomplete",
                            "bulk_report_limit", "slots_unverified", "dispatch_confirm_not_enabled",
                            "dispatch_binding_mismatch", "reward_ok_no_effect", "reward_unverified",
-                           "reward_unstable", "select_unstable", "redispatch_unverified", "select_back_unverified"})
+                           "reward_unstable", "select_unstable", "redispatch_unverified", "select_back_unverified",
+                           "redispatch_binding_mismatch", "change_unstable", "change_unverified"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -134,10 +138,10 @@ class BusinessConfig:
     frames), ``sample_collect_one`` (B6b: claim the first CLEAR slot once, then observe read-only; B6d: close its WORK REPORT once), ``sample_dispatch_open`` (B6d: open the first empty slot
     once, sample the screen behind it read-only, back key once; never dispatches) or ``collect_and_dispatch`` (designed, ends with ``needs_sampling``). ``slots``: how many empty slots a dispatch may fill (default 1). ``business`` / ``team``:
     what to dispatch (``team`` is the user's team name as shown in the game; empty = not chosen -> never dispatch).
-    ``duration_hours`` and ``gift`` are fixed (12 h; no 差し入れ)."""
+    ``duration_hours`` must match the business. ``gift`` is always disabled."""
     mode: str = DEFAULT_MODE
     slots: int = 1
-    business: str = "雑誌インタビュー"
+    business: str = DEFAULT_BUSINESS
     team: str = ""
     duration_hours: int = DURATION_HOURS
     gift: bool = False
@@ -153,8 +157,10 @@ class BusinessConfig:
                                   "sample_dispatch_open / collect_and_dispatch")
         slots = params.get("slots", 1)
         tc.require(type(slots) is int and 1 <= slots <= MAX_SLOTS, "slots 必须为 1–3 的整数")
-        business = params.get("business", "雑誌インタビュー")
-        tc.require(business in BUSINESSES, "营业只能为 12 小时的 雑誌インタビュー")
+        business = params.get("business", DEFAULT_BUSINESS)
+        tc.require(isinstance(business, str) and business in BUSINESSES, "不支持的营业内容")
+        duration = params.get("duration_hours", BUSINESSES[business])
+        tc.require(type(duration) is int and duration == BUSINESSES[business], "时长必须与营业内容匹配")
         team = params.get("team", "")
         tc.require(isinstance(team, str) and len(team) <= 40, "team 必须为字符串")
         team = team.strip()
@@ -162,10 +168,8 @@ class BusinessConfig:
         tc.require(bulk_dispatch in BULK_DISPATCH_MODES, "bulk_dispatch 只能为 off / verify")
         redispatch = params.get("redispatch", DEFAULT_REDISPATCH)
         tc.require(redispatch in REDISPATCH_MODES, "redispatch 只能为 decide / back")
-        tc.require(params.get("duration_hours", DURATION_HOURS) == DURATION_HOURS
-                   and type(params.get("duration_hours", DURATION_HOURS)) is int, "时长固定 12 小时")
         tc.require(params.get("gift", False) is False, "差し入れ（体力/苏打）永远关闭")
-        return cls(mode, slots, business, team, DURATION_HOURS, False, bulk_dispatch, redispatch)
+        return cls(mode, slots, business, team, duration, False, bulk_dispatch, redispatch)
 
     def to_dict(self):
         return dataclasses.asdict(self)
@@ -392,15 +396,16 @@ def bulk_dispatch_gate(config):
 def dispatch_binding(texts, config):
     """Batch 4: the binding of a screen read after 一括営業. ``None`` when the text is not a dispatch preview at all
     (unknown screen -> ``needs_sampling`` as before); otherwise ``{"matched", "missing", "forbidden"}``: matched only
-    when the configured business, 「<12>時間」 and every team name are all present and no resource word is."""
-    joined = "".join(str(t) for t in texts or ()).replace(" ", "").replace("\u3000", "")
-    joined = joined.translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+    when the configured business, its duration and every team name are all present and no resource word is."""
+    joined = tc.normalize_text("".join(str(t) for t in texts or ()))
     if not (DISPATCH_PREVIEW_CUE.search(joined) or config.business in joined):
         return None
     missing = []
-    if config.business not in joined:
+    businesses = {name for name in BUSINESSES if name in joined}
+    if businesses != {config.business}:
         missing.append("business")
-    if f"{config.duration_hours}時間" not in joined:
+    durations = {(int(hours), int(minutes or 0)) for hours, minutes in PREVIEW_DURATION.findall(joined)}
+    if durations != {(config.duration_hours, 0)}:
         missing.append("duration")
     names = team_names(config.team)
     if not names or any(n not in joined for n in names):
@@ -415,29 +420,79 @@ def select_loading(slots) -> bool:
                                for s in slots)
 
 
+def slot_team_verified(slot, config) -> bool:
+    """True when one 営業アイドル選択 slot's team cards are verified for dispatch."""
+    filled, badges, lv = slot.get("filled"), slot.get("badges"), slot.get("lv")
+    if config.duration_hours == DURATION_HOURS:
+        return filled == SELECT_CARDS_PER_SLOT
+    return ((filled == SELECT_CARDS_PER_SLOT and badges == SELECT_CARDS_PER_SLOT and (lv is None or lv >= 1))
+            or (type(filled) is int and 1 <= filled <= SELECT_CARDS_PER_SLOT and lv == badges == filled))
+
+
 def select_binding(slots, config, forbidden=()):
     """2026-10-10: the binding of the 営業アイドル選択 page before 決定. ``slots``: one dict per visible slot with ``name``
-    (header OCR), ``duration`` (「12時間00分」 OCR) and ``filled`` (cards read, 0..5). Matched only when exactly three slots
-    are shown, every slot names the configured business and reads 12時間, every slot has all five cards filled, and no
-    resource word / dialog is present. Returns ``{"matched", "problems", "slots"}``; the team itself is the game's own
-    prefill (icons only) and is recorded by the caller, never compared."""
+    (header OCR), ``duration`` (hour/minute OCR) and ``filled`` (cards read, 0..5). Matched only when exactly three slots
+    are shown, every slot matches the configured business and duration, every team is verified and no resource word or
+    dialog is present. Short jobs accept smaller teams when the level labels and S badges agree on the card count.
+    The team itself is the game's own prefill (icons only) and is recorded by the caller, never compared."""
     problems = []
     slots = list(slots or ())
     if len(slots) != SELECT_SLOTS:
         problems.append("slot_count")
-    norm = str.maketrans("０１２３４５６７８９", "0123456789")
     for index, slot in enumerate(slots, 1):
-        name = str(slot.get("name") or "").replace(" ", "")
-        duration = str(slot.get("duration") or "").replace(" ", "").translate(norm)
-        if config.business not in name:
+        name = tc.normalize_text(str(slot.get("name") or ""))
+        duration = tc.normalize_text(str(slot.get("duration") or ""))
+        if name != config.business:
             problems.append(f"business_slot{index}")
-        if f"{config.duration_hours}時間00分" not in duration:
+        match = SELECT_DURATION.fullmatch(duration)
+        if not match or int(match[1]) != config.duration_hours:
             problems.append(f"duration_slot{index}")
-        if slot.get("filled") != SELECT_CARDS_PER_SLOT:
+        if not slot_team_verified(slot, config):
             problems.append(f"not_filled_slot{index}")
     if forbidden:
         problems.append("forbidden_word")
     return {"matched": not problems, "problems": problems, "slots": slots}
+
+
+def select_change_slot(slots, config, forbidden=()) -> int | None:
+    """First 1-based slot needing a duration change on 営業アイドル選択 when every slot's team is verified and every
+    slot currently holds a consistent (business, duration) pair; else None."""
+    slots = list(slots or ())
+    if forbidden or len(slots) != SELECT_SLOTS:
+        return None
+    target = None
+    for index, slot in enumerate(slots, 1):
+        if not slot_team_verified(slot, config):
+            return None
+        name = tc.normalize_text(str(slot.get("name") or ""))
+        duration = tc.normalize_text(str(slot.get("duration") or ""))
+        match = SELECT_DURATION.fullmatch(duration)
+        if name not in BUSINESSES or not match or int(match[1]) != BUSINESSES[name]:
+            return None
+        if target is None and (name, int(match[1])) != (config.business, config.duration_hours):
+            target = index
+    return target
+
+
+def change_page_decide(reading, config) -> tuple[str, str | None]:
+    """Decide action on お手製差し入れ持ち込み: ('stop', reason) | ('wait', None) | ('prev'|'next'|'decide', None)."""
+    reading = reading or {}
+    if reading.get("forbidden"):
+        return ("stop", "forbidden_word")
+    if not reading.get("gift_zero"):
+        return ("stop", "gift_not_zero")
+    name = tc.normalize_text(str(reading.get("business") or ""))
+    duration = tc.normalize_text(str(reading.get("duration") or ""))
+    match = SELECT_DURATION.fullmatch(duration)
+    if name not in BUSINESS_ORDER or not match or int(match[1]) != BUSINESSES[name]:
+        return ("wait", None)
+    idx = BUSINESS_ORDER.index(name)
+    if reading.get("dot") != idx:
+        return ("wait", None)
+    target = BUSINESS_ORDER.index(config.business)
+    if idx == target:
+        return ("decide", None)
+    return ("next" if idx < target else "prev", None)
 
 
 def badge_kind(bgr):
@@ -478,12 +533,12 @@ def ex_skill_entries(rows, badges=()):
 def dispatch_readback(kinds_before, texts, config):
     """After an unconfirmed (no dialog) 一括営業: which formerly empty slots now show the configured business name.
     ``texts``: per-slot card texts of the new top. Returns the slot indexes WITHOUT the business name (record only:
-    the team and the 12 h duration cannot be read from the slot card)."""
+    the team and confirmed duration cannot be read from the slot card)."""
     out = []
     for i, kind in enumerate(kinds_before or ()):
         if kind != "empty":
             continue
-        card = "".join(str(t) for t in (texts[i] if texts and i < len(texts) else ())).replace(" ", "")
+        card = tc.normalize_text("".join(str(t) for t in (texts[i] if texts and i < len(texts) else ())))
         if config.business not in card:
             out.append(i + 1)
     return out
@@ -628,6 +683,7 @@ class BusinessRun(tc.TaskRun):
         self.bulk_next = None         # the press decided on the last stable top reading
         # B6f paged WORK REPORT
         self.report_variant = None    # "touch" (Touch to Next) / "paged" (次へ) of the report being handled
+        self.report_page = None       # active dot and total of the current Touch to Next page
         self.report_logged = False    # work_report already written for the report on screen (later pages: no log)
         self.after_gap = False        # a non-report frame was seen after Touch to Next / 次へ (collect / takeover)
         self.report_presses = 0       # Touch to Next + 次へ presses in this run
@@ -642,3 +698,11 @@ class BusinessRun(tc.TaskRun):
         self.back_outcome = None      # outcome to report after the ← of the select page
         self.ready_seen = False       # bulk_ready: the fresh frame after the decision was handed to Bulk.X
         self.bulk_refusals = 0        # bulk presses refused by the controller before any gesture (retried)
+        # 2026-12-06: per-slot 変更 -> お手製差し入れ持ち込み -> < / > -> 決定
+        self.change_slot = None
+        self.changed_slots = set()
+        self.change_steps = 0
+        self.change_reading = None
+        self.change_since = None
+        self.change_at = None
+        self.change_before_dot = None

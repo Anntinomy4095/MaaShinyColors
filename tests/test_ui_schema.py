@@ -246,6 +246,34 @@ class UiSchemaExportTests(unittest.TestCase):
         self.assertFalse(out["teamOn"])
         self.assertTrue(out["devOn"])
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_business_duration_is_visible_for_redispatch(self):
+        script = """
+import { visibleOptions } from './ui/components/display.js';
+import { readFileSync } from 'node:fs';
+globalThis.HTMLElement = class {};
+globalThis.customElements = { define() {} };
+const { rowSummary } = await import('./ui/components/task-panel.js');
+const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));
+const annotations = JSON.parse(readFileSync('ui/annotations.json', 'utf8'));
+const state = { schema, annotations, prefs: {} };
+const task = schema.tasks.find(({ name }) => name === 'Business');
+const summary = (option) => rowSummary(state, task, { enabled: true, option }).text;
+const visible = (option) => visibleOptions(state, task, { enabled: true, option }).includes('营业内容');
+console.log(JSON.stringify({
+    defaults: summary({}),
+    short: summary({ '营业内容': 'ミニライブ（3小时）' }),
+    show: visible({}),
+    hide: visible({ '营业收取后': '只收取' }),
+}));
+"""
+        result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True,
+                                text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {
+            "defaults": "再营业 · 12 小时", "short": "再营业 · 3 小时", "show": True, "hide": False,
+        })
+
     def test_unmigrated_flags_match_annotations(self):
         annotations = json.loads((UI / "annotations.json").read_text(encoding="utf-8"))
         unmigrated = {t["name"] for t in self.schema["tasks"] if not t["ui"]["migrated"]}

@@ -78,6 +78,13 @@ SELECT_NAME_BOX = lambda k: [30, 96 + 174 * k, 235, 36]       # 「雑誌イン�
 SELECT_DURATION_BOX = lambda k: [370, 98 + 174 * k, 135, 30]  # 「12時間00分」
 SELECT_LV_BOX = lambda k: [30, 226 + 174 * k, 570, 28]        # the five 「Lv.NN」 labels of the slot's cards
 LV_TEXT = re.compile(r"[Ll][Vv][.．]?\s*\d+")
+CHANGE_GUARD = "SC.Business.Change.Guard"
+CHANGE_JOB_BOX = [24, 92, 295, 56]
+CHANGE_DURATION_BOX = [430, 94, 175, 48]
+CHANGE_GIFT_NUM_BOX = [880, 300, 140, 58]
+CHANGE_BONUS_BOX = [700, 490, 460, 52]
+CHANGE_DOT_XS = (280, 307, 334)
+CHANGE_DOT_Y = 403
 PAGE_VARIANTS = ("paged", "gift")  # variants closed with 「次へ」 (business-report-next-page)
 MAX_REPORT_PRESSES = 5
 # B6g: a bulk press the controller refused before any gesture (frame binding changed) is re-guarded on fresh frames and
@@ -104,8 +111,60 @@ HOLD_PHASES = ("top_wait", "claim_ready", "claim_sent", "report_wait", "report_r
                "dispatch_sent", "dispatch_back_ready", "dispatch_returning", "bulk_ready", "bulk_sent",
                "bulk_report_wait", "bulk_report_ready", "bulk_report_sent",
                "reward_wait", "reward_ready", "reward_sent", "select_wait", "select_ready", "select_sent",
-               "select_back_ready", "select_back_sent")
+               "select_back_ready", "select_back_sent", "select_change_ready", "select_change_sent",
+               "change_wait", "change_prev_ready", "change_next_ready", "change_decide_ready",
+               "change_step_sent", "change_decide_sent")
 POST_OPEN_PHASES = ("sampling", "sampled") + HOLD_PHASES
+
+
+def change_dot(image):
+    """Active business-duration carousel dot index (0..2) on お手製差し入れ持ち込み, else None."""
+    if getattr(image, "shape", ())[:2] != (720, 1280):
+        return None
+    dots = []
+    for x in CHANGE_DOT_XS:
+        pink = dark = 0
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                b, g, r = (int(channel) for channel in image[CHANGE_DOT_Y + dy, x + dx][:3])
+                pink += r >= 215 and 60 <= g <= 125 and 105 <= b <= 170
+                dark += 45 <= r <= 105 and 40 <= g <= 95 and 45 <= b <= 105
+        if pink >= 5:
+            dots.append("pink")
+        elif dark >= 5:
+            dots.append("dark")
+        else:
+            return None
+    if len(dots) == 3 and dots.count("pink") == 1 and dots.count("dark") == 2:
+        return dots.index("pink")
+    return None
+
+
+def report_page(image):
+    """Return the active WORK REPORT dot and total on the canonical frame."""
+    if getattr(image, "shape", ()) != (720, 1280, 3):
+        return None
+    # All observed layouts use centred dots 27 px apart. Read the cores, away from their white rims.
+    kinds = {}
+    for x in (612, 626, 640, 653, 666):
+        pink = dark = 0
+        for y in range(623, 626):
+            for dx in (-1, 0, 1):
+                b, g, r = (int(channel) for channel in image[y, x + dx][:3])
+                pink += r >= 215 and 62 <= g <= 120 and 105 <= b <= 172
+                dark += 42 <= g <= 98 and g <= b <= g + 25 and g <= r <= g + 25
+        if pink >= 5 or dark >= 5:
+            kinds[x] = pink >= 5
+    for layout in ((640,), (626, 653), (612, 640, 666)):
+        if tuple(kinds) == layout:
+            active = [i for i, x in enumerate(layout, 1) if kinds[x]]
+            if len(active) == 1:
+                return active[0], len(layout)
+    return None
+
+
+def report_page_advanced(before, after):
+    return before is not None and after == (before[0] + 1, before[1])
 
 
 class BusinessRuntime(task_custom.TaskRuntime):
@@ -329,6 +388,12 @@ class BusinessRuntime(task_custom.TaskRuntime):
             return run.phase == "select_sent"
         if want == "select_back_sent":  # post-tap guard of Select.Back
             return run.phase == "select_back_sent"
+        if want == "select_change_sent":
+            return run.phase == "select_change_sent"
+        if want == "change_step_sent":
+            return run.phase == "change_step_sent"
+        if want == "change_decide_sent":
+            return run.phase == "change_decide_sent"
         if want == "return_blocked":
             # Sampled, but no visible undimmed back key on a non-Home screen (pop-up / unknown layout): stop, no click.
             if run.phase == "sampled":
@@ -379,7 +444,32 @@ class BusinessRuntime(task_custom.TaskRuntime):
             run.note({"stage": "SelectBack", "outcome": run.back_outcome})
             self._mark(run)
             return True
+        if step == "select_change" and run.phase == "select_change_ready" and p.get("slot") == run.change_slot and self._bulk(run):
+            self._save(run, image)
+            run.changed_slots.add(run.change_slot)
+            run.phase, run.post_at, run.change_steps = "select_change_sent", self.clock(), 0
+            run.note({"stage": "SelectChangeTap", "slot": run.change_slot})
+            self._mark(run)
+            return True
+        if step in ("change_prev", "change_next") and run.phase == f"change_{step[len('change_'):]}_ready" and self._bulk(run):
+            self._save(run, image)
+            run.change_steps += 1
+            run.phase, run.post_at = "change_step_sent", self.clock()
+            run.note({"stage": "ChangeStepTap", "slot": run.change_slot, "direction": step[len("change_"):],
+                      "steps": run.change_steps})
+            self._mark(run)
+            return True
+        if step == "change_decide" and run.phase == "change_decide_ready" and self._bulk(run):
+            self._save(run, image)
+            run.phase, run.post_at = "change_decide_sent", self.clock()
+            run.note({"stage": "ChangeDecideTap", "slot": run.change_slot})
+            self._mark(run)
+            return True
         if step == "report_next" and run.phase == "report_ready" and run.report_variant == "touch":
+            page = report_page(image)
+            if run.report_page is not None and page != run.report_page:
+                return False
+            run.report_page = page
             run.after_gap = False
             run.report_presses += 1
             self._save(run, image)  # the exact report frame the tap is bound to
@@ -393,6 +483,10 @@ class BusinessRuntime(task_custom.TaskRuntime):
             return self._bulk_press(context, image, step[len("bulk_"):])
         if (step == "bulk_report_next" and run.phase == "bulk_report_ready" and self._bulk(run)
                 and run.report_variant == "touch"):
+            page = report_page(image)
+            if run.report_page is not None and page != run.report_page:
+                return False
+            run.report_page = page
             run.report_presses += 1
             self._save(run, image)
             run.phase, run.bulk_at, run.bulk_gap = "bulk_report_sent", self.clock(), False
@@ -531,6 +625,8 @@ class BusinessRuntime(task_custom.TaskRuntime):
             return self._reward_wait(run, vision, image)
         if stage == "select":
             return self._select_wait(context, run, vision, image)
+        if stage == "change":
+            return self._change_wait(context, run, vision, image)
         if stage == "post_observe":
             return self._post_observe(context, run, vision, image)
         if stage == "report_takeover":
@@ -720,7 +816,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
                           "buttons": list(buttons)}
                 if action == "dispatch":
                     # Batch 4: the game dispatched without a confirmation this run could read and bind: the team and
-                    # the 12 h duration were never checked before the dispatch. Logged, reported, never retried.
+                    # the selected duration were never checked before the dispatch. Logged, reported, never retried.
                     before = run.dispatch_kinds or ()
                     record.update(binding="not_verified_no_confirmation",
                                   business_missing_slots=bt.dispatch_readback(before, texts, run.config))
@@ -812,11 +908,14 @@ class BusinessRuntime(task_custom.TaskRuntime):
             return False  # RewardWait reads this frame
         variant = self._report_variant(vision, image)
         report = variant is not None
+        page = report_page(image) if variant == "touch" else None
         if run.phase == "bulk_report_sent":
             if report:
-                # A new screen: a non-report frame was seen since the tap, or the variant changed (the paged
-                # report's 次へ screen follows the last 「Touch to Next」 directly).
-                if not run.bulk_gap and variant == run.report_variant:  # the same report is still shown
+                if variant == run.report_variant == "touch" and run.report_page is not None:
+                    advanced = report_page_advanced(run.report_page, page)
+                else:
+                    advanced = run.bulk_gap or variant != run.report_variant
+                if not advanced:
                     if elapsed >= self.report_no_effect_seconds:
                         run.finish("report_next_no_effect", f"report {run.bulk_reports}")
                     return True
@@ -824,12 +923,12 @@ class BusinessRuntime(task_custom.TaskRuntime):
                         variant == "touch" and run.bulk_reports >= bt.BULK_MAX_REPORTS):
                     run.finish("bulk_report_limit", f"reports {run.bulk_reports}", f"presses {run.report_presses}")
                     return True
-                run.report_variant = variant
+                run.report_variant, run.report_page = variant, page
                 run.phase, run.report_since, run.report_reading = "bulk_report_wait", now, None
                 return False  # BulkReportWait reads this frame
             run.bulk_gap = True
         elif report and run.bulk_action == "complete":
-            run.report_variant = variant
+            run.report_variant, run.report_page = variant, page
             self._save(run, image)
             # B6h review #4: the report frame alone proves nothing; ``bulk_completed`` is logged by BulkReportWait only
             # after two equal VALID readings (bt.report_valid). Until then the press stays pending (bulk_action).
@@ -894,6 +993,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
             self._bulk_report_unread(run, "report_readings_invalid")
             return True
         if self._report_variant(vision, image) != run.report_variant:
+            run.report_reading = None
+            return True
+        if run.report_page is not None and report_page(image) != run.report_page:
             run.report_reading = None
             return True
         gift = run.report_variant == "gift"
@@ -967,8 +1069,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
 
     def _select_wait(self, context, run, vision, image):
         """営業アイドル選択: three slots read on two equal frames, bound (``bt.select_binding``); matched + ``decide`` ->
-        Select.Decide (bulk_intent first); anything else -> Select.Back (←) with the reason as the outcome."""
-        if run.phase in ("select_ready", "select_back_ready"):
+        Select.Decide (bulk_intent first); mismatch with verified teams -> per-slot 変更 to target duration;
+        other mismatch/unreadable when ``decide`` -> halt without pressing ← (preserve prefilled teams)."""
+        if run.phase in ("select_ready", "select_back_ready", "select_change_ready"):
             run.phase, run.select_reading = "select_wait", None  # the node did not fire: read again
         if run.phase != "select_wait":
             return False
@@ -979,15 +1082,19 @@ class BusinessRuntime(task_custom.TaskRuntime):
             if now - run.report_since >= self.report_wait_seconds:
                 run.finish("select_unstable", "select_page_not_recognised")
             return True
-        if now - run.report_since >= self.report_wait_seconds:  # never read stably: leave without pressing 決定
-            return self._select_leave(run, "redispatch_binding_mismatch", {"problems": ["unreadable"]})
+        if now - run.report_since >= self.report_wait_seconds:  # never read stably: leave/stop without pressing 決定
+            if run.config.redispatch != "decide":
+                return self._select_leave(run, "redispatch_binding_mismatch", {"problems": ["unreadable"]})
+            run.finish("redispatch_binding_mismatch", "unreadable")
+            return True
         slots = self.select_slots(vision, image)
         try:
             forbidden = bt.dialog_forbidden(" ".join(f"{s['name']} {s['duration']}" for s in slots).split())
             error = self.error_text(context, image)
         except Exception:
             forbidden, error = [], None
-        binding = bt.select_binding(slots, run.config, forbidden + (["error_dialog"] if error else []))
+        all_forbidden = forbidden + (["error_dialog"] if error else [])
+        binding = bt.select_binding(slots, run.config, all_forbidden)
         if bt.select_loading(slots):
             # 2026-10-12 live (samples business-top-20261012T064115785252Z #046–#049): after 再営業へ the page shows
             # three empty 「未選択」 slots (決定 grey) for a few seconds before the previous teams appear. Keep reading
@@ -1008,19 +1115,92 @@ class BusinessRuntime(task_custom.TaskRuntime):
             return True
         run.note({"stage": "SelectPage", "matched": binding["matched"], "problems": binding["problems"],
                   "slots": slots})
-        if not binding["matched"]:
-            return self._select_leave(run, "redispatch_binding_mismatch", binding)
         if run.config.redispatch != "decide":
             return self._select_leave(run, "collected_dispatch_disabled", binding)
+        if not binding["matched"]:
+            slot = bt.select_change_slot(slots, run.config, all_forbidden)
+            if slot is not None and slot not in run.changed_slots:
+                run.phase, run.change_slot = "select_change_ready", slot
+                run.note({"stage": "SelectChange", "slot": slot, "target": run.config.business,
+                          "hours": run.config.duration_hours})
+                return False  # Select.Change{slot} presses 変更 on this frame
+            run.finish("redispatch_binding_mismatch", ",".join(binding["problems"]))
+            return True
         try:
             pending = bt.bulk_pending(self.log.events())
         except Exception as exc:
             run.finish("log_failed", "business_log_unreadable", str(exc)[:120])
             return True
         if "dispatch" in run.bulk_done or "dispatch" in pending:  # never repeat a dispatch whose result is uncertain
-            return self._select_leave(run, "uncertain_result_today", binding)
+            run.finish("uncertain_result_today", "dispatch_pending")
+            return True
         run.phase = "select_ready"
         return False  # Select.Decide presses 決定 on this frame
+
+    def change_reading(self, context, vision, image):
+        """Read job name, duration, carousel dot, お手製差し入れ count == 0 and no-bonus line on お手製差し入れ持ち込み."""
+        try:
+            business = " ".join(self.box_texts(vision, image, CHANGE_JOB_BOX))
+            duration = " ".join(self.box_texts(vision, image, CHANGE_DURATION_BOX))
+            gift_num = " ".join(self.box_texts(vision, image, CHANGE_GIFT_NUM_BOX))
+            bonus = " ".join(self.box_texts(vision, image, CHANGE_BONUS_BOX))
+            error = self.error_text(context, image)
+        except Exception:
+            business, duration, gift_num, bonus, error = "", "", "", "", None
+        gift_text = tc.normalize_text(gift_num).replace(" ", "")
+        bonus_text = tc.normalize_text(bonus).replace(" ", "")
+        return {
+            "business": business[:30],
+            "duration": duration[:20],
+            "dot": change_dot(image),
+            "gift_zero": (gift_text == "0") and ("ありません" in bonus_text),
+            "gift_text": gift_text[:16],
+            "bonus_text": bonus_text[:40],
+            "forbidden": (["error_dialog"] if error else []),
+        }
+
+    def _change_wait(self, context, run, vision, image):
+        """お手製差し入れ持ち込み: read two equal frames (>= confirm_seconds), verify gift==0, then < / > / 決定."""
+        if run.phase in ("change_prev_ready", "change_next_ready", "change_decide_ready"):
+            run.phase, run.change_reading = "change_wait", None
+        if run.phase != "change_wait":
+            return False
+        now = self.clock()
+        self._maybe_save(run, image, now)
+        if not vision.hit(CHANGE_GUARD, image):
+            run.change_reading = None
+            if now - run.change_since >= self.report_wait_seconds:
+                run.finish("change_unstable", f"slot {run.change_slot}")
+            return True
+        if now - run.change_since >= self.report_wait_seconds:
+            run.finish("change_unstable", f"slot {run.change_slot}")
+            return True
+        reading = self.change_reading(context, vision, image)
+        key = (reading["business"], reading["duration"], reading["dot"], reading["gift_zero"],
+               tuple(reading["forbidden"]))
+        previous = run.change_reading
+        if previous is None or previous[0] != key:
+            run.change_reading = (key, now)
+            return True
+        if now - previous[1] < self.confirm_seconds:
+            return True
+        action, reason = bt.change_page_decide(reading, run.config)
+        if action == "wait":
+            run.change_reading = None
+            return True
+        self._save(run, image)
+        run.note({"stage": "ChangePage", "slot": run.change_slot, "action": action, "reason": reason, **reading})
+        if action == "stop":
+            run.finish("redispatch_binding_mismatch", f"change slot {run.change_slot}", reason or "stopped")
+            return True
+        if action in ("prev", "next"):
+            if run.change_steps >= 2:
+                run.finish("change_unverified", f"slot {run.change_slot}", "max_steps_reached")
+                return True
+            run.phase, run.change_before_dot = f"change_{action}_ready", reading["dot"]
+            return False  # Change.Prev / Change.Next presses < / > on this frame
+        run.phase = "change_decide_ready"
+        return False  # Change.Decide presses 決定 on this frame
 
     def _select_leave(self, run, outcome, binding):
         run.back_outcome, run.phase = outcome, "select_back_ready"
@@ -1049,7 +1229,8 @@ class BusinessRuntime(task_custom.TaskRuntime):
     def _post_observe(self, context, run, vision, image):
         """Read-only after OK / 決定 / ← (<= bulk_observe_seconds). OK -> 営業アイドル選択 (or the business top);
         決定 -> Home (two frames) or the business top (re-read by TopWait); ← -> the business top / Home."""
-        if run.phase not in ("reward_sent", "select_sent", "select_back_sent"):
+        if run.phase not in ("reward_sent", "select_sent", "select_back_sent",
+                             "select_change_sent", "change_step_sent", "change_decide_sent"):
             return False
         now = self.clock()
         elapsed = now - run.post_at
@@ -1096,6 +1277,32 @@ class BusinessRuntime(task_custom.TaskRuntime):
             self._post_dialog(context, run, now, image)
             if elapsed >= self.bulk_observe_seconds:
                 self._redispatch_uncertain(run, "unknown_screen_after_decide")
+            return True
+        if run.phase == "select_change_sent":
+            if vision.hit(CHANGE_GUARD, image):
+                run.phase, run.change_reading, run.change_since = "change_wait", None, now
+                run.note({"stage": "ChangeSeen", "slot": run.change_slot, "seconds": round(elapsed, 1)})
+                return False
+            if elapsed >= self.bulk_observe_seconds:
+                run.finish("change_unverified", f"slot {run.change_slot}", "change_screen_not_opened")
+            return True
+        if run.phase == "change_step_sent":
+            dot = change_dot(image)
+            if vision.hit(CHANGE_GUARD, image) and dot is not None and dot != run.change_before_dot:
+                run.phase, run.change_reading, run.change_since = "change_wait", None, now
+                run.note({"stage": "ChangeStepped", "slot": run.change_slot, "dot": dot})
+                return False
+            if elapsed >= self.report_no_effect_seconds:
+                run.finish("change_unverified", f"slot {run.change_slot}", "arrow_no_effect")
+            return True
+        if run.phase == "change_decide_sent":
+            if vision.hit(SELECT_GUARD, image):
+                run.phase, run.select_reading, run.report_since = "select_wait", None, now
+                run.note({"stage": "SelectAfterChange", "slot": run.change_slot, "seconds": round(elapsed, 1)})
+                run.change_slot = None
+                return False
+            if elapsed >= self.bulk_observe_seconds:
+                run.finish("change_unverified", f"slot {run.change_slot}", "select_not_returned_after_change")
             return True
         # select_back_sent
         if home:
@@ -1275,6 +1482,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if self._report_variant(vision, image) != run.report_variant:
             run.report_reading = None
             return True
+        if run.report_page is not None and report_page(image) != run.report_page:
+            run.report_reading = None
+            return True
         gift = run.report_variant == "gift" and run.report_logged  # only a page AFTER a logged report of this run
         values = {"gift": True} if gift else self.report_values(vision, image)
         if not gift and not bt.report_valid(values):  # B6h review #4: an unknown reading is never a stable report
@@ -1338,15 +1548,22 @@ class BusinessRuntime(task_custom.TaskRuntime):
         variant = self._report_variant(vision, image)
         if variant is not None:
             run.after_reading = None
-            if (variant in PAGE_VARIANTS and (run.after_gap or run.report_variant != variant)
-                    and run.report_presses < MAX_REPORT_PRESSES):
-                # B6f: the paged report's closing screen (次へ) after the last 「Touch to Next」: read it, press 次へ.
+            page = report_page(image) if variant == "touch" and self._bulk(run) and run.takeover else None
+            advanced = report_page_advanced(run.report_page, page)
+            closing = variant in PAGE_VARIANTS and (run.after_gap or run.report_variant != variant)
+            if (advanced or closing) and run.report_presses < MAX_REPORT_PRESSES:
+                run.report_page = page
                 run.phase, run.report_variant, run.report_since, run.report_reading = "report_wait", variant, now, None
                 return False
             if elapsed >= self.report_no_effect_seconds:
                 run.finish("report_next_no_effect", f"slot {run.claim_slot}",
                            *(["claimed logged"] if run.claim_logged else []))
             return True
+        if self._bulk(run) and run.takeover and vision.hit(REWARD_GUARD, image):
+            self._save(run, image)
+            run.phase, run.reward_reading, run.report_since = "reward_wait", None, now
+            run.note({"stage": "RewardSeen", "seconds": round(elapsed, 1)})
+            return False
         run.after_gap = True
         if vision.hit(TOP_GUARD, image):
             kinds, texts = self.slot_kinds(context, vision, image)
@@ -1475,7 +1692,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
         run = self.run
         if run is not None and not run.finished and run.phase in ("claim_sent", "report_sent", "dispatch_sent",
                                                                    "bulk_sent", "bulk_report_sent", "reward_sent",
-                                                                   "select_sent", "select_back_sent"):
+                                                                   "select_sent", "select_back_sent",
+                                                                   "select_change_sent", "change_step_sent",
+                                                                   "change_decide_sent"):
             if self._click_outcome(run) == "not_sent":
                 # The controller / host refused the tap before any gesture (e.g. frame binding): nothing happened in
                 # the game. Close the intent; a later run may press again after re-observing the screen.
@@ -1518,12 +1737,18 @@ class BusinessRuntime(task_custom.TaskRuntime):
                 run.finish("reward_unstable", "unhandled_screen_on_reward")
             elif run.phase == "reward_sent":
                 run.finish("reward_unverified", "unhandled_screen_after_reward_redispatch")
-            elif run.phase in ("select_wait", "select_ready", "select_back_ready"):
+            elif run.phase in ("select_wait", "select_ready", "select_back_ready", "select_change_ready"):
                 run.finish("select_unstable", "unhandled_screen_on_select")
             elif run.phase == "select_sent":
                 self._redispatch_uncertain(run, "unhandled_screen_after_decide")
             elif run.phase == "select_back_sent":
                 run.finish("select_back_unverified", "unhandled_screen_after_select_back")
+            elif run.phase == "select_change_sent":
+                run.finish("change_unverified", "unhandled_screen_after_change")
+            elif run.phase in ("change_wait", "change_prev_ready", "change_next_ready", "change_decide_ready"):
+                run.finish("change_unstable", "unhandled_screen_on_change")
+            elif run.phase in ("change_step_sent", "change_decide_sent"):
+                run.finish("change_unverified", "unhandled_screen_during_change")
             elif run.phase in ("top_wait", "claim_ready", "open_ready", "bulk_ready"):
                 run.finish("needs_sampling", "unhandled_screen_before_tap")
             elif run.phase in ("sampling", "sampled"):

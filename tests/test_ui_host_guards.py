@@ -171,6 +171,13 @@ class UiHostGuardTests(unittest.TestCase):
         start = text[text.index("internal static ProcessStartInfo NewStartInfo"):]
         self.assertIn('info.Environment["PYTHONUTF8"] = "1";', start[:start.index("return info;")])
 
+    def test_python_children_use_single_threaded_blas(self) -> None:
+        # 2026-12-05: the card matcher's small numpy products are ~6x slower per scan frame with threaded OpenBLAS.
+        text = _read(UI_HOST / "UiEngineSupervisor.cs")
+        start = text[text.index("internal static ProcessStartInfo NewStartInfo"):]
+        self.assertIn('info.Environment["OPENBLAS_NUM_THREADS"] = "1";', start[:start.index("return info;")])
+        self.assertIn('setdefault("OPENBLAS_NUM_THREADS", "1")', (ROOT / "agent" / "__init__.py").read_text(encoding="utf-8"))
+
     def test_engine_supervisor_never_passes_live_or_spend_flags(self) -> None:
         text = re.sub(r"//[^\n]*", "", _read(UI_HOST / "UiEngineSupervisor.cs"))  # comments may name the banned flags
         # 2026-10-11: the only exception is W.I.N.G. — `--wing` (the engine itself adds --live --supervised-task under the

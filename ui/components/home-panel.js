@@ -174,8 +174,8 @@ export function firstRunTip(state) {
   const st = cardDetailsStatus(state.host);
   if (st.ready || !state.host?.card_library?.supported) return null;
   return st.busy
-    ? { text: st.phase === "cards" && st.total ? `卡资料下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡资料下载中…", busy: true }
-    : { text: `Produce 需要卡资料，首次约 ${st.minutes} 分钟`, busy: false };
+    ? { text: st.phase === "cards" && st.total ? `卡牌数据下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡牌数据下载中…", busy: true }
+    : { text: `Produce 需要卡牌数据，首次约 ${st.minutes} 分钟`, busy: false };
 }
 
 /** Numbered steps in a neutral card (not a problem list): a ring with the number, a green check once the data says it is done. */
@@ -253,7 +253,7 @@ function weekSection(state, facts, now) {
     weekCell(taskIcon(state, "MissionStatus", { size: 20 }), "任务达成", m ? `${m.done}${m.total != null ? ` / ${m.total}` : ""}${m.claimable ? ` · ${m.claimable} 待领` : ""}` : "—",
       { key: "missions", done: m ? m.done : null, total: m?.total ?? null, missing: !m, title: m ? `${formatTime(m.at)} · ${m.source}（${relativeTime(m.at, now.getTime())}）` : "尚未读取：运行日常后显示" }),
     weekCell(taskIcon(state, "Business", { size: 20 }), "营业派遣", bText,
-      { key: "business", missing: !b.reading && !b.status, title: b.reading ? `${formatTime(b.reading.at)}` : b.status ? "今日「营业」任务的结果；槽位详情见「日志」" : "尚未读取：运行「营业」后显示收取与 12 小时再营业" }));
+      { key: "business", missing: !b.reading && !b.status, title: b.reading ? `${formatTime(b.reading.at)}` : b.status ? "今日「营业」任务的结果；槽位详情见「日志」" : "运行营业后显示结果" }));
 }
 
 class HomePanel extends HTMLElement {

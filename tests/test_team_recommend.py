@@ -336,7 +336,7 @@ class DetailsValidationTests(unittest.TestCase):
             path.write_text(json.dumps({"schema_version": 1, "prefs": {"owned_cards": owned()}}), encoding="utf-8")
             loaded = tool.load_owned(path)
         self.assertEqual(loaded["details"][P_WIKI], {"level": 80, "limit_break": 4})
-        result = tool.propose(loaded, {}, "Vo", recommender={"cards": fixture_cards(), "id_map": fixture_map(), "settings": settings()})
+        result = tool.propose(loaded, {}, "Vo", recommender={"cards": fixture_cards(), "id_map": fixture_map(), "settings": settings()}, engine="old")
         self.assertEqual((result["engine"], result["reason"], result["fallback_reason"]), ("true_end", "team_needs_confirmation", None))
         self.assertEqual(result["coverage_counts"], {"usable": 8})
         self.assertIsNone(result["recommender"]["true_end_probability"])
@@ -524,7 +524,7 @@ class LibraryTests(unittest.TestCase):
             ids = tr.owned_from_snapshot(folder)
         self.assertEqual(ids, {"p": [P_WIKI], "s": sorted(S_WIKI)})
         result = tool.propose({**ids, "source": "snapshot manifest x"}, {}, "Vo", recommender={
-            "cards": cards, "id_map": cim.CardIdMap(), "settings": settings(), "assume": {"lb4_cap": True}})
+            "cards": cards, "id_map": cim.CardIdMap(), "settings": settings(), "assume": {"lb4_cap": True}}, engine="old")
         self.assertEqual((result["engine"], result["reason"]), ("true_end", "team_needs_confirmation"))
         self.assertEqual(result["coverage_counts"], {"usable_assumed": 8})
         self.assertEqual(result["assume"], {"lb4_cap": True})

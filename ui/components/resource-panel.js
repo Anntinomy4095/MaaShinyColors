@@ -19,6 +19,7 @@ import { itemIcon, itemSpec, anyCardArt, readingItemKey, gameAssets, P_ITEM_NAME
 import { cleanScan, openInventoryImport } from "./team-import.js";
 import { loadLevelScan, cleanLevelScan, openLevelImport } from "./team-levels-import.js";
 import { ownedCards, saveOwnedCards, normalizeOwned } from "./team-store.js";
+import { ownedFingerprint } from "./team-proposal.js";
 import { cardScanGate, gateTitle, openCardScanConfirm, cardScanProgress, cardScanResultNote } from "./card-scan.js";
 import { scanSuffix, bumpScanVersion } from "./scan-version.js";
 import { cardLibraryModel, cardLibrarySummary, cardLibraryView } from "./card-library.js";
@@ -26,6 +27,31 @@ import { cardEntries, cardsView, unrecognisedTiles, loadDeclined, freshness, STA
 
 const KIND_LABEL = { shop: "商店", training: "训练", grade: "Grade", match: "Match", business: "营业", mission_status: "每日任务", diagnostics: "诊断" };
 const STYLE_HREF = "styles/resource-inventory.css";
+
+export function recommendationPool(cache, owned) {
+  if (cache?.state !== "done" || cache.owned_fingerprint !== ownedFingerprint(owned)) return [];
+  const held = new Set(owned.s);
+  const ids = (value, max) => Array.isArray(value) ? [...new Set(value.filter(id => held.has(id)))].slice(0, max) : [];
+  return ["Vo", "Da", "Vi"].map(color => ({ color,
+    active: ids(cache.shortlist?.[color]?.active, 4), guest: ids(cache.shortlist?.[color]?.guest, 3),
+  })).filter(row => row.active.length || row.guest.length);
+}
+
+function recommendationPoolView(rows, owned) {
+  const card = (id) => {
+    const art = anyCardArt(id);
+    const detail = owned.details?.[id] || {};
+    const level = [Number.isInteger(detail.level) ? `Lv${detail.level}` : "",
+      Number.isInteger(detail.limit_break) ? `${detail.limit_break}凸` : ""].filter(Boolean).join(" · ");
+    return h("li", { class: "res-team-card" }, art?.src ? h("img", { src: art.src, alt: "", width: "32", height: "32", decoding: "async", loading: "lazy" }) : null,
+      h("span", {}, jaText(art ? `${art.idol || art.idolEn || ""}【${art.title || id}】` : id),
+        level ? h("span", { class: "muted small", text: ` ${level}` }) : null));
+  };
+  const group = (text, ids) => h("div", {}, h("span", { class: "muted small", text }), h("ul", {}, ids.map(card)));
+  const colors = rows.map(({ color, active, guest }) => h("div", { class: "res-team-color" },
+    h("strong", { text: color }), group("出战", active), group("Guest", guest)));
+  return h("div", { class: "res-team-pool" }, colors);
+}
 
 /**
  * U3: reading tiles from engine run readings (readings.update events / run.history records). Only values the engine
@@ -377,6 +403,7 @@ export function holdingsView(state, holdings, { onImport, onImportLevels, onRelo
   const pending = entries.filter((e) => e.status === "pending" || e.status === "conflict").length;
   const scan = cardScanGate(state?.policy, state?.host);
   const kinds = { s: entries.filter((e) => e.kind === "s").length, p: entries.filter((e) => e.kind === "p").length };
+  const pool = recommendationPool(state?.host?.team_propose?.cache, owned);
 
   // readings, items, cards (+ `after`); the wide layout lists the folds beside a 概览 of the rest (render below)
   return h("div", { class: "holdings" },
@@ -389,6 +416,8 @@ export function holdingsView(state, holdings, { onImport, onImportLevels, onRelo
         pending ? h("span", { class: "dot-text tone-accent small" }, h("span", { class: "dot", "aria-hidden": "true" }), `待确认 ${pending}`) : null),
       children: cardsView(entries, { owned, now, rejected: unrecognisedTiles({ cardScan: holdings?.cardScan, levelScan: holdings?.levelScan }), hasCardScan: Boolean(holdings?.cardScan?.cards?.length), hasLevelScan: Boolean(holdings?.levelScan?.cards?.length), onCommit, onDeclined, onUndoAuto, autoBatch, onBulkOwned: onImport, onBulkLevels: onImportLevels,
         footer: holdingsFooter(scan, state?.host?.card_scan, { onReload, onCardScan, onCardScanStop, dev: state?.prefs?.developer === true }) }) }),
+    pool.length ? foldSection({ key: "res-team-pool", title: "W.I.N.G. 推荐支援", defaultOpen: true,
+      children: () => recommendationPoolView(pool, owned) }) : null,
     after);
 }
 
@@ -563,7 +592,7 @@ class ResourcePanel extends Base {
     const recent = (state.runReadings || []).slice(-8).reverse();
     // Card data and recent readings follow 持有卡牌 in its group (the right column when wide). 预算 removed 2026-10-28.
     const after = [
-      foldSection({ key: "res-card-library", title: "卡资料", defaultOpen: !cardLibraryModel(state.host).last,
+      foldSection({ key: "res-card-library", title: "卡牌数据", defaultOpen: !cardLibraryModel(state.host).last,
         summary: h("span", { class: "muted small", text: cardLibrarySummary(cardLibraryModel(state.host)) }),
         children: () => cardLibraryView(state, actions) }),
       recent.length ? foldSection({ key: "res-recent", title: "最近运行读数", count: recent.length, defaultOpen: false,

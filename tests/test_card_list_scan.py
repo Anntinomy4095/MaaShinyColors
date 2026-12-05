@@ -109,14 +109,15 @@ class CandidateTests(unittest.TestCase):
         ]
         merged = {"cards": {"2040010010": {}}, "conflicts": {"2040060010": [[1, 0], [2, 0]]}}
         out, unread = cs.unresolved_candidates(records, merged)
+        # 2026-12-05: frames that disagree on a value no longer drop the card (merge keeps it with the value unknown)
         self.assertEqual({k: v["confidence"] for k, v in out.items()},
                          {"2040020010": cs.CANDIDATE_MATCHED, "2040040010": cs.CANDIDATE_GUESS,
-                          "2040060010": cs.CANDIDATE_MATCHED, "1040020010": cs.CANDIDATE_GUESS})
+                          "1040020010": cs.CANDIDATE_GUESS})
         self.assertEqual(unread, 4)
         payload = cs.import_payloads({"cards": {"2040010010": {"confidence": 0.9, "frames": 2}}, "complete": True, "tabs": [],
                                       "conflicts": {}, "rejected_tiles": unread, "details": {}, "candidates": out}, "t")
         rows = {c["id"]: c for c in payload["inventory"]["cards"]}
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 4)
         self.assertTrue(all(r.get("unconfirmed") and r["confidence"] < 0.7 for k, r in rows.items() if k != "2040010010"))
 
 
@@ -383,11 +384,14 @@ class ClosedLoopScanTests(unittest.TestCase):
         cards, details = self.result["cards"], self.result["details"]
         self.assertGreaterEqual(len(cards), 100)
         self.assertEqual(self.result["conflicts"], {})
-        self.assertEqual(set(cards), set(details))
-        accepted = [r for r in self.session.records if r["status"] == "accepted"]
+        self.assertLessEqual(set(details), set(cards))          # a card with no value read has no details entry
+        accepted = [r for r in self.session.records if r["status"] in ("accepted", "partial")]
         self.assertGreater(len(accepted), len(cards))          # overlapping rows were read more than once
         for cid, entry in details.items():
-            self.assertEqual(("level" in entry), cid.startswith("2"), cid)
+            if cid.startswith("1"):
+                self.assertNotIn("level", entry, cid)
+            elif "level" not in entry:                          # owned, Lv unknown (2026-12-05: never dropped)
+                self.assertIn("level", cards[cid]["unknown"], cid)
         payloads = cs.import_payloads(self.result, "2026-10-07T00:00:00+00:00")
         self.assertEqual(payloads["owned_levels"]["details"], details)
         self.assertTrue(payloads["inventory"]["complete"])

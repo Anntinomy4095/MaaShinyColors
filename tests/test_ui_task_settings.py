@@ -171,6 +171,25 @@ class InterfaceTests(unittest.TestCase):
         plans = run_tasks.plan_tasks(self.interface, {"tasks": [{"name": "Business"}]})
         self.assertEqual(run_tasks.task_config(plans[0], "business.json", bt.BusinessConfig).redispatch, "decide")
 
+    def test_business_duration_reaches_the_runtime(self):
+        from agent.core import business_task as bt
+        option = self.interface.options["营业内容"]
+        self.assertEqual(option["default_case"], "雑誌インタビュー（12小时）")
+        for business, hours in bt.BUSINESSES.items():
+            with self.subTest(hours=hours):
+                selected = {"营业内容": f"{business}（{hours}小时）"}
+                plans = run_tasks.plan_tasks(self.interface, {"tasks": [{"name": "Business", "option": selected}]})
+                config = run_tasks.task_config(plans[0], "business.json", bt.BusinessConfig)
+                self.assertEqual((config.business, config.duration_hours, config.gift), (business, hours, False))
+        plans = run_tasks.plan_tasks(self.interface, {"tasks": [{"name": "Business"}]})
+        config = run_tasks.task_config(plans[0], "business.json", bt.BusinessConfig)
+        self.assertEqual((config.business, config.duration_hours), ("雑誌インタビュー", 12))
+        for invalid in ({"business": "ミニライブ", "duration_hours": 12},
+                        {"business": "TV出演", "duration_hours": "6"},
+                        {"business": "ミニライブ", "gift": True}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                bt.BusinessConfig.from_params(invalid)
+
 
 class FesAllocationTests(unittest.TestCase):
     POLICY = fa.TicketPolicy()
@@ -586,7 +605,7 @@ class UiControlTests(unittest.TestCase):
 
     def test_grade_runs_toggles_and_business_rows(self):
         """Grade daily targets match the runtime range (1–20); 自动演出/倍速 are toggles
-        that keep their case names; 营业 shows one 「收取后」 choice and no team field; 任务奖励/礼物箱 hide their 关闭 case."""
+        that keep their case names; 营业 shows 「收取后」 and duration without a team field; 任务奖励/礼物箱 hide their 关闭 case."""
         out = self.run_js(
             "const changes = [];"
             "const runs = of.optionField({ state, key: 'Grade每日次数', value: '1', disabled: false, onChange() {}, focusKey: 'r' });"
@@ -606,10 +625,10 @@ class UiControlTests(unittest.TestCase):
         self.assertEqual(out["max"], "20")
         self.assertEqual(out["checked"], "true")
         self.assertEqual(out["changes"], ["关闭", "开启", "开启"])
-        self.assertEqual(out["business"], ["营业收取后"])
+        self.assertEqual(out["business"], ["营业收取后", "营业内容"])
         self.assertEqual(out["missions"], ["任务奖励领取"])         # 2026-10-15: デイリー+ウィークリー / 仅デイリー choice
         self.assertNotIn("关闭", out["present"])
-        self.assertEqual(out["devBusiness"], 6)
+        self.assertEqual(out["devBusiness"], 5)
 
     def test_rows_have_no_right_side_item_icon(self):
         panel = (ROOT / "ui" / "components" / "task-panel.js").read_text(encoding="utf-8")

@@ -77,12 +77,12 @@ SELECT = P + "wing_samples/2026-10-10/20261010T121541223722Z-capture.png"  # 営
 
 
 class BusinessRuleTests(unittest.TestCase):
-    def test_config_defaults_and_fixed_fields(self):
+    def test_config_defaults_and_validation(self):
         config = bt.BusinessConfig.from_params({})
         self.assertEqual((config.mode, config.slots, config.business, config.team, config.duration_hours, config.gift),
                          ("bulk_default", 1, "雑誌インタビュー", "", 12, False))
         self.assertEqual(bt.BusinessConfig.from_params({"mode": "collect_and_dispatch", "slots": 3}).slots, 3)
-        for bad in ({"mode": "auto"}, {"slots": 0}, {"slots": 4}, {"slots": True}, {"business": "ミニライブ"},
+        for bad in ({"mode": "auto"}, {"slots": 0}, {"slots": 4}, {"slots": True}, {"business": "unsupported"},
                     {"duration_hours": 6}, {"gift": True}, {"soda": 1}, {"team": 5}):
             with self.assertRaises(ValueError, msg=bad):
                 bt.BusinessConfig.from_params(bad)
@@ -245,7 +245,10 @@ class BusinessRuleTests(unittest.TestCase):
                                   "SC.Business.Open.Slot1", "SC.Business.Open.Slot2", "SC.Business.Open.Slot3",
                                   "SC.Business.DispatchBack", "SC.Business.Bulk.Complete", "SC.Business.Bulk.Dispatch",
                                   "SC.Business.Bulk.ReportNext", "SC.Business.Report.PageNext", "SC.Business.Reward.Redispatch",
-                                  "SC.Business.Select.Decide", "SC.Business.Select.Back"})
+                                  "SC.Business.Select.Decide", "SC.Business.Select.Back",
+                                  "SC.Business.Select.Change1", "SC.Business.Select.Change2",
+                                  "SC.Business.Select.Change3", "SC.Business.Change.Prev",
+                                  "SC.Business.Change.Next", "SC.Business.Change.Decide"})
         # B6d: WORK REPORT next (inside the 「Touch to Next」 glyphs, far below the 詳細 buttons), empty-slot open (card
         # body of each slot) and one back key on the dispatch screen; all non-consuming, frame-bound, bounded hits.
         report_next = TABLE.get("business-report-next")
@@ -253,7 +256,7 @@ class BusinessRuleTests(unittest.TestCase):
         self.assertTrue(455 <= x and x + w <= 820 and 640 <= y and y + h <= 682 and y > 560, report_next.rect)
         self.assertEqual(nodes["SC.Business.Report.Next"]["all_of"], ["SC.Business.Report.Guard",
                                                                      "SC.Business.Plan.ReportNext"])
-        self.assertEqual(nodes["SC.Business.Report.Next"]["max_hit"], 1)
+        self.assertEqual(nodes["SC.Business.Report.Next"]["max_hit"], bt.BULK_MAX_REPORTS)
         self.assertEqual(nodes["SC.Business.Report.Guard"]["all_of"], [
             "SC.Business.Anchor.Report.Title", "SC.Business.Anchor.Report.Clear", "SC.Business.Anchor.Report.Labels",
             "SC.Business.Anchor.Report.TouchNext"])
@@ -280,7 +283,9 @@ class BusinessRuleTests(unittest.TestCase):
             "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
             "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
             "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page",
-            "business-reward-redispatch", "business-dispatch-decide"])
+            "business-reward-redispatch", "business-dispatch-decide",
+            "business-select-change-1", "business-select-change-2", "business-select-change-3",
+            "business-change-prev", "business-change-next", "business-change-decide"])
         self.assertIsNone(launcher.LIVE_TASK_CLICK_CAPS["Business"])   # no click caps
         # B6f: 「次へ」 of the paged WORK REPORT, only on the paged guard (no Touch to Next); 「Touch to Next」 only on the
         # Report.Guard variant (its TouchNext anchor), never on 次へ.
@@ -694,21 +699,21 @@ class BusinessBulkReplayTests(unittest.TestCase):
         return mock.patch.object(launcher.ReplayScenario, "click", click)
 
     def test_default_mode_collects_reads_reports_dispatches_and_verifies(self):
-        task, report = self.bulk([HOME, TOP_EMPTY1, REPORT, (REPORT_ANIM, 3), REPORT, TOP_ALL_EMPTY, TOP_DONE, HOME],
+        task, report = self.bulk([HOME, TOP_EMPTY1, REPORT, TOP_ALL_EMPTY, TOP_DONE, HOME],
                                  bulk_observe_seconds=bt.BULK_OBSERVE_SECONDS)
         self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatched_binding_unverified"), task)
         self.assertEqual(task["simulated_actions"], ["home-business", "business-bulk-complete", "business-report-next",
-                                                     "business-report-next", "business-bulk-dispatch", "nav-back"])
+                                                     "business-bulk-dispatch", "nav-back"])
         self.check_points(task)
         self.assertEqual(self.kinds(), [("bulk_intent", "complete"), ("bulk_completed", "complete"),
-                                        ("work_report", None), ("work_report", None), ("bulk_intent", "dispatch"),
+                                        ("work_report", None), ("bulk_intent", "dispatch"),
                                         ("bulk_dispatched", "dispatch")])
-        reports = [e for e in self.full_events() if e["event"] == "work_report"]
+        events = self.full_events()
+        reports = [e for e in events if e["event"] == "work_report"]
         self.assertEqual([(r["bulk"], r["index"], r["exp"], r["fans"]) for r in reports],
-                         [(True, 1, 500, 237500), (True, 2, 500, 237500)])
+                         [(True, 1, 500, 237500)])
         tops = [d for d in report["decisions"] if d.get("stage") == "Top"]
-        self.assertEqual(tops[0]["kinds"], ["empty", "completed", "completed"])  # native: positive 未選択 text
-        self.assertEqual(tops[0]["buttons"], ["enabled", "enabled"])
+        self.assertEqual(events[0]["kinds"], ["empty", "completed", "completed"])  # stable top before bulk complete
         self.assertEqual((tops[-2]["kinds"], tops[-2]["buttons"]), (["empty"] * 3, ["disabled", "enabled"]))  # native
         self.assertEqual(tops[-1]["buttons"], ["disabled", "disabled"])
         self.assertEqual(bt.bulk_pending(self.full_events()), {})
@@ -828,6 +833,28 @@ class BusinessPagedReportReplayTests(unittest.TestCase):
         self.assertEqual(self.kinds(), [("bulk_intent", "complete"), ("bulk_completed", "complete"),
                                         ("work_report", None), ("work_report", None), ("bulk_intent", "dispatch"),
                                         ("bulk_dispatched", "dispatch")])
+
+    def test_touch_report_advances_without_a_frame_between_pages(self):
+        task, report = self.run_task([HOME, TOP_EMPTY1, PAGE1, PAGE2, PAGED, TOP_ALL_EMPTY, HOME],
+                                     option=BULK_DEFAULT)
+        self.assertEqual(report["outcome"], "collected_dispatch_disabled", task)
+        self.assertEqual(task["simulated_actions"], [
+            "home-business", "business-bulk-complete", "business-report-next",
+            "business-report-next", "business-report-next-page", "nav-back"])
+        self.assertEqual([e["index"] for e in self.full_events() if e["event"] == "work_report"], [1, 2])
+
+    def test_bulk_takeover_advances_the_report_before_returning(self):
+        task, report = self.run_task([PAGE1, PAGE2, PAGED, TOP_ALL_EMPTY, HOME], option=BULK_DEFAULT)
+        self.assertEqual(report["outcome"], "collected_dispatch_disabled", task)
+        self.assertEqual(task["simulated_actions"], [
+            "business-report-next", "business-report-next", "business-report-next-page", "nav-back"])
+
+    def test_an_animation_then_the_same_dot_does_not_prove_a_new_page(self):
+        task, report = self.run_task([HOME, TOP_EMPTY1, PAGE1, (PAGE2_ANIM, 3), PAGE1], option=BULK_DEFAULT)
+        self.assertEqual(report["outcome"], "report_next_no_effect", task)
+        self.assertEqual(task["simulated_actions"], [
+            "home-business", "business-bulk-complete", "business-report-next"])
+        self.assertEqual([e["index"] for e in self.full_events() if e["event"] == "work_report"], [1])
 
     def test_gift_page_after_the_paged_report_is_logged_and_closed_with_next(self):
         # Live 2026-10-10: 「ファンからのプレゼント」 follows the 次へ of the paged report (private sample).
@@ -1316,9 +1343,9 @@ class BusinessLivePathTests(unittest.TestCase):
 
     def test_bulk_default_through_the_frame_guarded_live_gate(self):
         summary, task, report, host = self.live(
-            [HOME, TOP_EMPTY1, REPORT, (REPORT_ANIM, 3), REPORT, TOP_ALL_EMPTY, TOP_DONE, HOME], BULK)
+            [HOME, TOP_EMPTY1, REPORT, TOP_ALL_EMPTY, TOP_DONE, HOME], BULK)
         self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatched_binding_unverified"), task)
-        actions = ["home-business", "business-bulk-complete", "business-report-next", "business-report-next",
+        actions = ["home-business", "business-bulk-complete", "business-report-next",
                    "business-bulk-dispatch", "nav-back"]
         self.assertEqual([r["action"] for r in host.requests], actions)
         self.assertTrue(all(r["command"] == "pipeline-click" and "spend_grant" not in r and r["capture_seq"] > 0
@@ -1458,18 +1485,40 @@ class BusinessRewardSelectRuntimeTests(unittest.TestCase):
 
     def test_select_page_binding_failures_never_press_decide(self):
         for label, frame in (("unfilled", self.select_frame(filled=4)),
-                             ("business", self.select_frame(business="ミニライブ")),
-                             ("duration", self.select_frame(duration="3時間00分")),
+                             ("inconsistent_business", self.select_frame(business="ミニライブ", duration="12時間00分")),
+                             ("inconsistent_duration", self.select_frame(business="雑誌インタビュー", duration="3時間00分")),
                              ("slots", self.select_frame(slots=2))):
             with self.subTest(label):
                 shutil.rmtree(self.root, ignore_errors=True)
                 rt = self.at_reward("decide")
                 self.to_select(rt)
                 self.read_select(rt, frame)
-                self.assertEqual((rt.run.phase, rt.run.back_outcome),
-                                 ("select_back_ready", "redispatch_binding_mismatch"))
+                self.assertTrue(rt.run.finished)
+                self.assertEqual(rt.run.outcome, "redispatch_binding_mismatch")
                 self.assertFalse(rt.plan(self.ctx, frame, {"step": "select_decide"}))
+                self.assertFalse(rt.plan(self.ctx, frame, {"step": "select_back"}))
                 self.assertNotIn("bulk_intent", [e["event"] for e in rt.log.events()])
+
+    def test_collect_only_can_leave_a_prefilled_three_hour_team(self):
+        rt = self.at_reward("back")
+        self.to_select(rt)
+        frame = self.select_frame(filled=1, business="ミニライブ", duration="3時間00分")
+        self.read_select(rt, frame)
+        self.assertEqual((rt.run.phase, rt.run.back_outcome),
+                         ("select_back_ready", "collected_dispatch_disabled"))
+        self.assertFalse(rt.plan(self.ctx, frame, {"step": "select_decide"}))
+
+    def test_prefilled_three_hour_teams_can_be_redispatched_once(self):
+        rt = self.at_reward("decide")
+        rt.run.config = bt.BusinessConfig.from_params({"business": "ミニライブ", "redispatch": "decide"})
+        self.to_select(rt)
+        rt.select_badges = lambda image, slot: 1
+        frame = self.select_frame(filled=1, business="ミニライブ", duration="03時間00分")
+        self.read_select(rt, frame)
+        self.assertEqual(rt.run.phase, "select_ready")
+        self.assertTrue(rt.plan(self.ctx, frame, {"step": "select_decide"}))
+        self.assertFalse(rt.plan(self.ctx, frame, {"step": "select_decide"}))
+        self.assertEqual(bt.bulk_pending(rt.log.events()), {"dispatch": "intent_without_result"})
 
     def test_empty_select_page_while_loading_is_waited_out_then_decided(self):
         # 2026-10-12 live: three 「未選択」 slots (決定 grey) for a few seconds after 再営業へ, then the previous teams
@@ -1488,7 +1537,140 @@ class BusinessRewardSelectRuntimeTests(unittest.TestCase):
         rt.log.append({"event": "bulk_uncertain", "action": "dispatch", "reason": "unknown_screen_after_decide"})
         sel = self.to_select(rt)
         self.read_select(rt, sel)
-        self.assertEqual((rt.run.phase, rt.run.back_outcome), ("select_back_ready", "uncertain_result_today"))
+        self.assertTrue(rt.run.finished)
+        self.assertEqual(rt.run.outcome, "uncertain_result_today")
+        self.assertFalse(rt.plan(self.ctx, sel, {"step": "select_back"}))
+
+    def _dot_frame(self, dot, texts):
+        frame = _Frame({bc.CHANGE_GUARD, bc.BACK_READY}, texts=texts)
+        frame.shape = (720, 1280, 3)
+        return frame, dot
+
+    def test_change_flow_converts_three_slots_to_3h_and_decides(self):
+        import numpy as np
+
+        rt = self.at_reward("decide")
+        rt.run.config = bt.BusinessConfig.from_params({"business": "ミニライブ", "redispatch": "decide"})
+        rt.select_badges = lambda image, slot: 5
+        slot_state = [("雑誌インタビュー", "12時間00分")] * 3
+
+        def make_sel():
+            texts = {}
+            for k, (b, d) in enumerate(slot_state):
+                texts[tuple(bc.SELECT_NAME_BOX(k))] = [b]
+                texts[tuple(bc.SELECT_DURATION_BOX(k))] = [d]
+                texts[tuple(bc.SELECT_LV_BOX(k))] = ["Lv.66 Lv.76 Lv.75 Lv.77"]  # 1 Lv dropped, 5 badges still OK
+            return _Frame({bc.SELECT_GUARD, bc.BACK_READY}, texts=texts)
+
+        def make_change(business, duration, dot, gift_num="0", bonus="モチベーションボーナスはありません"):
+            im = _Frame({bc.CHANGE_GUARD, bc.BACK_READY}, texts={
+                tuple(bc.CHANGE_JOB_BOX): [business],
+                tuple(bc.CHANGE_DURATION_BOX): [duration],
+                tuple(bc.CHANGE_GIFT_NUM_BOX): [gift_num],
+                tuple(bc.CHANGE_BONUS_BOX): [bonus],
+            })
+            # Paint minimal dot signature into an image object via change_dot patch below
+            im.dot = dot
+            return im
+
+        orig_dot = bc.change_dot
+        bc.change_dot = lambda img: getattr(img, "dot", None)
+        try:
+            reward = self.reward_frame()
+            self.t += 1.0
+            rt.check(self.ctx, reward, {"stage": "bulk_observe"})
+            for _ in range(2):
+                self.t += 1.0
+                rt.check(self.ctx, reward, {"stage": "reward"})
+            rt.plan(self.ctx, reward, {"step": "reward_redispatch"})
+            self.t += 1.0
+            rt.check(self.ctx, make_sel(), {"stage": "post_observe"})
+
+            steps = [("雑誌インタビュー", "12時間00分", 2), ("TV出演", "6時間00分", 1), ("ミニライブ", "3時間00分", 0)]
+            for idx in (1, 2, 3):
+                sel = make_sel()
+                self.read_select(rt, sel)
+                self.assertEqual((rt.run.phase, rt.run.change_slot), ("select_change_ready", idx))
+                self.assertTrue(rt.plan(self.ctx, sel, {"step": "select_change", "slot": idx}))
+                self.assertEqual(rt.run.phase, "select_change_sent")
+                c0 = make_change(*steps[0])
+                self.t += 1.0
+                self.assertFalse(rt.check(self.ctx, c0, {"stage": "post_observe"}))
+                for cur, nxt in zip(steps, steps[1:]):
+                    self.t += 1.0
+                    rt.check(self.ctx, make_change(*cur), {"stage": "change"})
+                    self.t += 1.0
+                    rt.check(self.ctx, make_change(*cur), {"stage": "change"})
+                    self.assertEqual(rt.run.phase, "change_prev_ready")
+                    self.assertTrue(rt.plan(self.ctx, make_change(*cur), {"step": "change_prev"}))
+                    self.t += 1.0
+                    self.assertFalse(rt.check(self.ctx, make_change(*nxt), {"stage": "post_observe"}))
+                self.t += 1.0
+                rt.check(self.ctx, make_change(*steps[2]), {"stage": "change"})
+                self.t += 1.0
+                rt.check(self.ctx, make_change(*steps[2]), {"stage": "change"})
+                self.assertEqual(rt.run.phase, "change_decide_ready")
+                self.assertTrue(rt.plan(self.ctx, make_change(*steps[2]), {"step": "change_decide"}))
+                slot_state[idx - 1] = ("ミニライブ", "3時間00分")
+                self.t += 1.0
+                self.assertFalse(rt.check(self.ctx, make_sel(), {"stage": "post_observe"}))
+
+            sel_done = make_sel()
+            self.read_select(rt, sel_done)
+            self.assertEqual(rt.run.phase, "select_ready")
+            self.assertTrue(rt.plan(self.ctx, sel_done, {"step": "select_decide"}))
+            for _ in range(2):
+                self.t += 1.0
+                rt.check(self.ctx, _Frame({bc.HOME_GUARD}), {"stage": "post_observe"})
+            self.assertEqual(rt.run.outcome, "collected_and_redispatched")
+        finally:
+            bc.change_dot = orig_dot
+
+    def test_change_page_nonzero_gift_stops_without_click(self):
+        rt = self.at_reward("decide")
+        rt.run.config = bt.BusinessConfig.from_params({"business": "ミニライブ", "redispatch": "decide"})
+        rt.run.phase, rt.run.change_slot, rt.run.change_since = "change_wait", 1, self.t
+        bad = _Frame({bc.CHANGE_GUARD, bc.BACK_READY}, texts={
+            tuple(bc.CHANGE_JOB_BOX): ["雑誌インタビュー"],
+            tuple(bc.CHANGE_DURATION_BOX): ["12時間00分"],
+            tuple(bc.CHANGE_GIFT_NUM_BOX): ["1"],
+            tuple(bc.CHANGE_BONUS_BOX): ["モチベーションボーナス +10%"],
+        })
+        orig_dot = bc.change_dot
+        bc.change_dot = lambda img: 2
+        try:
+            for _ in range(2):
+                self.t += 1.0
+                rt.check(self.ctx, bad, {"stage": "change"})
+            self.assertTrue(rt.run.finished)
+            self.assertEqual(rt.run.outcome, "redispatch_binding_mismatch")
+            self.assertIn("gift_not_zero", rt.run.notes)
+            self.assertFalse(rt.plan(self.ctx, bad, {"step": "change_prev"}))
+            self.assertFalse(rt.plan(self.ctx, bad, {"step": "change_decide"}))
+        finally:
+            bc.change_dot = orig_dot
+
+    def test_short_job_accepts_five_s_badges_if_one_lv_dropped(self):
+        cfg3 = bt.BusinessConfig.from_params({"business": "ミニライブ"})
+        slot_ok = {"name": "ミニライブ", "duration": "3時間00分", "filled": 5, "badges": 5, "lv": 4}
+        slot_bad = {"name": "ミニライブ", "duration": "3時間00分", "filled": 1, "badges": 1, "lv": 0}
+        self.assertTrue(bt.select_binding([slot_ok] * 3, cfg3)["matched"])
+        self.assertEqual(bt.select_binding([slot_bad, slot_ok, slot_ok], cfg3)["problems"], ["not_filled_slot1"])
+
+    @unittest.skipUnless(
+        all((ROOT / f"dev_assets/private/captures-20261205-133954Z/{name}").is_file()
+            for name in ("frame-000001.png", "frame-000004.png", "frame-000007.png", "frame-000015.png")),
+        "需要 2026-12-05 营业切换私有采样帧",
+    )
+    def test_change_dot_reads_real_captures(self):
+        import numpy as np
+        from PIL import Image
+
+        cap = ROOT / "dev_assets/private/captures-20261205-133954Z"
+        for name, expected in (("frame-000001.png", 0), ("frame-000004.png", 1),
+                               ("frame-000007.png", 2), ("frame-000015.png", None)):
+            bgr = np.array(Image.open(cap / name).convert("RGB"))[:, :, ::-1]
+            self.assertEqual(bc.change_dot(bgr), expected, name)
 
     def test_unknown_screen_after_decide_is_uncertain_not_retried(self):
         rt = self.at_reward("decide")

@@ -27,6 +27,7 @@ const STYLE_HREF = "styles/wing-panel.css";
 let stylesReady = false;
 let proposalRequested = false;
 let recapSeqLoaded = -1;
+let scenarioMoreOpen = false;
 
 /** Links styles/wing-panel.css once; `onReady` runs when it has loaded (the panel stays hidden until then, no flash). */
 function ensureStyles(onReady) {
@@ -281,23 +282,44 @@ export function summaryCard(state, entry, panel) {
  * wraps the 特化 group onto a second line). The chosen one is lit; the others are dimmed placeholders (「未开放」).
  * H2c batch 5: W.I.N.G. and say "Halo" are buttons that switch 「Produce剧本」 (same settings below).
  */
-function scenarioRail(state, entry, actions, running) {
+export function scenarioRail(state, entry, actions, running) {
   const ready = state.schema.options[SCENARIO_OPTION] ? Object.keys(SCENARIO_CASES) : ["wing"];
   const items = scenarioItems(ready, wingScenario(state, entry));
-  const chip = (s) => {
-    const cls = `produce-rail-item${s.current ? " is-current" : ""}${s.ready ? "" : " is-soon"}`;
-    if (!s.ready) {
-      return h("span", { class: cls, role: "listitem", title: s.title, "aria-disabled": "true" }, jaText(s.label),
-        h("span", { class: "produce-rail-soon", text: "未开放" }));   // 2026-10-26 C14: said on the chip, not only in the tooltip
-    }
-    return h("span", { role: "listitem", class: "produce-rail-cell" }, h("button", {
-      class: cls, type: "button", title: s.title, "aria-pressed": s.current ? "true" : "false", disabled: running && !s.current,
-      dataset: { focusKey: `produce-rail-${s.key}` },
-      onclick: () => { if (!s.current && !running) actions.setOption(WING_TASK, SCENARIO_OPTION, SCENARIO_CASES[s.key]); } }, jaText(s.label)));
+  const active = items.filter((s) => s.ready);
+  const upcoming = items.filter((s) => !s.ready);
+  const root = h("div", { class: "produce-rail", role: "region", "aria-label": "剧本" });
+  const paint = () => {
+    clear(root);
+    const seg = h("div", { class: "segmented text-seg produce-rail-seg", role: "radiogroup", "aria-label": "可用剧本" },
+      active.map((s) => h("button", {
+        class: `segment produce-rail-btn${s.current ? " is-selected" : ""}`, type: "button", role: "radio",
+        title: s.title, "aria-checked": String(s.current), "aria-pressed": String(s.current),
+        disabled: running && !s.current, dataset: { focusKey: `produce-rail-${s.key}` },
+        onclick: () => { if (!s.current && !running) actions.setOption(WING_TASK, SCENARIO_OPTION, SCENARIO_CASES[s.key]); },
+      }, jaText(s.label))));
+    const more = upcoming.length
+      ? h("button", {
+        class: `produce-rail-more${scenarioMoreOpen ? " is-open" : ""}`, type: "button",
+        "aria-expanded": String(scenarioMoreOpen), dataset: { focusKey: "produce-rail-more" },
+        onclick: () => { scenarioMoreOpen = !scenarioMoreOpen; paint(); },
+      }, h("span", { text: "其他剧本" }), icon("chevron", { size: 16, cls: "produce-rail-chev" }))
+      : null;
+    root.append(h("div", { class: "produce-rail-bar" }, seg, more));
+    if (!scenarioMoreOpen || !upcoming.length) return;
+    const group = (key, label) => {
+      const list = upcoming.filter((s) => s.group === key);
+      if (!list.length) return null;
+      return h("div", { class: "produce-rail-group", role: "group", "aria-label": label },
+        h("div", { class: "produce-rail-group-head", text: label }),
+        h("div", { class: "produce-rail-group-list" }, list.map((s) => h("span", {
+          class: "produce-rail-item is-soon", role: "listitem", title: s.title, "aria-disabled": "true",
+        }, jaText(s.label), h("span", { class: "produce-rail-soon", text: "未开放" })))));
+    };
+    root.append(h("div", { class: "produce-rail-drawer", role: "list", "aria-label": "未开放剧本" },
+      group("growth", "育成"), group("special", "特化")));
   };
-  const group = (key, label) => h("div", { class: "produce-rail-group", role: "group", "aria-label": label },
-    items.filter((s) => s.group === key).map(chip));
-  return h("div", { class: "produce-rail", role: "list", "aria-label": "剧本" }, group("growth", "育成"), group("special", "特化"));
+  paint();
+  return root;
 }
 
 function attention(state, actions) {
@@ -338,8 +360,8 @@ export function cardDetailsBanner(state, actions) {
   const st = cardDetailsStatus(state.host);
   if (st.ready || !state.host?.card_library?.supported) return null;
   const text = st.busy
-    ? (st.phase === "cards" && st.total ? `卡资料下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡资料下载中…")
-    : `Produce 需要卡资料（技能、属性），首次约 ${st.minutes} 分钟`;
+    ? (st.phase === "cards" && st.total ? `卡牌数据下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡牌数据下载中…")
+    : `Produce 需要卡牌数据（技能、属性），首次约 ${st.minutes} 分钟`;
   return h("div", { class: "wing-library-banner", role: "status", dataset: { cardDetails: st.busy ? "busy" : "missing" } },
     h("span", { class: "grow", text }),
     st.busy ? null : h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "wing-library-download" },

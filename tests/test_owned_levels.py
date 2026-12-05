@@ -33,6 +33,9 @@ def column(slots, *, ring=True, background=(245, 245, 250), dy=0):
         if ring:
             patch[grown] = RING
         patch[mask] = PURPLE if kind == "p" else GOLD
+        # the star's left arm sticks out of the tile frame over the list background (real stars: 0.09-0.40 of the
+        # overhang strip; owned_levels.star_overhang)
+        arr[y0 + 6:y0 + 12, BOX[0] - 4:BOX[0] - 1] = RING if ring else (PURPLE if kind == "p" else GOLD)
     return Image.fromarray(arr)
 
 
@@ -73,7 +76,19 @@ class StarTests(unittest.TestCase):
         self.assertEqual((reading.status, reading.count), ("accepted", 1))
 
     def test_fully_star_coloured_art_is_refused(self):
+        # the blob reaches 2 px past the frame (overhang 0.03, between empty and star): refused
         self.assertIn("ambiguous", stars(("a", None, None, "g")).reason)
+        # 2026-12-05: star-coloured art strictly inside the frame (e.g. a gold SR frame) is an empty slot; the same
+        # colour sticking out of the frame without a star outline stays ambiguous
+        import numpy as np
+        from PIL import Image
+
+        arr = np.asarray(column((None, None, None, "g"))).copy()
+        y0 = BOX[1] + ol.STAR_Y0
+        arr[y0 + 4:y0 + 15, BOX[0]:BOX[0] + 12] = GOLD                    # gold frame band, slot 0
+        self.assertEqual(ol.read_stars(ol._hsv(Image.fromarray(arr)), BOX).count, 1)
+        arr[y0 + 4:y0 + 14, BOX[0] - 5:BOX[0]] = ART
+        self.assertIn("ambiguous", ol.read_stars(ol._hsv(Image.fromarray(arr)), BOX).reason)
 
     def test_star_without_outline_is_ambiguous(self):
         self.assertIn("ambiguous", stars((None, None, None, "p"), ring=False).reason)
@@ -168,12 +183,14 @@ class MergeTests(unittest.TestCase):
                 "frame": frame, "slot": "r1c1", "stars": {"colour": "purple" if lb == 4 else "gold"}}
 
     def test_conflicting_frames_withheld(self):
+        # 2026-12-05: the card stays owned; only the value the frames disagree on is withheld (unknown)
         merged = ol.merge_readings([self.rec("2040010020", 80, 4), self.rec("2040010020", 80, 4, frame="f2"),
                                     self.rec("2040020020", 3, 1), self.rec("2040020020", 4, 1, frame="f2"),
                                     self.rec(None, None, None, status="rejected")])
-        self.assertEqual(set(merged["cards"]), {"2040010020"})
+        self.assertEqual(set(merged["cards"]), {"2040010020", "2040020020"})
         self.assertEqual(merged["cards"]["2040010020"]["frames"], 2)
-        self.assertIn("2040020020", merged["conflicts"])
+        self.assertEqual((merged["cards"]["2040020020"]["level"], merged["cards"]["2040020020"]["limit_break"]), (None, 1))
+        self.assertEqual(merged["conflicts"], {"2040020020": {"level": [3, 4]}})
         self.assertEqual(merged["rejected"], 1)
 
     def test_details_shape(self):

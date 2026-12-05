@@ -27,6 +27,8 @@ import itertools
 import math
 from typing import Any, Iterable, Mapping
 
+from agent.core.team_slot_rules import guest_only
+
 ATTRIBUTES = ("Vo", "Da", "Vi")
 RARITIES = ("UR", "SSR", "SR", "R")
 
@@ -286,6 +288,8 @@ def select_team(cards: Iterable[Mapping[str, Any] | CardRecord], primary: str = 
         idols = [idol_key(p_card)] + [idol_key(m.card) for m in starters + (guest,)]
         if len(set(idols)) != len(idols):
             return None, ("hard:duplicate_idol",)
+        if any(guest_only(s.card.id) for s in starters):       # team_slot_rules: Guest only
+            return None, ("hard:guest_only_starter",)
         base = sum(s.starter(p) for s in starters) + guest_value(guest) + _p_card_score(p_card, primary)
         members = starters + (guest,)
         adj = 0.0

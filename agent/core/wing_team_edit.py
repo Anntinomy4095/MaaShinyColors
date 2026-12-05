@@ -160,6 +160,7 @@ def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | N
     """Produce team rules: no idol twice across P / S / guest, all five S-side cards distinct,
     P is a P card and S / guest are S cards, the guest is owned (when an owned list is given)."""
     from agent.core.card_inventory import idol_of
+    from agent.core.team_slot_rules import guest_only
     problems = []
     if "P" not in expected:
         problems.append("team_p_missing")
@@ -172,6 +173,8 @@ def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | N
             continue
         if card[0] != ("1" if slot == "P" else "2"):
             problems.append(f"team_{slot}_wrong_kind")
+        elif slot in ("S1", "S2", "S3", "S4") and guest_only(card):
+            problems.append(f"team_{slot}_guest_only")
         idol = idol_of(card)
         if idol in idols:
             problems.append(f"team_duplicate_idol:{idol}:{idols[idol]}/{slot}")

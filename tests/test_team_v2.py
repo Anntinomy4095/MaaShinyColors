@@ -1,0 +1,100 @@
+"""Contracts for the isolated recommender. Fixtures are invented, never account data."""
+from dataclasses import replace
+from functools import lru_cache
+import unittest
+from unittest.mock import patch
+
+from agent.core.team_slot_rules import eligible, identity
+from agent.core.true_end.growth import GrowthConfig
+from agent.core.true_end.models import Ownership
+from agent.core.true_end.optimizer import SearchConfig
+from agent.core.true_end.team_v2 import search
+from tests.true_end_fixtures import card, growth_input
+
+
+P = ("p-first", "p-next")
+S = ("s-one", "s-two", "s-three", "s-four")
+HAZUKI = "2040910020"
+AKANE = "2048040010"
+
+
+@lru_cache
+def _box():
+    cards = {cid: card(cid, kind="P") for cid in P}
+    cards.update({cid: card(cid, mastery=10 + i) for i, cid in enumerate(S)})
+    cards[HAZUKI] = card(HAZUKI, idol="七草はづき", multiplier=20)
+    cards[AKANE] = card(AKANE, idol="黒川あかね", multiplier=15)
+    owned = {k: Ownership(k, 4, 80) for k in cards}
+    growth = GrowthConfig.from_dict(growth_input())
+    cfg = SearchConfig(strategies=("VO", "DA"), candidate_per_role=3, evaluate_top=3, sensitivity=False)
+    return cards, owned, growth, cfg
+
+
+class TeamV2Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cards, cls.owned, cls.growth, cls.cfg = _box()
+        cls.result = search(cls.cards, cls.owned, P, growth=cls.growth, config=cls.cfg, exact_limit=4)
+
+    def test_all_p_probed_and_conflicting_guest_slots_never_leak(self):
+        self.assertEqual(self.result["search"]["p_probed"], len(P))
+        self.assertLessEqual(self.result["search"]["exact_evaluations"], 4)
+        for team in (self.result["recommendation"], *self.result["alternatives"]):
+            self.assertIn(team["p_card"], P)
+            self.assertEqual(set(team["active"]), set(S))
+            self.assertIn(team["guest"], (HAZUKI, AKANE))
+            ids = [team["p_card"], *team["active"], team["guest"]]
+            self.assertEqual(len({identity(self.cards[k]) for k in ids}), 6)
+            self.assertTrue(eligible(self.cards[team["guest"]], "guest"))
+            self.assertTrue(all(eligible(self.cards[k], "active") for k in team["active"]))
+
+    def test_fixed_p_and_inventory_boundary(self):
+        reduced = {k: own for k, own in self.owned.items() if k != HAZUKI}
+        result = search(self.cards, reduced, (P[0],), growth=self.growth, config=self.cfg, exact_limit=2)
+        self.assertEqual(result["recommendation"]["p_card"], P[0])
+        self.assertEqual(result["recommendation"]["guest"], AKANE)
+        self.assertNotIn(HAZUKI, result["recommendation"]["active"])
+        self.assertEqual(result["input_budget"], 0)
+
+    def test_four_distinct_starters_still_required(self):
+        reduced = {k: own for k, own in self.owned.items() if k != S[3]}
+        result = search(self.cards, reduced, P, growth=self.growth, config=self.cfg)
+        self.assertEqual(result["status"], "BLOCKED_DATA")
+        self.assertIsNone(result["recommendation"])
+
+    def test_fixed_p_can_build_when_no_indexed_core_fits(self):
+        invalid = {"active": ["missing-1", "missing-2", "missing-3", S[0]], "guest": HAZUKI}
+        with patch.dict("os.environ", {"MAA_TEAM_EXHAUSTIVE": ""}):
+            result = search(self.cards, self.owned, (P[0],), growth=self.growth, config=self.cfg,
+                            exact_limit=4, cores={"Vo": [invalid], "Da": [invalid]})
+        self.assertEqual(result["recommendation"]["p_card"], P[0])
+        self.assertEqual(set(result["recommendation"]["active"]), set(S))
+        self.assertFalse(result["search"]["optimal"])
+
+    def test_auto_p_recovers_candidates_missing_all_indexed_cores(self):
+        invalid = {"active": ["missing-1", "missing-2", "missing-3", S[0]], "guest": HAZUKI}
+        result = search(self.cards, self.owned, P, growth=self.growth, config=self.cfg,
+                        exact_limit=4, exhaustive=False, cores={"Vo": [invalid], "Da": [invalid]})
+        self.assertEqual(result["search"]["p_probed"], len(P))
+        self.assertIn(result["recommendation"]["p_card"], P)
+
+    def test_win_can_use_a_p_without_true_end(self):
+        cards = {**self.cards, P[0]: replace(self.cards[P[0]], te_eligible=False)}
+        true_end = search(cards, self.owned, (P[0],), growth=self.growth, config=self.cfg, exact_limit=1)
+        win = search(cards, self.owned, (P[0],), growth=self.growth,
+                     config=self.cfg, exact_limit=1, goal="win")
+        self.assertIsNone(true_end["recommendation"])
+        self.assertEqual(win["recommendation"]["p_card"], P[0])
+        self.assertEqual(win["recommendation"]["goal"], "win")
+
+    def test_does_not_claim_unsupported_modes_or_probability(self):
+        self.assertIsNone(self.result["true_end_probability"])
+        with self.assertRaises(ValueError):
+            search(self.cards, self.owned, P, growth=self.growth,
+                   config=replace(self.cfg, strategies=("VO_DA",)))
+        with self.assertRaises(ValueError):
+            search(self.cards, self.owned, P, growth=self.growth, config=self.cfg, goal="halo")
+
+
+if __name__ == "__main__":
+    unittest.main()

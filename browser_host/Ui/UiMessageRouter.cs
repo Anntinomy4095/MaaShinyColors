@@ -265,14 +265,17 @@ internal sealed class UiMessageRouter
                 if (_teamPropose is null) { return Reply(source, id, command, null, "需要更新程序后才能重新生成推荐。"); }
                 var proposeP = parameters.GetProperty("p_card").GetString()!;
                 var proposePrimary = parameters.GetProperty("primary").GetString()!;
+                var proposeEngine = parameters.TryGetProperty("engine", out var engineValue) ? engineValue.GetString() : null;
+                var proposeLock = CardIdList(parameters, "lock");
+                var proposeExclude = CardIdList(parameters, "exclude");
                 var propose = _teamPropose;
                 if (AfterCardRefresh(() =>
                     {
-                        var later = propose.Start(proposeP, proposePrimary);
+                        var later = propose.Start(proposeP, proposePrimary, proposeEngine, proposeLock, proposeExclude);
                         if (later is not null) { EmitLog("warn", "run", "推荐未开始：" + ProposeRefusalText(later)); }
                     }))
                 { return Reply(source, id, command, new JsonObject { ["accepted"] = true, ["after_card_library"] = true }, null); }
-                var proposeRefusal = propose.Start(proposeP, proposePrimary);
+                var proposeRefusal = propose.Start(proposeP, proposePrimary, proposeEngine, proposeLock, proposeExclude);
                 EmitStatus();
                 return proposeRefusal is null
                     ? Reply(source, id, command, new JsonObject { ["accepted"] = true }, null)
@@ -608,9 +611,15 @@ internal sealed class UiMessageRouter
         }
     }
 
+    /// <summary>锁定 / 排除 card ids of team.propose (schema-checked strings), or null when absent.</summary>
+    private static List<string>? CardIdList(JsonElement parameters, string name) =>
+        parameters.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(item => item.GetString() ?? "").ToList() : null;
+
     private static string ProposeRefusalText(string refusal) => refusal switch
     {
         "already_running" => "推荐正在生成，请稍候。",
+        "lock_excluded" => "同一张卡不能既锁定又排除。",
         "python_env_missing" => "此功能暂不可用：找不到程序的 Python 环境。",
         "invalid_request" => "请先选择 P 偶像和主属性。",
         _ => "无法生成推荐。",

@@ -19,12 +19,15 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Iterable, Mapping
 
 ROOT = Path(__file__).resolve().parents[2]
-PRIVATE = ROOT / "dev_assets" / "private"
+# MAA_PRIVATE_ROOT: a worktree can read the main checkout's private library (read-only use).
+PRIVATE = (Path(os.environ["MAA_PRIVATE_ROOT"]).resolve() if os.environ.get("MAA_PRIVATE_ROOT")
+           else ROOT / "dev_assets" / "private")
 DEFAULT_MAP = PRIVATE / "true_end" / "card_id_map.json"
 DEFAULT_LISTS = (PRIVATE / "game-assets-src" / "wiki-support" / "cards.json",
                  PRIVATE / "game-assets-src" / "wiki-produce" / "cards.json")

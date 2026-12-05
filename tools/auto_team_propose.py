@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -96,6 +97,26 @@ def alternatives(candidates: list, main: dict | None) -> list:
     return out
 
 
+def v2_alternatives(v2: dict, candidates: list, main: dict | None, primary: str | None) -> list:
+    """「其他推荐」 from the v2 engine: the old UI fields (id / label / feature / tradeoff / proposal ...) plus the
+    structured ``swap`` / ``score_delta`` / ``gains`` / ``losses`` / ``text_zh``."""
+    out = []
+    if not main:
+        return out
+    for alt in v2.get("alternatives") or ():
+        team = {"p_card": alt["team"]["p_card"], "s_cards": list(alt["team"]["active"]), "guest": alt["team"]["guest"]}
+        guest_only = alt["swap"]["out"] == [main.get("guest")]
+        # text_zh = "A → B · 得分 ±x · <gain> · <loss>" (team_v2_explain); the old UI shows gain / loss separately.
+        clauses = alt.get("text_zh", "").split(" · ")
+        gained = len(alt.get("gains") or ())
+        out.append({**alt, "label": "换 Guest" if guest_only else f"换 {len(alt['swap']['in'])} 张 S 卡",
+                    "feature": "、".join(clauses[2:2 + gained])[:60],
+                    "tradeoff": "、".join(clauses[2 + gained:])[:60],
+                    "primary": primary, "rating": alt.get("rating"), "proposal": team,
+                    "reasons": [alt.get("text_zh", "")[:120]], "card_tags": {}, "style": None})
+    return out
+
+
 def owned_fingerprint(owned: dict) -> str:
     """Short dual FNV-1a digest matching ``ui/components/team-proposal.js:ownedFingerprint``."""
     details = owned.get("details") or {}
@@ -118,10 +139,18 @@ def owned_fingerprint(owned: dict) -> str:
     return f"{a:08x}{b:08x}"
 
 
-def propose(owned: dict, features: dict, primary: str, recommender: dict | None = None, p_card: str | None = None) -> dict:
+def propose(owned: dict, features: dict, primary: str, recommender: dict | None = None, p_card: str | None = None,
+            engine: str = "v2", lock: list | tuple = (), exclude: list | tuple = ()) -> dict:
     """``p_card`` = a P card id (only its teams), "auto" (推荐编队: Maa picks the P card) or None (legacy: best of the
-    first owned P cards). ``primary`` = Vo / Da / Vi, or "auto" with ``p_card="auto"`` (each P card's specialty)."""
+    first owned P cards). ``primary`` = Vo / Da / Vi, or "auto" with ``p_card="auto"`` (each P card's specialty).
+    ``lock`` / ``exclude`` (2026-12-05 锁定 / 排除, wiki ids): v2 engine constraints; an illegal lock gives
+    ``constraint_error`` {code, cards} and no proposal."""
     team = {"mode": "auto", "primary_stat": primary, **({"p_card": p_card} if p_card else {})}
+    if lock or exclude:
+        engine = "v2"
+        recommender = {**(recommender or {}), "lock": list(lock), "exclude": list(exclude)}
+    if engine != "old":
+        recommender = {**(recommender or {}), "engine": engine}
     plan = pc.auto_team_plan(team, owned, features=features, recommender=recommender)
     if owned.get("source"):
         plan.setdefault("notes", []).insert(0, f"持有卡来源：{owned['source']}")
@@ -130,6 +159,18 @@ def propose(owned: dict, features: dict, primary: str, recommender: dict | None 
     for value in (plan.get("coverage") or {}).values():
         key = value.split(":", 1)[0]
         counts[key] = counts.get(key, 0) + 1
+    v2 = plan.get("v2")
+    extra = {}
+    if v2:
+        # 推荐引擎 v2: structured reasons, one risk, trade-off alternatives, data gaps, the learn plan for
+        # the in-run SP planner (wing_sp params["learn_plan"]) and per-stage timing. Old fields stay for older UIs.
+        extra = {"version": 2, "reasons_v2": v2.get("reasons") or [], "roles": v2.get("roles") or [],
+                 "risk": v2.get("risk"),
+                 "data_gaps": v2.get("data_gaps") or [], "learn_plan": v2.get("learn_plan") or [],
+                 "measures": v2.get("measures") or {}, "timing": v2.get("timing") or {},
+                 "cores": v2.get("cores") or {},
+                 "alternatives": v2_alternatives(v2, plan.get("candidates") or [], plan.get("proposal"),
+                                                 plan.get("primary", primary))}
     return {"version": 1, "generated_by": "tools/auto_team_propose.py",
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "owned_digest": digest,
             "owned_fingerprint": owned_fingerprint(owned),
@@ -150,7 +191,12 @@ def propose(owned: dict, features: dict, primary: str, recommender: dict | None 
             # the owned list this proposal was computed from (may differ from the UI profile, e.g. --owned-snapshot)
             "owned_counts": {"p": len(owned.get("p") or []), "s": len(owned.get("s") or []),
                              "details": len(owned.get("details") or {})},
-            "owned_source": str(owned.get("source") or "profile")[:120]}
+            "owned_source": str(owned.get("source") or "profile")[:120],
+            "rejected_cards": plan.get("rejected_cards") or {}, "coverage": plan.get("coverage") or {},
+            "summary": plan.get("recommender"), "lock": list(lock), "exclude": list(exclude),
+            # proven top teams of the fast score (exact branch-and-bound) for this P; false for the quick / cores search
+            "optimal": bool(((plan.get("recommender") or {}).get("search") or {}).get("optimal")),
+            **({"constraint_error": plan["constraint_error"]} if plan.get("constraint_error") else {}), **extra}
 
 
 def print_progress(done: int, total: int, stage: str | None = None) -> None:
@@ -162,7 +208,41 @@ def print_progress(done: int, total: int, stage: str | None = None) -> None:
     print(json.dumps(line), flush=True)
 
 
-def main(argv=None) -> int:
+def open_cache(index, owned: dict, assume: dict):
+    """The precompute cache (agent/core/team_cache.py) for this library / owned list, or None when unusable."""
+    try:
+        from agent.core.team_cache import TeamCache, fingerprint
+        from agent.core.team_index import PreparedIndex
+        return TeamCache(fingerprint((index or PreparedIndex()).key(), owned, assume))
+    except (OSError, ValueError):
+        return None
+
+
+def read_cache(cache, args) -> dict | None:
+    """Reuse a check for the same fixed P. Automatic P uses the prepared S cores across the Box."""
+    import time as _time
+    from agent.core.team_cache import satisfies
+    started = _time.perf_counter()
+    hit = cache.read(args.p_card, args.primary) if args.p_card not in (None, "auto") else None
+    if hit is not None and args.requested_p_card == "auto" and args.p_card != "auto":
+        hit = None                                   # a refinement of 推荐编队 always computes
+    if hit is None or not satisfies(hit, args.lock, args.exclude) or args.quick or args.exhaustive:
+        return None
+    return {**hit, "requested_p_card": args.p_card, "requested_primary": args.primary,
+            "lock": list(args.lock), "exclude": list(args.exclude),
+            "cache": {"hit": True, "fingerprint": cache.fp, "read_ms": round((_time.perf_counter() - started) * 1000, 1)},
+            "timing": {**(hit.get("timing") or {}), "cache_read_ms": round((_time.perf_counter() - started) * 1000, 1)}}
+
+
+def card_list(text: str) -> list[str]:
+    """--lock / --exclude: comma-separated 10-digit card ids (at most 12)."""
+    ids = [c for c in (text or "").split(",") if c]
+    if len(ids) > 12 or any(len(c) != 10 or not c.isdigit() or c[0] not in "12" for c in ids):
+        raise argparse.ArgumentTypeError("卡 ID 列表无效")
+    return list(dict.fromkeys(ids))
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="自动编队提案（离线，只写本地 UI 文件，不授权运行）")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--owned", type=Path, help="UI profile (prefs.owned_cards) or {p, s, details}")
@@ -179,14 +259,47 @@ def main(argv=None) -> int:
                         help="主属性; auto (with --p-card): the P card's own specialty")
     parser.add_argument("--p-card", help="fix the P card (10-digit id): only teams for this P are proposed; "
                                          "auto = 推荐编队, Maa picks the P card among the owned ones")
+    parser.add_argument("--engine", choices=("old", "v2"), default="v2",
+                        help="推荐引擎：v2（默认：反事实理由、备选取舍、学习计划）或 old")
+    parser.add_argument("--data-root", type=Path,
+                        help="私有资料根目录（默认 dev_assets/private，或环境变量 MAA_PRIVATE_ROOT）；"
+                             "worktree 可指向主仓的只读目录")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--progress", action="store_true",
                         help='print {"progress": [done, total]} lines while comparing P cards (the host\'s 推荐进度条)')
+    parser.add_argument("--exhaustive", action="store_true",
+                        help="v2：对请求的全部 P 和属性执行全库核查，可能耗时数分钟")
+    parser.add_argument("--quick", action="store_true", help="v2：只用快筛，不穷举")
+    parser.add_argument("--no-cache", action="store_true", help="v2：不读写预计算缓存")
+    parser.add_argument("--requested-p-card", help="精算时保留原请求的 P（auto 或卡 ID），写入输出的 requested_p_card")
+    parser.add_argument("--requested-primary", choices=(*pc.PRIMARY_STATS, "auto"), help="精算时保留原请求的主属性")
+    parser.add_argument("--lock", type=card_list, default=[],
+                        help="锁定：逗号分隔的卡 ID，必须在编队中（P 锁定即固定 P）；隐含 --engine v2")
+    parser.add_argument("--exclude", type=card_list, default=[], help="排除：逗号分隔的卡 ID，永不使用；隐含 --engine v2")
+    return parser
+
+
+def main(argv=None, *, index=None, out_file: Path | None = None) -> int:
+    """One proposal. ``index`` (tools/team_propose_worker.py): a prepared card index kept in memory between calls.
+    Exit 0 = proposal written; 3 = refused 锁定 / 排除 (an ``{"error": code, "cards": [...]}`` line, nothing written)."""
+    parser = build_parser()
     args = parser.parse_args(argv)
+    # Per request (the worker reuses the process): explicit exhaustive search only.
+    if args.exhaustive:
+        os.environ["MAA_TEAM_EXHAUSTIVE"] = "1"
+    elif args.quick:
+        os.environ["MAA_TEAM_EXHAUSTIVE"] = "0"
+    else:
+        os.environ.pop("MAA_TEAM_EXHAUSTIVE", None)
     if args.primary == "auto" and not args.p_card:
         parser.error("--primary auto 需要 --p-card（指定 P 卡或 auto）")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if args.data_root and index is None:
+        # Read by agent.core.card_id_map.PRIVATE, which the recommender modules import lazily below.
+        if "agent.core.card_id_map" in sys.modules:
+            parser.error("--data-root 必须在加载卡库模块之前设置")
+        os.environ["MAA_PRIVATE_ROOT"] = str(args.data_root.resolve())
     if args.owned_snapshot:
         from agent.core.team_recommend import owned_from_snapshot
         owned = {**owned_from_snapshot(args.owned_snapshot), "source": f"snapshot manifest {args.owned_snapshot.name}"}
@@ -194,13 +307,41 @@ def main(argv=None) -> int:
         owned = load_owned(args.owned)
     assume = {"lb4_cap": args.assume_lb4_cap, "p_te_eligible": args.assume_p_te,
               "recognised_levels": args.use_recognised_levels}
-    recommender = {"assume": assume, **({"progress": print_progress} if args.progress else {})}
-    result = propose(owned, load_features(args.features), args.primary, recommender=recommender, p_card=args.p_card)
+    recommender = {"assume": assume, **({"progress": print_progress} if args.progress else {}),
+                   **({"index": index} if index is not None else {})}
+    manifest = MANIFEST
+    if args.data_root and not MANIFEST.is_file():
+        manifest = args.data_root.resolve().parent.parent / "ui" / "game-assets" / "manifest.json"
+    v2 = args.engine == "v2" or bool(args.lock or args.exclude)
+    cache = open_cache(index, owned, assume) if v2 and args.owned and not args.features and not args.no_cache else None
+    result = read_cache(cache, args) if cache is not None else None
+    if result is None and cache is not None:
+        cores = cache.read_cores()                          # precomputed S cores: P × cores instead of a new S search
+        if cores:
+            recommender = {**recommender, "cores": cores}
+    if result is None:
+        result = propose(owned, load_features(args.features, manifest), args.primary, recommender=recommender,
+                         p_card=args.p_card, engine=args.engine, lock=args.lock, exclude=args.exclude)
+        if cache is not None and args.p_card not in (None, "auto") and not (args.lock or args.exclude) \
+                and result.get("engine") == "team_v2" and result.get("optimal") and not args.quick:
+            cache.write(args.p_card, args.primary, result)
+    # 精算 (host, 2026-12-05): the exact search for the shown P keeps the original request in the output
+    if args.requested_p_card and (args.requested_p_card == "auto" or len(args.requested_p_card) == 10):
+        result = {**result, "requested_p_card": args.requested_p_card}
+    if args.requested_primary:
+        result = {**result, "requested_primary": args.requested_primary}
+    if result.get("constraint_error"):
+        problem = result["constraint_error"]
+        print(json.dumps({"error": problem.get("code"), "cards": list(problem.get("cards") or [])[:6]}, ensure_ascii=False),
+              flush=True)
+        return 3
     print(json.dumps({k: result[k] for k in ("engine", "fallback_reason", "status", "reason", "confidence", "proposal",
-                                             "coverage_counts", "gap_counts", "assume")}, ensure_ascii=False))
+                                             "coverage_counts", "gap_counts", "assume", "timing") if k in result},
+                     ensure_ascii=False))
     if not args.dry_run:
-        OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        OUT_FILE.write_text("// Generated by tools/auto_team_propose.py; local, gitignored. A proposal for the user to "
+        target = Path(out_file or OUT_FILE)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("// Generated by tools/auto_team_propose.py; local, gitignored. A proposal for the user to "
                             "confirm; never a run authorisation.\nexport default "
                             + json.dumps(result, ensure_ascii=False, indent=1) + ";\n", encoding="utf-8")
     return 0

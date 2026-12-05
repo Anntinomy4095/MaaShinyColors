@@ -188,6 +188,22 @@ def _same_team(pp, team):
         and list(pp.get("s_cards") or []) == list(team.get("s_cards") or [])
 
 
+def adopted_learn_plan(proposal, team) -> list:
+    """The v2 proposal's ``learn_plan`` when ``team`` is its main recommendation (same P, same four S in any order, same
+    Guest), cleaned by ``produce_config.clean_learn_plan``; else []."""
+    from agent.core import produce_config as pc
+    proposal = proposal if isinstance(proposal, dict) else {}
+    main = proposal.get("proposal")
+    if proposal.get("version") != 2 or proposal.get("engine") != "team_v2" or not isinstance(main, dict):
+        return []
+    if main.get("p_card") != team.get("p_card") or main.get("guest") != team.get("guest")             or sorted(main.get("s_cards") or []) != sorted(c for c in team.get("s_cards") or [] if c):
+        return []
+    try:
+        return pc.clean_learn_plan(proposal.get("learn_plan") or [])
+    except ValueError:
+        return []
+
+
 def _adopted_candidate(proposal, team):
     """(rating, route_feasible) of the proposal candidate whose six cards the UI adopted: the main team
     (``recommender``) or one of the optional ``alternatives`` (own ``recommender`` or ``rating``/``route_feasible``)."""
@@ -362,6 +378,15 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
         used_snapshot = snap
     data = copy.deepcopy(dict(produce.data))
     data["team"] = team
+    # 推荐编队 v2: the adopted main recommendation's learn plan orders the SP planner (wing_sp); any other
+    # team (an alternative, 指定ユニット, an old proposal) keeps the planner's own order.
+    learn_plan = []
+    if recommend and isinstance(data.get("manual"), dict):
+        if proposal is None:
+            proposal = load_proposal()
+        learn_plan = adopted_learn_plan(proposal, team)
+        if learn_plan:
+            data["manual"] = {**data["manual"], "learn_plan": learn_plan}
     data = pc.ProduceConfig.from_dict(data).data
     # 连跑 (「Produce次数」 > 1): the next run starts only after Maa itself pressed 獲得報酬 OK and
     # reached home (tools/wing_segments.next_run_verdict); with the handover every run would stop there.
@@ -443,7 +468,7 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
             "overwrite_unit": data["unit_preset"] if option.get("team_edit") else None,
             "snapshot_check": snapshot_check, "verify_resume": True,
             "minigame": "before_start" if minigame else "off", "minigame_reason": minigame_reason,
-            "settings_fix": bool(option.get("settings_fix")),
+            "settings_fix": bool(option.get("settings_fix")), "learn_plan": len(learn_plan),
             "spend_uncertain": bool(new_run and pending), "ledger_pending": pending,
             # P1-3: the unverified home/tab targets (wing_nav home_produce / produce_tab_train) stop a new run from the
             # home screen; and an attach run never sees ユニット編成 unless the user leaves the game on it.

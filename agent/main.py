@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from pathlib import Path
+
+# single-threaded BLAS before numpy loads (see agent/__init__.py)
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

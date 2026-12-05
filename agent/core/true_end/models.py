@@ -5,13 +5,17 @@ from dataclasses import dataclass, field, replace
 import math
 import re
 from typing import Any, Mapping
-from ..support_effects import support_skill_expectation
+from ..support_effects import normalised_support_kind, support_skill_expectation
 from ..card_stats import resolve_level_caps
 
 ATTRIBUTES = ("Vo", "Da", "Vi")
 STATS = (*ATTRIBUTES, "Me")
 ROOMS = (*ATTRIBUTES, "radio", "talk", "magazine")
 PARSER_VERSION = "true-end-card-v2"
+# Mirrors growth.ZERO_VALUE_SUPPORT (models cannot import growth): known skills valued at zero in the route model.
+ZERO_VALUE_SUPPORT_KINDS = frozenset({"promise_recovery"})
+# Skills with no W.I.N.G. effect (ノウハウ発現マスタリー acts on Halo's know-how books only).
+NOT_WING_SUPPORT_KINDS = frozenset({"unmodeled_know_how_mastery"})
 
 
 def number(value: Any, name: str, *, minimum: float = 0) -> float:
@@ -92,6 +96,8 @@ class SupportSkill:
     room: str | None = None
     required_lb: int = 0
     unsupported: tuple[str, ...] = ()
+    # The card text an interpreter resolved (``unsupported`` is cleared then); read again by that interpreter.
+    resolved_text: tuple[str, ...] = ()
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> SupportSkill:
@@ -111,6 +117,10 @@ class SupportSkill:
             amounts = [re.findall(r"(\d+)", u.removeprefix(prefix).replace("1人につき", "")) for u in flagged]
             if all(a and float(a[-1]) in {lv * 3 for lv in levels.values()} for a in amounts):
                 kind, unsupported = "unit_mastery_stamina", tuple(u for u in unsupported if u not in flagged)
+        renamed = normalised_support_kind(kind, levels, unsupported, room=room)
+        if renamed is not None:
+            kind, attr, room = renamed
+            unsupported = ()
         return cls(str(value["id"]), kind, levels, attr, room,
                    integer(value.get("required_lb", 0), "required_lb"), unsupported)
 
@@ -304,14 +314,14 @@ class CardFeatures:
         return self.card.kind == "S" and not self.guest_unknowns and self.card.status != "PARSE_ERROR"
 
 
-def extract_card_features(card: CardData, ownership: Ownership) -> CardFeatures:
+def extract_card_features(card: CardData, ownership: Ownership, *, require_te: bool = True) -> CardFeatures:
     """Resolve actual Lv/LB only; no rarity bonus or interpolated level curve."""
     if card.card_id != ownership.card_id:
         raise ValueError("ownership does not match card")
     unknowns = list(card.unknown_fields)
     if not card.idol.strip():
         unknowns.append("idol")
-    if card.kind == "P" and card.te_eligible is not True:
+    if require_te and card.kind == "P" and card.te_eligible is not True:
         unknowns.append("te_eligible")
     max_level = card.max_levels.get(ownership.limit_break)
     if card.kind == "S" and max_level is None:
@@ -333,9 +343,11 @@ def extract_card_features(card: CardData, ownership: Ownership) -> CardFeatures:
         if amount is None:
             unknowns.append(f"support_skills.{skill.id}.level")
         else:
-            # おやすみブースト is valued at zero (growth.ZERO_VALUE_SUPPORT), so its text is no data gap.
-            if skill.kind == "rest_support" or support_skill_expectation(skill, amount, card.rarity) is not None:
-                skill = replace(skill, unsupported=())
+            # 約束リカバー is valued at zero (low weight) (growth.ZERO_VALUE_SUPPORT), a locked skill (amount 0)
+            # does nothing yet, and a Halo-only skill does nothing in W.I.N.G.: none of them is a data gap.
+            if (skill.kind in ZERO_VALUE_SUPPORT_KINDS or skill.kind in NOT_WING_SUPPORT_KINDS or amount <= 0
+                    or support_skill_expectation(skill, amount, card.rarity) is not None):
+                skill = replace(skill, unsupported=(), resolved_text=skill.unsupported or skill.resolved_text)
             effects.append((skill, amount))
         unsupported.extend(skill.unsupported)
     available = [s for s in card.owned_live_skills if s.unlock_level <= ownership.level]

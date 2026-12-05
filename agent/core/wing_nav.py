@@ -1556,6 +1556,17 @@ def same_idol(speaker: str | None, idol: str | None) -> bool | None:
     return False
 
 
+
+def observed_team_rule_problems(team: Mapping[str, Any] | None) -> list[str]:
+    """Slot-rule problems of a team read from the game (same idol twice, a Guest-only card in S1–S4): codes of
+    ``wing_team_edit.team_rule_problems`` restricted to those two rules. Empty for an unreadable team."""
+    if not isinstance(team, Mapping) or not isinstance(team.get("S"), (list, tuple)):
+        return []
+    from agent.core import wing_team_edit as wte
+    expected = {"P": team.get("P"), **{f"S{i + 1}": c for i, c in enumerate(team["S"][:4])}, "guest": team.get("guest")}
+    expected = {k: v for k, v in expected.items() if isinstance(v, str)}
+    return [p for p in wte.team_rule_problems(expected) if p.startswith("team_duplicate_idol") or p.endswith("_guest_only")]
+
 class WingNavRuntime:
     """Pure decision runtime shared by the Maa custom recognitions/actions and the offline replay."""
 
@@ -2341,6 +2352,11 @@ class WingNavRuntime:
                 and config.get("guest") == team["guest"])
         if config and not same:
             self.log.append({"event": "team_observed_differs", "config": dict(config), "observed": team})
+        problems = observed_team_rule_problems(team)
+        if problems:
+            # team_slot_rules: the game never forms such a team, so the reading is suspect -- a hint in
+            # the log and the profile report; nothing is pressed because of it.
+            self.log.append({"event": "team_observed_rule", "problems": problems, "observed": team})
         if not same or self.policy_params.get("score_team") is None:
             from agent.core.wing_team_profile import build_team_profile
             built = build_team_profile({"p_card": team["P"], "s_cards": list(team["S"]), "guest": team["guest"]},
@@ -3834,7 +3850,8 @@ class WingNavRuntime:
             nodes.append(wing_sp.SPNode(intent, e["kind"], int(cost), value,
                                         tuple(a for a in e.get("attributes") or () if a in ("Vo", "Da", "Vi", "Me")),
                                         requires=tuple(g["requires"]), upgrades=upgrades, source=source,
-                                        skill_identity=e.get("skill_identity"), duplicate_skill=duplicate))
+                                        skill_identity=e.get("skill_identity"), duplicate_skill=duplicate,
+                                        name=str(e.get("name") or "")))
         return nodes
 
     def _decide_owned(self, screen: str, r: dict) -> NavDecision:

@@ -127,7 +127,7 @@ const TASK_BLURBS = {
   GradeFes: "按每日局数打 Grade Fes 或彩排",
   MissionStatus: "读取每日任务进度（日常运行时自动读取）",
   MissionsClaim: "领取每日和周常任务奖励",
-  Business: "收取营业，再营业 12 小时",
+  Business: "收取营业，可沿用编队再营业",
   AutoProduce: "W.I.N.G. 培养（在「Produce」页开始）",
   Diagnostics: "截图并识别当前画面",
   ProduceDryRun: "用样例空跑一次决策",
@@ -271,10 +271,11 @@ export function visibleOptions(state, task, entry) {
     if (optionNote(state, key).hidden) return false;
     // `active_dates`: 強化週間 limited auditions (no permanent option for a few-week event).
     if (!activeDatesOk(state, key)) return false;
+    // Scenario/mode `show_when` gates apply in developer mode too so other scenarios' options do not leak.
+    if (!showWhenOk(state, key, entry)) return false;
     if (devMode(state)) return true;
     if (optionNote(state, key).dev) return false;
     if (!parentOn(state, key, entry)) return false;
-    if (!showWhenOk(state, key, entry)) return false;
     // always_show: a fixed setting the user should still see (e.g. 训练券 = 铜训练券, 数量 = 1), shown read-only.
     if (["card_picker", "team_slot"].includes(optionNote(state, key).control) || optionNote(state, key).always_show) return true;
     // 2026-10-11 (UI audit #7): a free input (e.g. Grade 参加编队评价值) has no cases but is a real setting.

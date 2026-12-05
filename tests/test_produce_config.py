@@ -115,7 +115,7 @@ class RejectionTests(unittest.TestCase):
     def test_manual_optional_keys_may_be_omitted(self) -> None:
         data = pc.default_config("true_end")
         for key in pc.MANUAL_OPTIONAL:
-            data["manual"].pop(key)
+            data["manual"].pop(key, None)
         self.assertEqual(pc.ProduceConfig.from_dict(data).manual["strategy"], "vo_score")
         data["manual"]["strategy"] = "vo_highest"      # the rule table stays selectable as the fallback
         self.assertEqual(pc.ProduceConfig.from_dict(data).manual["strategy"], "vo_highest")
