@@ -91,6 +91,7 @@ internal sealed class UiShellForm : Form
         panelHolder.Controls.Add(_panel.View);
         Controls.Add(panelHolder);
         Controls.Add(_canvas);
+        FormClosed += (_, _) => Router.TeamPropose?.StopWorker();
         BackColor = palette.Background;
         ApplyLayout(resizeWindow: true);
         Router.ProfileSaved += saved =>

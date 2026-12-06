@@ -1,4 +1,4 @@
-using System.Net.Sockets;
+﻿using System.Net.Sockets;
 using Microsoft.Web.WebView2.Core;
 using System.Security.Cryptography;
 using System.Text;
@@ -273,7 +273,7 @@ internal static class PipelineInputSelfTest
             check(action.Enabled && !action.Consuming && action.Nodes?.SequenceEqual(new[] { expected.Node }) == true &&
                 (action.Wheel is null) == !wheel);
         }
-        check(table.Actions.Where(action => !action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Family != "knowhow-scan")
+        check(table.Actions.Where(action => !action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Family != "knowhow-scan" && action.Family != "card-scan-detail")
             .Select(action => action.Id).SequenceEqual(new[] { "game-start", "startup-collabo-report-ok", "popup-reward-ok", "popup-event-fan-reward-ok", "popup-event-fan-receipt-ok", "popup-fes-period-reward-ok", "popup-mission-completed-ok", "popup-help-close",
             "popup-pickup-close", "popup-story-skip", "popup-new-gacha-skip", "popup-gacha-announcement-close", "popup-match-season-close", "popup-scenario-play-cancel", "nav-back", "home-mission", "home-shop", "shop-money-tab",
             "shop-offer-open-1", "shop-offer-open-2", "shop-offer-open-3", "shop-exchange-cancel", "shop-exchange-confirm",
@@ -297,7 +297,8 @@ internal static class PipelineInputSelfTest
             "live-report-ok", "live-record-dismiss", "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
             "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
             "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page", "business-reward-redispatch",
-            "business-dispatch-decide" }.Concat(
+            "business-dispatch-decide", "business-select-change-1", "business-select-change-2", "business-select-change-3",
+            "business-change-prev", "business-change-next", "business-change-decide" }.Concat(
                 from row in Enumerable.Range(1, 3) from column in Enumerable.Range(1, 7)
                 where row != 1 || column != 2 select $"training-list-slot-r{row}c{column}")
             // 2026-11-22: grids shifted +51 px (3 rows) and +103 px (2 rows) for a list resting between rows
@@ -505,14 +506,14 @@ internal static class PipelineInputSelfTest
             "wing-reward-reroll-confirm", "wing-produce-start" }) &&
             table.MarginPercent >= 20 && table.MinInnerPx == 4);
         check(table.Actions.All(a => a.Family is "startup" or "popup" or "nav" or "mission" or "shop-money" or "training-bronze"
-            or "fes-menu" or "grade-fes" or "match-fes" or "grade-live" or "business" or "card-scan" or "knowhow-scan" or "present" or "mission-claim"
+            or "fes-menu" or "grade-fes" or "match-fes" or "grade-live" or "business" or "card-scan" or "card-scan-detail" or "knowhow-scan" or "present" or "mission-claim"
             or "weekly-auto" or "wing-nav" or "wing-week" or "wing-live" or "wing-skill" or "wing-end" or "wing-setup" or "wing-start"
             or "wing-giveup" or "wing-halo" or "collabo-fes"));
         // B6 営業 (sampling first): one non-consuming entry inside the left padding of the home 営業 button. B6b adds one
         // non-consuming 「営業完了」 action per slot (sample_collect_one); per-slot dispatch / 差し入れ are not in the table (B6e bulk actions below).
         check(table.Get("home-business").Rect == new Rectangle(747, 658, 28, 40) && !table.IsConsuming("home-business") &&
             table.Get("home-business").Family == "business" && table.Inner("home-business") == new Rectangle(753, 666, 16, 24) &&
-            table.Actions.Count(a => a.Family == "business") == 13 &&
+            table.Actions.Count(a => a.Family == "business") == 19 &&
             !table.IsAction("business-claim") && !table.IsAction("business-claim-all") && !table.IsAction("business-dispatch") &&
             !table.IsAction("business-dispatch-all") && !table.IsAction("business-gift"));
         // B6e bulk_default: 一括完了 (upper-left strip of the pink button) and 一括営業 (upper part
@@ -580,7 +581,10 @@ internal static class PipelineInputSelfTest
             table.WheelOf("idol-list-scroll-down") == -60 && table.WheelOf("idol-list-scroll-up") == 60);
         check(table.Get("home-idol").Nodes!.Contains("SC.CardScan.Home.OpenIdol") &&
             table.Get("nav-back").Nodes!.Contains("SC.CardScan.List.Back") &&
-            table.Get("nav-back").Nodes!.Contains("SC.CardScan.Portal.Back"));
+            table.Get("nav-back").Nodes!.Contains("SC.CardScan.Portal.Back") &&
+            table.Get("nav-back").Nodes!.Contains("SC.CardScan.Detail.Back"));
+        var detailTileIds = Enumerable.Range(1, 9).SelectMany(b => Enumerable.Range(1, 7).Select(c => $"card-scan-tile-b{b}c{c}")).ToArray();
+        check(detailTileIds.All(id => table.Get(id).Enabled && !table.IsConsuming(id) && table.Get(id).Family == "card-scan-detail"));
         check(table.Get("match-skip-confirm").Rect == new Rectangle(656, 583, 165, 75) && table.Inner("match-skip-plus-6") == new Rectangle(1144, 263, 12, 224));
         check(table.Get("training-start").Rect == new Rectangle(725, 475, 94, 68) && table.Inner("training-start") == new Rectangle(744, 489, 56, 40));
         check(table.Get("grade-tension-confirm").Rect == new Rectangle(1176, 636, 78, 56) &&

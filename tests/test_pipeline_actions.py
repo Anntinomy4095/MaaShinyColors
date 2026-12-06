@@ -55,7 +55,9 @@ class ActionTableTests(unittest.TestCase):
                "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
                "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
                "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page",
-               "business-reward-redispatch", "business-dispatch-decide"]
+               "business-reward-redispatch", "business-dispatch-decide", "business-select-change-1",
+               "business-select-change-2", "business-select-change-3", "business-change-prev",
+               "business-change-next", "business-change-decide"]
         reserved = [f"training-list-slot-r{r}c{c}" for r in range(1, 4) for c in range(1, 8)
                     if (r, c) != (1, 2)] + [f"training-list-slot-{ph}-r{r}c{c}" for ph, rows in (("b", 3), ("c", 2))
                                            for r in range(1, rows + 1) for c in range(1, 8)] + ["training-list-scroll-down", "training-list-scroll-up", "training-list-direction-toggle",
@@ -113,8 +115,9 @@ class ActionTableTests(unittest.TestCase):
         self.assertEqual(len(collabo), 32)   # 2026-11-19: + collabo-unit-back, collabo-full-close
         self.assertEqual([i for i in collabo if self.table.get(i).consuming], ["collabo-tension-decide"])
         self.assertEqual([i for i in collabo if self.table.get(i).drag_rect], ["collabo-panel-drag"])
+        detail_tiles = [f"card-scan-tile-b{b}c{c}" for b in range(1, 10) for c in range(1, 8)]
         self.assertEqual([i for i in self.table.ids if not i.startswith("wing-")],
-                         ids + reserved + knowhow + present + mission + weekly + collabo)
+                         ids + reserved + knowhow + present + mission + weekly + collabo + detail_tiles)
         for action_id in weekly:
             action = self.table.get(action_id)
             self.assertEqual(action.enabled, action_id != "weekly-auto-skip", action_id)   # 2026-10-29: all but スキップ
@@ -185,7 +188,8 @@ class ActionTableTests(unittest.TestCase):
         self.assertEqual(self.table.get("match-skip-scroll-down").wheel, -60)
         self.assertIsNone(self.table.get("match-skip-plus-1").wheel)
         self.assertEqual(set(self.table.families), {"startup", "popup", "nav", "mission", "shop-money", "training-bronze",
-                                                    "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "knowhow-scan",
+                                                    "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan",
+                                                    "card-scan-detail", "knowhow-scan",
                                                     "present", "mission-claim", "weekly-auto", "wing-nav", "wing-week", "wing-live",
                                                     "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup",
                                                     "wing-halo", "collabo-fes"})
@@ -194,6 +198,10 @@ class ActionTableTests(unittest.TestCase):
         self.assertFalse(self.table.get("grade-difficulty-normal").consuming)
         self.assertEqual(self.table.get("shop-exchange-confirm").family, "shop-money")
         self.assertEqual(self.table.get("shop-exchange-confirm").nodes, ("SC.Shop.Confirm.Exchange",))
+        detail_tiles = [a for a in self.table.actions if a.family == "card-scan-detail"]
+        self.assertEqual(len(detail_tiles), 63)
+        self.assertTrue(all(a.enabled and not a.consuming for a in detail_tiles))
+        self.assertIn("SC.CardScan.Detail.Back", self.table.get("nav-back").nodes)
         # Overlapping enabled rects are allowed only when recognition nodes tell them apart: a click resolves through
         # the armed node (PipelineActionTable.at(node=...)), so no node may be bound to two overlapping actions.
         enabled = [a for a in self.table.actions if a.enabled]
@@ -283,7 +291,9 @@ class ActionTableTests(unittest.TestCase):
                          ["home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
                           "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
                           "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page",
-                          "business-reward-redispatch", "business-dispatch-decide"])
+                          "business-reward-redispatch", "business-dispatch-decide", "business-select-change-1",
+                          "business-select-change-2", "business-select-change-3", "business-change-prev",
+                          "business-change-next", "business-change-decide"])
         for k, rect, inner in ((1, (245, 518, 130, 44), (271, 527, 78, 26)), (2, (726, 544, 42, 24), (735, 549, 24, 14)),
                                (3, (1112, 512, 18, 33), (1116, 519, 10, 19))):
             action = self.table.get(f"business-slot-complete-{k}")

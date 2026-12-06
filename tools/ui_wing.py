@@ -189,19 +189,25 @@ def _same_team(pp, team):
 
 
 def adopted_learn_plan(proposal, team) -> list:
-    """The v2 proposal's ``learn_plan`` when ``team`` is its main recommendation (same P, same four S in any order, same
-    Guest), cleaned by ``produce_config.clean_learn_plan``; else []."""
+    """The v2 proposal's ``learn_plan`` when ``team`` matches its main recommendation or one of its ``alternatives``
+    (same P, same four S in any order, same Guest), cleaned by ``produce_config.clean_learn_plan``; else []."""
     from agent.core import produce_config as pc
     proposal = proposal if isinstance(proposal, dict) else {}
-    main = proposal.get("proposal")
-    if proposal.get("version") != 2 or proposal.get("engine") != "team_v2" or not isinstance(main, dict):
+    if proposal.get("version") != 2 or proposal.get("engine") != "team_v2":
         return []
-    if main.get("p_card") != team.get("p_card") or main.get("guest") != team.get("guest")             or sorted(main.get("s_cards") or []) != sorted(c for c in team.get("s_cards") or [] if c):
-        return []
-    try:
-        return pc.clean_learn_plan(proposal.get("learn_plan") or [])
-    except ValueError:
-        return []
+    wanted_s = sorted(c for c in team.get("s_cards") or [] if c)
+    candidates = [proposal] + [a for a in proposal.get("alternatives") or [] if isinstance(a, dict)]
+    for row in candidates:
+        cand = row.get("proposal")
+        if not isinstance(cand, dict):
+            continue
+        if cand.get("p_card") == team.get("p_card") and cand.get("guest") == team.get("guest") \
+                and sorted(c for c in cand.get("s_cards") or [] if c) == wanted_s:
+            try:
+                return pc.clean_learn_plan(row.get("learn_plan") or [])
+            except ValueError:
+                return []
+    return []
 
 
 def _adopted_candidate(proposal, team):

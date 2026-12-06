@@ -76,6 +76,7 @@ internal sealed class UiMessageRouter
     }
 
     internal UiEngineSupervisor? Engine => _engine;
+    internal UiTeamPropose? TeamPropose => _teamPropose;
 
     /// <summary>Stop every executor owned by this panel, including scans with no engine run id.</summary>
     internal bool RequestStop(string kind)

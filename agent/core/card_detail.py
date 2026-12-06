@@ -20,12 +20,21 @@ from __future__ import annotations
 import dataclasses
 import re
 import unicodedata
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from agent.core.card_stats import LEVEL_CAPS
 
-DETAIL_CHECK_ENABLED = False            # needs action-table entries for tile taps + one supervised sample
+DETAIL_CHECK_ENABLED = True             # enabled 2026-12-06 after live S/P detail-page capture verification
 MAX_DETAIL_CHECKS = 20                  # per scan: bounded, one tap + one back each
+DETAIL_TILE_BANDS = 9
+DETAIL_TILE_COLS = 7
+DETAIL_TILE_X0 = 281
+DETAIL_TILE_DX = 138
+DETAIL_TILE_W = 80
+DETAIL_TILE_Y0 = 198
+DETAIL_TILE_DY = 51
+DETAIL_TILE_H = 52
+DETAIL_LIST_VIEWPORT = (170, 680)
 TITLE_ROI = (40, 8, 320, 52)            # 「サポートアイドル詳細」 [41,21,260,30] on -03 #170
 NAME_ROI = (36, 84, 600, 52)            # 「【お揃いスナップ】櫻木真乃」 [36,87,408,39]
 LEVEL_ROI = (280, 490, 160, 60)         # 「Lv.」 [290,511,38,28] + 「80/80」 [330,504,109,40]
@@ -41,8 +50,8 @@ def _norm(text: str | None) -> str:
 
 
 def parse_name(text: str | None) -> tuple[str, str] | None:
-    """「【title】idol」 -> (title, idol), normalised; None when the line does not have that shape."""
-    match = re.fullmatch(r"[【\[](.+?)[】\]](.+)", _norm(text))
+    """「【title】idol」 -> (title, idol), normalised (allowing 0..2 leading icon chars); None otherwise."""
+    match = re.fullmatch(r"^[^【\[\]】]{0,2}[【\[](.+?)[】\]](.+)$", _norm(text))
     return (match.group(1), match.group(2)) if match else None
 
 
@@ -95,6 +104,46 @@ def read_detail(rgb, read_text: TextReader, meta: Mapping[str, Mapping[str, Any]
     if tab == "produce":
         level = None                 # P cards carry no level in 持有卡牌
     return DetailReading("confirmed", "ok", card_id, level, limit_break)
+
+
+def detail_tile_rect(band: int, col: int) -> list[int]:
+    """Fixed inset 80x52 click rect for 1-based band (1..9) and col (1..7) on the アイドル一覧 viewport."""
+    if not (1 <= band <= DETAIL_TILE_BANDS and 1 <= col <= DETAIL_TILE_COLS):
+        raise ValueError(f"band/col out of range: {(band, col)}")
+    return [DETAIL_TILE_X0 + DETAIL_TILE_DX * (col - 1), DETAIL_TILE_Y0 + DETAIL_TILE_DY * (band - 1),
+            DETAIL_TILE_W, DETAIL_TILE_H]
+
+
+def detail_tile_slot(band: int, col: int) -> str:
+    return f"b{band}c{col}"
+
+
+def detail_tile_action_id(band: int, col: int) -> str:
+    return f"card-scan-tile-b{band}c{col}"
+
+
+def detail_tile_node_name(band: int, col: int) -> str:
+    return f"SC.CardScan.List.TapTile.B{band}C{col}"
+
+
+def tile_slot_for_box(box: Sequence[int]) -> tuple[str, str, list[int]] | None:
+    """Best fixed (slot_key, action_id, rect) contained inside a full visible tile box [x, y, w, h], else None."""
+    if len(box) != 4:
+        return None
+    x, y, w, h = (int(v) for v in box)
+    if w < DETAIL_TILE_W or h < DETAIL_TILE_H or y < DETAIL_LIST_VIEWPORT[0] or y + h > DETAIL_LIST_VIEWPORT[1]:
+        return None
+    cx, cy = x + w / 2.0, y + h / 2.0
+    best = None
+    for band in range(1, DETAIL_TILE_BANDS + 1):
+        for col in range(1, DETAIL_TILE_COLS + 1):
+            rect = detail_tile_rect(band, col)
+            rx, ry, rw, rh = rect
+            if x <= rx and rx + rw <= x + w and y <= ry and ry + rh <= y + h:
+                dist = (rx + rw / 2.0 - cx) ** 2 + (ry + rh / 2.0 - cy) ** 2
+                if best is None or dist < best[0]:
+                    best = (dist, detail_tile_slot(band, col), detail_tile_action_id(band, col), rect)
+    return None if best is None else best[1:]
 
 
 def detail_targets(candidates: Mapping[str, Mapping[str, Any]], limit: int = MAX_DETAIL_CHECKS) -> list[dict]:

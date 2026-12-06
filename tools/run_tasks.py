@@ -151,7 +151,7 @@ SUPERVISED_TASK_FAMILIES = {
     # nav (2026-11-19 live): お知らせ opened on its own on home during a 満員 wait; its close is the shared nav-back.
     "CollaboFes": frozenset({"collabo-fes", "nav", "popup"}),
     # home-idol belongs to training-bronze; SUPERVISED_TASK_ACTIONS narrows CardScan to its own ids below.
-    "CardScan": frozenset({"training-bronze", "card-scan", "nav", "popup"}),
+    "CardScan": frozenset({"training-bronze", "card-scan", "card-scan-detail", "nav", "popup"}),
 }
 # Supervised-only tasks (not in the ProjectInterface): name -> (entry, pipeline file, options node).
 SUPERVISED_ONLY_TASKS = {"CardScan": ("SC.CardScan.Entry", "card_scan.json", "SC.CardScan.Config")}
@@ -161,6 +161,7 @@ SUPERVISED_ONLY_NODE_PREFIXES = ("SC.CardScan.",)
 SUPERVISED_TASK_ACTIONS = {
     "CardScan": frozenset({"home-idol", "idol-portal-list", "idol-list-tab-support", "idol-list-tab-produce",
                            "idol-list-scroll-down", "idol-list-scroll-up", "nav-back",
+                           *(f"card-scan-tile-b{b}c{c}" for b in range(1, 10) for c in range(1, 8)),
                            # the shared known-popup closes every supervised task keeps (SC.Popup.CloseKnown), incl.
                            # the right SKIP of the 新ガシャ/新アイドル登場 cut-in (a seg25 scan stopped on it)
                            "popup-reward-ok", "popup-event-fan-reward-ok", "popup-event-fan-receipt-ok", "popup-fes-period-reward-ok", "popup-mission-completed-ok", "popup-help-close", "popup-pickup-close",

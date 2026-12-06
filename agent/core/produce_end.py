@@ -78,7 +78,7 @@ READING_FIELDS = {
     "ClearReward": ("trust_level", "communication_level", "rewards"),
     "Reward": ("reward_tab", "ex_skills", "knowhow_books", "stamina"),
     "FesDetail": ("total_fans", "live_skills"),
-    "TrustLevelMax": (),
+    "TrustLevelMax": ("trust_level",),
     "TrueEndCommu": (),
     "MissionPopup": ("mission_text",),
 }
@@ -396,8 +396,11 @@ class EndCollector:
             self._put("total_fans", parse_int(r.get("total_fans")))
             self._put("live_skills", _texts(r.get("live_skills")))
         elif screen == "TrustLevelMax":
-            # The dedicated screen guard requires Lv.10 inside this layout.
-            self._put("trust_level", 10)
+            level = parse_int(r.get("trust_level"))
+            if level is None and self.values.get("trust_level") == 9:
+                level = 10
+            if level is not None:
+                self._put("trust_level", level)
         elif screen == "TrueEndCommu":
             self.true_end_seen = True
         elif screen == "MissionPopup":

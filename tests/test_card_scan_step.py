@@ -136,6 +136,38 @@ class CandidateStepTests(unittest.TestCase):
         self.assertEqual([s["dy"] for s in rt.session.tabs[0].shifts], [308])
         self.assertIsNone(rt.session.final)
 
+    def test_detail_want_and_read_detail_wiring(self):
+        class FakeMeta:
+            meta = {"2040010020": {"title": "お揃いスナップ", "idol": "櫻木真乃", "rarity": "SSR"}}
+
+        rt = csa.CardScanRuntime(save_frames=False, write_import=False, card_index=FakeMeta())
+        ctx = Mock()
+        ctx.get_node_data.return_value = {"attach": {}}
+        rt.begin(ctx, {"config_nodes": []})
+        fake_tile = {"slot": "r1c1", "box": [267, 170, 108, 108], "abs_slot": [0, 0], "card_id": None,
+                     "status": "rejected", "candidate": "2040010020", "alternatives": [], "stars": {"status": "accepted", "count": 4}}
+        rt.session.read_text = lambda _rgb, roi: (
+            "サポートアイドル詳細" if tuple(roi) == (40, 8, 320, 52)
+            else "【お揃いスナップ】櫻木真乃" if tuple(roi) == (36, 84, 600, 52)
+            else "Lv.80/80" if tuple(roi) == (280, 490, 160, 60) else None
+        )
+        rt.session.pending_detail = {
+            "tab": "support", "abs_slot": (0, 0), "slot_id": "b1c1", "action_id": "card-scan-tile-b1c1",
+            "box": [267, 170, 108, 108], "strip": np.zeros((10, 10, 3), dtype=np.uint8),
+            "candidates": ["2040010020"], "record": fake_tile,
+        }
+        rt.cache = ("support", cs.Decision("tap_tile", "detail_check", tab="support", slot_id="b1c1"))
+        img = _frame("support")
+        self.assertTrue(rt.want(ctx, img, {"want": "tap_tile"}))
+        self.assertTrue(rt.want(ctx, img, {"want": "tap_tile", "slot": "b1c1"}))
+        self.assertFalse(rt.want(ctx, img, {"want": "tap_tile", "slot": "b1c2"}))
+        self.assertTrue(rt.want(ctx, img, {"want": "read_detail"}))
+        self.assertFalse(rt.want(ctx, img, {"want": "detail_back"}))
+        self.assertTrue(rt.read_detail(ctx, {}))
+        self.assertFalse(rt.want(ctx, img, {"want": "read_detail"}))
+        self.assertTrue(rt.want(ctx, img, {"want": "detail_back"}))
+        self.assertEqual(rt.session.result()["cards"]["2040010020"]["level"], 80)
+
 
 class PipelineStepContractTests(unittest.TestCase):
     def test_only_completed_list_steps_acknowledge_observations(self):

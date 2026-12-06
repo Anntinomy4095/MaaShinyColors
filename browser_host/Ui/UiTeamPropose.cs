@@ -20,7 +20,7 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// its code changed or answers malformed lines, that request runs as the one-shot CLI and the next v2 request starts a
 /// new worker. The worker ends on stdin EOF (host exit).
 /// </summary>
-internal sealed partial class UiTeamPropose
+internal sealed partial class UiTeamPropose : IDisposable
 {
     internal const int TimeoutMs = 300_000;   // 推荐编队 compares up to 8 P cards (~12 s each, 2026-10-14)
     internal const int MaxCardIds = 12;
@@ -58,6 +58,7 @@ internal sealed partial class UiTeamPropose
     internal const int PrecomputeCheckMs = 5_000;
     private bool? _optimal;
     private bool _mainV2;
+    private bool _workerWarmAttempted;
 
     internal UiTeamPropose(string repoRoot, Func<string> profilePath, Func<string, string, ProcessStartInfo>? command = null,
         string? outputGameAssets = null, Func<ProcessStartInfo>? workerCommand = null)
@@ -188,6 +189,7 @@ internal sealed partial class UiTeamPropose
         var info = UiEngineSupervisor.NewStartInfo(_repoRoot, Python());
         info.StandardInputEncoding = new System.Text.UTF8Encoding(false);
         info.ArgumentList.Add("tools/team_propose_worker.py");
+        info.ArgumentList.Add("--warm");
         return info;
     }
 
@@ -465,6 +467,8 @@ internal sealed partial class UiTeamPropose
         lock (_gate) { _workerRequest = 0; DropWorker(); }
     }
 
+    public void Dispose() => StopWorker();
+
     /// <summary>Last-write stamps of the precompute inputs: profile (owned cards, Lv/凸), card library root, recognised levels.</summary>
     private string PrecomputeInputs()
     {
@@ -554,12 +558,27 @@ internal sealed partial class UiTeamPropose
             or FormatException or InvalidOperationException) { return null; }
     }
 
+    internal static bool CanWarmWorker(bool hasCustomCommand, bool hasWorker, bool warmAttempted,
+        int workerRequest, bool hasProcess, string engine, bool scriptExists) =>
+        !hasCustomCommand && !hasWorker && !warmAttempted && workerRequest == 0 && !hasProcess && engine == "v2" && scriptExists;
+
+    private void MaybeWarmWorker()
+    {
+        var engine = _mainV2 ? "v2" : ProfileEngine(null);
+        var scriptExists = File.Exists(Path.Combine(_repoRoot, "tools", "team_propose_worker.py"));
+        if (!CanWarmWorker(_command is not null || _workerCommand is not null, _worker is not null,
+                _workerWarmAttempted, _workerRequest, _process is not null, engine, scriptExists)) { return; }
+        _workerWarmAttempted = true;
+        StartWorker();
+    }
+
     internal JsonObject Status()
     {
         lock (_gate)
         {
             Poll();
             MaybePrecompute();
+            MaybeWarmWorker();
             return new JsonObject
             {
                 ["state"] = _state,

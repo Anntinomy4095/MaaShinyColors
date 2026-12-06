@@ -199,8 +199,10 @@ class EngineSwitchTests(unittest.TestCase):
             self.assertTrue(set(r) >= {"kind", "cards", "metric", "delta", "unit", "week", "text_zh"})
             self.assertTrue(all(c[:1] == "2" and len(c) == 10 for c in r["cards"]))   # wiki ids, not true_end keys
         for alt in new["alternatives"]:
-            self.assertTrue({"id", "label", "proposal", "swap", "score_delta", "text_zh"} <= set(alt))
+            self.assertTrue({"id", "label", "proposal", "swap", "score_delta", "learn_plan", "text_zh"} <= set(alt))
             self.assertEqual(len(alt["proposal"]["s_cards"]), 4)
+            for row in alt["learn_plan"]:
+                self.assertTrue(row["card_id"][:1] in "12" and len(row["card_id"]) == 10)
         for row in new["learn_plan"]:
             self.assertTrue(row["card_id"][:1] in "12" and len(row["card_id"]) == 10)
         json.dumps(new, ensure_ascii=False)

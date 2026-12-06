@@ -90,7 +90,7 @@ export function toast(message, tone = "neutral", options = {}) {
   // options.action = { label, onclick }: a 撤销-style button; such a toast stays longer (8 s) and closes once clicked.
   const actions = options.actions || (options.action ? [options.action] : []);   // options.actions: several buttons (撤销 + 改名)
   const action = actions.length > 0;
-  const item = h("div", { class: `toast tone-${tone}${action ? " has-action" : ""}` }, h("span", { text: message }));
+  const item = h("div", { class: `toast tone-${tone}${action || options.dismissible ? " has-action" : ""}` }, h("span", { text: message }));
   const lifetime = action ? 8000 : 3200;
   let gone = false;
   const dismiss = () => {

@@ -261,7 +261,7 @@
             150
         ],
         "expected": [
-            "^信頼度\\s*Leve[lI1]\\s*MAX$"
+            "^信頼度\\s*Leve[lI1]\\s*(?:MAX|U[pP]!{0,2})$"
         ],
         "threshold": 0.5,
         "enabled": false
@@ -275,21 +275,7 @@
             60
         ],
         "expected": [
-            "^Lv\\.?$"
-        ],
-        "threshold": 0.5,
-        "enabled": false
-    },
-    "SC.Wing.Anchor.TrustLevelMax.Level": {
-        "recognition": "OCR",
-        "roi": [
-            944,
-            148,
-            135,
-            125
-        ],
-        "expected": [
-            "^1[0O]$"
+            "^L[vV][.o0]?$"
         ],
         "threshold": 0.5,
         "enabled": false
@@ -2968,6 +2954,17 @@
         "threshold": 0.3,
         "enabled": false
     },
+    "SC.Wing.Read.TrustLevelMax.Level": {
+        "recognition": "OCR",
+        "roi": [
+            944,
+            148,
+            135,
+            125
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
     "SC.Wing.Screen.Loading": {
         "recognition": "And",
         "all_of": [
@@ -3574,7 +3571,6 @@
         "all_of": [
             "SC.Wing.Anchor.TrustLevelMax.Title",
             "SC.Wing.Anchor.TrustLevelMax.LevelLabel",
-            "SC.Wing.Anchor.TrustLevelMax.Level",
             "SC.Wing.Anchor.TrustLevelMax.Advance"
         ],
         "enabled": false

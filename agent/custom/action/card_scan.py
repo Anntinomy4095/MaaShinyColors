@@ -38,3 +38,8 @@ class CardScanFinish(csa.CardScanFinish):
 @AgentServer.custom_action("SC.CardScan.Stop")
 class CardScanStop(csa.CardScanStop):
     """Report the stop reason once (partial results stay private)."""
+
+
+@AgentServer.custom_action("SC.CardScan.ReadDetail")
+class CardScanReadDetail(csa.CardScanReadDetail):
+    """Read an open card detail frame for an undecided tile."""

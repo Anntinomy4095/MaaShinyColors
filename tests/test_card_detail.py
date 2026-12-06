@@ -36,16 +36,39 @@ class DetailTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 got = cd.read_detail(None, fake(texts), META, "support", cands)
                 self.assertEqual((got.status, got.reason), ("uncertain", reason))
+        for text in ("【お揃いスナップ】櫻木真乃", "联【お揃いスナップ】櫻木真乃", "周 【お揃いスナップ】櫻木真乃", "12【お揃いスナップ】櫻木真乃"):
+            got_prefix = cd.read_detail(None, fake({**PAGE, cd.NAME_ROI: text}), META, "support", ["2040010020"])
+            self.assertEqual((got_prefix.status, got_prefix.card_id), ("confirmed", "2040010020"), text)
+        for bad_name in ("お揃いスナップ 櫻木真乃", "プロデュースアイドルについて", "123【お揃いスナップ】櫻木真乃"):
+            got_bad = cd.read_detail(None, fake({**PAGE, cd.NAME_ROI: bad_name}), META, "support", ["2040010020"])
+            self.assertEqual((got_bad.status, got_bad.reason), ("uncertain", "name_unreadable"), bad_name)
         odd_cap = cd.read_detail(None, fake({**PAGE, cd.LEVEL_ROI: "Lv.52/52"}), META, "support", ["2040010020"])
         self.assertEqual((odd_cap.status, odd_cap.level, odd_cap.limit_break), ("confirmed", None, None))
 
     def test_disabled_and_bounded(self):
-        self.assertFalse(cd.DETAIL_CHECK_ENABLED)
+        self.assertTrue(cd.DETAIL_CHECK_ENABLED)
         cands = {f"20400100{i:02d}": {"tab": "support", "slot": [i, 0], "candidates": [f"20400100{i:02d}", "2040020020"]}
                  for i in range(30)}
         targets = cd.detail_targets(cands)
         self.assertEqual(len(targets), cd.MAX_DETAIL_CHECKS)
         self.assertEqual(targets[0]["candidates"], ["2040010000", "2040020020"])
+
+    def test_detail_tile_grid_covers_every_visible_row_inside_bounds(self):
+        self.assertEqual(cd.detail_tile_rect(1, 1), [281, 198, 80, 52])
+        for col in range(7):
+            tile_x = 267 + 138 * col
+            for tile_y in range(170, 573):
+                mapped = cd.tile_slot_for_box((tile_x, tile_y, 108, 108))
+                self.assertIsNotNone(mapped, (col, tile_y))
+                slot, action_id, rect = mapped
+                self.assertEqual(action_id, f"card-scan-tile-{slot}")
+                rx, ry, rw, rh = rect
+                self.assertGreaterEqual(rx, tile_x)
+                self.assertLessEqual(rx + rw, tile_x + 108)
+                self.assertGreaterEqual(ry, tile_y)
+                self.assertLessEqual(ry + rh, tile_y + 108)
+        self.assertIsNone(cd.tile_slot_for_box((267, 169, 108, 108)))
+        self.assertIsNone(cd.tile_slot_for_box((267, 573, 108, 108)))
 
 
 @unittest.skipUnless(DETAIL.is_file() and LIST.is_file(), "需要第三次演示录制 -03 #169/#170")
@@ -66,6 +89,36 @@ class NativeDetailTests(unittest.TestCase):
         listed = cd.read_detail(None, lambda rgb, roi: "".join(i["text"] for i in ocr_items(str(LIST.relative_to(ROOT)), roi)),
                                 META, "support", ["2040010020"])
         self.assertEqual(listed.reason, "not_detail_page")      # the list itself is never read as a detail page
+
+    @unittest.skipUnless((ROOT / "dev_assets/private/captures-20261206-113224Z/frame-000049.png").is_file(),
+                         "需要 2026-12-06 S/P 详情实机采样帧")
+    def test_live_sp_and_icon_prefix_detail_frames(self):
+        from agent.core import card_inventory as ci
+        from tests.maa_probe import maa_ready, ocr_items
+
+        cap_dir = ROOT / "dev_assets/private/captures-20261206-113224Z"
+        if not maa_ready(str((cap_dir / "frame-000049.png").relative_to(ROOT))):
+            self.skipTest("需要 MaaFramework 与 OCR 模型")
+        live_meta = ci.CardIndex.from_assets().meta
+
+        def read_text(path):
+            rel = str(path.relative_to(ROOT))
+            return lambda _rgb, roi: "".join(i["text"] for i in sorted(ocr_items(rel, roi), key=lambda i: i["box"][0])) or None
+
+        cases = (
+            ("frame-000009.png", "produce", "1040010070", None, None),
+            ("frame-000036.png", "produce", "1040270030", None, None),
+            ("frame-000049.png", "support", "2040040210", 1, 0),
+            ("frame-000055.png", "support", "2040070170", 3, 0),
+        )
+        for fname, tab, cid, lv, lb in cases:
+            with self.subTest(fname=fname):
+                got = cd.read_detail(None, read_text(cap_dir / fname), live_meta, tab, [cid])
+                self.assertEqual((got.status, got.card_id, got.level, got.limit_break), ("confirmed", cid, lv, lb))
+        fail_frame = ROOT / "dev_assets/private/run_logs/diagnostics/failures/20261206T120704732262Z.png"
+        if fail_frame.is_file():
+            got = cd.read_detail(None, read_text(fail_frame), live_meta, "support", ["2040030070", "2040210010"])
+            self.assertEqual((got.status, got.card_id, got.level, got.limit_break), ("confirmed", "2040030070", 1, 4))
 
 
 if __name__ == "__main__":

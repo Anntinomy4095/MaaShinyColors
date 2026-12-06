@@ -513,5 +513,19 @@ class CardScanButtonTests(unittest.TestCase):
         # CardScan launcher entry, so a rebuilt host reports ready; the button asks the host (cards.scan.start).
         self.assertTrue(all(a.get("enabled", True) for a in family) and entry.get("enabled", True) is True)
 
+    def test_toast_actions_and_close_styles_are_always_loaded(self):
+        app_css = (UI / "styles" / "app.css").read_text(encoding="utf-8")
+        plans_css = (UI / "styles" / "plans.css").read_text(encoding="utf-8")
+        common_js = (UI / "components" / "common.js").read_text(encoding="utf-8")
+        for selector in (".toast .toast-action", ".toast.has-action", ".toast-close"):
+            self.assertIn(selector, app_css)
+            self.assertNotIn(selector, plans_css)
+        close_rule = css_block(app_css, ".toast-close")
+        self.assertIn("pointer-events: auto;", close_rule)
+        self.assertIn("background: transparent;", close_rule)
+        action_rule = css_block(app_css, ".toast .toast-action")
+        self.assertIn("pointer-events: auto;", action_rule)
+        self.assertIn('${action || options.dismissible ? " has-action" : ""}', common_js)
+
 if __name__ == "__main__":
     unittest.main()

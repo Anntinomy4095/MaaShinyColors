@@ -377,6 +377,21 @@ def explain(p: CardVector, active: Sequence[CardVector], guest: CardVector, rout
         alt = (other.p, *other.active, other.guest)
         if 0 < len(card_set(alt) - main_set) <= 2 and t.ids(alt) not in pool:
             pool[t.ids(alt)] = alt
+    def _build_learn_plan(team_vectors: Sequence[CardVector], team_score: TeamScore) -> list[dict]:
+        plan = []
+        for order, (pos, index, phase, target) in enumerate(team_score.bought):
+            vector = team_vectors[pos]
+            panel = vector.feature.panels[index]
+            identity = None
+            if panel.kind == "live":
+                from .skill_identity import panel_skill_identity
+                identity = panel_skill_identity(panel)
+            plan.append({"order": order + 1, "card_id": cid(vector), "slot": SLOTS[pos], "panel_id": panel.id,
+                         "kind": _panel_kind(vector, index), "name": _skill_name(vector, index) or None,
+                         "skill_identity": identity, "sp": panel.sp_cost, "target": bool(target),
+                         "week_by": early_week if phase == 0 else final_week})
+        return plan
+
     ranked_alts = sorted(pool.values(), key=lambda alt: (-t.score(alt).score, t.ids(alt)))
     alternatives, seen = [], {main_set}
     for alt in ranked_alts:
@@ -404,6 +419,7 @@ def explain(p: CardVector, active: Sequence[CardVector], guest: CardVector, rout
                  "score_delta": round(score.score - main.score, 4),
                  "gains": [{"metric": k, "delta": round(d, 4), "unit": METRICS[k][0]} for k, d in gains],
                  "losses": [{"metric": k, "delta": round(d, 4), "unit": METRICS[k][0]} for k, d in losses],
+                 "learn_plan": _build_learn_plan(alt, score),
                  "text_zh": " · ".join((swap, *parts))}
         if rating is not None:
             entry["rating"] = rating
@@ -430,18 +446,7 @@ def explain(p: CardVector, active: Sequence[CardVector], guest: CardVector, rout
             data_gaps.append(_gap_row(card_id, name(vectors[card_id]), slot, False, gaps))
 
     # 6. Learn plan: the order the scorer bought panels in, with the week window.
-    learn_plan = []
-    for order, (pos, index, phase, target) in enumerate(main.bought):
-        vector = team[pos]
-        panel = vector.feature.panels[index]
-        identity = None
-        if panel.kind == "live":
-            from .skill_identity import panel_skill_identity
-            identity = panel_skill_identity(panel)
-        learn_plan.append({"order": order + 1, "card_id": cid(vector), "slot": SLOTS[pos], "panel_id": panel.id,
-                           "kind": _panel_kind(vector, index), "name": _skill_name(vector, index) or None,
-                           "skill_identity": identity, "sp": panel.sp_cost, "target": bool(target),
-                           "week_by": early_week if phase == 0 else final_week})
+    learn_plan = _build_learn_plan(team, main)
 
     return {"reasons": reasons + synergies[:2], "roles": roles, "risk": risk, "alternatives": alternatives,
             "data_gaps": data_gaps, "learn_plan": learn_plan,

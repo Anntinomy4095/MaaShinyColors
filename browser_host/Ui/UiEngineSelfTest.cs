@@ -294,6 +294,13 @@ internal static partial class UiSelfTest
         var done = UiTeamPropose.ReadProposalHead(proposalFile);
         checks.Add(P, "team_propose_refine_head", head is { Optimal: false, PCard: "1040080050", Primary: "Vo" }
             && done is { Optimal: true, PCard: null } && UiTeamPropose.ReadProposalHead(proposalFile + ".missing") is null);
+        checks.Add(P, "team_propose_worker_warm_guard",
+            UiTeamPropose.CanWarmWorker(false, false, false, 0, false, "v2", true)
+            && !UiTeamPropose.CanWarmWorker(true, false, false, 0, false, "v2", true)
+            && !UiTeamPropose.CanWarmWorker(false, true, false, 0, false, "v2", true)
+            && !UiTeamPropose.CanWarmWorker(false, false, true, 0, false, "v2", true)
+            && !UiTeamPropose.CanWarmWorker(false, false, false, 0, false, "old", true)
+            && !UiTeamPropose.CanWarmWorker(false, false, false, 0, false, "v2", false));
 
         var refuse = Run("refuse", fast);
         var refuseFinal = Finished(refuse.Events);

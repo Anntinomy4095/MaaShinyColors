@@ -786,5 +786,20 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertEqual(data["fp"], py_fp)
         self.assertEqual([m["text"] for m in data["metrics"]], ["Vo 约 663", "SP 322/280", "评分 76.7", "50万可行"])
 
+    def test_adopted_learn_plan_supports_main_and_alternatives(self):
+        main_team = {"p_card": P, "s_cards": ["2010010010", "2020020010", "2030030010", "2060060010"], "guest": "2070070010"}
+        alt_team = {"p_card": P, "s_cards": ["2010010010", "2020020010", "2030030010", "2080080010"], "guest": "2070070010"}
+        step = lambda cid, pid: [{"order": 1, "card_id": cid, "slot": "S1", "panel_id": pid, "kind": "live_skill", "sp": 30, "target": True, "week_by": 22}]
+        proposal = {
+            "version": 2,
+            "engine": "team_v2",
+            "proposal": main_team,
+            "learn_plan": step("2060060010", "p_main"),
+            "alternatives": [{"proposal": alt_team, "learn_plan": step("2080080010", "p_alt")}],
+        }
+        self.assertEqual(ui_wing.adopted_learn_plan(proposal, {**main_team, "s_cards": list(reversed(main_team["s_cards"]))})[0]["panel_id"], "p_main")
+        self.assertEqual(ui_wing.adopted_learn_plan(proposal, {**alt_team, "s_cards": list(reversed(alt_team["s_cards"]))})[0]["panel_id"], "p_alt")
+        self.assertEqual(ui_wing.adopted_learn_plan(proposal, {**alt_team, "guest": "2090090010"}), [])
+
 if __name__ == "__main__":
     unittest.main()

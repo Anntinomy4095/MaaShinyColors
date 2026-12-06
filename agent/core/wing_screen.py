@@ -1852,6 +1852,10 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         page = [re.fullmatch(r"([1-7])[/1l|]?([1-7])", _clean(t)) for t, _ in T("SC.Wing.Read.Tutorial.Page")]
         page = [m for m in page if m]
         out["tutorial_page"] = (int(page[0].group(1)), int(page[0].group(2))) if len(page) == 1 else None
+    elif screen == "TrustLevelMax":
+        levels = [re.fullmatch(r"(1[0-2O]|[2-9])", _clean(t)) for t, _ in T("SC.Wing.Read.TrustLevelMax.Level")]
+        levels = [int(m.group(1).replace("O", "0")) for m in levels if m]
+        out["trust_level"] = levels[0] if len(levels) == 1 else None
     elif screen == "TrueEndCommu":
         out["true_end"] = True
     elif screen == "AbandonDialog":     # say "Halo" give-up (wing_nav._decide_abandon): hint + button on this frame

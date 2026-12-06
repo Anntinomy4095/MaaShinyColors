@@ -55,17 +55,22 @@ class Emulation(unittest.TestCase):
         classifier = wsc.ScreenClassifier()
         image = np.full((720, 1280, 3), 245, dtype=np.uint8)
         image[619:635, 1051:1063] = (90, 70, 94)
+        for label_text in ("Lv.", "LVo"):
+            lv = (label_text, (877, 170, 85, 59))
+            for title in ("信頼度LevelMAX", "信頼度 LeveIMAX", "信頼度Leve1MAX", "信頼度LevelUp!!", "信頼度LevelUP"):
+                text = (title, (304, 407, 661, 134))
+                # Guard classifies reliably even when whole-frame OCR misses the stylized level digit.
+                self.assertEqual(classifier.classify(frame(text, lv, image=image)).screen, "TrustLevelMax")
         lv = ("Lv.", (877, 170, 85, 59))
-        max_level = ("1O", (938, 153, 163, 127))
-        for title in ("信頼度LevelMAX", "信頼度 LeveIMAX", "信頼度Leve1MAX"):
-            text = (title, (304, 407, 661, 134))
-            self.assertEqual(classifier.classify(frame(text, lv, max_level, image=image)).screen, "TrustLevelMax")
-        for text in ("信頼度LevelUP", "信頼度10", "LevelMAX"):
+        for level_text, expected in (("8", 8), ("1O", 10), ("12", 12), ("1", None), ("13", None), ("0", None)):
+            f = frame(("信頼度LevelUp!!", (304, 407, 661, 134)), lv, (level_text, (944, 148, 135, 125)), image=image)
+            self.assertEqual(classifier.classify(f).screen, "TrustLevelMax")
+            self.assertEqual(wsc.read_screen("TrustLevelMax", classifier.evaluator, f)["trust_level"], expected)
+        for text in ("信頼度Level10", "信頼度10", "LevelMAX", "信頼度LevelUp!!!"):
             self.assertFalse(classifier.screen_hit("TrustLevelMax", frame(
-                (text, (304, 407, 661, 134)), lv, max_level, image=image)))
+                (text, (304, 407, 661, 134)), lv, image=image)))
         title = ("信頼度LevelMAX", (304, 407, 661, 134))
-        for missing in (frame(title, max_level, image=image), frame(title, lv, image=image),
-                        frame(title, lv, max_level)):
+        for missing in (frame(title, image=image), frame(lv, image=image), frame(title, lv)):
             self.assertFalse(classifier.screen_hit("TrustLevelMax", missing))
 
 

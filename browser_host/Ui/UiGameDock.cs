@@ -185,6 +185,7 @@ internal sealed class UiGameDock : IDisposable
         CardScan.Dispose();
         KnowhowScan.Dispose();
         Router.Startup?.Dispose();
+        Router.TeamPropose?.StopWorker();
         CardLibrary.Dispose();
         Engine.Dispose();
         Panel.Dispose();

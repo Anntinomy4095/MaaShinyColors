@@ -27,8 +27,10 @@ PROPOSED = {   # native geometry in the catalog (enabled 2026-10-08 for the supe
     "idol-list-scroll-up": ([420, 430, 130, 40], 60, ["SC.CardScan.List.ScrollUp"]),
 }
 REFUSABLE = {"SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollUp", "SC.CardScan.List.TapSupport",
-             "SC.CardScan.List.TapProduce"}
-EXISTING = {"home-idol": ["SC.CardScan.Home.OpenIdol"], "nav-back": ["SC.CardScan.List.Back", "SC.CardScan.Portal.Back"]}
+             "SC.CardScan.List.TapProduce",
+             *(f"SC.CardScan.List.TapTile.B{b}C{c}" for b in range(1, 10) for c in range(1, 8))}
+EXISTING = {"home-idol": ["SC.CardScan.Home.OpenIdol"],
+            "nav-back": ["SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back"]}
 
 
 def ocr_reader():
@@ -504,7 +506,7 @@ class PipelineReplayTests(unittest.TestCase):
             self.assertTrue(controller.set_screenshot_use_raw_size(True) and controller.post_connection().wait().succeeded)
             tasker = Tasker()
             self.assertTrue(tasker.bind(resource, controller))
-            override = _enabled_override({"tabs": ["support"]})
+            override = _enabled_override({"tabs": ["support"], "detail_check": False})
             job = tasker.post_task("SC.CardScan.Entry", override).wait()
             self.assertTrue(job.succeeded, runtime.outcome)
             scroll_steps = len(images) - 5
@@ -565,6 +567,11 @@ class PipelineContractTests(unittest.TestCase):
         settle = self.nodes["SC.CardScan.List.Settle"]
         self.assertEqual((settle["all_of"], settle["next"], settle["post_delay"]),
                          (["SC.CardScan.List.Guard", "SC.CardScan.Want.Settle"], ["SC.CardScan.Advance"], 300))
+        detail_settled = self.nodes["SC.CardScan.Detail.Settled"]
+        self.assertEqual((detail_settled["recognition"], detail_settled["all_of"], detail_settled["next"]),
+                         ("And", ["SC.CardScan.Detail.Guard"], ["SC.CardScan.Detail.Read"]))
+        self.assertEqual(self.nodes["SC.CardScan.List.TapTile.B1C1"]["all_of"],
+                         ["SC.CardScan.Want.TapTile.B1C1", "SC.CardScan.List.Guard"])
 
     def test_clicks_bind_native_rects_with_guards_and_error_paths(self):
         from agent.core.pipeline_actions import default_table
@@ -575,6 +582,8 @@ class PipelineContractTests(unittest.TestCase):
         # An action may also bind SC.KnowhowScan.* nodes (shared idol-portal-list); this test covers the CardScan nodes only.
         wanted = {n: a for a, (_, _, nodes) in PROPOSED.items() for n in nodes if n.startswith("SC.CardScan.")}
         wanted.update({n: a for a, nodes in EXISTING.items() for n in nodes})
+        wanted.update({f"SC.CardScan.List.TapTile.B{b}C{c}": f"card-scan-tile-b{b}c{c}"
+                       for b in range(1, 10) for c in range(1, 8)})
         self.assertEqual({n: bound[n] for n in clicks}, wanted)
         for name, node in clicks.items():
             self.assertEqual(node["target"], list(table.get(bound[name]).rect))
@@ -659,6 +668,100 @@ class PipelineContractTests(unittest.TestCase):
             rt2.session.observe = lambda _frame: (setattr(rt2.session, "frames", 1), cs.Decision("hold", "test"))[1]
             rt2.decision(DummyCtx({"save_frames": True}), np.zeros((720, 1280, 3), dtype=np.uint8))
             self.assertEqual(len(list(rt2.frame_dir.glob("frame-*.png"))), 1)
+
+
+class DetailCheckScanTests(unittest.TestCase):
+    def _list_frame(self, tab="support"):
+        from PIL import Image
+        arr = np.full((720, 1280, 3), 240, dtype=np.uint8)
+        rng = np.random.default_rng(7)
+        arr[170:680, 267:1203] = rng.integers(80, 230, (510, 936, 3), dtype=np.uint8)
+        arr[169:697, 1239:1244] = 80
+        arr[191:471, 1239:1244] = 250              # at_top=True thumb <= 300px tall
+        y = 270 if tab == "support" else 184
+        arr[y:y + 62, 28:178] = (245, 90, 150)
+        return Image.fromarray(arr)
+
+    def _tile(self, slot="r1c1", box=(267, 170, 108, 108), status="rejected", card_id=None,
+              candidate="2040010020", alternatives=None, star_count=3):
+        return {
+            "slot": slot, "box": list(box), "card_id": card_id, "status": status,
+            "match": "accepted" if status != "rejected" else "rejected", "match_reason": "ambiguous_other_idol",
+            "verify": 0.9, "candidate": candidate,
+            "alternatives": alternatives or [{"id": "2040020020", "score": 0.91}],
+            "match_signals": {"score": 0.92}, "stars": {"status": "accepted", "count": star_count},
+            "level": None, "reasons": ["tile:ambiguous_other_idol"],
+        }
+
+    def test_detail_check_resolves_uncertain_support_and_produce_cards(self):
+        from agent.core import card_detail as cd
+
+        meta = {
+            "2040010020": {"title": "お揃いスナップ", "idol": "櫻木真乃", "rarity": "SSR"},
+            "2040020020": {"title": "お揃いスナップ", "idol": "風野灯織", "rarity": "SSR"},
+            "1040010020": {"title": "お揃いスナップ", "idol": "櫻木真乃", "rarity": "SSR"},
+        }
+        detail_texts = {}
+        def read_text(_rgb, roi):
+            r = tuple(roi)
+            if r == cd.TITLE_ROI:
+                return detail_texts["title"]
+            if r == cd.NAME_ROI:
+                return detail_texts["name"]
+            if r == cd.LEVEL_ROI:
+                return detail_texts["level"]
+            if r == cs.TITLE_ROI:
+                return "アイドル一覧"
+            if r == cs.SORT_BOX:
+                return "デフォルト"
+            if r == cs.DIRECTION_BOX:
+                return "▼降順"
+            if r == cs.FILTER_BOX:
+                return "絞り込み"
+            return None
+
+        tiles = [
+            self._tile("r1c1", (267, 170, 108, 108), status="rejected", candidate="2040010020"),
+            self._tile("r1c2", (405, 170, 108, 108), status="rejected", candidate="2040020020",
+                       alternatives=[{"id": "2040010020", "score": 0.89}]),
+        ]
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "detail_check": True, "max_detail_checks": 5})
+        session = cs.ScanSession(opts, lambda _f, _n: tiles, read_text)
+        list_img = self._list_frame("support")
+        d1 = session.observe(list_img)
+        self.assertEqual((d1.kind, d1.slot_id), ("tap_tile", "b1c1"))
+        detail_texts.update(title="サポートアイドル詳細", name="【お揃いスナップ】櫻木真乃", level="Lv.80/80")
+        res1 = session.observe_detail(np.zeros((720, 1280, 3), dtype=np.uint8), meta)
+        self.assertEqual((res1["status"], res1["card_id"], res1["level"], res1["limit_break"]),
+                         ("confirmed", "2040010020", 80, 4))
+        d2 = session.observe(list_img)
+        self.assertEqual((d2.kind, d2.slot_id), ("tap_tile", "b1c2"))
+        detail_texts.update(title="サポートアイドル詳細", name="【お揃いスナップ】八宮めぐる", level="Lv.80/80")
+        res2 = session.observe_detail(np.zeros((720, 1280, 3), dtype=np.uint8), meta)
+        self.assertEqual(res2["status"], "uncertain")
+        d3 = session.observe(list_img)
+        self.assertEqual((d3.kind, d3.direction), ("scroll", "down"))
+        out = session.result()
+        self.assertEqual(out["detail_checks"], 2)
+        self.assertIn("2040010020", out["cards"])
+        self.assertNotIn("2040020020", out["cards"])
+        self.assertIn("2040020020", out["candidates"])
+
+        # Produce detail check preserves star-derived limit_break and clears level.
+        ptiles = [self._tile("r1c1", (267, 170, 108, 108), status="rejected", candidate="1040010020",
+                             alternatives=[{"id": "1040020020", "score": 0.9}], star_count=3)]
+        psession = cs.ScanSession(cs.ScanOptions.from_params({"tabs": ["produce"], "detail_check": True}),
+                                  lambda _f, _n: ptiles, read_text)
+        dp = psession.observe(self._list_frame("produce"))
+        self.assertEqual((dp.kind, dp.slot_id), ("tap_tile", "b1c1"))
+        detail_texts.update(title="プロデュースアイドル詳細", name="【お揃いスナップ】櫻木真乃", level="")
+        pres = psession.observe_detail(np.zeros((720, 1280, 3), dtype=np.uint8), meta)
+        self.assertEqual((pres["status"], pres["card_id"], pres["level"], pres["limit_break"]),
+                         ("confirmed", "1040010020", None, None))
+        psession.observe(self._list_frame("produce"))
+        pout = psession.result()
+        self.assertEqual(pout["cards"]["1040010020"]["limit_break"], 3)
+        self.assertIsNone(pout["cards"]["1040010020"]["level"])
 
 
 if __name__ == "__main__":

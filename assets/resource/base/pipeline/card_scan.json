@@ -9,7 +9,9 @@
             "max_scrolls_per_tab": 30,
             "max_frames": 150,
             "max_holds": 4,
-            "required_order": null
+            "required_order": null,
+            "detail_check": true,
+            "max_detail_checks": 20
         }
     },
     "SC.CardScan.Entry": {
@@ -40,6 +42,9 @@
         "timeout": 60000,
         "next": [
             "SC.CardScan.Done",
+            "[JumpBack]SC.CardScan.Detail.Read",
+            "[JumpBack]SC.CardScan.Detail.Back",
+            "[JumpBack]SC.CardScan.List.TapTile",
             "[JumpBack]SC.CardScan.List.Settle",
             "[JumpBack]SC.CardScan.List.TapSupport",
             "[JumpBack]SC.CardScan.List.TapProduce",
@@ -696,5 +701,2219 @@
         "on_error": [
             "SC.CardScan.Abort"
         ]
+    },
+    "SC.CardScan.Detail.Anchor.Support": {
+        "recognition": "OCR",
+        "roi": [
+            40,
+            8,
+            320,
+            52
+        ],
+        "expected": [
+            "サポートアイドル詳細"
+        ],
+        "threshold": 0.3
+    },
+    "SC.CardScan.Detail.Anchor.Produce": {
+        "recognition": "OCR",
+        "roi": [
+            40,
+            8,
+            320,
+            52
+        ],
+        "expected": [
+            "プロデュースアイドル詳細"
+        ],
+        "threshold": 0.3
+    },
+    "SC.CardScan.Detail.Guard": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.CardScan.Detail.Anchor.Support",
+            "SC.CardScan.Detail.Anchor.Produce"
+        ]
+    },
+    "SC.CardScan.Detail.Settled": {
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Detail.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 10000,
+        "next": [
+            "SC.CardScan.Detail.Read"
+        ],
+        "on_error": [
+            "SC.CardScan.Abort"
+        ]
+    },
+    "SC.CardScan.Want.ReadDetail": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "read_detail"
+        }
+    },
+    "SC.CardScan.Want.DetailBack": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "detail_back"
+        }
+    },
+    "SC.CardScan.Want.TapTileAny": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile"
+        }
+    },
+    "SC.CardScan.Detail.Read": {
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Detail.Guard",
+            "SC.CardScan.Want.ReadDetail"
+        ],
+        "action": "Custom",
+        "custom_action": "SC.CardScan.ReadDetail",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 8000,
+        "next": [
+            "SC.CardScan.Detail.Back"
+        ],
+        "on_error": [
+            "SC.CardScan.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "卡牌详情：读取标题/Lv/特训上限以确认待确认卡（仅读帧，不发送输入）"
+        }
+    },
+    "SC.CardScan.Detail.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Detail.Guard",
+            "SC.CardScan.Want.DetailBack"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "on_error": [
+            "SC.CardScan.Abort"
+        ],
+        "next": [
+            "SC.CardScan.List.Settled"
+        ],
+        "focus": {
+            "Node.Action.Starting": "卡牌详情：核对完成，按返回键回到原列表位置（待监督验证）"
+        }
+    },
+    "SC.CardScan.Want.TapTile.B1C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B1C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B1C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B1C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B1C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B1C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B1C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b1c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B1C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B1C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            198,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B2C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b2c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B2C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B2C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            249,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B3C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b3c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B3C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B3C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            300,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B4C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b4c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B4C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B4C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            351,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B5C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b5c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B5C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B5C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            402,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B6C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b6c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B6C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B6C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            453,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B7C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b7c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B7C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B7C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            504,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B8C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b8c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B8C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B8C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            555,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c1"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C1",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            281,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c2"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C2",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            419,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c3"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C3",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            557,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c4"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C4",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            695,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c5"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C5",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            833,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c6"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C6",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            971,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.Want.TapTile.B9C7": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.CardScan.Want",
+        "custom_recognition_param": {
+            "want": "tap_tile",
+            "slot": "b9c7"
+        }
+    },
+    "SC.CardScan.List.TapTile.B9C7": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.Want.TapTile.B9C7",
+            "SC.CardScan.List.Guard"
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 300,
+        "max_hit": 25,
+        "target": [
+            1109,
+            606,
+            80,
+            52
+        ],
+        "next": [
+            "SC.CardScan.Detail.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
+    },
+    "SC.CardScan.List.TapTile": {
+        "recognition": "And",
+        "all_of": [
+            "SC.CardScan.List.Guard",
+            "SC.CardScan.Want.TapTileAny"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 8000,
+        "next": [
+            "SC.CardScan.List.TapTile.B1C1",
+            "SC.CardScan.List.TapTile.B1C2",
+            "SC.CardScan.List.TapTile.B1C3",
+            "SC.CardScan.List.TapTile.B1C4",
+            "SC.CardScan.List.TapTile.B1C5",
+            "SC.CardScan.List.TapTile.B1C6",
+            "SC.CardScan.List.TapTile.B1C7",
+            "SC.CardScan.List.TapTile.B2C1",
+            "SC.CardScan.List.TapTile.B2C2",
+            "SC.CardScan.List.TapTile.B2C3",
+            "SC.CardScan.List.TapTile.B2C4",
+            "SC.CardScan.List.TapTile.B2C5",
+            "SC.CardScan.List.TapTile.B2C6",
+            "SC.CardScan.List.TapTile.B2C7",
+            "SC.CardScan.List.TapTile.B3C1",
+            "SC.CardScan.List.TapTile.B3C2",
+            "SC.CardScan.List.TapTile.B3C3",
+            "SC.CardScan.List.TapTile.B3C4",
+            "SC.CardScan.List.TapTile.B3C5",
+            "SC.CardScan.List.TapTile.B3C6",
+            "SC.CardScan.List.TapTile.B3C7",
+            "SC.CardScan.List.TapTile.B4C1",
+            "SC.CardScan.List.TapTile.B4C2",
+            "SC.CardScan.List.TapTile.B4C3",
+            "SC.CardScan.List.TapTile.B4C4",
+            "SC.CardScan.List.TapTile.B4C5",
+            "SC.CardScan.List.TapTile.B4C6",
+            "SC.CardScan.List.TapTile.B4C7",
+            "SC.CardScan.List.TapTile.B5C1",
+            "SC.CardScan.List.TapTile.B5C2",
+            "SC.CardScan.List.TapTile.B5C3",
+            "SC.CardScan.List.TapTile.B5C4",
+            "SC.CardScan.List.TapTile.B5C5",
+            "SC.CardScan.List.TapTile.B5C6",
+            "SC.CardScan.List.TapTile.B5C7",
+            "SC.CardScan.List.TapTile.B6C1",
+            "SC.CardScan.List.TapTile.B6C2",
+            "SC.CardScan.List.TapTile.B6C3",
+            "SC.CardScan.List.TapTile.B6C4",
+            "SC.CardScan.List.TapTile.B6C5",
+            "SC.CardScan.List.TapTile.B6C6",
+            "SC.CardScan.List.TapTile.B6C7",
+            "SC.CardScan.List.TapTile.B7C1",
+            "SC.CardScan.List.TapTile.B7C2",
+            "SC.CardScan.List.TapTile.B7C3",
+            "SC.CardScan.List.TapTile.B7C4",
+            "SC.CardScan.List.TapTile.B7C5",
+            "SC.CardScan.List.TapTile.B7C6",
+            "SC.CardScan.List.TapTile.B7C7",
+            "SC.CardScan.List.TapTile.B8C1",
+            "SC.CardScan.List.TapTile.B8C2",
+            "SC.CardScan.List.TapTile.B8C3",
+            "SC.CardScan.List.TapTile.B8C4",
+            "SC.CardScan.List.TapTile.B8C5",
+            "SC.CardScan.List.TapTile.B8C6",
+            "SC.CardScan.List.TapTile.B8C7",
+            "SC.CardScan.List.TapTile.B9C1",
+            "SC.CardScan.List.TapTile.B9C2",
+            "SC.CardScan.List.TapTile.B9C3",
+            "SC.CardScan.List.TapTile.B9C4",
+            "SC.CardScan.List.TapTile.B9C5",
+            "SC.CardScan.List.TapTile.B9C6",
+            "SC.CardScan.List.TapTile.B9C7"
+        ],
+        "on_error": [
+            "SC.CardScan.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "列表有待确认卡时点击对应格子进入详情页核对（默认禁用，待监督验证）"
+        }
     }
 }

@@ -340,6 +340,20 @@ class GateTests(unittest.TestCase):
         self.assertFalse(after_click.memory.start_attempted)
         self.assertEqual(after_click.acts, 0)
 
+    def test_trust_level_up_records_parsed_level_without_hardcoding_ten(self):
+        from agent.core import wing_nav as nav
+
+        opts = nav.RunOptions(mode="start", from_home=True, input_enabled=True)
+        rt = nav.WingNavRuntime(options=opts, params={"end": {"read": False, "press_ok": True}})
+        rt.begin()
+        rt.decide("ClearReward", {"trust_level": 7, "communication_level": "6/35", "rewards": ["reward"]})
+        advance = rt.decide("TrustLevelMax", {"trust_level": 8})
+        self.assertEqual(advance.intent, "trust_level_max_next")
+        self.assertEqual(rt.act("TrustLevelMax", advance), (True, "sent"))
+        finish = rt.decide("Home", {"home_produce_label": True})
+        self.assertEqual((finish.action, finish.reason), ("finish", "produce_finished_home"))
+        self.assertEqual(finish.detail["payload"]["summary"]["trust_level"], 8)
+
 
 class UiStaticTests(unittest.TestCase):
     def test_dialog_has_no_destructive_button(self):

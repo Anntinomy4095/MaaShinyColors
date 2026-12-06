@@ -12,8 +12,6 @@
 .plan-message { min-height: 1.4em; margin: 4px 0 0; color: var(--sc-danger); }
 .plan-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .plan-item { display: inline-flex; align-items: center; border: 1px solid var(--sc-line); border-radius: var(--r-pill); padding-left: 4px; }
-.toast .toast-action { pointer-events: auto; margin-left: var(--sp-2); }
-.toast.has-action { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .plan-days { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .plan-day { min-width: 36px; justify-content: center; }
 .today-mark { display: inline-flex; align-items: center; flex: none; }
@@ -32,9 +30,6 @@
   100% { opacity: 0; max-width: 0; margin: 0; padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .chip-tag-flash { animation-duration: 0.01s; animation-delay: 2.5s !important; } }
-.toast-close { pointer-events: auto; margin-left: 2px; padding: 0 6px; border: 0; background: none; color: inherit; opacity: .6;
-  font-size: 16px; line-height: 1; cursor: pointer; }
-.toast-close:hover, .toast-close:focus-visible { opacity: 1; }
 
 /* rows without settings (启动, 礼物箱): an empty slot where the chevron would be, so ⋯ lines up */
 .expand-spacer { visibility: hidden; pointer-events: none; }

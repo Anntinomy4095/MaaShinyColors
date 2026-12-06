@@ -648,6 +648,13 @@ body:has(> .app.layout-panel) { overflow: hidden; }
   transition: opacity var(--dur-med) var(--ease);
 }
 .toast.leaving { opacity: 0; }
+.toast .toast-action { pointer-events: auto; margin-left: var(--sp-2); }
+.toast.has-action { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.toast-close {
+  pointer-events: auto; margin-left: 2px; padding: 0 6px; border: 0; background: transparent;
+  color: inherit; opacity: .6; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.toast-close:hover, .toast-close:focus-visible { opacity: 1; }
 
 /* ---------- mock game area & status bar ---------- */
 .game-area { position: relative; overflow: hidden; display: flex; padding: var(--sp-4); background: var(--sc-canvas); }

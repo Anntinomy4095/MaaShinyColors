@@ -78,6 +78,7 @@ class CardScanRuntime:
         self.options = None
         self.session = None
         self.cache = None            # (source selected tab, Decision) until the step's post-action guard / hold completes
+        self.detail_image = None
         self.outcome = None
         self.result = None
         self.run_name = None
@@ -160,19 +161,45 @@ class CardScanRuntime:
         if self.session is None:
             return False
         self.cache = None
+        self.detail_image = None
         return True
 
     def refused(self, context, p):
-        """on_error of a wheel/tab click: the host refused it (or its result is unknown). Re-observe a fresh frame
+        """on_error of a wheel/tab/tile click: the host refused it (or its result is unknown). Re-observe a fresh frame
         (the scan decides whether the list moved); a few per scan, then stop."""
         del context, p
         if self.session is None:
             return False
         self.cache = None
+        self.detail_image = None
         return self.session.input_refused()
+
+    def read_detail(self, context, p):
+        """Read one open サポート / プロデュース アイドル詳細 frame for the pending uncertain tile."""
+        del context, p
+        if self.session is None or self.detail_image is None:
+            return False
+        rgb = self.detail_image
+        self.detail_image = None
+        self.session.observe_detail(rgb, self.index.meta)
+        return True
 
     def want(self, context, image, p):
         """Match the fixed step decision; the Pipeline's Advance action, never a candidate match, clears it."""
+        want = p.get("want")
+        if want in ("read_detail", "detail_back"):
+            if self.session is None or self.session.pending_detail is None:
+                return False
+            if want == "read_detail":
+                if self.session.detail_read_done:
+                    return False
+                self.detail_image = image[:, :, ::-1].copy()
+                return True
+            return self.session.detail_read_done
+        if want == "tap_tile" and p.get("slot") is not None:
+            if self.cache is None or self.cache[1].kind != "tap_tile" or self.cache[1].slot_id != p.get("slot"):
+                return False
+            return cs.selected_tab(image[:, :, ::-1]) == self.cache[0]
         state = p.get("is")
         if state is not None:
             if self.session is None:
@@ -192,10 +219,11 @@ class CardScanRuntime:
         # A different selected tab must not inherit a cached wheel / tab / back decision during candidate evaluation.
         if decision.kind not in ("hold", "settle") and cs.selected_tab(image[:, :, ::-1]) != self.cache[0]:
             return False
-        want = p.get("want")
         ok = False
         if want == "tap_tab":
             ok = decision.kind == "tap_tab" and decision.tab == p.get("tab")
+        elif want == "tap_tile":
+            ok = decision.kind == "tap_tile" and (p.get("slot") is None or decision.slot_id == p.get("slot"))
         elif want == "scroll":
             ok = decision.kind == "scroll" and decision.direction == p.get("direction")
         elif want == "hold":
@@ -315,10 +343,14 @@ class CardScanStop(_Action):
     METHOD = "stop"
 
 
+class CardScanReadDetail(_Action):
+    METHOD = "read_detail"
+
+
 def card_scan_registrations(runtime=None):
     """({recognitions}, {actions}) for registering on a Resource outside the AgentServer (tests / launcher)."""
     runtime = runtime or CardScanRuntime()
     return ({"SC.CardScan.Want": CardScanWant(runtime)},
             {"SC.CardScan.Begin": CardScanBegin(runtime), "SC.CardScan.Advance": CardScanAdvance(runtime),
              "SC.CardScan.Refused": CardScanRefused(runtime), "SC.CardScan.Finish": CardScanFinish(runtime),
-             "SC.CardScan.Stop": CardScanStop(runtime)})
+             "SC.CardScan.Stop": CardScanStop(runtime), "SC.CardScan.ReadDetail": CardScanReadDetail(runtime)})

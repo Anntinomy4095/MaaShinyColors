@@ -296,6 +296,8 @@ class ScanOptions:
     max_frames: int = DEFAULT_MAX_FRAMES
     max_holds: int = DEFAULT_MAX_HOLDS
     required_order: tuple | None = None      # e.g. ("Lv順", "desc"); None accepts any stable order
+    detail_check: bool = False               # opt-in after supervised verification; disabled by default
+    max_detail_checks: int = 20              # per scan: bounded tap + back pairs
 
     @classmethod
     def from_params(cls, data: Mapping[str, Any] | None) -> "ScanOptions":
@@ -310,7 +312,10 @@ class ScanOptions:
         options = cls(**data)
         if not options.tabs or len(set(options.tabs)) != len(options.tabs) or not set(options.tabs) <= set(SCAN_TABS):
             raise ValueError("tabs 须为 support/produce 的非空不重复列表")
-        for name, high in (("max_scrolls_per_tab", 120), ("max_frames", 600), ("max_holds", 10)):
+        if type(options.detail_check) is not bool:
+            raise ValueError("detail_check 须为布尔值")
+        for name, high in (("max_scrolls_per_tab", 120), ("max_frames", 600), ("max_holds", 10),
+                           ("max_detail_checks", 50)):
             value = getattr(options, name)
             if type(value) is not int or not 0 <= value <= high:
                 raise ValueError(f"{name} 须为 0..{high} 的整数")
@@ -323,11 +328,12 @@ class ScanOptions:
 
 @dataclasses.dataclass(frozen=True)
 class Decision:
-    kind: str                     # tap_tab | scroll | settle | hold | leave | stop
+    kind: str                     # tap_tab | scroll | tap_tile | settle | hold | leave | stop
     reason: str
     tab: str | None = None
     direction: str | None = None
     notes: tuple = ()
+    slot_id: str | None = None
 
     def to_dict(self):
         return dataclasses.asdict(self) | {"notes": list(self.notes)}
@@ -390,16 +396,25 @@ class ScanSession:
         self.clock: Callable[[], float] = time.monotonic
         self.unsure_scroll = False              # the last wheel was refused by the host: it may not have moved
         self.input_refusals = 0
+        self.detail_checks = 0
+        self.detail_checked_slots: set[tuple[str, tuple[int, int]]] = set()
+        self.pending_detail: dict | None = None
+        self.detail_read_done: bool = False
+        self.last_frame_records: list[dict] = []
 
     def input_refused(self) -> bool:
-        """The host refused the last wheel/tab input (live 2026-11-27: ``frame_changed_after_audit_no_retry`` after 71
+        """The host refused the last wheel/tab/tile input (live 2026-11-27: ``frame_changed_after_audit_no_retry`` after 71
         good wheels). The next fresh frame decides: unmoved -> the same step again; moved one normal step -> counted as
         that step (its overlap is checked as usual). Bounded; False = stop."""
         self.input_refusals += 1
         if self.input_refusals > MAX_INPUT_REFUSALS:
             self._decide(Decision("stop", "input_refused", notes=(f"refusals={self.input_refusals}",)))
             return False
-        if self.pending is not None and self.pending[0] == "scroll":
+        if self.pending_detail is not None:
+            self.pending_detail = None
+            self.detail_read_done = False
+            self.pending = None
+        elif self.pending is not None and self.pending[0] == "scroll":
             self.unsure_scroll = True
         elif self.pending is not None and self.pending[0] == "tap_tab" and self.tab is not None:
             self.tab.tapped = False             # not sent (or not shown): the tab may be tapped again
@@ -419,6 +434,8 @@ class ScanSession:
             self.final = decision
         if decision.kind in ("scroll", "tap_tab"):
             self.pending = (decision.kind, decision.direction or decision.tab)
+        elif decision.kind == "tap_tile":
+            self.pending = ("tap_tile", decision.slot_id)
         if decision.kind == "scroll":
             self.settled, self.settle_prev, self.settle_frames = False, None, 0
             self.wheels.append(self.clock())
@@ -464,6 +481,72 @@ class ScanSession:
         if self.tab is None:
             return self._decide(Decision("leave", "all_tabs_scanned"))
         return None
+
+    def _next_detail_tile(self, tab: TabState, strip) -> Decision | None:
+        """Next rejected/uncertain non-blank tile visible on this frame to inspect on its detail page, if any."""
+        from agent.core import card_detail as cd
+
+        if not self.options.detail_check or self.detail_checks >= self.options.max_detail_checks:
+            return None
+        for r in self.last_frame_records:
+            if r.get("tab") != tab.name or r.get("blank") or r.get("status") != "rejected":
+                continue
+            abs_slot = tuple(r["abs_slot"])
+            slot_key = (tab.name, abs_slot)
+            if slot_key in self.detail_checked_slots or tab.slots.get(abs_slot) in OWNED:
+                continue
+            lead = TAB_KIND[tab.name]
+            cands = list(dict.fromkeys([
+                c for c in [r.get("candidate"), *(a.get("id") for a in r.get("alternatives") or () if isinstance(a, Mapping))]
+                if isinstance(c, str) and c.startswith(lead)
+            ]))
+            if not cands:
+                continue
+            mapped = cd.tile_slot_for_box(r["box"])
+            if mapped is None:
+                continue
+            self.detail_checks += 1
+            self.detail_checked_slots.add(slot_key)
+            self.detail_read_done = False
+            self.pending_detail = {
+                "tab": tab.name, "abs_slot": abs_slot, "slot_id": mapped[0], "action_id": mapped[1],
+                "box": list(r["box"]), "strip": strip, "candidates": cands, "record": r,
+            }
+            return self._decide(
+                Decision("tap_tile", "detail_check", tab=tab.name, slot_id=mapped[0]),
+                abs_slot=list(abs_slot), candidates=cands[:5],
+            )
+        return None
+
+    def observe_detail(self, rgb, meta: Mapping[str, Mapping[str, Any]]) -> dict:
+        """Read one open detail frame for ``pending_detail`` and record a confirmed reading when valid."""
+        from agent.core import card_detail as cd
+
+        if self.pending_detail is None:
+            raise RuntimeError("no pending detail check")
+        pd = self.pending_detail
+        reading = cd.read_detail(rgb, self.read_text, meta, pd["tab"], pd["candidates"])
+        self.detail_read_done = True
+        if reading.status == "confirmed":
+            orig = pd["record"]
+            stars = orig.get("stars") or {}
+            stars_lb = stars.get("count") if stars.get("status") == "accepted" else None
+            lb = reading.limit_break if reading.limit_break is not None else stars_lb
+            lv = reading.level if reading.level is not None else (orig.get("level") if pd["tab"] == "support" else None)
+            status = "accepted" if (lb is not None and (pd["tab"] == "produce" or lv is not None)) else "partial"
+            record = {
+                "frame": f"{pd['tab']}#detail-{self.detail_checks}", "tab": pd["tab"], "slot": orig["slot"],
+                "box": list(orig["box"]), "abs_slot": list(pd["abs_slot"]), "card_id": reading.card_id,
+                "status": status, "match": "accepted", "match_reason": "detail_verified", "detail_verified": True,
+                "level": lv, "limit_break": lb, "confidence": 0.99, "stars": orig.get("stars"), "reasons": [],
+            }
+            self.records.append(record)
+            tab = next((t for t in self.tabs if t.name == pd["tab"]), None)
+            if tab is not None:
+                tab.slots[pd["abs_slot"]] = status
+        self.log.append({"frame": self.frames, "tab": pd["tab"], "detail_check": reading.to_dict(),
+                         "abs_slot": list(pd["abs_slot"])})
+        return reading.to_dict()
 
     # -- main entry
     def observe(self, frame) -> Decision:
@@ -518,6 +601,21 @@ class ScanSession:
         self.holds = 0
         tab.frames += 1
         strip = content_strip(rgb)
+        if self.pending_detail is not None:
+            pd = self.pending_detail
+            self.pending_detail = None
+            self.detail_read_done = False
+            self.prev_strip = strip
+            if not list_still(pd["strip"], strip):
+                self.last_frame_records = []
+                return self._lost(frame, tab, strip, bar, "detail_return_shifted")
+            nxt = self._next_detail_tile(tab, strip)
+            if nxt is not None:
+                return nxt
+            if bar.at_bottom:
+                decision = self._next_tab("scrollbar_at_end")
+                return decision or self._continue_next_tab()
+            return self._scroll(tab, "down")
         if tab.phase == "recover":
             return self._on_recover(frame, tab, strip, bar)
         moved = None
@@ -563,8 +661,11 @@ class ScanSession:
                 return decision or self._continue_next_tab()
             tab.offset += moved
             tab.still_retries = 0
-        self._read(frame, tab)
+        self.last_frame_records = self._read(frame, tab)
         self._remember(tab, strip)
+        nxt = self._next_detail_tile(tab, strip)
+        if nxt is not None:
+            return nxt
         if bar.at_bottom:
             decision = self._next_tab("scrollbar_at_end")
             return decision or self._continue_next_tab()
@@ -637,8 +738,9 @@ class ScanSession:
         tab.scrolls += 1
         return self._decide(Decision("scroll", "scan" if direction == "down" else "seek_top", direction=direction))
 
-    def _read(self, frame, tab):
+    def _read(self, frame, tab) -> list[dict]:
         name = f"{tab.name}#{tab.frames}"
+        added = []
         for record in self.read_tiles(frame, name):
             record = dict(record, tab=tab.name)
             col = int(record["slot"].split("c")[1]) - 1
@@ -648,6 +750,8 @@ class ScanSession:
             if tab.slots.get(key) != "accepted":
                 tab.slots[key] = record["status"]
             self.records.append(record)
+            added.append(record)
+        return added
 
     # -- result
     def result(self) -> dict:
@@ -659,6 +763,7 @@ class ScanSession:
         return {"version": 1, "complete": complete,
                 "outcome": None if self.final is None else self.final.reason,
                 "tabs": [t.summary() for t in self.tabs], "frames": self.frames, "settle": dict(self.settle),
+                "detail_checks": self.detail_checks,
                 "cards": out["cards"], "conflicts": out["conflicts"], "rejected_tiles": sum(out["unread"].values()),
                 "candidates": out["candidates"], "rejected_reads": out["rejected"], "unresolved": out["unresolved"],
                 "details": ol.details_for_import(out), "log": list(self.log)}
@@ -711,7 +816,16 @@ def resolve_slots(records: list) -> dict:
     for r in records:
         if r.get("status") in OWNED and _slot_key(r):
             by_slot[_slot_key(r)].append(r)
-    for key, recs in by_slot.items():
+    for key, recs in list(by_slot.items()):
+        verified = [r for r in recs if r.get("detail_verified")]
+        vids = {r["card_id"] for r in verified}
+        if len(vids) == 1:
+            vcid = next(iter(vids))
+            for r in recs:
+                if r["card_id"] != vcid:
+                    _demote(r, "frames_disagree")
+            by_slot[key] = [r for r in recs if r.get("status") in OWNED]
+            continue
         ids = {r["card_id"] for r in recs}
         if len(ids) > 1:
             for r in recs:
@@ -725,7 +839,8 @@ def resolve_slots(records: list) -> dict:
     for cid, slots in slots_of.items():
         if len(slots) < 2:
             continue
-        best = max(slots, key=lambda k: (len(slots[k]), max(r.get("confidence") or 0.0 for r in slots[k]), k))
+        best = max(slots, key=lambda k: (any(r.get("detail_verified") for r in slots[k]),
+                                         len(slots[k]), max(r.get("confidence") or 0.0 for r in slots[k]), k))
         for key, recs in slots.items():
             if key != best:
                 for r in recs:

@@ -72,10 +72,11 @@ ANCHORS = {
     "Promise.Broken": ocr([300, 500, 620, 120], [r"約束を守れなかった"]),
     "Commu.FastForwardOff": ocr([1068, 648, 92, 48], [r"^OFF$"]),
     "TotalEval.Title": ocr([100, 95, 450, 175], [r"(総|然|絵|縦)合評", r"合評価"]),  # #701 read 「然合評価」
-    # 2026-11-30 full-screen reward follow-up. PP-OCR v6 sometimes reads the title's "l" as "I" or "1".
-    "TrustLevelMax.Title": ocr([300, 395, 685, 150], [r"^信頼度\s*Leve[lI1]\s*MAX$"]),
-    "TrustLevelMax.LevelLabel": ocr([877, 170, 86, 60], [r"^Lv\.?$"]),
-    "TrustLevelMax.Level": ocr([944, 148, 135, 125], [r"^1[0O]$"]),
+    # 2026-11-30 / 2026-12-06 full-screen trust reward (MAX at Lv.10 or LevelUp!! at Lv.2..12).
+    # PP-OCR v6 sometimes reads "l" as "I" or "1", and whole-frame OCR reads "Lv." as "LVo" while
+    # skipping the stylized level digit (read separately via SC.Wing.Read.TrustLevelMax.Level).
+    "TrustLevelMax.Title": ocr([300, 395, 685, 150], [r"^信頼度\s*Leve[lI1]\s*(?:MAX|U[pP]!{0,2})$"]),
+    "TrustLevelMax.LevelLabel": ocr([877, 170, 86, 60], [r"^L[vV][.o0]?$"]),
     "TrustLevelMax.Advance": {
         "recognition": "ColorMatch", "roi": [1043, 614, 30, 27], "lower": [65, 45, 67],
         "upper": [125, 105, 129], "count": 145, "method": 4, "connected": False, "enabled": False,
@@ -367,6 +368,7 @@ READS = {
     # プロデュース再開 dialog: card line / stats / scenario / season / items, and the three buttons.
     "Resume.Panel": reader([380, 165, 520, 410]),
     "Resume.Buttons": reader([370, 588, 545, 85]),
+    "TrustLevelMax.Level": reader([944, 148, 135, 125]),
 }
 
 SCREENS = {
@@ -444,8 +446,7 @@ SCREENS = {
     "BookSelect": ["BookSelect.Title", "BookSelect.Auto"],
     "FesBirthSkillDialog": ["FesBirth.SkillTitle", "FesBirth.SkillBody"],
     "ProduceEndCommu": ["EndCommu.Speaker", "EndCommu.Text"],
-    "TrustLevelMax": ["TrustLevelMax.Title", "TrustLevelMax.LevelLabel", "TrustLevelMax.Level",
-                      "TrustLevelMax.Advance"],
+    "TrustLevelMax": ["TrustLevelMax.Title", "TrustLevelMax.LevelLabel", "TrustLevelMax.Advance"],
     "UnitEditDialog": {"any": [["UnitSwitch.Title", "UnitDialog.Cancel"], ["UnitCopyConfirm.Title"],
                                ["UnitCopyDone.Title"], ["AutoForm.Title", "AutoForm.Body"]]},
     "FesDetailPopup": {"any": [["FesMark.Title"], ["DeckDetail.Title"]]},

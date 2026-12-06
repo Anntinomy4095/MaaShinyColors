@@ -3,7 +3,7 @@
     "canvas": [1280, 720],
     "margin_percent": 20,
     "min_inner_px": 4,
-    "families": ["startup", "popup", "nav", "mission", "shop-money", "training-bronze", "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "knowhow-scan", "present", "mission-claim", "weekly-auto", "collabo-fes", "wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup", "wing-halo"],
+    "families": ["startup", "popup", "nav", "mission", "shop-money", "training-bronze", "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "card-scan-detail", "knowhow-scan", "present", "mission-claim", "weekly-auto", "collabo-fes", "wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup", "wing-halo"],
     "actions": [
         {
             "id": "game-start",
@@ -126,7 +126,7 @@
             "consuming": false,
             "rect": [20, 628, 74, 66],
             "source": "native/shop_list/back.png [20,628,74,66]; the same lower-left back key on announcement, mission, idol, training, match, fes and shop pages; also the back key of the business top screen (B6 sampling, only when visible and undimmed) and of the Grade difficulty dialog and of 参加ユニット (before テンション決定 only) and of the フェスユニット編成 page opened from it (2026-11-29, Grade unit choice)",
-            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back"]
+            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back"]
         },
         {
             "id": "home-mission",
@@ -3536,6 +3536,573 @@
             "rect": [557, 428, 165, 76],
             "source": "2026-11-19 live sample run_logs/diagnostics/failures/20261119T015935884497Z.png",
             "nodes": ["SC.Collabo.Do.FullClose"]
+        },
+        {
+            "id": "card-scan-tile-b1c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C1"]
+        },
+        {
+            "id": "card-scan-tile-b1c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C2"]
+        },
+        {
+            "id": "card-scan-tile-b1c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C3"]
+        },
+        {
+            "id": "card-scan-tile-b1c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C4"]
+        },
+        {
+            "id": "card-scan-tile-b1c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C5"]
+        },
+        {
+            "id": "card-scan-tile-b1c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C6"]
+        },
+        {
+            "id": "card-scan-tile-b1c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 198, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B1C7"]
+        },
+        {
+            "id": "card-scan-tile-b2c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C1"]
+        },
+        {
+            "id": "card-scan-tile-b2c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C2"]
+        },
+        {
+            "id": "card-scan-tile-b2c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C3"]
+        },
+        {
+            "id": "card-scan-tile-b2c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C4"]
+        },
+        {
+            "id": "card-scan-tile-b2c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C5"]
+        },
+        {
+            "id": "card-scan-tile-b2c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C6"]
+        },
+        {
+            "id": "card-scan-tile-b2c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 249, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B2C7"]
+        },
+        {
+            "id": "card-scan-tile-b3c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C1"]
+        },
+        {
+            "id": "card-scan-tile-b3c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C2"]
+        },
+        {
+            "id": "card-scan-tile-b3c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C3"]
+        },
+        {
+            "id": "card-scan-tile-b3c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C4"]
+        },
+        {
+            "id": "card-scan-tile-b3c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C5"]
+        },
+        {
+            "id": "card-scan-tile-b3c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C6"]
+        },
+        {
+            "id": "card-scan-tile-b3c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 300, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B3C7"]
+        },
+        {
+            "id": "card-scan-tile-b4c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C1"]
+        },
+        {
+            "id": "card-scan-tile-b4c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C2"]
+        },
+        {
+            "id": "card-scan-tile-b4c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C3"]
+        },
+        {
+            "id": "card-scan-tile-b4c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C4"]
+        },
+        {
+            "id": "card-scan-tile-b4c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C5"]
+        },
+        {
+            "id": "card-scan-tile-b4c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C6"]
+        },
+        {
+            "id": "card-scan-tile-b4c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 351, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B4C7"]
+        },
+        {
+            "id": "card-scan-tile-b5c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C1"]
+        },
+        {
+            "id": "card-scan-tile-b5c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C2"]
+        },
+        {
+            "id": "card-scan-tile-b5c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C3"]
+        },
+        {
+            "id": "card-scan-tile-b5c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C4"]
+        },
+        {
+            "id": "card-scan-tile-b5c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C5"]
+        },
+        {
+            "id": "card-scan-tile-b5c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C6"]
+        },
+        {
+            "id": "card-scan-tile-b5c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 402, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B5C7"]
+        },
+        {
+            "id": "card-scan-tile-b6c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C1"]
+        },
+        {
+            "id": "card-scan-tile-b6c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C2"]
+        },
+        {
+            "id": "card-scan-tile-b6c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C3"]
+        },
+        {
+            "id": "card-scan-tile-b6c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C4"]
+        },
+        {
+            "id": "card-scan-tile-b6c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C5"]
+        },
+        {
+            "id": "card-scan-tile-b6c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C6"]
+        },
+        {
+            "id": "card-scan-tile-b6c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 453, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B6C7"]
+        },
+        {
+            "id": "card-scan-tile-b7c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C1"]
+        },
+        {
+            "id": "card-scan-tile-b7c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C2"]
+        },
+        {
+            "id": "card-scan-tile-b7c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C3"]
+        },
+        {
+            "id": "card-scan-tile-b7c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C4"]
+        },
+        {
+            "id": "card-scan-tile-b7c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C5"]
+        },
+        {
+            "id": "card-scan-tile-b7c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C6"]
+        },
+        {
+            "id": "card-scan-tile-b7c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 504, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B7C7"]
+        },
+        {
+            "id": "card-scan-tile-b8c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C1"]
+        },
+        {
+            "id": "card-scan-tile-b8c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C2"]
+        },
+        {
+            "id": "card-scan-tile-b8c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C3"]
+        },
+        {
+            "id": "card-scan-tile-b8c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C4"]
+        },
+        {
+            "id": "card-scan-tile-b8c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C5"]
+        },
+        {
+            "id": "card-scan-tile-b8c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C6"]
+        },
+        {
+            "id": "card-scan-tile-b8c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 555, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B8C7"]
+        },
+        {
+            "id": "card-scan-tile-b9c1",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [281, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C1"]
+        },
+        {
+            "id": "card-scan-tile-b9c2",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [419, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C2"]
+        },
+        {
+            "id": "card-scan-tile-b9c3",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [557, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C3"]
+        },
+        {
+            "id": "card-scan-tile-b9c4",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [695, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C4"]
+        },
+        {
+            "id": "card-scan-tile-b9c5",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [833, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C5"]
+        },
+        {
+            "id": "card-scan-tile-b9c6",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [971, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C6"]
+        },
+        {
+            "id": "card-scan-tile-b9c7",
+            "family": "card-scan-detail",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1109, 606, 80, 52],
+            "source": "アイドル一覧 7-column card grid (9 vertical bands x 7 cols, 51 px pitch, inset 80x52 inside 108x108 tile); non-consuming detail-page identity check; disabled until supervised S/P detail-page sample passes",
+            "nodes": ["SC.CardScan.List.TapTile.B9C7"]
         },
         {
             "id": "wing-commu-skip",
