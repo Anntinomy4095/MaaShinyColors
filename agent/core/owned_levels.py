@@ -372,14 +372,14 @@ def reading_confidence(record: Mapping[str, Any]) -> float:
 
 
 def read_frame(frame, index: "ci.CardIndex", ocr: OcrFn | None, *, frame_name: str = "",
-               layout: str = "idol_list") -> list[dict[str, Any]]:
+               layout: str = "idol_list", y_hint: int | None = None, skip_box=None) -> list[dict[str, Any]]:
     """Per-tile records for one 1280x720 PIL frame: card match, stars, Lv and the combined decision."""
     import numpy as np
 
     frame = ci._check_frame(frame)
     hsv = _hsv(frame)
     bgr = np.ascontiguousarray(np.asarray(frame)[:, :, ::-1])
-    scan = ci.recognise(frame, index, layout, badge_retry=True)
+    scan = ci.recognise(frame, index, layout, badge_retry=True, y_hint=y_hint, skip_box=skip_box)
     records = []
     for tile in scan["tiles"]:
         box = tuple(tile["box"])
@@ -406,7 +406,7 @@ def read_frame(frame, index: "ci.CardIndex", ocr: OcrFn | None, *, frame_name: s
             soft.append(f"stars:{stars.reason}")
         level, ocr_score, level_reason = None, None, "not_read"
         kind = card_id[0] if card_id else None
-        record["frame_tier"] = ci.frame_tier(frame, box)
+        record["frame_tier"] = tile["frame_tier"] if "frame_tier" in tile else ci.frame_tier(frame, box)
         if card_id is None and str(tile.get("variant") or "").startswith("2") and ocr is not None:
             # art not decided: still read the Lv band so the scan's elimination step has the value
             level, ocr_score, level_reason = read_level(ocr, bgr, box)

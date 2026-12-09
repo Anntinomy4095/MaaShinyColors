@@ -608,8 +608,11 @@ class ResourcePanel extends Base {
       onDeclined: rerender,
       onUndoAuto: (ids) => undoAutoApplied(state, actions, ids, rerender),
       onReload: () => loadHoldings().then((fresh) => { autoApplyHoldings(this._data.state, this._data.actions, fresh, rerender); rerender(); }),
-      onCardScan: () => openCardScanConfirm({ onConfirm: () => actions.cardScanStart?.(),
-        libraryMissing: !gameAssets().cards.length && !gameAssets().pCards.length }),
+      onCardScan: () => openCardScanConfirm({
+        onConfirm: (options) => actions.cardScanStart?.(options),
+        libraryMissing: !gameAssets().cards.length && !gameAssets().pCards.length,
+        pendingResume: state.host?.card_scan?.pending_resume || null,
+      }),
       onCardScanStop: () => actions.cardScanStop?.(),
     });
 

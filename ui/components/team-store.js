@@ -78,3 +78,7 @@ export function saveOwnedCards(state, actions, value) {
   saveLocal(LOCAL_KEY, clean);
   return false;
 }
+
+export function clearOwnedCardsLocal() {
+  saveLocal(LOCAL_KEY, { p: [], s: [] });
+}

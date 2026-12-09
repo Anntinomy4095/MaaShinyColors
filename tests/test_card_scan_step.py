@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -175,16 +176,17 @@ class PipelineStepContractTests(unittest.TestCase):
         predecessors = {name for name, node in nodes.items() if "SC.CardScan.Advance" in node.get("next", [])}
         self.assertEqual(predecessors, {"SC.CardScan.List.Settled", "SC.CardScan.List.SupportSettled",
                                         "SC.CardScan.List.ProduceSettled", "SC.CardScan.List.Hold",
-                                        "SC.CardScan.List.Settle"})
+                                        "SC.CardScan.List.Settle", "SC.CardScan.Filter.Settled",
+                                        "SC.CardScan.Filter.Hold"})
         ack = nodes["SC.CardScan.Advance"]
         self.assertEqual((ack["recognition"], ack["action"], ack["custom_action"]),
                          ("DirectHit", "Custom", "SC.CardScan.Advance"))
         self.assertEqual(ack["on_error"], ["SC.CardScan.Abort"])
         for name in predecessors:
             self.assertEqual(nodes[name]["on_error"], ["SC.CardScan.Abort"])
-        for name in ("SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollUp"):
-            self.assertEqual(nodes[name]["max_hit"], 2 * 80)
-        self.assertEqual(nodes["SC.CardScan.Config"]["attach"]["max_scrolls_per_tab"], 30)
+        for name in ("SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollDownFast", "SC.CardScan.List.ScrollUp"):
+            self.assertEqual(nodes[name]["max_hit"], 2 * 120)
+        self.assertEqual(nodes["SC.CardScan.Config"]["attach"]["max_scrolls_per_tab"], 120)
 
 
 @unittest.skipUnless(F.present() and maa_ready(), "需要 MaaFramework 与原生列表回放帧")
@@ -201,7 +203,8 @@ class PipelineStepReplayTests(unittest.TestCase):
         loading.paste((255, 255, 255), (1239, 160, 1244, 702))
         images = [np.ascontiguousarray(np.asarray(im)[:, :, ::-1]) for im in (loading, loaded, after)]
         scenario = launcher.ReplayScenario(images, ["click"] * 3, allow_input=True, table=_test_table(),
-                                           actions=set(PROPOSED) | set(EXISTING))
+                                           actions={"idol-list-scroll-down", "idol-list-scroll-up",
+                                                    "idol-list-tab-support", "idol-list-tab-produce"})
         rt = CandidateStepTests().session_runtime()
         rt.session.options = cs.ScanOptions(tabs=("support",), max_scrolls_per_tab=1)
         completed = []
@@ -269,8 +272,112 @@ class StopRecordTests(unittest.TestCase):
             self.assertEqual(report["errors"], rt.result["errors"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+class PartialResumeAndMergeTests(unittest.TestCase):
+    def test_latest_partial_matches_scope_and_supersedes_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p1 = root / "card-scan-20261208T010000Z-partial.json"
+            p1.write_text(json.dumps({
+                "complete": False, "scan_id": "s1",
+                "scope": {"tabs": ["support"], "categories": ["limited"], "stop_below_ssr": True},
+                "tab_checkpoints": {"support": {"complete": False, "max_row": 2}},
+                "cards": {"2040010010": {}},
+            }), encoding="utf-8")
+            # Different scope is ignored when asking for produce
+            self.assertIsNone(csa.latest_partial(root, {"tabs": ["produce"], "categories": [], "stop_below_ssr": False}))
+            found = csa.latest_partial(root, {"tabs": ["support"], "categories": ["limited"], "stop_below_ssr": True})
+            self.assertIsNotNone(found)
+            self.assertEqual(found["scan_id"], "s1")
+            # Any newer complete scan (even with another scope) supersedes older partials
+            c1 = root / "card-scan-20261208T020000Z.json"
+            c1.write_text(json.dumps({
+                "complete": True,
+                "scope": {"tabs": ["produce"], "categories": ["twilight"], "stop_below_ssr": False},
+            }), encoding="utf-8")
+            self.assertIsNone(csa.latest_partial(root, {"tabs": ["support"], "categories": ["limited"], "stop_below_ssr": True}))
+
+    def test_partial_merge_preserves_other_tabs_and_flush_on_task_end(self):
+        old_owned = {
+            "version": 1, "cards": {"1040010010": {"level": None, "limit_break": 4}},
+            "details": {"1040010010": {"limit_break": 4, "stars": 4}},
+        }
+        new_owned = {
+            "version": 1, "cards": {"2040010010": {"level": 80, "limit_break": 4}},
+            "details": {"2040010010": {"level": 80, "limit_break": 4}},
+        }
+        merged_owned = csa._merge_owned_payload(old_owned, new_owned)
+        self.assertIn("1040010010", merged_owned["cards"])
+        self.assertIn("2040010010", merged_owned["cards"])
+        merged_inv = csa._merge_inventory_payload(
+            {"cards": [{"id": "1040010010", "confidence": 0.99}]},
+            {"cards": [{"id": "2040010010", "confidence": 0.99}]},
+        )
+        self.assertEqual([c["id"] for c in merged_inv["cards"]], ["1040010010", "2040010010"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = csa.CardScanRuntime(run_dir=tmp, save_frames=False, write_import=False)
+            session = Mock(frames=2, final=None, records=[{"tab": "support", "abs_slot": [0, 0]}],
+                           tabs=[Mock(scrolls=1, resumed=False)])
+            session.result.return_value = {"complete": False, "outcome": None, "cards": {"c1": {}}, "tabs": []}
+            rt.session = session
+            rt.flush_on_task_end(control_reason="stop_flag")
+            self.assertEqual(rt.outcome, "stopped:stop_flag")
+            self.assertTrue(list(Path(tmp).glob("card-scan-*-partial.json")))
+
+    def test_periodic_checkpoint_written_every_5_scrolls_and_cleaned_on_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = csa.CardScanRuntime(run_dir=tmp, save_frames=False, write_import=False)
+            tab = Mock(scrolls=5, resumed=False, complete=False)
+            session = Mock(frames=6, final=None, records=[{"tab": "support", "abs_slot": [0, 0]}], tabs=[tab])
+            session.result.return_value = {"complete": False, "outcome": None, "cards": {"c1": {}}, "tabs": []}
+            rt.session = session
+            rt.run_name = "card-scan-20261208T120000Z"
+            self.assertTrue(rt.advance(None, {}))
+            partial_file = Path(tmp) / "card-scan-20261208T120000Z-partial.json"
+            self.assertTrue(partial_file.is_file())
+            session.result.return_value = {"complete": True, "outcome": "all_tabs_scanned", "cards": {"c1": {}},
+                                           "candidates": {"c2": {}}, "rejected_tiles": 1, "tabs": []}
+            rt.finish(None, {})
+            self.assertFalse(partial_file.exists())
+            self.assertTrue((Path(tmp) / "card-scan-20261208T120000Z.json").is_file())
+            report = rt.sink.drain()[-1]
+            self.assertEqual(report["cards"], 1)
+            self.assertEqual(report["unconfirmed"], 2)
+
+    def test_want_filter_popup_sets_dynamic_tick_box(self):
+        rt = csa.CardScanRuntime(save_frames=False, write_import=False)
+        rt.readers = Mock()
+        rt.readers.popup_ocr.return_value = []
+        rt.readers.text.return_value = "10"
+        step = Mock(kind="tick", box=(190, 210, 44, 44), direction=None)
+        rt.session = Mock()
+        rt.session.observe_popup.return_value = step
+        rec = csa.CardScanWant(rt)
+        bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
+        argv = Mock(custom_recognition_param=json.dumps({"want": "filter_popup", "kind": "tick"}),
+                    image=bgr, roi=(0, 0, 100, 100))
+        res = rec.analyze(Mock(), argv)
+        self.assertIsNotNone(res)
+        self.assertEqual(tuple(res.box), (190, 210, 44, 44))
+
+    def test_supervised_only_plan_forwards_all_card_scan_options(self):
+        from tools import run_tasks
+
+        plan = run_tasks.supervised_only_plan({
+            "name": "CardScan",
+            "option": {
+                "tabs": ["produce"], "categories": ["limited", "twilight"],
+                "stop_below_ssr": True, "fast_scroll": False,
+                "scan_id": "scan1", "resume_record": "latest",
+            },
+        })
+        attach = plan.pipeline_override["SC.CardScan.Config"]["attach"]
+        self.assertEqual(attach["tabs"], ["produce"])
+        self.assertEqual(attach["categories"], ["twilight", "limited"])
+        self.assertIs(attach["stop_below_ssr"], True)
+        self.assertIs(attach["fast_scroll"], False)
+        self.assertEqual(attach["scan_id"], "scan1")
+        self.assertEqual(attach["resume_record"], "latest")
 
 
 if __name__ == "__main__":

@@ -61,6 +61,8 @@ def is_drag_node(node, action):
 # same list; the recognised box must lie inside the action rect.
 DYNAMIC_TARGETS = {"training-filter-idol": ("SC.Training.Filter.Tick",
                                             ["SC.Training.Filter.Guard", "SC.Training.Filter.Plan.Tick"]),
+                   "card-scan-filter-tick": ("SC.CardScan.Filter.Tick",
+                                             ["SC.CardScan.Filter.Guard", "SC.CardScan.Want.Filter.Tick"]),
                    # W.I.N.G./Halo picker 絞り込み idol checkbox: box of SC.Wing.Decide (box_index 0)
                    "wing-halo-book-filter-idol": ("SC.Wing.Click.BookFilter.halo_book_filter_idol",
                                                   ["SC.Wing.Pick.BookFilter.halo_book_filter_idol",

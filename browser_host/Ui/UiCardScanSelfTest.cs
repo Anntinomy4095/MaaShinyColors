@@ -15,11 +15,12 @@ internal static partial class UiSelfTest
     private sealed class FakeCardScan : IUiCardScan
     {
         internal readonly List<string> Calls = new();
+        internal CardScanRequest? LastRequest;
         internal string? Refusal;
         public bool Active { get; set; }
         public event Action<string, JsonObject>? Output;
         public JsonObject Status() => new() { ["state"] = Active ? "running" : "idle", ["blocker"] = null, ["finished_seq"] = 0 };
-        public string? Start() { Calls.Add("start"); if (Refusal is null) { Active = true; } return Refusal; }
+        public string? Start(CardScanRequest? request = null) { Calls.Add("start"); LastRequest = request; if (Refusal is null) { Active = true; } return Refusal; }
         public bool RequestStop() { Calls.Add("stop"); var was = Active; Active = false; return was; }
         public void Tick() { Calls.Add("tick"); _ = Output; }
     }
@@ -54,6 +55,8 @@ internal static partial class UiSelfTest
             ("scan_start_confirmed_string", Req("cards.scan.start", "{\"confirmed\":\"true\"}")),
             ("scan_start_rejects_path", Req("cards.scan.start", "{\"confirmed\":true,\"config\":\"C:/x.json\"}")),
             ("scan_start_rejects_budget", Req("cards.scan.start", "{\"confirmed\":true,\"max_scrolls_per_tab\":500}")),
+            ("scan_start_rejects_bad_tab", Req("cards.scan.start", "{\"confirmed\":true,\"tabs\":[\"other\"]}")),
+            ("scan_start_rejects_bad_category", Req("cards.scan.start", "{\"confirmed\":true,\"categories\":[\"unknown\"]}")),
             ("scan_stop_rejects_fields", Req("cards.scan.stop", "{\"force\":true}")),
         })
         {
@@ -63,6 +66,13 @@ internal static partial class UiSelfTest
         checks.Add(P, "scan_invalid_params_never_reach_scan", fake.Calls.Count == 0);
         Tick();
         checks.Add(P, "scan_start_accepted", Ok(router.Handle(Home, Req("cards.scan.start", "{\"confirmed\":true}"))) && fake.Calls.SequenceEqual(new[] { "start" }));
+        fake.RequestStop();
+        Tick();
+        checks.Add(P, "scan_start_custom_options_forwarded",
+            Ok(router.Handle(Home, Req("cards.scan.start", "{\"confirmed\":true,\"tabs\":[\"produce\"],\"categories\":[\"limited\",\"twilight\"],\"stop_below_ssr\":true,\"resume\":false}")))
+            && fake.LastRequest is { StopBelowSsr: true, Resume: false } reqOpt
+            && (reqOpt.Tabs?.SequenceEqual(new[] { "produce" }) ?? false)
+            && (reqOpt.Categories?.SequenceEqual(new[] { "limited", "twilight" }) ?? false));
         Tick();
         var second = router.Handle(Home, Req("run.start", "{\"mode\":\"read_only\",\"config\":{\"tasks\":[{\"name\":\"Training\",\"enabled\":false}]},\"spend_flags\":[]}"));
         checks.Add(P, "scan_blocks_run_start", Refused(second));
@@ -96,10 +106,19 @@ internal static partial class UiSelfTest
         checks.Add(P, "scan_config_both_tabs_full_budget",
             (string?)task["name"] == "CardScan" && config["tasks"]!.AsArray().Count == 1 && config["preset"] is null
             && option["tabs"]!.AsArray().Select(n => (string?)n).SequenceEqual(new[] { "support", "produce" })
-            && (int)option["max_scrolls_per_tab"]! == 120 && (int)option["max_frames"]! == 600 && (int)option["max_holds"]! == 10);
+            && (int)option["max_scrolls_per_tab"]! == 120 && (int)option["max_frames"]! == 600 && (int)option["max_holds"]! == 20);
         checks.Add(P, "scan_config_no_caps_and_no_spend",
             config["max_clicks"] is null && config["task_max_clicks"] is null
             && (int)config["session_max_minutes"]! == 50 && config["allow_spend"]!.AsArray().Count == 0);
+        var customCfg = UiCardScanSupervisor.BuildConfig(
+            new CardScanRequest(new[] { "support" }, new[] { "limited", "twilight" }, StopBelowSsr: true, Resume: false),
+            scanId: "abc123", resumeRecord: "none");
+        var customOpt = customCfg["tasks"]![0]!["option"]!;
+        checks.Add(P, "scan_config_custom_options",
+            customOpt["tabs"]!.AsArray().Select(n => (string?)n).SequenceEqual(new[] { "support" })
+            && customOpt["categories"]!.AsArray().Select(n => (string?)n).SequenceEqual(new[] { "twilight", "limited" })
+            && customOpt["stop_below_ssr"]!.GetValue<bool>() && customOpt["fast_scroll"]!.GetValue<bool>()
+            && (string?)customOpt["resume_record"] == "none" && (string?)customOpt["scan_id"] == "abc123");
         var launch = new CardScanLaunch("id", "F", "F\\config.json", "F\\events.jsonl", "F\\stop.flag", "F\\summary.json", "S\\session.json");
         var args = UiCardScanSupervisor.RunArguments("R", launch);
         checks.Add(P, "scan_command_is_supervised_live_task_only",
@@ -166,7 +185,8 @@ internal static partial class UiSelfTest
                     File.WriteAllLines(launch.EventsPath, new[]
                     {
                         "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.List.TapSupport\"}",
-                        "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.List.ScrollDown\"}",
+                        "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.Filter.Open\"}",
+                        "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.List.ScrollDownFast\"}",
                         "{\"event\":\"node\",\"status\":\"starting\",\"node\":\"SC.CardScan.List.ScrollDown\"}",
                         "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.List.ScrollDown\"}",
                         "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.List.TapProduce\"}",
@@ -189,14 +209,14 @@ internal static partial class UiSelfTest
             return info;
         }
 
-        string Summary(string outcome, bool written, int cards) => new JsonObject
+        string Summary(string outcome, bool written, int cards, int unconfirmed = 0) => new JsonObject
         {
             ["tasks"] = new JsonArray(new JsonObject
             {
                 ["name"] = "CardScan",
                 ["reports"] = new JsonArray(new JsonObject
                 {
-                    ["kind"] = "card_scan", ["outcome"] = outcome, ["cards"] = cards,
+                    ["kind"] = "card_scan", ["outcome"] = outcome, ["cards"] = cards, ["unconfirmed"] = unconfirmed,
                     ["written"] = written ? new JsonArray("ui/game-assets/owned-levels.js", "ui/game-assets/inventory-scan.js") : new JsonArray(),
                     ["tabs"] = new JsonArray(
                         new JsonObject { ["tab"] = "support", ["complete"] = outcome == "scanned", ["scrolls"] = 30, ["slots_accepted"] = 100, ["end_reason"] = null },
@@ -239,13 +259,16 @@ internal static partial class UiSelfTest
             scenario = "scanned";
             var started = supervisor.Start();
             checks.Add(P, "scan_start_launches_once", started is null && supervisor.Active && supervisor.Start() == "already_running");
+            var writtenCfg = JsonNode.Parse(File.ReadAllText(seen!.ConfigPath))!;
+            var writtenScanId = (string?)writtenCfg["tasks"]![0]!["option"]!["scan_id"];
             checks.Add(P, "scan_run_folder_private_and_config_written", seen is not null
+                && !string.IsNullOrEmpty(writtenScanId)
                 && Path.GetFullPath(seen.Folder).StartsWith(Path.GetFullPath(runs), StringComparison.OrdinalIgnoreCase)
-                && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(seen.ConfigPath)), JsonNode.Parse(UiCardScanSupervisor.BuildConfig().ToJsonString())));
+                && JsonNode.DeepEquals(writtenCfg, JsonNode.Parse(UiCardScanSupervisor.BuildConfig(scanId: writtenScanId).ToJsonString())));
             var finished = RunToEnd(supervisor);
             var status = supervisor.Status();
             checks.Add(P, "scan_complete_imported", finished && (string?)status["state"] == "finished" && (string?)status["outcome"] == "scanned"
-                && status["imported"]!.GetValue<bool>() && (int)status["cards"]! == 233 && (int)status["finished_seq"]! == 1
+                && status["imported"]!.GetValue<bool>() && (int)status["cards"]! == 233 && (int)status["unconfirmed"]! == 0 && (int)status["finished_seq"]! == 1
                 && File.Exists(Path.Combine(outAssets, "owned-levels.js")) && File.Exists(Path.Combine(outAssets, "inventory-scan.js")), status);
             checks.Add(P, "scan_status_has_no_paths", !status.ToJsonString().Contains(":\\", StringComparison.Ordinal) && !status.ToJsonString().Contains("/dev_assets", StringComparison.Ordinal));
             checks.Add(P, "scan_logs_plain_chinese", logs.Count >= 2 && logs.Any(l => l.Contains("只读", StringComparison.Ordinal)));
@@ -275,7 +298,13 @@ internal static partial class UiSelfTest
             supervisor.Start();
             var progressed = Pump(supervisor, () => (int)supervisor.Status()["frames"]! == 3 && (string?)supervisor.Status()["tab"] == "produce");
             status = supervisor.Status();
-            checks.Add(P, "scan_progress_from_events_and_frames", progressed && (int)status["scrolls"]! == 2 && (string?)status["state"] == "running", status);
+            checks.Add(P, "scan_progress_from_events_and_frames", progressed && (int)status["scrolls"]! == 2
+                && (string?)status["phase"] == "scan" && (string?)status["state"] == "running", status);
+            var dummyRun = new UiCardScanSupervisor.Run(seen!, 0, DateTime.UtcNow);
+            UiCardScanSupervisor.ApplyEvent(dummyRun, "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.Filter.Open\"}");
+            checks.Add(P, "scan_phase_tracks_filter", dummyRun.Phase == "filter");
+            UiCardScanSupervisor.ApplyEvent(dummyRun, "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.Detail.Read\"}");
+            checks.Add(P, "scan_phase_tracks_detail", dummyRun.Phase == "detail");
             checks.Add(P, "scan_stop_accepted_once_running", supervisor.RequestStop() && File.Exists(seen!.StopPath));
             var stopping = (string?)supervisor.Status()["state"];
             RunToEnd(supervisor);
@@ -283,6 +312,16 @@ internal static partial class UiSelfTest
             checks.Add(P, "scan_stop_ends_as_stopped", stopping == "stopping" && (string?)status["outcome"] == "stopped" && (string?)status["reason"] == "user_stop"
                 && !status["imported"]!.GetValue<bool>(), status);
             checks.Add(P, "scan_stop_without_run_not_accepted", !supervisor.RequestStop());
+
+            File.WriteAllText(Path.Combine(framesRoot, "card-scan-20261208T010000Z-partial.json"),
+                """{"complete":false,"scan_id":"s1","scope":{"tabs":["support"],"categories":["limited"],"stop_below_ssr":true},"tab_checkpoints":{"support":{"complete":false,"max_row":4}},"cards":{"c1":{},"c2":{}},"candidates":{"c3":{}}}""");
+            var pr = supervisor.Status()["pending_resume"];
+            checks.Add(P, "scan_pending_resume_read", pr is not null && (int)pr["cards_read"]! == 3 && (int)pr["skipped_rows"]! == 5
+                && pr["stop_below_ssr"]!.GetValue<bool>() && pr["tabs"]!.AsArray().Select(x => (string?)x).SequenceEqual(new[] { "support" }), pr);
+            // Any newer complete scan (even with a different/filtered scope) clears older partial resume offers.
+            File.WriteAllText(Path.Combine(framesRoot, "card-scan-20261208T020000Z.json"),
+                """{"complete":true,"scope":{"tabs":["produce"],"categories":["twilight"],"stop_below_ssr":false}}""");
+            checks.Add(P, "scan_pending_resume_cleared_on_complete", supervisor.Status()["pending_resume"] is null);
             supervisor.Dispose();
         }
         {

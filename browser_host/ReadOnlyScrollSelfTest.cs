@@ -43,6 +43,17 @@ internal static class ReadOnlyScrollSelfTest
         check(NativeScroll.Normalize(-240, 3) == -240 && NativeScroll.Normalize(-240, 6) == -120 && NativeScroll.Normalize(120, 9) == 40);
         check(NativeScroll.Normalize(60, 1) == 180 && NativeScroll.Normalize(60, 500) == 1 && NativeScroll.Normalize(-60, 500) == -1);
         check(NativeScroll.Normalize(120, 0) is null && NativeScroll.Normalize(120, uint.MaxValue) is null);
+        // CardScan wheel deltas (-60, -110): across Windows 1..100 lines per notch, calibrated delta stays bounded
+        for (var lines = 1u; lines <= 100u; lines++)
+        {
+            foreach (var delta in new[] { -60, -110 })
+            {
+                var norm = NativeScroll.Normalize(delta, lines);
+                check(norm is < 0);
+                var calibratedDelta = Math.Abs(norm!.Value) * (double)lines / NativeScroll.CalibratedLines;
+                check(calibratedDelta is >= 40.0 and <= 126.0);
+            }
+        }
         var scaled = new List<uint>();
         NativeScroll.SendDelta(-240, new(1000, 430), (kind, _, data, _) => { if (kind == CoreWebView2MouseEventKind.Wheel) { scaled.Add(data); } }, 12);
         check(scaled.SequenceEqual(new[] { unchecked((uint)-60) }));

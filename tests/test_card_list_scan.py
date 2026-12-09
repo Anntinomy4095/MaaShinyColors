@@ -24,10 +24,21 @@ PROPOSED = {   # native geometry in the catalog (enabled 2026-10-08 for the supe
     "idol-list-tab-produce": ([30, 184, 140, 44], 0, ["SC.CardScan.List.TapProduce"]),
     "idol-list-tab-support": ([26, 296, 72, 36], 0, ["SC.CardScan.List.TapSupport"]),
     "idol-list-scroll-down": ([270, 430, 130, 40], -60, ["SC.CardScan.List.ScrollDown"]),
+    "idol-list-scroll-down-fast": ([270, 430, 130, 40], -110, ["SC.CardScan.List.ScrollDownFast"]),
     "idol-list-scroll-up": ([420, 430, 130, 40], 60, ["SC.CardScan.List.ScrollUp"]),
+    "card-scan-filter-open": ([826, 110, 86, 26], 0, ["SC.CardScan.Filter.Open"]),
+    "card-scan-filter-scroll-down": ([1060, 300, 30, 40], -240, ["SC.CardScan.Filter.ScrollDown"]),
+    "card-scan-filter-scroll-up": ([1060, 300, 30, 40], 120, ["SC.CardScan.Filter.ScrollUp"]),
+    "card-scan-filter-tick": ([175, 108, 790, 460], 0, ["SC.CardScan.Filter.Tick"]),
+    "card-scan-filter-apply": ([770, 604, 96, 40], 0, ["SC.CardScan.Filter.Apply"]),
+    "card-scan-filter-reset": ([586, 606, 110, 36], 0, ["SC.CardScan.Filter.Reset"]),
+    "card-scan-filter-cancel": ([404, 606, 115, 36], 0, ["SC.CardScan.Filter.Cancel"]),
 }
-REFUSABLE = {"SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollUp", "SC.CardScan.List.TapSupport",
-             "SC.CardScan.List.TapProduce",
+REFUSABLE = {"SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollDownFast", "SC.CardScan.List.ScrollUp",
+             "SC.CardScan.List.TapSupport", "SC.CardScan.List.TapProduce",
+             "SC.CardScan.Filter.Open", "SC.CardScan.Filter.ScrollDown", "SC.CardScan.Filter.ScrollUp",
+             "SC.CardScan.Filter.Tick", "SC.CardScan.Filter.Apply", "SC.CardScan.Filter.Reset",
+             "SC.CardScan.Filter.Cancel",
              *(f"SC.CardScan.List.TapTile.B{b}C{c}" for b in range(1, 10) for c in range(1, 8))}
 EXISTING = {"home-idol": ["SC.CardScan.Home.OpenIdol"],
             "nav-back": ["SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back"]}
@@ -151,7 +162,7 @@ class NativeReaderTests(unittest.TestCase):
         session = cs.ScanSession(cs.ScanOptions(tabs=("support",)), lambda frame, name: [], lambda rgb, roi: None)
         now = [100.0]
         session.clock = lambda: now[0]
-        session.wheels.extend([50.0] * 28)
+        session.wheels.extend([50.0] * cs.PACE[0])
         blank = np.zeros((720, 1280, 3), dtype=np.uint8)
         decision = session._settling(blank)
         self.assertEqual((decision.kind, decision.reason), ("settle", "host_pace"))
@@ -460,16 +471,23 @@ class PipelineReplayTests(unittest.TestCase):
         self._full_chain(refuse_wheel=2)
 
     def _full_chain(self, refuse_wheel):
+        from maa.resource import Resource
         from maa.tasker import Tasker
         from PIL import Image
 
         from agent.core import card_scan_actions as csa
+        from agent.core.resource_bundles import bundle_paths, ocr_model_dir
         from tools import run_tasks as launcher
 
         with tempfile.TemporaryDirectory() as tmp:
             runtime = csa.CardScanRuntime(sink=_Sink(), run_dir=Path(tmp), write_import=False)
             recognitions, actions = csa.card_scan_registrations(runtime)
-            resource = self.probe.resource()
+            resource = Resource()
+            for bundle in bundle_paths():
+                self.assertTrue(resource.post_bundle(bundle).wait().succeeded)
+            model = ocr_model_dir()
+            if model is not None:
+                self.assertTrue(resource.post_ocr_model(model).wait().succeeded)
             for name, obj in recognitions.items():
                 self.assertTrue(resource.register_custom_recognition(name, obj))
             for name, obj in actions.items():
@@ -502,12 +520,16 @@ class PipelineReplayTests(unittest.TestCase):
                             return False
                     return real(x, y, drag)
                 scenario._input = refusing
+            from agent.core.pipeline_frame_guard import install
+            frame_binding = install(resource, scenario)
             controller = launcher.create_replay_controller(scenario)
             self.assertTrue(controller.set_screenshot_use_raw_size(True) and controller.post_connection().wait().succeeded)
             tasker = Tasker()
             self.assertTrue(tasker.bind(resource, controller))
+            frame_binding.attach(tasker)
             override = _enabled_override({"tabs": ["support"], "detail_check": False})
             job = tasker.post_task("SC.CardScan.Entry", override).wait()
+            del frame_binding
             self.assertTrue(job.succeeded, runtime.outcome)
             scroll_steps = len(images) - 5
             self.assertEqual(scenario.actions, ["home-idol", "idol-portal-list"] + ["idol-list-scroll-down"] * scroll_steps
@@ -517,7 +539,8 @@ class PipelineReplayTests(unittest.TestCase):
             session = runtime.session
             self.assertEqual(session.input_refusals, 0 if refuse_wheel is None else 1)
             if refuse_wheel is None:
-                self.assertEqual(session.frames, 2 * scroll_steps + 1)   # each wheel: one settle capture, then the read
+                # 1st & 2nd wheels settle in 2 frames to calibrate steady_dy; subsequent matching scrolls settle in 1 frame.
+                self.assertEqual(session.frames, scroll_steps + 1 + min(2, scroll_steps))
                 self.assertEqual(session.settle["still"], scroll_steps)
             self.assertEqual(session.holds, 0)
             self.assertTrue(runtime.result["complete"])
@@ -562,11 +585,11 @@ class PipelineContractTests(unittest.TestCase):
                 self.assertIs(node.get("enabled"), False, name)
             else:
                 self.assertNotIn("enabled", node, name)
-        for name in ("SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollUp"):
-            self.assertEqual(self.nodes[name]["post_delay"], 1000)
+        for name in ("SC.CardScan.List.ScrollDown", "SC.CardScan.List.ScrollDownFast", "SC.CardScan.List.ScrollUp"):
+            self.assertEqual(self.nodes[name]["post_delay"], 450)
         settle = self.nodes["SC.CardScan.List.Settle"]
         self.assertEqual((settle["all_of"], settle["next"], settle["post_delay"]),
-                         (["SC.CardScan.List.Guard", "SC.CardScan.Want.Settle"], ["SC.CardScan.Advance"], 300))
+                         (["SC.CardScan.List.Guard", "SC.CardScan.Want.Settle"], ["SC.CardScan.Advance"], 200))
         detail_settled = self.nodes["SC.CardScan.Detail.Settled"]
         self.assertEqual((detail_settled["recognition"], detail_settled["all_of"], detail_settled["next"]),
                          ("And", ["SC.CardScan.Detail.Guard"], ["SC.CardScan.Detail.Read"]))
@@ -586,7 +609,10 @@ class PipelineContractTests(unittest.TestCase):
                        for b in range(1, 10) for c in range(1, 8)})
         self.assertEqual({n: bound[n] for n in clicks}, wanted)
         for name, node in clicks.items():
-            self.assertEqual(node["target"], list(table.get(bound[name]).rect))
+            if name == "SC.CardScan.Filter.Tick":
+                self.assertIs(node["target"], True)
+            else:
+                self.assertEqual(node["target"], list(table.get(bound[name]).rect), name)
             # 2026-11-27: a refused list input is re-observed (bounded) instead of ending the scan
             self.assertEqual(node["on_error"], ["SC.CardScan.List.InputRefused"] if name in REFUSABLE
                              else ["SC.CardScan.Abort"], name)
@@ -762,6 +788,358 @@ class DetailCheckScanTests(unittest.TestCase):
         pout = psession.result()
         self.assertEqual(pout["cards"]["1040010020"]["limit_break"], 3)
         self.assertIsNone(pout["cards"]["1040010020"]["level"])
+
+    def test_detail_check_recovers_wrong_tier_sr_and_excludes_disproven_guesses(self):
+        from PIL import Image
+        from agent.core import card_detail as cd
+
+        meta = {
+            "2030040120": {"title": "月中谷咲華", "idol": "月岡恋鐘", "rarity": "SR"},
+            "2040040020": {"title": "これ、なんの話～？", "idol": "月岡恋鐘", "rarity": "SSR"},
+        }
+        detail_texts = {}
+
+        def read_text(_rgb, roi):
+            r = tuple(roi)
+            if r == cd.TITLE_ROI:
+                return detail_texts["title"]
+            if r == cd.NAME_ROI:
+                return detail_texts["name"]
+            if r == cd.LEVEL_ROI:
+                return detail_texts["level"]
+            if r == cs.TITLE_ROI:
+                return "アイドル一覧"
+            if r == cs.SORT_BOX:
+                return "デフォルト"
+            if r == cs.DIRECTION_BOX:
+                return "▼降順"
+            if r == cs.FILTER_BOX:
+                return "絞り込み"
+            return None
+
+        def low_tile(candidate="2040040020", star_count=0, level=1):
+            t = self._tile("r1c1", (267, 170, 108, 108), status="rejected", candidate=candidate,
+                           alternatives=[{"id": "2040040020", "score": 0.7, "fine": 0.57, "edge": 0.19}],
+                           star_count=star_count)
+            t["match_reason"] = "low_score"
+            t["reasons"] = ["tile:low_score"]
+            t["level"] = level
+            t["frame_tier"] = "rainbow"
+            return t
+
+        # Case 1: Frame tier excluded SR 2030040120, but detail page confirms it (same idol + matching Lv/凸).
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "detail_check": True, "max_detail_checks": 5})
+        list_img = self._list_frame("support")
+        session = cs.ScanSession(opts, lambda _f, _n: [low_tile()], read_text)
+        d1 = session.observe(list_img)
+        self.assertEqual((d1.kind, d1.slot_id), ("tap_tile", "b1c1"))
+        detail_texts.update(title="サポートアイドル詳細", name="【月中谷 咲華】月岡恋鐘", level="Lv.1/50")
+        res1 = session.observe_detail(np.zeros((720, 1280, 3), dtype=np.uint8), meta)
+        self.assertEqual((res1["status"], res1["reason"], res1["card_id"]),
+                         ("uncertain", "not_the_tapped_tile", "2030040120"))
+        # Before returning to a still list frame, the deferred record is not committed yet.
+        self.assertNotIn("2030040120", session.result()["cards"])
+        d2 = session.observe(list_img)
+        self.assertEqual((d2.kind, d2.direction), ("scroll", "down"))
+        out = session.result()
+        self.assertIn("2030040120", out["cards"])
+        self.assertEqual((out["cards"]["2030040120"]["level"], out["cards"]["2030040120"]["limit_break"]), (1, 0))
+        self.assertEqual(out["records"][-1]["rarity"], "SR")
+        self.assertEqual(out["records"][-1]["match_reason"], "detail_verified_recovered")
+        self.assertNotIn("2040040020", out["cards"])
+        self.assertNotIn("2040040020", out["candidates"])
+
+        # Case 2: If detail returns to a shifted list frame (list_still == False), deferred recovery is NOT committed.
+        session_shift = cs.ScanSession(opts, lambda _f, _n: [low_tile()], read_text)
+        session_shift.observe(list_img)
+        session_shift.observe_detail(np.zeros((720, 1280, 3), dtype=np.uint8), meta)
+        shifted_arr = np.array(list_img)
+        shifted_arr[170:680, 267:1203] = 120
+        d_shift = session_shift.observe(Image.fromarray(shifted_arr))
+        self.assertEqual((d_shift.kind, d_shift.direction), ("scroll", "down"))
+        self.assertEqual(session_shift.tabs[0].recoveries, 1)
+        self.assertNotIn("2030040120", session_shift.result()["cards"])
+
+        # Case 3: Detail Lv conflicts with tile Lv -> cannot confirm, but disproven SSR guess is excluded from 待确认.
+        session_conflict = cs.ScanSession(opts, lambda _f, _n: [low_tile(level=70, star_count=4)], read_text)
+        session_conflict.observe(list_img)
+        detail_texts.update(title="サポートアイドル詳細", name="【月中谷 咲華】月岡恋鐘", level="Lv.1/50")
+        session_conflict.observe_detail(np.zeros((720, 1280, 3), dtype=np.uint8), meta)
+        session_conflict.observe(list_img)
+        out_conflict = session_conflict.result()
+        self.assertNotIn("2030040120", out_conflict["cards"])
+        self.assertNotIn("2040040020", out_conflict["candidates"])
+        self.assertEqual(out_conflict["rejected_tiles"], 1)
+
+
+class NewFeaturesUnitTests(unittest.TestCase):
+    def _synth_frame(self, tab="support", rows_offset=0, seed=10, loading_bar=False, at_top=True, at_bottom=False,
+                     populated_row0=True):
+        from PIL import Image
+
+        arr = np.full((720, 1280, 3), 245, dtype=np.uint8)
+        if populated_row0:
+            for r in range(3):
+                y0 = 170 + r * 148
+                for c in range(cs.GRID_COLS):
+                    x0 = 267 + c * 138
+                    row_id = rows_offset + r
+                    val = ((row_id * 37 + c * 19 + seed) % 150) + 40
+                    arr[y0:y0 + 108, x0:x0 + 108] = (val, (val * 2) % 200 + 30, (val * 3) % 200 + 30)
+                    # Add clear edge contrast so tile0_std is high and content_shift matches cleanly
+                    arr[y0 + 20:y0 + 40, x0 + 20:x0 + 80] = 20
+        if loading_bar:
+            arr[169:697, 1239:1244] = 250
+            arr[169:171, 1239:1244] = 80
+            arr[695:697, 1239:1244] = 80
+        else:
+            arr[169:697, 1239:1244] = 80
+            top = 191 if at_top else (520 if at_bottom else 300)
+            bot = 682 if at_bottom else (top + 140)
+            arr[top:bot, 1239:1244] = 250
+        ty = 270 if tab == "support" else 184
+        arr[ty:ty + 62, 28:178] = (245, 90, 150)
+        return Image.fromarray(arr)
+
+    def _base_text(self, _rgb, roi):
+        r = tuple(roi)
+        if r == cs.TITLE_ROI:
+            return "アイドル一覧"
+        if r == cs.SORT_BOX:
+            return "デフォルト"
+        if r == cs.DIRECTION_BOX:
+            return "▼降順"
+        if r == cs.FILTER_BOX:
+            return "絞り込み"
+        return None
+
+    def _scrolling_canvas(self, tab="support", rows_count=14, seed=123):
+        from PIL import Image
+
+        tall = np.full((rows_count * 148 + 300, 1280, 3), 245, dtype=np.uint8)
+        rng = np.random.default_rng(seed)
+        for r in range(rows_count):
+            y0 = 170 + r * 148
+            for c in range(cs.GRID_COLS):
+                x0 = 267 + c * 138
+                tall[y0:y0 + 108, x0:x0 + 108] = rng.integers(30, 210, (108, 108, 3), dtype=np.uint8)
+
+        def crop(scroll_y):
+            arr = np.full((720, 1280, 3), 245, dtype=np.uint8)
+            arr[162:699, 240:1220] = tall[162 + scroll_y:699 + scroll_y, 240:1220]
+            arr[169:697, 1239:1244] = 80
+            arr[191 + (scroll_y // 8):331 + (scroll_y // 8), 1239:1244] = 250
+            ty = 270 if tab == "support" else 184
+            arr[ty:ty + 62, 28:178] = (245, 90, 150)
+            return Image.fromarray(arr)
+
+        return crop
+
+    def _row_tiles(self, prefix, rows_offset, tier="rainbow", rarity="SSR"):
+        out = []
+        for c in range(cs.GRID_COLS):
+            cid = f"{prefix}{rows_offset:03d}{c}"
+            x0 = 267 + c * 138
+            out.append({
+                "frame": f"test#{rows_offset}",
+                "slot": f"r1c{c + 1}", "box": [x0, 170, 108, 108], "card_id": cid, "status": "accepted",
+                "match": "accepted", "match_reason": "hash", "verify": 0.99, "frame_tier": tier, "rarity": rarity,
+                "level": 80 if prefix == "2" else None, "limit_break": 4, "confidence": 0.99,
+                "stars": {"status": "accepted", "count": 4}, "reasons": [],
+            })
+        return out
+
+    def test_single_tab_produce_and_stop_below_ssr(self):
+        tiers = [("rainbow", "SSR"), ("gold", "SR")]
+        call = [0]
+
+        def tiles_fn(_img, _name):
+            idx = call[0]
+            call[0] += 1
+            tier, rarity = tiers[min(idx, 1)]
+            return self._row_tiles("1", idx, tier=tier, rarity=rarity)
+
+        crop = self._scrolling_canvas("produce")
+        opts = cs.ScanOptions.from_params({"tabs": ["produce"], "stop_below_ssr": True, "detail_check": False})
+        session = cs.ScanSession(opts, tiles_fn, self._base_text)
+        # First frame has P selected at top with SSR row -> asks for scroll down
+        d1 = session.observe(crop(0))
+        self.assertEqual((d1.kind, d1.direction), ("scroll", "down"))
+        # Next frame (shifted down 148 px) settles -> reads SR row -> stops P tab with rarity_cutoff
+        f2 = crop(148)
+        self.assertEqual(session.observe(f2).kind, "settle")
+        d2 = session.observe(f2)
+        self.assertEqual((d2.kind, d2.reason), ("leave", "all_tabs_scanned"))
+        res = session.result()
+        self.assertEqual([t["tab"] for t in res["tabs"]], ["produce"])
+        self.assertTrue(res["tabs"][0]["complete"])
+        self.assertEqual(res["tabs"][0]["end_reason"], "rarity_cutoff")
+
+    def test_single_page_list_with_loading_bar_completes_when_tiles_present(self):
+        def tiles_fn(_img, _name):
+            return self._row_tiles("2", 0, tier="SSR")[:5]
+
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "detail_check": False})
+        session = cs.ScanSession(opts, tiles_fn, self._base_text)
+        d = session.observe(self._synth_frame("support", loading_bar=True, populated_row0=True))
+        self.assertEqual((d.kind, d.reason), ("leave", "all_tabs_scanned"))
+        res = session.result()
+        self.assertTrue(res["complete"])
+        self.assertEqual(res["tabs"][0]["end_reason"], "scrollbar_at_end")
+        self.assertEqual(len(res["cards"]), 5)
+
+    def test_adaptive_fast_scroll_and_fallback_plus_1frame_settle(self):
+        from PIL import Image
+
+        crop = self._scrolling_canvas("support")
+        rng = np.random.default_rng(999)
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "fast_scroll": True, "detail_check": False})
+        session = cs.ScanSession(opts, lambda _f, _n: self._row_tiles("2", 0), self._base_text)
+        # Frame 0 -> down (-60)
+        d0 = session.observe(crop(0))
+        self.assertEqual((d0.kind, d0.direction), ("scroll", "down"))
+        # Step 1: +148 px -> steady_hits=1 -> down
+        f1 = crop(148)
+        self.assertEqual(session.observe(f1).kind, "settle")
+        d1 = session.observe(f1)
+        self.assertEqual((d1.kind, d1.direction), ("scroll", "down"))
+        # Step 2: +148 px -> steady_hits=2, dy <= 175 -> engages down_fast!
+        f2 = crop(296)
+        self.assertEqual(session.observe(f2).kind, "settle")
+        d2 = session.observe(f2)
+        self.assertEqual((d2.kind, d2.direction), ("scroll", "down_fast"))
+        # Fast scroll step 1 (+296) -> calibrates steady_action='down_fast', hits=1
+        f3 = crop(592)
+        self.assertEqual(session.observe(f3).kind, "settle")
+        d3 = session.observe(f3)
+        self.assertEqual((d3.kind, d3.direction), ("scroll", "down_fast"))
+        # Fast scroll step 2 (+296) -> steady_hits=2, steady_dy=296
+        f4 = crop(888)
+        self.assertEqual(session.observe(f4).kind, "settle")
+        d4 = session.observe(f4)
+        self.assertEqual((d4.kind, d4.direction), ("scroll", "down_fast"))
+        self.assertGreaterEqual(session.tabs[0].steady_hits, 2)
+        # Fast scroll step 3 (+296 matches steady_dy) -> 1-frame settle shortcut directly returns down_fast without "settle"
+        d5 = session.observe(crop(1184))
+        self.assertEqual((d5.kind, d5.direction), ("scroll", "down_fast"))
+        # Now simulate overlap_lost on down_fast -> falls back & disables fast scroll
+        bad = np.full((720, 1280, 3), 245, dtype=np.uint8)
+        bad[162:699, 240:1220] = rng.integers(0, 255, (537, 980, 3), dtype=np.uint8)
+        bad[169:697, 1239:1244] = 80
+        bad[400:540, 1239:1244] = 250
+        bad[270:332, 28:178] = (245, 90, 150)
+        bad_img = Image.fromarray(bad)
+        self.assertEqual(session.observe(bad_img).kind, "settle")
+        d_rec = session.observe(bad_img)
+        self.assertFalse(session.tabs[0].allow_fast_scroll)
+        self.assertEqual((d_rec.kind, d_rec.direction), ("scroll", "up"))
+
+    def test_cross_version_resume_fast_skip_mismatch_and_non_shrinking_carry(self):
+        # Build saved partial checkpoint covering rows 0..3 at offset 296 on support
+        saved_recs = []
+        row0_ids = [f"2{0:03d}{c}" for c in range(cs.GRID_COLS)]
+        row2_ids = [f"2{2:03d}{c}" for c in range(cs.GRID_COLS)]
+        for r in range(4):
+            for c in range(cs.GRID_COLS):
+                saved_recs.append({
+                    "frame": f"s#{r}", "tab": "support", "slot": f"r1c{c + 1}", "box": [267 + c * 138, 170, 108, 108],
+                    "abs_slot": [r, c], "card_id": f"2{r:03d}{c}", "status": "accepted", "match": "accepted",
+                    "match_reason": "hash", "verify": 0.99, "level": 80, "limit_break": 4, "confidence": 0.99,
+                    "stars": {"status": "accepted", "count": 4}, "reasons": [],
+                })
+        resume_payload = {
+            "version": 1, "complete": False, "scan_id": "prev-v1", "scope": {"tabs": ["support"], "categories": [], "stop_below_ssr": False},
+            "tab_checkpoints": {
+                "support": {
+                    "complete": False, "order": ["デフォルト", "desc"], "max_offset": 296, "max_row": 3,
+                    "row_anchors": {"0": row0_ids, "2": row2_ids},
+                },
+            },
+            "records": saved_recs,
+        }
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "detail_check": False, "scan_id": "resumed-1"})
+        tiles_reads = [0]
+
+        def tiles_match(_img, _name):
+            idx = tiles_reads[0]
+            tiles_reads[0] += 1
+            return self._row_tiles("2", 0 if idx == 0 else 2)
+
+        session = cs.ScanSession(opts, tiles_match, self._base_text, resume=resume_payload)
+        # First frame at offset 0 verifies row0 anchors -> enters fast_skip
+        f0 = self._synth_frame("support", rows_offset=0, at_top=True)
+        d0 = session.observe(f0)
+        self.assertEqual((d0.kind, d0.direction), ("scroll", "down"))
+        self.assertEqual(session.tabs[0].phase, "fast_skip")
+        self.assertTrue(session.tabs[0].resume_verified)
+        self.assertGreater(session.resumed_slots, 0)
+        # Stop right after offset 148 (before reaching max_row 3) -> carried_records preserves row 1..3!
+        f1 = self._synth_frame("support", rows_offset=1, at_top=False)
+        session.observe(f1)
+        res = session.result()
+        self.assertEqual(res["resumed_slots"], 21)
+        self.assertEqual(res["tab_checkpoints"]["support"]["max_row"], 3)
+        self.assertIn("20036", res["cards"])
+
+        # Anchor mismatch fallback: different cards at row 0 -> clears resume and drops saved_records
+        session_bad = cs.ScanSession(opts, lambda _i, _n: self._row_tiles("2", 99), self._base_text, resume=resume_payload)
+        session_bad.observe(f0)
+        self.assertTrue(session_bad.tabs[0].resume_disabled)
+        self.assertEqual(session_bad.tabs[0].resume_target_offset, 0)
+
+    def test_bottom_row_below_ssr_checks_all_accepted_records_on_same_abs_row(self):
+        crop = self._scrolling_canvas("support")
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "stop_below_ssr": True, "detail_check": False})
+        call = [0]
+
+        def tiles_fn(_img, _name):
+            idx = call[0]
+            call[0] += 1
+            if idx == 0:
+                return self._row_tiles("2", 0, tier="rainbow", rarity="SSR")
+            # Simulate second frame at offset 148 where bottom row (abs_row 2) only yields an SR tile on this frame,
+            # while abs_row 2 already has an accepted SSR recorded earlier.
+            sr_tile = self._row_tiles("2", 1, tier="gold", rarity="SR")[0]
+            sr_tile["slot"] = "r2c7"
+            sr_tile["box"] = [267 + 6 * 138, 170 + 148, 108, 108]
+            return [sr_tile]
+
+        session = cs.ScanSession(opts, tiles_fn, self._base_text)
+        session.observe(crop(0))
+        # Seed an accepted SSR card at abs_row=2, col=0 on support
+        tab = session.tabs[0]
+        session.records.append({
+            "frame": "prior", "tab": "support", "slot": "r3c1", "box": [267, 170 + 2 * 148, 108, 108],
+            "abs_slot": [2, 0], "card_id": "2040099999", "status": "accepted", "match": "accepted",
+            "frame_tier": "rainbow", "rarity": "SSR", "limit_break": 4, "level": 80, "confidence": 0.99,
+        })
+        f1 = crop(148)
+        self.assertEqual(session.observe(f1).kind, "settle")
+        d1 = session.observe(f1)
+        # Must NOT cut off at rarity_cutoff because abs_row=2 contains an SSR!
+        self.assertEqual((d1.kind, d1.direction), ("scroll", "down"))
+
+    def test_wheel_step_variations_safe_across_scroll_line_settings(self):
+        crop = self._scrolling_canvas("support")
+        # Larger step (> 175 px, e.g. from higher wheel rounding) stays on regular down and never engages down_fast
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "fast_scroll": True, "detail_check": False})
+        session = cs.ScanSession(opts, lambda _f, _n: self._row_tiles("2", 0), self._base_text)
+        session.observe(crop(0))
+        self.assertEqual(session.observe(crop(200)).kind, "settle")
+        d0 = session.observe(crop(200))
+        self.assertEqual((d0.kind, d0.direction), ("scroll", "down"))
+        self.assertEqual(session.observe(crop(400)).kind, "settle")
+        d = session.observe(crop(400))
+        self.assertEqual((d.kind, d.direction), ("scroll", "down"))
+        # Smaller step (< 154 px, e.g. 120 px) still counts cleanly as short_step and engages down_fast safely
+        session_small = cs.ScanSession(opts, lambda _f, _n: self._row_tiles("2", 0), self._base_text)
+        session_small.observe(crop(0))
+        self.assertEqual(session_small.observe(crop(120)).kind, "settle")
+        d_s1 = session_small.observe(crop(120))
+        self.assertEqual((d_s1.kind, d_s1.direction), ("scroll", "down"))
+        self.assertEqual(session_small.observe(crop(240)).kind, "settle")
+        d_s2 = session_small.observe(crop(240))
+        self.assertEqual((d_s2.kind, d_s2.direction), ("scroll", "down_fast"))
 
 
 if __name__ == "__main__":

@@ -160,7 +160,10 @@ SUPERVISED_ONLY_NODE_PREFIXES = ("SC.CardScan.",)
 # Exact action ids (and the recognition-node prefixes) a supervised task may click; tasks absent here use families.
 SUPERVISED_TASK_ACTIONS = {
     "CardScan": frozenset({"home-idol", "idol-portal-list", "idol-list-tab-support", "idol-list-tab-produce",
-                           "idol-list-scroll-down", "idol-list-scroll-up", "nav-back",
+                           "idol-list-scroll-down", "idol-list-scroll-up", "idol-list-scroll-down-fast",
+                           "card-scan-filter-open", "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
+                           "card-scan-filter-tick", "card-scan-filter-apply", "card-scan-filter-reset",
+                           "card-scan-filter-cancel", "nav-back",
                            *(f"card-scan-tile-b{b}c{c}" for b in range(1, 10) for c in range(1, 8)),
                            # the shared known-popup closes every supervised task keeps (SC.Popup.CloseKnown), incl.
                            # the right SKIP of the 新ガシャ/新アイドル登場 cut-in (a seg25 scan stopped on it)
@@ -1035,9 +1038,15 @@ def supervised_only_plan(item, config=None):
         timeout = (config or {}).get("task_timeout_s", DEFAULT_TASK_TIMEOUT_S)
         return TaskPlan(name, entry, {node: {"attach": knowhow_scan_options(item.get("option"), timeout)["attach"]}})
     options = card_scan_options(item.get("option"))
-    attach = {"tabs": list(options.tabs), "max_scrolls_per_tab": options.max_scrolls_per_tab,
-              "max_frames": options.max_frames, "max_holds": options.max_holds,
-              "required_order": None if options.required_order is None else list(options.required_order)}
+    attach = {
+        "tabs": list(options.tabs), "max_scrolls_per_tab": options.max_scrolls_per_tab,
+        "max_frames": options.max_frames, "max_holds": options.max_holds,
+        "required_order": None if options.required_order is None else list(options.required_order),
+        "detail_check": options.detail_check, "max_detail_checks": options.max_detail_checks,
+        "fast_scroll": options.fast_scroll, "stop_below_ssr": options.stop_below_ssr,
+        "categories": list(options.categories), "scan_id": options.scan_id,
+        "resume_record": options.resume_record,
+    }
     if isinstance(item.get("option"), dict) and "save_frames" in item["option"]:
         attach["save_frames"] = item["option"]["save_frames"]
     return TaskPlan(name, entry, {node: {"attach": attach}})
@@ -2091,6 +2100,10 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
             streak = getattr(gate, "capture_fail_streak", 0) if gate is not None else 0
             runtimes["knowhow_scan"].flush_on_task_end(streak if type(streak) is int else 0,
                                                        None if control is None else control.reason)
+        if plan.name == "CardScan" and "card_scan" in runtimes:
+            streak = getattr(gate, "capture_fail_streak", 0) if gate is not None else 0
+            runtimes["card_scan"].flush_on_task_end(streak if type(streak) is int else 0,
+                                                     None if control is None else control.reason)
         # A shared failure node (e.g. SC.Common.FailTask after a refused click) ends the job without the task's own
         # report: flush every unreported run so its outcome and decisions still reach the summary.
         for kind, runtime in runtimes.items():

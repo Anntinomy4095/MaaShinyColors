@@ -277,6 +277,13 @@ export function saveAuto(store) {
   remember(AUTO_KEY, store);
 }
 
+/** Clear per-viewer declined / auto-apply provenance and auto-notice dismissal (used when resetting resource library). */
+export function clearCardScanLocalState() {
+  remember(DECLINED_KEY, {});
+  saveAuto(emptyAuto());
+  remember(AUTO_NOTICE_KEY, "");
+}
+
 /** An auto record is in force while every value it set is still what the profile holds. */
 function autoInForce(record, current) {
   if (!record) return false;

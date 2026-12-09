@@ -7,6 +7,13 @@ using System.Text.RegularExpressions;
 
 namespace MaaShinyColors.BrowserHost.Ui;
 
+/// <summary>Optional scope/filter/resume options validated for <c>cards.scan.start</c>.</summary>
+internal sealed record CardScanRequest(
+    IReadOnlyList<string>? Tabs = null,
+    IReadOnlyList<string>? Categories = null,
+    bool StopBelowSsr = false,
+    bool Resume = true);
+
 /// <summary>Host-side surface of the 「扫描持有卡」 button (cards.scan.start / stop / status).</summary>
 internal interface IUiCardScan
 {
@@ -14,7 +21,7 @@ internal interface IUiCardScan
     /// <summary>The <c>card_scan</c> object merged into status.update (state, progress, blocker, last result).</summary>
     JsonObject Status();
     /// <summary>Null when started, otherwise a short refusal code (nothing was launched).</summary>
-    string? Start();
+    string? Start(CardScanRequest? request = null);
     bool RequestStop();
     /// <summary>Called periodically on the UI thread: tail events, count frames, enforce limits, finalize.</summary>
     void Tick();
@@ -51,9 +58,15 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
     internal const string RunScript = "tools/run_tasks.py";
     internal const int MaxScrollsPerTab = 120;
     internal const int MaxFrames = 600;
-    internal const int MaxHolds = 10;
+    internal const int MaxHolds = 20;
     internal const int SessionMinutes = 50;
     internal const int TaskTimeoutS = 2700;
+    internal static readonly string[] ValidTabs = { "support", "produce" };
+    internal static readonly string[] ValidCategories =
+    {
+        "prelude", "casting", "twilight", "mysongs", "parallel",
+        "limited", "general", "collabo", "event", "other",
+    };
     private static readonly string[] ImportModules = { "owned-levels.js", "inventory-scan.js" };
 
     private readonly string _repoRoot;
@@ -62,18 +75,40 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
     private readonly string _outputGameAssets;
     private readonly Func<string?> _blocker;
     private readonly Func<string?> _sessionPath;
+    private readonly Func<JsonObject>? _hostStatus;
     private readonly Func<CardScanLaunch, ProcessStartInfo> _command;
     private readonly Func<long> _clockMs;
     private readonly CardScanLimits _limits;
     private Run? _run;
     private int _finishedSeq;
     private JsonObject? _last;
+    private string? _scanId;
+    private string? _resumeActivity;
+    private string? _pendingResumeStamp;
+    private PendingResumeSummary? _pendingResumeCache;
+
+    internal void InvalidateResume()
+    {
+        _last = null;
+        _scanId = null;
+        _resumeActivity = null;
+        _pendingResumeStamp = null;
+        _pendingResumeCache = null;
+    }
+
+    private readonly record struct PendingResumeSummary(
+        int CardsRead,
+        int SkippedRows,
+        IReadOnlyList<string> Tabs,
+        IReadOnlyList<string> Categories,
+        bool StopBelowSsr,
+        IReadOnlyList<string> CompletedTabs);
 
     [GeneratedRegex("^[A-Za-z0-9_:.-]{1,80}$")] private static partial Regex ReasonCode();
 
     internal UiCardScanSupervisor(string repoRoot, Func<string?> blocker, Func<string?> sessionPath,
         Func<CardScanLaunch, ProcessStartInfo>? command = null, Func<long>? clockMs = null, CardScanLimits? limits = null,
-        string? runsRoot = null, string? framesRoot = null, string? outputGameAssets = null)
+        string? runsRoot = null, string? framesRoot = null, string? outputGameAssets = null, Func<JsonObject>? hostStatus = null)
     {
         _repoRoot = Path.GetFullPath(repoRoot);
         var privateRoot = Path.GetFullPath(Path.Combine(_repoRoot, "dev_assets", "private")) + Path.DirectorySeparatorChar;
@@ -83,6 +118,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         _outputGameAssets = Path.GetFullPath(outputGameAssets ?? Path.Combine(UiPaths.OutputUiFolder(), "game-assets"));
         _blocker = blocker;
         _sessionPath = sessionPath;
+        _hostStatus = hostStatus;
         _command = command ?? DefaultCommand;
         _clockMs = clockMs ?? (() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency);
         _limits = limits ?? new CardScanLimits();
@@ -92,26 +128,107 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
 
     public bool Active => _run is not null;
     internal string RunsRoot => _runsRoot;
+    private bool Resumable => _scanId is not null && _resumeActivity is not null
+        && InputActivity(_hostStatus?.Invoke()) is string activity && activity == _resumeActivity;
 
-    /// <summary>The generated run config: exactly the CLI's supervised full-library CardScan (both tabs, no spend, no preset).</summary>
-    internal static JsonObject BuildConfig() => new()
+    internal static bool IsValidRequest(CardScanRequest? request)
     {
-        ["preset"] = null,
-        ["tasks"] = new JsonArray(new JsonObject
+        if (request is null) { return true; }
+        if (request.Tabs is { } tabs)
         {
-            ["name"] = "CardScan",
-            ["option"] = new JsonObject
+            if (tabs.Count is < 1 or > 2 || tabs.Distinct(StringComparer.Ordinal).Count() != tabs.Count
+                || !tabs.All(t => ValidTabs.Contains(t, StringComparer.Ordinal)))
+            { return false; }
+        }
+        if (request.Categories is { } cats)
+        {
+            if (cats.Count > ValidCategories.Length || cats.Distinct(StringComparer.Ordinal).Count() != cats.Count
+                || !cats.All(c => ValidCategories.Contains(c, StringComparer.Ordinal)))
+            { return false; }
+        }
+        return true;
+    }
+
+    internal static bool TryParseRequest(JsonElement parameters, out CardScanRequest? request)
+    {
+        request = null;
+        if (parameters.ValueKind != JsonValueKind.Object) { return false; }
+        IReadOnlyList<string>? tabs = null;
+        if (parameters.TryGetProperty("tabs", out var tElem))
+        {
+            if (tElem.ValueKind != JsonValueKind.Array) { return false; }
+            var list = new List<string>();
+            foreach (var item in tElem.EnumerateArray())
             {
-                ["tabs"] = new JsonArray("support", "produce"),
-                ["max_scrolls_per_tab"] = MaxScrollsPerTab,
-                ["max_frames"] = MaxFrames,
-                ["max_holds"] = MaxHolds,
-            },
-        }),
-        ["session_max_minutes"] = SessionMinutes,
-        ["task_timeout_s"] = TaskTimeoutS,
-        ["allow_spend"] = new JsonArray(),
-    };
+                if (item.ValueKind != JsonValueKind.String || item.GetString() is not string s) { return false; }
+                list.Add(s);
+            }
+            tabs = list;
+        }
+        IReadOnlyList<string>? categories = null;
+        if (parameters.TryGetProperty("categories", out var cElem))
+        {
+            if (cElem.ValueKind != JsonValueKind.Array) { return false; }
+            var list = new List<string>();
+            foreach (var item in cElem.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String || item.GetString() is not string s) { return false; }
+                list.Add(s);
+            }
+            categories = list;
+        }
+        var stopBelowSsr = false;
+        if (parameters.TryGetProperty("stop_below_ssr", out var sElem))
+        {
+            if (sElem.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) { return false; }
+            stopBelowSsr = sElem.GetBoolean();
+        }
+        var resume = true;
+        if (parameters.TryGetProperty("resume", out var rElem))
+        {
+            if (rElem.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) { return false; }
+            resume = rElem.GetBoolean();
+        }
+        var candidate = new CardScanRequest(tabs, categories, stopBelowSsr, resume);
+        if (!IsValidRequest(candidate)) { return false; }
+        request = candidate;
+        return true;
+    }
+
+    /// <summary>The generated run config: supervised CardScan with validated scope/filter/resume options, no spend, no preset.</summary>
+    internal static JsonObject BuildConfig(CardScanRequest? request = null, string? scanId = null, string? resumeRecord = null)
+    {
+        var req = request ?? new CardScanRequest();
+        if (!IsValidRequest(req)) { throw new ArgumentException("invalid_scan_options"); }
+        var tabs = req.Tabs is { Count: > 0 } ? req.Tabs : ValidTabs;
+        var categories = req.Categories is { Count: > 0 }
+            ? req.Categories.OrderBy(c => Array.IndexOf(ValidCategories, c)).ToArray()
+            : Array.Empty<string>();
+        var option = new JsonObject
+        {
+            ["tabs"] = new JsonArray(tabs.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
+            ["categories"] = new JsonArray(categories.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()),
+            ["stop_below_ssr"] = req.StopBelowSsr,
+            ["fast_scroll"] = true,
+            ["max_scrolls_per_tab"] = MaxScrollsPerTab,
+            ["max_frames"] = MaxFrames,
+            ["max_holds"] = MaxHolds,
+            ["resume_record"] = resumeRecord ?? (req.Resume ? "latest" : "none"),
+        };
+        if (!string.IsNullOrEmpty(scanId)) { option["scan_id"] = scanId; }
+        return new JsonObject
+        {
+            ["preset"] = null,
+            ["tasks"] = new JsonArray(new JsonObject
+            {
+                ["name"] = "CardScan",
+                ["option"] = option,
+            }),
+            ["session_max_minutes"] = SessionMinutes,
+            ["task_timeout_s"] = TaskTimeoutS,
+            ["allow_spend"] = new JsonArray(),
+        };
+    }
 
     /// <summary>The fixed argument list after the interpreter: run_tasks.py --live --supervised-task with the private files.</summary>
     internal static IReadOnlyList<string> RunArguments(string repoRoot, CardScanLaunch launch) => new[]
@@ -130,12 +247,25 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         return info;
     }
 
-    public string? Start()
+    private static string? InputActivity(JsonObject? status)
     {
+        if (status?["manual_click_seq"] is not { } manual || status["run_window"] is not { } window
+            || status["clicks_this_run"] is not { } clicks) { return null; }
+        return $"{manual}:{window}:{clicks}";
+    }
+
+    public string? Start(CardScanRequest? request = null)
+    {
+        if (!IsValidRequest(request)) { return "invalid_scan_options"; }
         if (_run is not null) { return "already_running"; }
         if (_blocker() is string blocker) { return blocker; }
         var session = _sessionPath();
         if (string.IsNullOrEmpty(session) || !File.Exists(session)) { return "session_unavailable"; }
+        var req = request ?? new CardScanRequest();
+        var resumeRecord = req.Resume ? "latest" : "none";
+        var sameSessionResume = req.Resume && Resumable;
+        _scanId = sameSessionResume ? _scanId : Guid.NewGuid().ToString("N");
+        _resumeActivity = null;
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         Directory.CreateDirectory(_runsRoot);
         // One folder per run, never reused: a second start within the same second gets a numeric suffix.
@@ -151,7 +281,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         var launch = new CardScanLaunch("card-scan-ui-" + Path.GetFileName(folder), folder, Path.Combine(folder, "config.json"), Path.Combine(folder, "events.jsonl"),
             Path.Combine(folder, "stop.flag"), Path.Combine(folder, "summary.json"), session);
         using (var stream = new FileStream(launch.ConfigPath, FileMode.CreateNew, FileAccess.Write))
-        { stream.Write(Encoding.UTF8.GetBytes(BuildConfig().ToJsonString(UiMessageRouter.JsonOptions))); }
+        { stream.Write(Encoding.UTF8.GetBytes(BuildConfig(req, _scanId, resumeRecord).ToJsonString(UiMessageRouter.JsonOptions))); }
 
         ProcessStartInfo info;
         try { info = _command(launch); }
@@ -222,6 +352,142 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         }
     }
 
+    private sealed record ScopeKey(IReadOnlyList<string> Tabs, IReadOnlyList<string> Categories, bool StopBelowSsr);
+
+    private static ScopeKey ParseScope(JsonElement root)
+    {
+        var tabs = new List<string>();
+        var categories = new List<string>();
+        var stopBelowSsr = false;
+        if (root.TryGetProperty("scope", out var sc) && sc.ValueKind == JsonValueKind.Object)
+        {
+            if (sc.TryGetProperty("tabs", out var te) && te.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in te.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is string s) { tabs.Add(s); }
+                }
+            }
+            if (sc.TryGetProperty("categories", out var ce) && ce.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in ce.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is string s) { categories.Add(s); }
+                }
+            }
+            if (sc.TryGetProperty("stop_below_ssr", out var se) && se.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                stopBelowSsr = se.GetBoolean();
+            }
+        }
+        if (tabs.Count == 0) { tabs.AddRange(ValidTabs); }
+        categories.Sort((a, b) => Array.IndexOf(ValidCategories, a).CompareTo(Array.IndexOf(ValidCategories, b)));
+        return new ScopeKey(tabs, categories, stopBelowSsr);
+    }
+
+    private PendingResumeSummary? ReadPendingResume()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(_framesRoot);
+            if (!dir.Exists) { _pendingResumeStamp = null; _pendingResumeCache = null; return null; }
+            var files = dir.EnumerateFiles("card-scan-*.json").OrderByDescending(f => f.Name, StringComparer.Ordinal).ToList();
+            var stamp = string.Join("|", files.Select(f => $"{f.Name}:{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
+            if (stamp == _pendingResumeStamp) { return _pendingResumeCache; }
+
+            var prefixLen = "card-scan-yyyyMMddTHHmmssZ".Length;
+            string? newestComplete = null;
+            foreach (var file in files)
+            {
+                if (file.Name.EndsWith("-partial.json", StringComparison.Ordinal)) { continue; }
+                if (file.Length <= 0 || file.Length > 16 * 1024 * 1024) { continue; }
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) { continue; }
+                    var prefix = file.Name.Length >= prefixLen ? file.Name[..prefixLen] : file.Name;
+                    if (newestComplete is null || string.CompareOrdinal(prefix, newestComplete) > 0) { newestComplete = prefix; }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+
+            var candidates = new List<(string Name, string ScanId, int CardsRead, int SkippedRows, ScopeKey Scope, IReadOnlyList<string> CompletedTabs)>();
+            foreach (var file in files)
+            {
+                if (!file.Name.EndsWith("-partial.json", StringComparison.Ordinal)) { continue; }
+                if (file.Length <= 0 || file.Length > 16 * 1024 * 1024) { continue; }
+                var partialPrefix = file.Name.Length >= prefixLen ? file.Name[..prefixLen] : file.Name;
+                if (newestComplete is not null && string.CompareOrdinal(newestComplete, partialPrefix) >= 0) { continue; }
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) { continue; }
+                    if (!root.TryGetProperty("complete", out var cProp) || cProp.ValueKind != JsonValueKind.False) { continue; }
+                    if (!root.TryGetProperty("tab_checkpoints", out var tc) || tc.ValueKind != JsonValueKind.Object) { continue; }
+                    var scope = ParseScope(root);
+                    var scanId = root.TryGetProperty("scan_id", out var sid) && sid.ValueKind == JsonValueKind.String ? sid.GetString() ?? "" : "";
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
+                    if (root.TryGetProperty("cards", out var cards) && cards.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in cards.EnumerateObject()) { ids.Add(prop.Name); }
+                    }
+                    if (root.TryGetProperty("candidates", out var cands) && cands.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in cands.EnumerateObject()) { ids.Add(prop.Name); }
+                    }
+                    if (ids.Count <= 0) { continue; }
+                    var skippedRows = 0;
+                    var completedTabs = new List<string>();
+                    foreach (var tabProp in tc.EnumerateObject())
+                    {
+                        if (tabProp.Value.ValueKind != JsonValueKind.Object) { continue; }
+                        if (tabProp.Value.TryGetProperty("max_row", out var mr) && mr.ValueKind == JsonValueKind.Number
+                            && mr.TryGetInt32(out var mrVal) && mrVal >= 0)
+                        { skippedRows += mrVal + 1; }
+                        if (tabProp.Value.TryGetProperty("complete", out var tcDone) && tcDone.ValueKind == JsonValueKind.True)
+                        { completedTabs.Add(tabProp.Name); }
+                    }
+                    candidates.Add((file.Name, scanId, ids.Count, skippedRows, scope, completedTabs));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+
+            PendingResumeSummary? chosen = null;
+            if (candidates.Count > 0)
+            {
+                var targetId = candidates[0].ScanId;
+                var picked = candidates
+                    .Where(c => !string.IsNullOrEmpty(targetId) && c.ScanId == targetId)
+                    .OrderByDescending(c => c.CardsRead)
+                    .ThenByDescending(c => c.Name, StringComparer.Ordinal)
+                    .FirstOrDefault();
+                if (string.IsNullOrEmpty(picked.Name)) { picked = candidates[0]; }
+                chosen = new PendingResumeSummary(picked.CardsRead, picked.SkippedRows, picked.Scope.Tabs,
+                    picked.Scope.Categories, picked.Scope.StopBelowSsr, picked.CompletedTabs);
+            }
+            _pendingResumeStamp = stamp;
+            _pendingResumeCache = chosen;
+            return chosen;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private JsonObject? PendingResume()
+    {
+        if (ReadPendingResume() is not { } s) { return null; }
+        return new JsonObject
+        {
+            ["cards_read"] = s.CardsRead,
+            ["skipped_rows"] = s.SkippedRows,
+            ["tabs"] = new JsonArray(s.Tabs.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
+            ["categories"] = new JsonArray(s.Categories.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()),
+            ["stop_below_ssr"] = s.StopBelowSsr,
+            ["completed_tabs"] = new JsonArray(s.CompletedTabs.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
+            ["same_session"] = Resumable,
+        };
+    }
+
     public JsonObject Status()
     {
         var run = _run;
@@ -234,6 +500,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         if (run is not null)
         {
             status["tab"] = run.Tab;
+            status["phase"] = run.Phase;
             status["scrolls"] = run.Scrolls;
             status["frames"] = run.Frames;
             status["elapsed_s"] = (int)Math.Max(0, (_clockMs() - run.StartMs) / 1000);
@@ -242,6 +509,8 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         {
             foreach (var (key, value) in _last) { status[key] = value?.DeepClone(); }
         }
+        status["resumable"] = Resumable;
+        status["pending_resume"] = run is null ? PendingResume() : null;
         return status;
     }
 
@@ -292,10 +561,17 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
                 || !root.TryGetProperty("node", out var node) || node.GetString() is not string name) { return; }
             switch (name)
             {
-                case "SC.CardScan.List.TapSupport": run.Tab = "support"; break;
-                case "SC.CardScan.List.TapProduce": run.Tab = "produce"; break;
+                case "SC.CardScan.List.TapSupport": run.Tab = "support"; run.Phase = "scan"; break;
+                case "SC.CardScan.List.TapProduce": run.Tab = "produce"; run.Phase = "scan"; break;
                 case "SC.CardScan.List.ScrollDown":
-                case "SC.CardScan.List.ScrollUp": run.Scrolls++; break;
+                case "SC.CardScan.List.ScrollDownFast":
+                case "SC.CardScan.List.ScrollUp": run.Scrolls++; run.Phase = "scan"; break;
+                default:
+                    if (name.StartsWith("SC.CardScan.Filter.", StringComparison.Ordinal)) { run.Phase = "filter"; }
+                    else if (name.StartsWith("SC.CardScan.Detail.", StringComparison.Ordinal)
+                             || name.StartsWith("SC.CardScan.List.TapTile", StringComparison.Ordinal))
+                    { run.Phase = "detail"; }
+                    break;
             }
         }
         catch (JsonException) { }
@@ -327,18 +603,35 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         _finishedSeq++;
         result["finished_seq"] = _finishedSeq;
         result["elapsed_s"] = (int)Math.Max(0, (_clockMs() - run.StartMs) / 1000);
+        _pendingResumeStamp = null;
+        _pendingResumeCache = null;
         _last = result;
         var outcome = (string)result["outcome"]!;
+        if (outcome == "scanned")
+        {
+            _scanId = null;
+            _resumeActivity = null;
+        }
+        else if (outcome is "partial" or "stopped")
+        {
+            _resumeActivity = InputActivity(_hostStatus?.Invoke());
+        }
+        else
+        {
+            _scanId = null;
+            _resumeActivity = null;
+        }
         var imported = result["imported"]!.GetValue<bool>();
         Log(outcome == "scanned" ? "info" : "warn", outcome == "scanned"
             ? (imported ? "扫描完成，结果已写入本机导入文件。" : "扫描完成，但没有写出导入文件。")
-            : $"扫描未完整完成（{outcome}）；部分结果不会导入。");
+            : imported ? $"扫描未完整完成（{outcome}）；已读结果已保存，下次可继续扫描。"
+            : $"扫描未完整完成（{outcome}）；已保存断点进度，下次可继续扫描。");
     }
 
     /// <summary>Outcome strictly from the run summary: scanned only for a complete scan that wrote both import modules.</summary>
     private JsonObject ReadResult(Run run, int exitCode)
     {
-        var result = new JsonObject { ["outcome"] = "failed", ["reason"] = $"engine_exit_{exitCode}", ["imported"] = false, ["cards"] = null, ["tabs"] = new JsonArray() };
+        var result = new JsonObject { ["outcome"] = "failed", ["reason"] = $"engine_exit_{exitCode}", ["imported"] = false, ["cards"] = null, ["unconfirmed"] = null, ["tabs"] = new JsonArray() };
         if (run.Killed) { result["outcome"] = "uncertain"; result["reason"] = "killed_after_stop"; return result; }
         JsonElement report = default;
         var stopped = "";
@@ -373,6 +666,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
             }
             var outcome = report.GetProperty("outcome").GetString() ?? "";
             if (report.TryGetProperty("cards", out var cards) && cards.TryGetInt32(out var count)) { result["cards"] = count; }
+            if (report.TryGetProperty("unconfirmed", out var unc) && unc.TryGetInt32(out var uncCount) && uncCount >= 0) { result["unconfirmed"] = uncCount; }
             if (report.TryGetProperty("tabs", out var tabs) && tabs.ValueKind == JsonValueKind.Array)
             {
                 var list = new JsonArray();
@@ -473,6 +767,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         internal long EventsOffset { get; set; }
         internal int Ticks { get; set; }
         internal string? Tab { get; set; }
+        internal string Phase { get; set; } = "nav";
         internal int Scrolls { get; set; }
         internal int Frames { get; set; }
         internal long? StopRequestedMs { get; set; }

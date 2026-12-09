@@ -1888,6 +1888,81 @@
             "nodes": ["SC.CardScan.List.ScrollUp"]
         },
         {
+            "id": "idol-list-scroll-down-fast",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [270, 430, 130, 40],
+            "wheel": -110,
+            "source": "Native idol list viewport, adaptive ~2-row wheel engaged only after -60 step <= 175 px confirms >= 1 row overlap (fallback to -60 on overlap_lost)",
+            "nodes": ["SC.CardScan.List.ScrollDownFast"]
+        },
+        {
+            "id": "card-scan-filter-open",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [826, 110, 86, 26],
+            "source": "アイドル一覧 「絞り込み」 button (2026-12-08 captures-20261208-024611Z, same rect as training-filter-open)",
+            "nodes": ["SC.CardScan.Filter.Open"]
+        },
+        {
+            "id": "card-scan-filter-scroll-down",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": -240,
+            "source": "アイドル一覧 「絞り込み」 popup content right margin (same position as training-filter-scroll-down)",
+            "nodes": ["SC.CardScan.Filter.ScrollDown"]
+        },
+        {
+            "id": "card-scan-filter-scroll-up",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": 120,
+            "source": "アイドル一覧 「絞り込み」 popup content right margin scroll up",
+            "nodes": ["SC.CardScan.Filter.ScrollUp"]
+        },
+        {
+            "id": "card-scan-filter-tick",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [175, 108, 790, 460],
+            "source": "2026-12-08 captures-20261208-024611Z: 「登場種類」 5-column checkbox area (centres x 207/387/567/747/927); dynamic target inside rect",
+            "nodes": ["SC.CardScan.Filter.Tick"]
+        },
+        {
+            "id": "card-scan-filter-apply",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [770, 604, 96, 40],
+            "source": "アイドル一覧 「絞り込み」 popup 決定 button",
+            "nodes": ["SC.CardScan.Filter.Apply"]
+        },
+        {
+            "id": "card-scan-filter-reset",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [586, 606, 110, 36],
+            "source": "アイドル一覧 「絞り込み」 popup リセット button",
+            "nodes": ["SC.CardScan.Filter.Reset"]
+        },
+        {
+            "id": "card-scan-filter-cancel",
+            "family": "card-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [404, 606, 115, 36],
+            "source": "アイドル一覧 「絞り込み」 popup キャンセル button",
+            "nodes": ["SC.CardScan.Filter.Cancel"]
+        },
+        {
             "id": "idol-list-tab-knowhow",
             "family": "knowhow-scan",
             "consuming": false,

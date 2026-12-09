@@ -85,6 +85,13 @@ internal sealed class UiGameAssetSync
         _seq += 1;
     }
 
+    internal void InvalidateCards()
+    {
+        _versions["owned-levels.js"] = _versions.GetValueOrDefault("owned-levels.js") + 1;
+        _versions["inventory-scan.js"] = _versions.GetValueOrDefault("inventory-scan.js") + 1;
+        _seq += 1;
+    }
+
     /// <summary>status.update game_assets: copy count and per-module versions (names only, no paths).</summary>
     internal JsonObject Status()
     {

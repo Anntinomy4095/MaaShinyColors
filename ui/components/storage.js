@@ -47,6 +47,7 @@ export function storageModel(host) {
   return {
     supported: true,
     knowhowReset: s.knowhow_reset === true,
+    cardReset: s.card_reset === true,
     state: ["scanning", "cleaning"].includes(s.state) ? s.state : "idle",
     known: Boolean(cats && kinds),
     kinds: STORAGE_KINDS.map((k) => ({ ...k, bytes: num(kindByKey[k.key]?.bytes), files: num(kindByKey[k.key]?.files),
@@ -126,6 +127,21 @@ export function openKnowhowResetConfirm(onConfirm) {
   dialog.showModal();
 }
 
+export function openCardResetConfirm(onConfirm) {
+  const dialog = h("dialog", { class: "dialog game-data-dialog", "aria-labelledby": "card-reset-title" });
+  const close = () => { dialog.close(); dialog.remove(); };
+  dialog.append(
+    h("h2", { id: "card-reset-title", class: "dialog-title", text: "清空持有卡数据" }),
+    h("p", { class: "small", text: "已扫描的持有卡、Lv/凸记录、待确认项和续扫进度将移至备份并清空。卡牌基础资料与图标保留，下次从头扫描。" }),
+    h("div", { class: "dialog-actions" },
+      h("span", { class: "grow" }),
+      h("button", { type: "button", class: "btn", onclick: close }, "取消"),
+      h("button", { type: "button", class: "btn btn-danger", onclick: () => { close(); onConfirm?.(); } }, "备份并清空")));
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 /** 「最早 3 天前」: age of the oldest file, "" when unknown. */
 export function ageText(oldest, now = Date.now()) {
   if (!oldest) return "";
@@ -171,6 +187,8 @@ export function storageView(state, actions) {
         dataset: { focusKey: "storage-clean-all" }, onclick: () => openStorageConfirm(all, { onConfirm: () => actions.storageClean?.("all") }) }, "全部清理"),
       model.knowhowReset ? h("button", { type: "button", class: "btn btn-small", disabled: resetBlocker ? "" : null, title: resetBlocker || null,
         dataset: { focusKey: "knowhow-reset" }, onclick: () => openKnowhowResetConfirm(actions.knowhowReset) }, "清空书库扫描数据") : null,
+      model.cardReset ? h("button", { type: "button", class: "btn btn-small", disabled: resetBlocker ? "" : null, title: resetBlocker || null,
+        dataset: { focusKey: "card-reset" }, onclick: () => openCardResetConfirm(actions.cardReset) }, "清空持有卡数据") : null,
       status ? h("span", { class: "muted small", text: status }) : null)),
     h("ul", { class: "toggle-list" },
       h("li", { title: AUTO_HINT },

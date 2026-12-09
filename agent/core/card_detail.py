@@ -93,8 +93,6 @@ def read_detail(rgb, read_text: TextReader, meta: Mapping[str, Mapping[str, Any]
     if len(ids) != 1:
         return DetailReading("uncertain", "name_not_unique" if ids else "name_not_in_library")
     card_id = ids[0]
-    if card_id not in set(candidates):
-        return DetailReading("uncertain", "not_the_tapped_tile", card_id)
     lv = parse_level(read_text(rgb, LEVEL_ROI))
     level = limit_break = None
     if lv is not None:
@@ -103,6 +101,8 @@ def read_detail(rgb, read_text: TextReader, meta: Mapping[str, Mapping[str, Any]
             level, limit_break = lv[0], caps.index(lv[1])
     if tab == "produce":
         level = None                 # P cards carry no level in 持有卡牌
+    if card_id not in set(candidates):
+        return DetailReading("uncertain", "not_the_tapped_tile", card_id, level, limit_break)
     return DetailReading("confirmed", "ok", card_id, level, limit_break)
 
 

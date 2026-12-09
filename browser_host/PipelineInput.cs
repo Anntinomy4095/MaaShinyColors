@@ -94,6 +94,7 @@ internal static class PipelineInputPolicy
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["training-filter-idol"] = "SC.Training.Filter.Tick",
+            ["card-scan-filter-tick"] = "SC.CardScan.Filter.Tick",
             // W.I.N.G./Halo picker 絞り込み idol checkbox
             ["wing-halo-book-filter-idol"] = "SC.Wing.Click.BookFilter.halo_book_filter_idol",
         };

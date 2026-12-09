@@ -36,6 +36,9 @@ class DetailTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 got = cd.read_detail(None, fake(texts), META, "support", cands)
                 self.assertEqual((got.status, got.reason), ("uncertain", reason))
+        mismatch = cd.read_detail(None, fake(PAGE), META, "support", ["2040020020"])
+        self.assertEqual((mismatch.status, mismatch.reason, mismatch.card_id, mismatch.level, mismatch.limit_break),
+                         ("uncertain", "not_the_tapped_tile", "2040010020", 80, 4))
         for text in ("【お揃いスナップ】櫻木真乃", "联【お揃いスナップ】櫻木真乃", "周 【お揃いスナップ】櫻木真乃", "12【お揃いスナップ】櫻木真乃"):
             got_prefix = cd.read_detail(None, fake({**PAGE, cd.NAME_ROI: text}), META, "support", ["2040010020"])
             self.assertEqual((got_prefix.status, got_prefix.card_id), ("confirmed", "2040010020"), text)

@@ -218,6 +218,52 @@ internal static partial class UiSelfTest
         checks.Add(P, "knowhow_reset_preserves_settings_and_diagnostics",
             File.Exists(diagnostic) && File.Exists(profile) && File.Exists(oldInvalid));
 
+        // ---- 清空持有卡数据 (UiCardReset): backs up owned-levels / inventory-scan (repo + output) and card-scan records
+        var cardResetRepo = Path.Combine(output, "card-reset-repo");
+        var cardResetOutput = Path.Combine(output, "card-reset-output");
+        var cardResetData = Path.Combine(cardResetRepo, "dev_assets", "private");
+        if (Directory.Exists(cardResetRepo)) { Directory.Delete(cardResetRepo, recursive: true); }
+        if (Directory.Exists(cardResetOutput)) { Directory.Delete(cardResetOutput, recursive: true); }
+        var cardLevelsSrc = Make("ui/game-assets/owned-levels.js", 11, baseDir: cardResetRepo);
+        var cardInvSrc = Make("ui/game-assets/inventory-scan.js", 12, baseDir: cardResetRepo);
+        var cardLevelsMirror = Make("game-assets/owned-levels.js", 11, baseDir: cardResetOutput);
+        var cardInvMirror = Make("game-assets/inventory-scan.js", 12, baseDir: cardResetOutput);
+        var cardPartial = Make("card-scan/card-scan-20261208T010000Z-partial.json", 0, baseDir: cardResetData);
+        File.WriteAllText(cardPartial, """{"complete":false,"scan_id":"c1","scope":{"tabs":["support"],"categories":[],"stop_below_ssr":false},"tab_checkpoints":{"support":{"complete":false,"max_row":1}},"cards":{"2040010010":{}}}""");
+        var cardFrameImg = Make("card-scan/card-scan-20261208T010000Z/frame-001.png", 10, baseDir: cardResetData);
+        var cardReset = new UiCardReset(cardResetRepo, cardResetOutput, () => busy is not null);
+        var cardSync = new UiGameAssetSync(cardResetRepo, Path.Combine(cardResetOutput, "game-assets"));
+        using var cardScanBefore = new UiCardScanSupervisor(cardResetRepo, () => null, () => null,
+            framesRoot: Path.Combine(cardResetData, "card-scan"), outputGameAssets: Path.Combine(cardResetOutput, "game-assets"));
+        checks.Add(P, "card_reset_has_resume_evidence", (int?)cardScanBefore.Status()["pending_resume"]?["cards_read"] == 1);
+        router.ResetCards = () =>
+        {
+            var r = cardReset.Reset();
+            if (r.Error is null) { cardScanBefore.InvalidateResume(); cardSync.InvalidateCards(); }
+            return r;
+        };
+        checks.Add(P, "card_reset_requires_confirmation", !Ok(router.Handle(Home, Req("cards.scan.reset", "{}"))) && File.Exists(cardLevelsSrc));
+        busy = "card_scan_active";
+        checks.Add(P, "card_reset_refuses_active_writer", !Ok(router.Handle(Home, Req("cards.scan.reset", """{"confirmed":true}"""))) && File.Exists(cardLevelsSrc));
+        busy = null;
+        using (File.Open(cardLevelsMirror, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var refused = cardReset.Reset();
+            checks.Add(P, "card_reset_rolls_back_on_locked_mirror", refused.Error is not null
+                && new[] { cardLevelsSrc, cardInvSrc, cardLevelsMirror, cardInvMirror, cardPartial }.All(File.Exists));
+        }
+        var cardCleared = router.Handle(Home, Req("cards.scan.reset", """{"confirmed":true}"""));
+        using var cardScanAfter = new UiCardScanSupervisor(cardResetRepo, () => null, () => null,
+            framesRoot: Path.Combine(cardResetData, "card-scan"), outputGameAssets: Path.Combine(cardResetOutput, "game-assets"));
+        checks.Add(P, "card_reset_backs_up_all_scan_data", Ok(cardCleared) && (int?)JsonNode.Parse(cardCleared!)?["result"]?["backed_up"] == 5
+            && new[] { cardLevelsSrc, cardInvSrc, cardLevelsMirror, cardInvMirror, cardPartial }.All(path => !File.Exists(path))
+            && Directory.EnumerateFiles(Path.Combine(cardResetData, "card-reset-backups"), "*", SearchOption.AllDirectories).Count() == 5
+            && File.Exists(cardFrameImg), cardCleared);
+        checks.Add(P, "card_reset_clears_resume_and_invalidates_assets", cardSync.SyncNow().Count == 0
+            && (int?)cardSync.Status()["modules"]?["owned-levels.js"] == 1
+            && (int?)cardSync.Status()["modules"]?["inventory-scan.js"] == 1
+            && cardScanBefore.Status()["pending_resume"] is null && cardScanAfter.Status()["pending_resume"] is null);
+
         // ---- 自动清理 (MAA-like): only the newest 20 failure snapshots (< 7 days) stay; samples 24 h, logs 7 days; the rest is untouched
         var capRoot = Path.Combine(output, "storage-cap", "dev_assets", "private");
         if (Directory.Exists(Path.Combine(output, "storage-cap"))) { Directory.Delete(Path.Combine(output, "storage-cap"), recursive: true); }

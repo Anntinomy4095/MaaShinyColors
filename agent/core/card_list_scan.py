@@ -97,7 +97,20 @@ DEFAULT_MAX_HOLDS = 4
 # keeps the wheel under the host limit: at most PACE[0] wheels in PACE[1] s.
 SETTLE_SEARCH = 12
 SETTLE_FRAMES_MAX = 6
-PACE = (28, 61.0)
+PACE = (56, 61.0)
+FIRST_ROW_LEAD = 14
+
+
+def list_has_tiles(image_rgb) -> bool:
+    """True when row 1 tile 0 holds non-blank art (distinguishes a <=1-page list without scrollbar from loading/empty)."""
+    import numpy as np
+
+    rgb = _asarray(image_rgb)
+    patch = rgb[184:292, 267:375]
+    if not patch.size:
+        return False
+    non_white = float((patch.min(axis=2) < 230).mean())
+    return float(patch.std()) > 18.0 and non_white > 0.15
 
 
 def list_still(prev_strip, cur_strip) -> bool:
@@ -235,7 +248,7 @@ def content_shift(prev_strip, cur_strip, direction: str) -> tuple[int | None, fl
 
     height = prev_strip.shape[0]
     limit = height - MIN_OVERLAP
-    sign = 1 if direction == "down" else -1
+    sign = 1 if direction in ("down", "down_fast") else -1
     best = (float("inf"), None)
     for step in range(0, limit + 1):
         dy = sign * step
@@ -267,13 +280,13 @@ class ListOrder:
         return dataclasses.asdict(self)
 
 
-def parse_order(sort_text, direction_text, filter_text) -> tuple[ListOrder | None, list[str]]:
-    """Any readable known sort; the filter must be the plain 「絞り込み」 label (「絞り込みON」 -> filter_active)."""
+def parse_order(sort_text, direction_text, filter_text, *, allow_filter: bool = False) -> tuple[ListOrder | None, list[str]]:
+    """Any readable known sort; by default the filter must be the plain 「絞り込み」 label (「絞り込みON」 -> filter_active)."""
     reasons = []
     sort, direction, flt = _clean(sort_text), _clean(direction_text), _clean(filter_text)
     if flt is None:
         reasons.append("filter_unreadable")
-    elif flt != FILTER_OFF:
+    elif flt != FILTER_OFF and not allow_filter:
         reasons.append("filter_active:" + flt)
     if sort is None:
         reasons.append("sort_unreadable")
@@ -298,23 +311,38 @@ class ScanOptions:
     required_order: tuple | None = None      # e.g. ("Lv順", "desc"); None accepts any stable order
     detail_check: bool = False               # opt-in after supervised verification; disabled by default
     max_detail_checks: int = 20              # per scan: bounded tap + back pairs
+    fast_scroll: bool = False                # adaptive -110 wheel after -60 step calibration
+    stop_below_ssr: bool = False             # in デフォルト▼降順, finish tab once bottom row is all SR/R/N
+    categories: tuple = ()                   # 登場種類 keys (in-game 絞り込み)
+    scan_id: str | None = None
+    resume_record: str | None = None
 
     @classmethod
     def from_params(cls, data: Mapping[str, Any] | None) -> "ScanOptions":
+        from agent.core import card_scan_filter as cf
+
         data = dict(data or {})
         unknown = set(data) - {f.name for f in dataclasses.fields(cls)}
         if unknown:
             raise ValueError(f"卡牌扫描选项未知: {sorted(unknown)}")
         if "tabs" in data:
             data["tabs"] = tuple(data["tabs"])
+        if "categories" in data:
+            data["categories"] = cf.normalize_categories(data["categories"])
         if data.get("required_order") is not None:
             data["required_order"] = tuple(data["required_order"])
         options = cls(**data)
         if not options.tabs or len(set(options.tabs)) != len(options.tabs) or not set(options.tabs) <= set(SCAN_TABS):
             raise ValueError("tabs 须为 support/produce 的非空不重复列表")
-        if type(options.detail_check) is not bool:
-            raise ValueError("detail_check 须为布尔值")
-        for name, high in (("max_scrolls_per_tab", 120), ("max_frames", 600), ("max_holds", 10),
+        for bname in ("detail_check", "fast_scroll", "stop_below_ssr"):
+            if type(getattr(options, bname)) is not bool:
+                raise ValueError(f"{bname} 须为布尔值")
+        if options.scan_id is not None and (not isinstance(options.scan_id, str)
+                                            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.scan_id)):
+            raise ValueError("scan_id 无效")
+        if options.resume_record not in (None, "latest", "none"):
+            raise ValueError("resume_record 须为 latest 或 none")
+        for name, high in (("max_scrolls_per_tab", 120), ("max_frames", 600), ("max_holds", 20),
                            ("max_detail_checks", 50)):
             value = getattr(options, name)
             if type(value) is not int or not 0 <= value <= high:
@@ -328,15 +356,17 @@ class ScanOptions:
 
 @dataclasses.dataclass(frozen=True)
 class Decision:
-    kind: str                     # tap_tab | scroll | tap_tile | settle | hold | leave | stop
+    kind: str                     # tap_tab | scroll | tap_tile | filter_* | settle | hold | leave | stop
     reason: str
     tab: str | None = None
     direction: str | None = None
     notes: tuple = ()
     slot_id: str | None = None
+    box: tuple | None = None
 
     def to_dict(self):
-        return dataclasses.asdict(self) | {"notes": list(self.notes)}
+        return dataclasses.asdict(self) | {"notes": list(self.notes),
+                                           "box": list(self.box) if self.box is not None else None}
 
 
 @dataclasses.dataclass
@@ -357,6 +387,26 @@ class TabState:
     recoveries: int = 0
     recover_steps: int = 0
     reseeked: bool = False
+    steady_action: str | None = None
+    steady_dy: int | None = None
+    steady_hits: int = 0
+    last_step_dy: dict = dataclasses.field(default_factory=dict)
+    allow_fast_scroll: bool = True
+    single_page: bool = False
+    filter_cats: tuple = ()
+    filter_plan: Any = None
+    pending_end_reason: str | None = None
+    expected_count: int | None = None
+    resumed: bool = False
+    resume_target_offset: int = 0
+    resume_max_row: int = -1
+    resume_anchors: dict = dataclasses.field(default_factory=dict)
+    resume_order: tuple | None = None
+    resume_verified: bool = False
+    resume_disabled: bool = False
+    saved_records: list = dataclasses.field(default_factory=list)
+    row_anchors: dict = dataclasses.field(default_factory=dict)
+    max_row: int = -1
 
     def summary(self):
         accepted = sum(1 for s in self.slots.values() if s == "accepted")
@@ -364,18 +414,34 @@ class TabState:
                 "order": None if self.order is None else self.order.to_dict(), "frames": self.frames,
                 "scrolls": self.scrolls, "content_px": self.offset, "slots": len(self.slots),
                 "slots_accepted": accepted, "slots_unresolved": len(self.slots) - accepted,
-                "recoveries": self.recoveries, "reseeked": self.reseeked, "shifts": list(self.shifts)}
+                "recoveries": self.recoveries, "reseeked": self.reseeked, "resumed": self.resumed,
+                "expected_count": self.expected_count, "shifts": list(self.shifts)}
 
 
 TileReader = Callable[[Any, str], list]     # (pil_frame, frame_name) -> owned_levels.read_frame records
 TextReader = Callable[[Any, tuple], str | None]   # (rgb array, roi) -> text or None
 
 
+def scan_scope(options: ScanOptions) -> dict:
+    return {"tabs": list(options.tabs), "categories": list(options.categories),
+            "stop_below_ssr": bool(options.stop_below_ssr)}
+
+
+def _compact_record(rec: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(rec)
+    if out.get("status") in OWNED:
+        out.pop("alternatives", None)
+    return out
+
+
 class ScanSession:
     """One scan run. Call ``observe(frame)`` once per *new* capture; it returns the next Decision. After a ``scroll``
     or ``tap_tab`` decision the caller performs exactly that input (or nothing on ``hold``) and captures again."""
 
-    def __init__(self, options: ScanOptions, read_tiles: TileReader, read_text: TextReader):
+    def __init__(self, options: ScanOptions, read_tiles: TileReader, read_text: TextReader,
+                 resume: Mapping[str, Any] | None = None):
+        from agent.core import card_scan_filter as cf
+
         self.options = options
         self.read_tiles = read_tiles
         self.read_text = read_text
@@ -384,7 +450,7 @@ class ScanSession:
         self.records: list = []
         self.frames = 0
         self.holds = 0
-        self.pending: tuple | None = None       # ("scroll", direction) | ("tap_tab", tab) sent before this capture
+        self.pending: tuple | None = None       # ("scroll", direction) | ("tap_tab", tab) | ("filter_*", ...)
         self.prev_strip = None
         self.final: Decision | None = None
         self.log: list = []
@@ -401,6 +467,61 @@ class ScanSession:
         self.pending_detail: dict | None = None
         self.detail_read_done: bool = False
         self.last_frame_records: list[dict] = []
+        self.resume_source: str | None = None
+        self.resumed_slots = 0
+        self.carried_records = 0
+
+        for tab in self.tabs:
+            if options.categories:
+                tab.filter_cats = tuple(k for k in options.categories if k in cf.TAB_CATEGORIES[tab.name])
+        if isinstance(resume, Mapping) and resume.get("scope") == scan_scope(options):
+            self.resume_source = resume.get("scan_id")
+            by_tab: dict[str, list] = collections.defaultdict(list)
+            for rec in resume.get("records") or ():
+                if isinstance(rec, Mapping) and rec.get("tab") in TAB_KIND:
+                    by_tab[rec["tab"]].append(dict(rec))
+            ckpts = resume.get("tab_checkpoints") or {}
+            for tab in self.tabs:
+                ckpt = ckpts.get(tab.name)
+                if not isinstance(ckpt, Mapping):
+                    continue
+                tab.saved_records = by_tab.get(tab.name, [])
+                if ckpt.get("complete") is True:
+                    tab.complete = True
+                    tab.end_reason = ckpt.get("end_reason") or "scrollbar_at_end"
+                    tab.order = ListOrder(*ckpt["order"]) if ckpt.get("order") else None
+                    tab.scrolls = int(ckpt.get("scrolls") or 0)
+                    tab.offset = int(ckpt.get("max_offset") or 0)
+                    tab.max_row = int(ckpt.get("max_row", -1))
+                    tab.row_anchors = dict(ckpt.get("row_anchors") or {})
+                    tab.resumed = True
+                    tab.phase = "done"
+                    for rec in tab.saved_records:
+                        self.records.append(rec)
+                        if rec.get("abs_slot"):
+                            key = tuple(rec["abs_slot"])
+                            if tab.slots.get(key) != "accepted":
+                                tab.slots[key] = rec.get("status")
+                            if rec.get("status") in OWNED:
+                                self.resumed_slots += 1
+                elif int(ckpt.get("max_offset") or 0) > 0 and isinstance(ckpt.get("row_anchors"), Mapping) and "0" in ckpt["row_anchors"]:
+                    tab.resume_target_offset = int(ckpt["max_offset"])
+                    tab.resume_max_row = int(ckpt.get("max_row", -1))
+                    tab.resume_anchors = {int(k): list(v) for k, v in ckpt["row_anchors"].items() if str(k).isdigit()}
+                    tab.resume_order = tuple(ckpt["order"]) if ckpt.get("order") else None
+        self._skip_done_tabs()
+
+    def _skip_done_tabs(self):
+        while self.index < len(self.tabs):
+            tab = self.tabs[self.index]
+            if tab.phase == "done":
+                self.index += 1
+                continue
+            if self.options.categories and not tab.filter_cats:
+                tab.phase, tab.end_reason, tab.complete = "done", "filter_empty_for_tab", True
+                self.index += 1
+                continue
+            break
 
     def input_refused(self) -> bool:
         """The host refused the last wheel/tab/tile input (live 2026-11-27: ``frame_changed_after_audit_no_retry`` after 71
@@ -419,6 +540,11 @@ class ScanSession:
         elif self.pending is not None and self.pending[0] == "tap_tab" and self.tab is not None:
             self.tab.tapped = False             # not sent (or not shown): the tab may be tapped again
             self.pending = None
+        elif self.pending is not None and str(self.pending[0]).startswith("filter_") and self.tab is not None and self.tab.filter_plan is not None:
+            if self.pending[0] == "filter_tick":
+                self.tab.filter_plan.last_ticked = None
+                self.tab.filter_plan.retried_tick = False
+            self.pending = None
         self.log.append({"frame": self.frames, "input_refused": self.input_refusals})
         return True
 
@@ -432,7 +558,7 @@ class ScanSession:
                          **decision.to_dict(), **note})
         if decision.kind in ("stop", "leave"):
             self.final = decision
-        if decision.kind in ("scroll", "tap_tab"):
+        if decision.kind in ("scroll", "tap_tab") or decision.kind.startswith("filter_"):
             self.pending = (decision.kind, decision.direction or decision.tab)
         elif decision.kind == "tap_tile":
             self.pending = ("tap_tile", decision.slot_id)
@@ -447,16 +573,29 @@ class ScanSession:
             strip = content_strip(rgb)
             prev, self.settle_prev = self.settle_prev, strip
             self.settle_frames += 1
-            if prev is None or prev.shape != strip.shape or not list_still(prev, strip):
-                if self.settle_frames > SETTLE_FRAMES_MAX:
-                    # still moving (animated tiles): read it anyway; the overlap check decides whether it fits
+            tab = self.tab
+            pending = self.pending
+            # 1-frame settle fast path once this wheel action's steady displacement has been calibrated twice.
+            if (prev is None and tab is not None and tab.phase in ("scan", "fast_skip")
+                    and pending is not None and pending[0] == "scroll"
+                    and tab.steady_action == pending[1] and tab.steady_hits >= 2
+                    and tab.steady_dy is not None and self.prev_strip is not None
+                    and self.prev_strip.shape == strip.shape):
+                dy, score = content_shift(self.prev_strip, strip, pending[1])
+                if dy is not None and score <= 5.0 and abs(dy - tab.steady_dy) <= 6:
                     self.settled, self.settle_prev = True, None
-                    self.log.append({"frame": self.frames, "settle": "not_still_read_anyway"})
-                    return None
-                self.settle["holds"] += 1
-                return self._decide(Decision("settle", "list_moving"))
-            self.settled, self.settle_prev = True, None
-            self.settle["still"] += 1
+                    self.settle["still"] += 1
+            if not self.settled:
+                if prev is None or prev.shape != strip.shape or not list_still(prev, strip):
+                    if self.settle_frames > SETTLE_FRAMES_MAX:
+                        # still moving (animated tiles): read it anyway; the overlap check decides whether it fits
+                        self.settled, self.settle_prev = True, None
+                        self.log.append({"frame": self.frames, "settle": "not_still_read_anyway"})
+                        return None
+                    self.settle["holds"] += 1
+                    return self._decide(Decision("settle", "list_moving"))
+                self.settled, self.settle_prev = True, None
+                self.settle["still"] += 1
         count, window = PACE
         now, sent = self.clock(), self.wheels
         while sent and now - sent[0] >= window:
@@ -474,22 +613,72 @@ class ScanSession:
 
     def _next_tab(self, end_reason):
         tab = self.tab
+        if tab.filter_plan is not None and tab.filter_plan.leaves_filter:
+            tab.pending_end_reason = end_reason
+            step = tab.filter_plan.request_restore()
+            return self._decide(Decision("filter_open", step.reason))
         tab.phase, tab.end_reason = "done", end_reason
-        tab.complete = end_reason in ("scrollbar_at_end", "content_stopped")
+        tab.complete = end_reason in ("scrollbar_at_end", "content_stopped", "rarity_cutoff",
+                                      "filter_zero_matches", "filter_empty_for_tab")
         self.index += 1
+        self._skip_done_tabs()
         self.prev_strip = None
         if self.tab is None:
             return self._decide(Decision("leave", "all_tabs_scanned"))
         return None
 
-    def _next_detail_tile(self, tab: TabState, strip) -> Decision | None:
+    def observe_popup(self, rgb, items: list[dict], count_text: str | None):
+        from agent.core import card_scan_filter as cf
+
+        tab = self.tab
+        if tab is None or tab.filter_plan is None:
+            return cf.FilterStep("cancel", "no_filter_plan")
+        step = tab.filter_plan.observe_popup(rgb, items, count_text)
+        self.log.append({"frame": self.frames, "tab": tab.name, "filter_step": step.kind,
+                         "reason": step.reason, "phase": tab.filter_plan.phase,
+                         "filtered": tab.filter_plan.filtered})
+        if step.kind == "scroll":
+            self.wheels.append(self.clock())
+        elif step.kind == "stop":
+            self._decide(Decision("stop", step.reason))
+        return step
+
+    def _will_fast_scroll(self, tab: TabState) -> bool:
+        return (self.options.fast_scroll and tab.allow_fast_scroll
+                and ((tab.steady_action == "down_fast")
+                     or (tab.steady_action == "down" and tab.steady_hits >= 2
+                         and tab.steady_dy is not None and tab.steady_dy <= 175)))
+
+    def _bottom_row_below_ssr(self, tab: TabState) -> bool:
+        bottom_rows = [int(r["abs_slot"][0]) for r in self.last_frame_records
+                       if not r.get("blank") and r.get("abs_slot")]
+        if not bottom_rows:
+            return False
+        max_r = max(bottom_rows)
+        row_records = [r for r in self.records
+                       if r.get("tab") == tab.name and not r.get("blank")
+                       and r.get("abs_slot") and int(r["abs_slot"][0]) == max_r]
+        has_low_tier = False
+        for r in row_records:
+            rarity = str(r.get("rarity") or "").removeprefix("P_").removeprefix("S_")
+            tier = r.get("frame_tier")
+            if tier == "rainbow" or rarity in ("UR", "SSR"):
+                return False
+            if tier in ("gold", "silver") or rarity in ("SR", "R", "N"):
+                has_low_tier = True
+        return has_low_tier
+
+    def _next_detail_tile(self, tab: TabState, strip, *, at_bottom: bool = False) -> Decision | None:
         """Next rejected/uncertain non-blank tile visible on this frame to inspect on its detail page, if any."""
         from agent.core import card_detail as cd
 
         if not self.options.detail_check or self.detail_checks >= self.options.max_detail_checks:
             return None
+        defer_y = VIEWPORT[0] + ((2 * ROW_PITCH if self._will_fast_scroll(tab) else ROW_PITCH) + 10)
         for r in self.last_frame_records:
             if r.get("tab") != tab.name or r.get("blank") or r.get("status") != "rejected":
+                continue
+            if not at_bottom and not tab.single_page and r["box"][1] >= defer_y:
                 continue
             abs_slot = tuple(r["abs_slot"])
             slot_key = (tab.name, abs_slot)
@@ -518,6 +707,31 @@ class ScanSession:
             )
         return None
 
+    def _commit_detail_record(self, pd: Mapping[str, Any], card_id: str, reading_lv: int | None,
+                              reading_lb: int | None, card_meta: Mapping[str, Any],
+                              *, match_reason: str = "detail_verified") -> None:
+        orig = pd["record"]
+        stars = orig.get("stars") or {}
+        stars_lb = stars.get("count") if stars.get("status") == "accepted" else None
+        lb = reading_lb if reading_lb is not None else stars_lb
+        lv = reading_lv if reading_lv is not None else (orig.get("level") if pd["tab"] == "support" else None)
+        status = "accepted" if (lb is not None and (pd["tab"] == "produce" or lv is not None)) else "partial"
+        record = {
+            "frame": f"{pd['tab']}#detail-{self.detail_checks}", "tab": pd["tab"], "slot": orig["slot"],
+            "box": list(orig["box"]), "abs_slot": list(pd["abs_slot"]), "card_id": card_id,
+            "status": status, "match": "accepted", "match_reason": match_reason, "detail_verified": True,
+            "rarity": card_meta.get("rarity") or orig.get("rarity"),
+            "level": lv, "limit_break": lb, "confidence": 0.99, "stars": orig.get("stars"), "reasons": [],
+        }
+        self.records.append(record)
+        tab = next((t for t in self.tabs if t.name == pd["tab"]), None)
+        if tab is not None:
+            tab.slots[pd["abs_slot"]] = status
+            r_idx, c_idx = pd["abs_slot"]
+            tab.row_anchors.setdefault(str(r_idx), [None] * GRID_COLS)[c_idx] = card_id
+            if r_idx > tab.max_row:
+                tab.max_row = r_idx
+
     def observe_detail(self, rgb, meta: Mapping[str, Mapping[str, Any]]) -> dict:
         """Read one open detail frame for ``pending_detail`` and record a confirmed reading when valid."""
         from agent.core import card_detail as cd
@@ -528,22 +742,30 @@ class ScanSession:
         reading = cd.read_detail(rgb, self.read_text, meta, pd["tab"], pd["candidates"])
         self.detail_read_done = True
         if reading.status == "confirmed":
+            self._commit_detail_record(
+                pd, reading.card_id, reading.level, reading.limit_break,
+                meta.get(reading.card_id) or {}, match_reason="detail_verified",
+            )
+        elif (reading.reason == "not_the_tapped_tile" and reading.card_id
+              and reading.card_id.startswith(TAB_KIND[pd["tab"]])):
+            taken = {r.get("card_id") for r in self.records if r.get("tab") == pd["tab"] and r.get("status") in OWNED}
             orig = pd["record"]
+            orig_lv = orig.get("level") if pd["tab"] == "support" else None
             stars = orig.get("stars") or {}
             stars_lb = stars.get("count") if stars.get("status") == "accepted" else None
-            lb = reading.limit_break if reading.limit_break is not None else stars_lb
-            lv = reading.level if reading.level is not None else (orig.get("level") if pd["tab"] == "support" else None)
-            status = "accepted" if (lb is not None and (pd["tab"] == "produce" or lv is not None)) else "partial"
-            record = {
-                "frame": f"{pd['tab']}#detail-{self.detail_checks}", "tab": pd["tab"], "slot": orig["slot"],
-                "box": list(orig["box"]), "abs_slot": list(pd["abs_slot"]), "card_id": reading.card_id,
-                "status": status, "match": "accepted", "match_reason": "detail_verified", "detail_verified": True,
-                "level": lv, "limit_break": lb, "confidence": 0.99, "stars": orig.get("stars"), "reasons": [],
-            }
-            self.records.append(record)
-            tab = next((t for t in self.tabs if t.name == pd["tab"]), None)
-            if tab is not None:
-                tab.slots[pd["abs_slot"]] = status
+            lv_conflict = orig_lv is not None and reading.level is not None and orig_lv != reading.level
+            lb_conflict = stars_lb is not None and reading.limit_break is not None and stars_lb != reading.limit_break
+            same_idol = bool(orig.get("candidate")) and reading.card_id[3:6] == str(orig["candidate"])[3:6]
+            lv_agree = orig_lv is not None and reading.level is not None and orig_lv == reading.level
+            lb_agree = stars_lb is not None and reading.limit_break is not None and stars_lb == reading.limit_break
+            if (reading.card_id not in taken and not lv_conflict and not lb_conflict
+                    and (same_idol or lv_agree or lb_agree)):
+                pd["deferred_detail"] = {
+                    "card_id": reading.card_id, "level": reading.level, "limit_break": reading.limit_break,
+                    "meta": dict(meta.get(reading.card_id) or {}),
+                }
+            else:
+                pd["disproven_candidates"] = list(pd["candidates"])
         self.log.append({"frame": self.frames, "tab": pd["tab"], "detail_check": reading.to_dict(),
                          "abs_slot": list(pd["abs_slot"])})
         return reading.to_dict()
@@ -555,6 +777,8 @@ class ScanSession:
 
         if self.final is not None:
             return self.final
+        if self.tab is None:
+            return self._decide(Decision("leave", "all_tabs_scanned"))
         self.frames += 1
         if self.frames > self.options.max_frames:
             return self._decide(Decision("stop", "frame_budget_exhausted"))
@@ -568,8 +792,8 @@ class ScanSession:
             return self._hold("title_not_read")
         current_tab = selected_tab(rgb)
         bar = read_scrollbar(rgb)
-        if current_tab is None or bar.status == "loading":
-            return self._hold("list_loading" if bar.status == "loading" else "tab_unreadable")
+        if current_tab is None:
+            return self._hold("tab_unreadable")
         tab = self.tab
         if current_tab != tab.name:
             if tab.tapped or pending is not None and pending[0] == "scroll":
@@ -579,8 +803,46 @@ class ScanSession:
             return self._decide(Decision("tap_tab", "tab_not_selected", tab=tab.name))
         if card_thumbnails_loading(rgb):
             return self._hold("card_thumbnails_loading")
+        filter_text = self.read_text(rgb, FILTER_BOX)
+        if tab.filter_cats and tab.filter_plan is None:
+            from agent.core import card_scan_filter as cf
+
+            tab.filter_plan = cf.CardScanFilterPlan(tab.filter_cats)
+        if tab.filter_plan is not None:
+            if tab.filter_plan.phase == "failed":
+                return self._decide(Decision("stop", tab.filter_plan.reason or "filter_setup_failed"))
+            if tab.filter_plan.phase in ("open_requested", "applying", "restore_open", "restore_apply"):
+                step = tab.filter_plan.observe_list(filter_text)
+                if step.kind == "open":
+                    return self._decide(Decision("filter_open", step.reason))
+                if step.kind == "hold":
+                    return self._hold(step.reason)
+                if step.kind == "stop":
+                    return self._decide(Decision("stop", step.reason))
+                if step.kind == "done":
+                    if tab.filter_plan.phase == "applied":
+                        tab.expected_count = tab.filter_plan.filtered
+                    elif tab.filter_plan.phase == "restored" and tab.pending_end_reason is not None:
+                        end_reason, tab.pending_end_reason = tab.pending_end_reason, None
+                        return self._finish_tab_or_restore(tab, end_reason)
+            elif tab.filter_plan.phase == "zero_close":
+                from agent.core import training_filter as tf
+
+                if tf.filter_active(filter_text) is True:
+                    step = tab.filter_plan.request_restore()
+                    return self._decide(Decision("filter_open", step.reason))
+                tab.filter_plan.phase = "zero_done"
+                return self._finish_tab_or_restore(tab, "filter_zero_matches")
+        if bar.status == "loading":
+            if (tab.offset == 0 and tab.scrolls == 0 and not card_thumbnails_loading(rgb)
+                    and list_has_tiles(rgb)):
+                bar = Scrollbar("ok", THUMB_TOP_AT_TOP, THUMB_BOTTOM_AT_END)
+                tab.single_page = True
+            else:
+                return self._hold("list_loading")
+        allow_filter = bool(tab.filter_plan is not None and tab.filter_plan.phase == "applied")
         order, reasons = parse_order(self.read_text(rgb, SORT_BOX), self.read_text(rgb, DIRECTION_BOX),
-                                     self.read_text(rgb, FILTER_BOX))
+                                     filter_text, allow_filter=allow_filter)
         if any(r.startswith("filter_active") for r in reasons):
             return self._decide(Decision("stop", "list_filter_active", notes=tuple(reasons)))
         if order is None:
@@ -589,6 +851,11 @@ class ScanSession:
             return self._decide(Decision("stop", "list_sort_unknown", notes=tuple(reasons)))
         if tab.order is None:
             tab.order = order
+            if tab.resume_order is not None and (order.key, order.direction) != tuple(tab.resume_order):
+                tab.resume_disabled = True
+                tab.resume_target_offset = 0
+                tab.saved_records = []
+                self.log.append({"frame": self.frames, "tab": tab.name, "resume_fallback": "resume_order_changed"})
             required = self.options.required_order
             if required is not None and (order.key, order.direction) != tuple(required):
                 return self._decide(Decision("stop", "list_order_mismatch",
@@ -609,12 +876,30 @@ class ScanSession:
             if not list_still(pd["strip"], strip):
                 self.last_frame_records = []
                 return self._lost(frame, tab, strip, bar, "detail_return_shifted")
-            nxt = self._next_detail_tile(tab, strip)
+            if pd.get("deferred_detail"):
+                dd = pd["deferred_detail"]
+                self._commit_detail_record(
+                    pd, dd["card_id"], dd["level"], dd["limit_break"], dd["meta"],
+                    match_reason="detail_verified_recovered",
+                )
+                self.log.append({"frame": self.frames, "tab": tab.name, "detail_recovered": dd["card_id"],
+                                 "abs_slot": list(pd["abs_slot"])})
+            elif pd.get("disproven_candidates"):
+                disproven = set(pd["disproven_candidates"])
+                target_slot = (pd["tab"], tuple(pd["abs_slot"]))
+                for rec in self.records:
+                    if _slot_key(rec) == target_slot:
+                        rec["exclude"] = sorted(set(rec.get("exclude") or ()) | disproven)
+                self.log.append({"frame": self.frames, "tab": tab.name,
+                                 "detail_disproven": sorted(disproven), "abs_slot": list(pd["abs_slot"])})
+            nxt = self._next_detail_tile(tab, strip, at_bottom=bar.at_bottom)
             if nxt is not None:
                 return nxt
+            if (self.options.stop_below_ssr and tab.order == ListOrder("デフォルト", "desc")
+                    and self._bottom_row_below_ssr(tab)):
+                return self._finish_tab_or_restore(tab, "rarity_cutoff")
             if bar.at_bottom:
-                decision = self._next_tab("scrollbar_at_end")
-                return decision or self._continue_next_tab()
+                return self._finish_tab_or_restore(tab, "scrollbar_at_end")
             return self._scroll(tab, "down")
         if tab.phase == "recover":
             return self._on_recover(frame, tab, strip, bar)
@@ -625,11 +910,11 @@ class ScanSession:
                                "overlap_px": None if dy is None else VIEWPORT_HEIGHT - abs(dy), "score": score,
                                "thumb_top": bar.thumb_top, "thumb_bottom": bar.thumb_bottom,
                                "at_top": bar.at_top, "at_bottom": bar.at_bottom})
-            if dy is None and tab.phase == "scan":
+            if dy is None and tab.phase in ("scan", "fast_skip"):
                 # A step without one full row of overlap could have skipped cards: find the position again.
                 self.prev_strip = strip
-                return self._lost(frame, tab, strip, bar, f"score={score}")
-            if (tab.phase == "scan" and pending[1] == "down" and SHIFT_STILL_MAX < dy < STEP_MIN_PX
+                return self._lost(frame, tab, strip, bar, f"score={score}", was_fast=(pending[1] == "down_fast"))
+            if (tab.phase == "scan" and pending[1] in ("down", "down_fast") and SHIFT_STILL_MAX < dy < STEP_MIN_PX
                     and not bar.at_bottom):
                 # Shorter than one row (another machine's wheel notch, 2026-11-28): the overlap was measured, so the
                 # step counts; the list just needs more wheels.
@@ -650,25 +935,68 @@ class ScanSession:
                 tab.phase, tab.offset = "scan", 0
             else:
                 return self._scroll(tab, "up")
-        # scan phase: account the step, read the tiles, decide the next step
-        if moved is not None and pending[1] == "down":
+        # scan / fast_skip phase: account the step, read tiles (or skip if resuming), decide next step
+        if moved is not None and pending[1] in ("down", "down_fast"):
             if abs(moved) <= SHIFT_STILL_MAX:
                 if not bar.at_bottom and tab.still_retries < STILL_RETRIES:
                     tab.still_retries += 1           # the wheel did not take: the same step again (no re-read)
                     self.log.append({"frame": self.frames, "tab": tab.name, "still_retry": tab.still_retries})
                     return self._scroll(tab, "down")
-                decision = self._next_tab("content_stopped" if bar.at_bottom else "content_stuck")
-                return decision or self._continue_next_tab()
+                return self._finish_tab_or_restore(tab, "content_stopped" if bar.at_bottom else "content_stuck")
             tab.offset += moved
             tab.still_retries = 0
+            if not bar.at_bottom:
+                prev_dy = tab.last_step_dy.get(pending[1])
+                tab.last_step_dy[pending[1]] = moved
+                if prev_dy is not None and abs(moved - prev_dy) <= 4:
+                    if tab.steady_action == pending[1]:
+                        tab.steady_hits += 1
+                    else:
+                        tab.steady_action = pending[1]
+                        tab.steady_hits = 2
+                    tab.steady_dy = round((prev_dy + moved) / 2)
+                elif tab.steady_action != pending[1]:
+                    tab.steady_action, tab.steady_hits, tab.steady_dy = pending[1], 1, moved
+        if tab.phase == "fast_skip":
+            self._remember(tab, strip)
+            if not bar.at_bottom and tab.offset < tab.resume_target_offset - ROW_PITCH:
+                return self._scroll(tab, "down")
+            tab.phase = "scan"
+        was_frontier = (tab.resume_verified and not tab.resume_disabled and tab.resume_target_offset > 0
+                        and tab.offset >= tab.resume_target_offset - ROW_PITCH)
         self.last_frame_records = self._read(frame, tab)
+        if (tab.offset == 0 and tab.resume_target_offset > 0
+                and not tab.resume_verified and not tab.resume_disabled):
+            saved0 = tab.resume_anchors.get(0) or []
+            cur0 = tab.row_anchors.get("0") or [None] * GRID_COLS
+            expected = sum(1 for x in saved0 if x)
+            matches = sum(1 for c in range(GRID_COLS) if c < len(saved0) and saved0[c] and cur0[c] == saved0[c])
+            if expected > 0 and matches >= min(4, expected):
+                tab.resume_verified = True
+                tab.resumed = True
+                self._apply_resume_carry(tab)
+                self.log.append({"frame": self.frames, "tab": tab.name, "resume_verified": matches,
+                                 "target_offset": tab.resume_target_offset})
+                if not bar.at_bottom and tab.resume_target_offset > ROW_PITCH:
+                    tab.phase = "fast_skip"
+                    self._remember(tab, strip)
+                    return self._scroll(tab, "down")
+            else:
+                tab.resume_disabled = True
+                tab.resume_target_offset = 0
+                tab.saved_records = []
+                self.log.append({"frame": self.frames, "tab": tab.name, "resume_fallback": "anchor_mismatch"})
+        elif was_frontier:
+            self._verify_frontier_anchors(tab)
         self._remember(tab, strip)
-        nxt = self._next_detail_tile(tab, strip)
+        nxt = self._next_detail_tile(tab, strip, at_bottom=bar.at_bottom)
         if nxt is not None:
             return nxt
+        if (self.options.stop_below_ssr and tab.order == ListOrder("デフォルト", "desc")
+                and self._bottom_row_below_ssr(tab)):
+            return self._finish_tab_or_restore(tab, "rarity_cutoff")
         if bar.at_bottom:
-            decision = self._next_tab("scrollbar_at_end")
-            return decision or self._continue_next_tab()
+            return self._finish_tab_or_restore(tab, "scrollbar_at_end")
         return self._scroll(tab, "down")
 
     # -- fallbacks
@@ -676,9 +1004,12 @@ class ScanSession:
         tab.history.append((tab.offset, strip))
         del tab.history[:-HISTORY]
 
-    def _lost(self, frame, tab, strip, bar, note):
+    def _lost(self, frame, tab, strip, bar, note, *, was_fast: bool = False):
         """Overlap lost: wheel up to a remembered position (its offset is known again), else re-read from the top once,
         else end this tab incomplete and go on with the next tab (never a stop of the whole scan)."""
+        if was_fast:
+            tab.allow_fast_scroll = False
+            tab.steady_action, tab.steady_hits, tab.steady_dy = None, 0, None
         tab.recoveries += 1
         self.log.append({"frame": self.frames, "tab": tab.name, "overlap_lost": note, "recovery": tab.recoveries})
         if tab.recoveries > MAX_RECOVERIES:
@@ -732,16 +1063,30 @@ class ScanSession:
         return self._decide(Decision("tap_tab", "next_tab", tab=tab.name))
 
     def _scroll(self, tab, direction):
+        if direction == "down" and tab.phase in ("scan", "fast_skip") and self._will_fast_scroll(tab):
+            if tab.steady_action != "down_fast":
+                tab.steady_action, tab.steady_hits, tab.steady_dy = None, 0, None
+            direction = "down_fast"
         if tab.scrolls >= self.options.max_scrolls_per_tab:
             tab.end_reason = "scroll_budget_exhausted"
             return self._decide(Decision("stop", "scroll_budget_exhausted", notes=(tab.name,)))
         tab.scrolls += 1
-        return self._decide(Decision("scroll", "scan" if direction == "down" else "seek_top", direction=direction))
+        scroll_reason = "scan" if direction in ("down", "down_fast") else "seek_top"
+        return self._decide(Decision("scroll", scroll_reason, direction=direction))
 
     def _read(self, frame, tab) -> list[dict]:
         name = f"{tab.name}#{tab.frames}"
         added = []
-        for record in self.read_tiles(frame, name):
+        supports_hints = (getattr(self.read_tiles, "supports_hints", False)
+                          or getattr(getattr(self.read_tiles, "__self__", None), "supports_hints", False))
+        if supports_hints:
+            y_hint = VIEWPORT[0] + ((FIRST_ROW_LEAD - tab.offset) % ROW_PITCH)
+            skip_box = lambda box: tab.slots.get((round((tab.offset + box[1] - VIEWPORT[0]) / ROW_PITCH),
+                                                  round((box[0] - 267) / 138))) == "accepted"
+            raw_records = self.read_tiles(frame, name, y_hint=y_hint, skip_box=skip_box)
+        else:
+            raw_records = self.read_tiles(frame, name)
+        for record in raw_records:
             record = dict(record, tab=tab.name)
             col = int(record["slot"].split("c")[1]) - 1
             abs_row = round((tab.offset + record["box"][1] - VIEWPORT[0]) / ROW_PITCH)
@@ -749,24 +1094,115 @@ class ScanSession:
             record["abs_slot"] = list(key)
             if tab.slots.get(key) != "accepted":
                 tab.slots[key] = record["status"]
+            if record.get("status") in OWNED and record.get("card_id"):
+                tab.row_anchors.setdefault(str(abs_row), [None] * GRID_COLS)[col] = record["card_id"]
+            if abs_row > tab.max_row:
+                tab.max_row = abs_row
             self.records.append(record)
             added.append(record)
         return added
+
+    def _finish_tab_or_restore(self, tab: TabState, end_reason: str) -> Decision:
+        decision = self._next_tab(end_reason)
+        return decision or self._continue_next_tab()
+
+    def _apply_resume_carry(self, tab: TabState) -> None:
+        existing_rows = {int(r["abs_slot"][0]) for r in self.records if r.get("tab") == tab.name and r.get("abs_slot")}
+        for rec in tab.saved_records:
+            slot = rec.get("abs_slot")
+            if not slot or slot[0] < 1 or slot[0] in existing_rows:
+                continue
+            copy_rec = dict(rec, resumed_carrier=True)
+            self.records.append(copy_rec)
+            key = tuple(slot)
+            if tab.slots.get(key) != "accepted":
+                tab.slots[key] = copy_rec.get("status")
+            if copy_rec.get("status") in OWNED and copy_rec.get("card_id"):
+                tab.row_anchors.setdefault(str(slot[0]), [None] * GRID_COLS)[slot[1]] = copy_rec["card_id"]
+            self.resumed_slots += 1
+
+    def _drop_carried_from(self, tab: TabState, min_row: int) -> None:
+        self.records = [r for r in self.records
+                        if not (r.get("tab") == tab.name and r.get("resumed_carrier")
+                                and r.get("abs_slot") and r["abs_slot"][0] >= min_row)]
+        for k in [k for k in tab.slots if k[0] >= min_row]:
+            del tab.slots[k]
+        self.log.append({"frame": self.frames, "tab": tab.name, "resume_drop_from_row": min_row})
+
+    def _verify_frontier_anchors(self, tab: TabState) -> None:
+        rows_now: dict[int, list[str | None]] = {}
+        for rec in self.last_frame_records:
+            if rec.get("status") in OWNED and rec.get("card_id") and rec.get("abs_slot"):
+                r, c = rec["abs_slot"]
+                rows_now.setdefault(r, [None] * GRID_COLS)[c] = rec["card_id"]
+        for r, cur in sorted(rows_now.items()):
+            saved = tab.resume_anchors.get(r)
+            if not saved:
+                continue
+            expected = sum(1 for x in saved if x)
+            if expected == 0:
+                continue
+            matches = sum(1 for c in range(GRID_COLS) if c < len(saved) and saved[c] and cur[c] == saved[c])
+            if matches < min(3, expected):
+                self._drop_carried_from(tab, r)
+                for rec in self.last_frame_records:
+                    key = tuple(rec["abs_slot"])
+                    if tab.slots.get(key) != "accepted":
+                        tab.slots[key] = rec["status"]
+                break
 
     # -- result
     def result(self) -> dict:
         from agent.core import owned_levels as ol
 
+        all_records = list(self.records)
+        tab_checkpoints = {}
+        carried = 0
+        for t in self.tabs:
+            max_offset = t.offset
+            max_row = t.max_row
+            anchors = dict(t.row_anchors)
+            if t.resume_verified and not t.complete and t.max_row < t.resume_max_row:
+                present_slots = {tuple(r["abs_slot"]) for r in all_records if r.get("tab") == t.name and r.get("abs_slot")}
+                for rec in t.saved_records:
+                    slot = rec.get("abs_slot")
+                    if slot and slot[0] > t.max_row and tuple(slot) not in present_slots:
+                        all_records.append(dict(rec, resumed_carrier=True))
+                        carried += 1
+                max_offset = max(max_offset, t.resume_target_offset)
+                max_row = max(max_row, t.resume_max_row)
+                for r, row_ids in t.resume_anchors.items():
+                    anchors.setdefault(str(r), row_ids)
+            keep_rows = {"0", "1"}
+            for key_str in list(anchors):
+                r = int(key_str)
+                if r % 5 == 0 or r >= max(0, max_row - 1):
+                    keep_rows.add(key_str)
+            compact_anchors = {k: anchors[k] for k in sorted(keep_rows & anchors.keys(), key=int)}
+            tab_checkpoints[t.name] = {
+                "complete": t.complete, "end_reason": t.end_reason,
+                "order": None if t.order is None else [t.order.key, t.order.direction],
+                "max_offset": max_offset, "max_row": max_row, "scrolls": t.scrolls,
+                "expected_count": t.expected_count, "row_anchors": compact_anchors,
+            }
+        self.carried_records = carried
         orders = {t.name: (t.order.key, t.order.direction) for t in self.tabs if t.order is not None}
-        out = scan_outcome(self.records, orders=orders)
+        out = scan_outcome(all_records, orders=orders)
         complete = all(t.complete for t in self.tabs)
         return {"version": 1, "complete": complete,
+                "scan_id": self.options.scan_id, "resume_source": self.resume_source,
+                "scope": scan_scope(self.options),
+                "resumed_slots": self.resumed_slots, "carried_records": self.carried_records,
                 "outcome": None if self.final is None else self.final.reason,
-                "tabs": [t.summary() for t in self.tabs], "frames": self.frames, "settle": dict(self.settle),
+                "tabs": [t.summary() for t in self.tabs],
+                "tab_checkpoints": tab_checkpoints,
+                "frames": self.frames, "settle": dict(self.settle),
                 "detail_checks": self.detail_checks,
                 "cards": out["cards"], "conflicts": out["conflicts"], "rejected_tiles": sum(out["unread"].values()),
                 "candidates": out["candidates"], "rejected_reads": out["rejected"], "unresolved": out["unresolved"],
-                "details": ol.details_for_import(out), "log": list(self.log)}
+                "details": ol.details_for_import(out),
+                "records": [_compact_record(r) for r in all_records],
+                "log": list(self.log)}
 
 
 # 待确认 candidates (「reject了也不会显示未确认…没过再提示」: 353 P / 523 S owned, 336 / 454 read): a list

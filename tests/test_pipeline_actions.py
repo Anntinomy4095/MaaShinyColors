@@ -69,7 +69,11 @@ class ActionTableTests(unittest.TestCase):
                                            "training-filter-idol", "training-filter-apply", "training-filter-reset",
                                            "training-filter-cancel",
                                            "idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support",
-                                           "idol-list-scroll-down", "idol-list-scroll-up"]
+                                           "idol-list-scroll-down", "idol-list-scroll-up",
+                                           "idol-list-scroll-down-fast", "card-scan-filter-open",
+                                           "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
+                                           "card-scan-filter-tick", "card-scan-filter-apply",
+                                           "card-scan-filter-reset", "card-scan-filter-cancel"]
         knowhow = ["idol-list-tab-knowhow", "knowhow-sort-open", "knowhow-sort-key-default", "knowhow-sort-key-eval",
                    "knowhow-sort-key-date",
                    "knowhow-sort-apply", "knowhow-grid-scroll-down", "knowhow-grid-scroll-up", "knowhow-detail-scroll-down",
@@ -159,7 +163,9 @@ class ActionTableTests(unittest.TestCase):
         self.assertNotIn("wing-reward-reroll-confirm", run_tasks.wing_task_actions(("wing-produce-start",)))
         self.assertEqual(self.table.version, 2)
         card_scan = ["idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support", "idol-list-scroll-down",
-                     "idol-list-scroll-up"]   # enabled 2026-10-08 for the supervised CardScan entry only
+                     "idol-list-scroll-up", "idol-list-scroll-down-fast", "card-scan-filter-open",
+                     "card-scan-filter-scroll-down", "card-scan-filter-scroll-up", "card-scan-filter-tick",
+                     "card-scan-filter-apply", "card-scan-filter-reset", "card-scan-filter-cancel"]
         self.assertTrue(all(self.table.get(i).enabled and not self.table.get(i).consuming for i in card_scan))
         # 2026-10-11: the user approved the training list scroll (∓120 wheel) and the direction toggle.
         training_list = ["training-list-scroll-down", "training-list-scroll-up", "training-list-direction-toggle",

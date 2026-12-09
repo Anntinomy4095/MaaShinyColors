@@ -190,7 +190,7 @@ internal sealed class CompositionDemoForm : Form
                     () => { InvalidateFrame("game_data_clear"); _webView.CoreWebView2.Reload(); });
                 _uiDock.Router.GameData = _gameData;
                 _gameData.Changed += () => _uiDock.Router.EmitStatus();
-                _activityTimer.Tick += (_, _) => KeepAwakeTick(EngineActive || ExternalPipelineRecent);
+                _activityTimer.Tick += (_, _) => KeepAwakeTick(PanelRunActive || ExternalPipelineRecent);
                 _activityTimer.Start();
                 _uiDock.Router.BackgroundRun = (op, enabled) => op == "hide" ? (HideToBackground() is { } mode && mode != BackgroundKeeper.None ? true : null) : SetBackgroundRun(enabled);
                 _uiDock.Router.WindowBackgroundOptions = SetBackgroundOptions;
@@ -848,7 +848,7 @@ internal sealed class CompositionDemoForm : Form
             ["recognition_ready"] = RecognitionReady(),
             ["clicks_this_run"] = _pipelineGate?.RunCount ?? 0,
             // A Maa run started outside the panel is clicking (紧急停止 stays available for it).
-            ["external_run"] = ExternalPipelineRecent && !EngineActive && !_externalStopped,
+            ["external_run"] = ExternalPipelineRecent && !PanelRunActive && !_externalStopped,
             // Per-run windows: a launcher's pipeline-run-begin may open a fresh window now (no gesture in the last 30 s).
             ["run_window"] = _pipelineGate?.RunWindow ?? 0,
             ["run_begin_ready"] = _pipelineGate is not null && _pipelineGate.RunBeginRefusal() is null,
@@ -1149,10 +1149,9 @@ internal sealed class CompositionDemoForm : Form
         RequireUiThread();
         if (!_options.EnablePipelineInput || _pipelineGate is null) { return Task.FromResult(new NavigationResult(false, false, "pipeline_input_disabled")); }
         // 紧急停止 for an outside run holds until that run has been quiet for 60 s or the panel starts its own run.
-        if (_externalStopped && (EngineActive || !ExternalPipelineRecent)) { _externalStopped = false; }
-        // A Maa run outside the UI is using the pipeline endpoint: the recorder pauses.
-        _lastExternalPipelineTimestamp = Stopwatch.GetTimestamp();
+        if (_externalStopped && (PanelRunActive || !ExternalPipelineRecent)) { _externalStopped = false; }
         if (_externalStopped) { return Task.FromResult(new NavigationResult(false, false, "emergency_stop")); }
+        if (!PanelRunActive) { _lastExternalPipelineTimestamp = Stopwatch.GetTimestamp(); }
         return RunPipelineGate(_pipelineGate, request, cancellation);
     }
 
@@ -1250,11 +1249,12 @@ internal sealed class CompositionDemoForm : Form
     private T OnUiSync<T>(Func<T> work) => InvokeRequired ? (T)Invoke(work) : work();
 
     private bool EngineActive => _uiDock?.Engine.Active == true;
+    private bool PanelRunActive => EngineActive || _uiDock?.CardScan.Active == true || _uiDock?.KnowhowScan.Active == true;
     private bool _externalStopped;
 
     private bool StopExternalRun() => OnUiSync(() =>
     {
-        if (EngineActive || !ExternalPipelineRecent) { return false; }
+        if (PanelRunActive || !ExternalPipelineRecent) { return false; }
         _externalStopped = true;
         return true;
     });

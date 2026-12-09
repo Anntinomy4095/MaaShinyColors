@@ -31,7 +31,7 @@ WHITELIST = {"ui.ready", "schema.get", "profile.get", "profile.save", "run.start
              # 设置 → 存储: sizes of dev_assets/private by category, 清理 (confirmed:true) and 自动清理 (host setting).
              "storage.status", "storage.clean", "storage.auto",
              # 资源 → 扫描持有卡 (host-launched supervised CardScan): start needs confirmed:true.
-             "cards.scan.start", "cards.scan.stop", "cards.scan.status",
+             "cards.scan.start", "cards.scan.stop", "cards.scan.status", "cards.scan.reset",
              # 资源 → 更新卡资料 (2026-10-18~): host runs the fixed incremental public-data tool; no game connection, no owned-card writes.
              "cards.library.update", "cards.library.stop",
              # ノウハウ → 扫描ノウハウ (host-launched supervised KnowhowScan): confirmed:true + mode enum only.
@@ -471,6 +471,91 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertEqual([out[n]["clicks"] for n in ("missing", "closed", "string_true", "hostile")], [0, 0, 0, 0])
         self.assertEqual((out["ready"]["state"], out["closed"]["state"]), ("ready", "pending"))
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_confirm_dialog_opens_without_null_and_submits_options(self):
+        out = self.run_node(
+            "const cs = await import('./ui/components/card-scan.js');"
+            "const origCreate = document.createElement;"
+            "document.createElement = (tag) => {"
+            "  const el = origCreate(tag);"
+            "  el.showModal = () => { el.open = true; };"
+            "  el.close = () => { el.open = false; };"
+            "  el.remove = () => {};"
+            "  el.querySelector = (sel) => {"
+            "    const cls = sel.startsWith('.') ? sel.slice(1) : null;"
+            "    const walk = (n) => {"
+            "      for (const c of n.childNodes || []) {"
+            "        if (cls && (c.attributes?.class || '').split(/\\s+/).includes(cls)) return c;"
+            "        const hit = walk(c); if (hit) return hit;"
+            "      }"
+            "      return null;"
+            "    };"
+            "    return walk(el);"
+            "  };"
+            "  return el;"
+            "};"
+            "const findByDataset = (n, k) => n?.dataset?.[k] ? n"
+            "  : (n.childNodes || []).reduce((h, c) => h || findByDataset(c, k), null);"
+            "const findByText = (n, txt) => n?.textContent === txt ? n"
+            "  : (n.childNodes || []).reduce((h, c) => h || findByText(c, txt), null);"
+            "let freshOpts = null;"
+            "const d1 = cs.openCardScanConfirm({ onConfirm: (o) => { freshOpts = o; } });"
+            "const wasOpen1 = Boolean(d1.open); const text1 = d1.textContent;"
+            "for (const fn of findByDataset(d1, 'cardScanConfirm').listeners.click || []) fn();"
+            "let resumeOpts = null;"
+            "const d2 = cs.openCardScanConfirm({ onConfirm: (o) => { resumeOpts = o; },"
+            "  pendingResume: { cards_read: 42, tabs: ['support'], categories: ['twilight'], stop_below_ssr: true } });"
+            "const wasOpen2 = Boolean(d2.open); const text2 = d2.textContent;"
+            "const confirmBtn2 = findByDataset(d2, 'cardScanConfirm'); const restartBtn2 = findByDataset(d2, 'cardScanRestart');"
+            "const scopeDisabled = findByText(d2, '只扫 P 卡')?.disabled ?? false;"
+            "for (const fn of confirmBtn2.listeners.click || []) fn();"
+            "let restartOpts = null;"
+            "const d3 = cs.openCardScanConfirm({ onConfirm: (o) => { restartOpts = o; },"
+            "  pendingResume: { cards_read: 42, tabs: ['support'], categories: ['twilight'], stop_below_ssr: true } });"
+            "for (const fn of findByDataset(d3, 'cardScanRestart').listeners.click || []) fn();"
+            "let modifiedOpts = null;"
+            "const d4 = cs.openCardScanConfirm({ onConfirm: (o) => { modifiedOpts = o; },"
+            "  pendingResume: { cards_read: 42, tabs: ['support'], categories: ['twilight'], stop_below_ssr: true } });"
+            "for (const fn of findByText(d4, '只扫 P 卡').listeners.click || []) fn();"
+            "const modifiedBtnText = findByDataset(d4, 'cardScanConfirm').textContent;"
+            "const modifiedRestartHidden = Boolean(findByDataset(d4, 'cardScanRestart').hidden);"
+            "for (const fn of findByDataset(d4, 'cardScanConfirm').listeners.click || []) fn();"
+            "const note1 = cs.cardScanResultNote({ state: 'finished', outcome: 'scanned', imported: true, cards: 68, unconfirmed: 0 });"
+            "const note2 = cs.cardScanResultNote({ state: 'finished', outcome: 'scanned', imported: true, cards: 78, unconfirmed: 1 });"
+            "const st = await import('./ui/components/storage.js');"
+            "const stModel = st.storageModel({ storage: { knowhow_reset: true, card_reset: true, kinds: [], categories: [] } });"
+            "console.log(JSON.stringify({ wasOpen1, closed1: !d1.open, hasNull1: text1.includes('null'),"
+            "  hasZh1: text1.includes('トワイライツ（暮光）'), hasOldHeader: text1.includes('登場種類（筛选卡池）'),"
+            "  hasOldPreset: text1.includes('不筛选'), hasAllPreset: text1.includes('全部'), freshOpts,"
+            "  wasOpen2, closed2: !d2.open, hasNull2: text2.includes('null'), hasRestart2: Boolean(restartBtn2 && !restartBtn2.hidden),"
+            "  scopeDisabled, resumeOpts, restartOpts, modifiedBtnText, modifiedRestartHidden, modifiedOpts,"
+            "  noteText1: note1?.textContent, noteText2: note2?.textContent, cardResetModel: stModel.cardReset }));",
+            {},
+        )
+        self.assertTrue(out["wasOpen1"] and out["closed1"])
+        self.assertFalse(out["hasNull1"])
+        self.assertTrue(out["hasZh1"])
+        self.assertFalse(out["hasOldHeader"])
+        self.assertFalse(out["hasOldPreset"])
+        self.assertTrue(out["hasAllPreset"])
+        self.assertEqual(out["freshOpts"], {"tabs": ["support", "produce"], "categories": [],
+                                             "stop_below_ssr": False, "resume": False})
+        self.assertTrue(out["wasOpen2"] and out["closed2"])
+        self.assertFalse(out["hasNull2"])
+        self.assertTrue(out["hasRestart2"])
+        self.assertFalse(out["scopeDisabled"])
+        self.assertEqual(out["resumeOpts"], {"tabs": ["support"], "categories": ["twilight"],
+                                              "stop_below_ssr": True, "resume": True})
+        self.assertEqual(out["restartOpts"], {"tabs": ["support"], "categories": ["twilight"],
+                                               "stop_below_ssr": True, "resume": False})
+        self.assertEqual(out["modifiedBtnText"], "开始扫描")
+        self.assertTrue(out["modifiedRestartHidden"])
+        self.assertEqual(out["modifiedOpts"], {"tabs": ["produce"], "categories": ["twilight"],
+                                                "stop_below_ssr": True, "resume": False})
+        self.assertEqual(out["noteText1"], "扫描完成，读取 68 张，未确认 0 张")
+        self.assertEqual(out["noteText2"], "扫描完成，读取 78 张，未确认 1 张")
+        self.assertTrue(out["cardResetModel"])
+
     def test_page_starts_the_scan_only_through_the_confirmed_host_command(self):
         panel = (UI / "components" / "resource-panel.js").read_text(encoding="utf-8")
         scan = (UI / "components" / "card-scan.js").read_text(encoding="utf-8")
@@ -478,8 +563,9 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertNotIn("bridge", panel)
         self.assertNotIn("run.start", panel + scan)
         self.assertNotIn("SC.CardScan", panel + scan + app)          # no Pipeline entry name, path or budget is sent from the page
-        self.assertIn("onCardScan: () => openCardScanConfirm({ onConfirm: () => actions.cardScanStart?.(),", panel)
-        self.assertIn('bridge.request("cards.scan.start", { confirmed: true })', app)
+        self.assertIn("openCardScanConfirm({", panel)
+        self.assertIn("actions.cardScanStart?.(options)", panel)
+        self.assertIn('bridge.request("cards.scan.start", params)', app)
         self.assertIn('bridge.request("cards.scan.stop", {})', app)
         self.assertEqual(app.count("cards.scan.start"), 1)
         self.assertIn("导入 Lv/凸", panel)
@@ -487,7 +573,9 @@ class CardScanButtonTests(unittest.TestCase):
         protocol = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))
         start = protocol["commands"]["cards.scan.start"]["params"]
         self.assertEqual(start["required"], ["confirmed"])
-        self.assertEqual(start["properties"], {"confirmed": {"const": True}})
+        self.assertFalse(start["additionalProperties"])
+        self.assertEqual(set(start["properties"]), {"confirmed", "tabs", "categories", "stop_below_ssr", "resume"})
+        self.assertEqual(start["properties"]["confirmed"], {"const": True})
         self.assertEqual(protocol["commands"]["cards.scan.stop"]["params"]["properties"], {})
         self.assertIn("card_scan", protocol["events"]["status.update"]["data"]["properties"])
         knowhow = protocol["commands"]["knowhow.scan.start"]["params"]
@@ -508,9 +596,8 @@ class CardScanButtonTests(unittest.TestCase):
         actions = json.loads((ROOT / "assets/input/pipeline_actions.json").read_text(encoding="utf-8"))["actions"]
         family = [a for a in actions if a["family"] == "card-scan"]
         entry = json.loads((ROOT / "assets/resource/base/pipeline/card_scan.json").read_text(encoding="utf-8"))["SC.CardScan.Entry"]
-        self.assertEqual(len(family), 5)
-        # 2026-10-08: the five card-scan actions and the entry are enabled for the one-shot supervised
-        # CardScan launcher entry, so a rebuilt host reports ready; the button asks the host (cards.scan.start).
+        self.assertEqual(len(family), 13)
+        # card-scan actions and entry stay enabled for the one-shot supervised CardScan launcher entry.
         self.assertTrue(all(a.get("enabled", True) for a in family) and entry.get("enabled", True) is True)
 
     def test_toast_actions_and_close_styles_are_always_loaded(self):

@@ -113,6 +113,7 @@ internal sealed class UiMessageRouter
     /// <summary>设置 → 存储 (storage.status / storage.clean / storage.auto): set by the game dock; null = not available.</summary>
     internal UiStorage? Storage { get; set; }
     internal Func<(int Moved, string? Error)>? ResetKnowhow { get; set; }
+    internal Func<UiCardReset.ResetResult>? ResetCards { get; set; }
     internal UiSupport? Support { get; set; }
     internal UiStartupCheck? Startup { get; set; }
     /// <summary>设置 → 外观 面板位置 (window.layout, 2026-10-16; detached 2026-10-25): right / left / detached → applied side; null without a game window.</summary>
@@ -226,7 +227,7 @@ internal sealed class UiMessageRouter
             case "cards.scan.start":
             case "cards.scan.stop":
             case "cards.scan.status":
-                return CardScan(source, id, command);
+                return CardScan(source, id, command, parameters);
             case "knowhow.scan.start":
             case "knowhow.scan.stop":
             case "knowhow.scan.status":
@@ -325,6 +326,11 @@ internal sealed class UiMessageRouter
                 var reset = ResetKnowhow();
                 EmitStatus();
                 return Reply(source, id, command, reset.Error is null ? new JsonObject { ["backed_up"] = reset.Moved } : null, reset.Error);
+            case "cards.scan.reset":
+                if (ResetCards is null) { return Reply(source, id, command, null, "需要打开游戏窗口后才能清空持有卡数据。"); }
+                var cardReset = ResetCards();
+                EmitStatus();
+                return Reply(source, id, command, cardReset.Error is null ? new JsonObject { ["backed_up"] = cardReset.Moved } : null, cardReset.Error);
             case "window.layout":
                 if (WindowLayout is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
                 var side = parameters.GetProperty("panel_side").GetString();
@@ -466,19 +472,21 @@ internal sealed class UiMessageRouter
     /// 「扫描持有卡」. start needs the page's explicit confirmed:true (protocol const); the supervisor
     /// still refuses unless the host is ready (see UiCardScanGate). stop is always accepted; status is read-only.
     /// </summary>
-    private string CardScan(string source, string id, string command)
+    private string CardScan(string source, string id, string command, JsonElement parameters)
     {
         if (_cardScan is null) { return Reply(source, id, command, null, "扫描持有卡只能在游戏窗口中使用。"); }
         switch (command)
         {
             case "cards.scan.start":
                 if (GameData?.Busy == true) { return Reply(source, id, command, null, "正在清理游戏数据，请稍候。"); }
+                if (!UiCardScanSupervisor.TryParseRequest(parameters, out var request))
+                { return Reply(source, id, command, null, "无法开始扫描：" + CardScanRefusalText("invalid_scan_options")); }
                 var scan = _cardScan;
                 if (AfterCardRefresh(() =>
                     {
                         if (CardLibrary?.AssetsMissing == true)
                         { EmitLog("warn", "run", "扫描未开始：" + CardScanRefusalText("card_library_missing")); return; }
-                        var later = scan.Start();
+                        var later = scan.Start(request);
                         if (later is not null) { EmitLog("warn", "run", "扫描未开始：" + CardScanRefusalText(later)); }
                     }, () => CardLibrary?.IconsReady == true))   // images suffice; card details keep downloading
                 {
@@ -487,7 +495,7 @@ internal sealed class UiMessageRouter
                 }
                 if (CardLibrary?.AssetsMissing == true)
                 { return Reply(source, id, command, null, "无法开始扫描：" + CardScanRefusalText("card_library_missing")); }
-                var refusal = _cardScan.Start();
+                var refusal = _cardScan.Start(request);
                 EmitStatus();
                 return refusal is null
                     ? Reply(source, id, command, new JsonObject { ["accepted"] = true }, null)
@@ -537,6 +545,7 @@ internal sealed class UiMessageRouter
     {
         "knowhow_scan_active" => "正在扫描ノウハウ，请等它结束或先停止。",
         "invalid_mode" => "扫描模式无效。",
+        "invalid_scan_options" => "扫描选项无效。",
         _ when code.StartsWith("knowhow_scan_", StringComparison.Ordinal) => "ノウハウ扫描动作或入口尚未开放（" + code + "）。",
         "already_running" => "已有扫描进行中。",
         "pipeline_input_disabled" => "游戏窗口尚未允许自动操作，请重新打开程序。",
@@ -595,6 +604,7 @@ internal sealed class UiMessageRouter
                 var refresh = parameters.TryGetProperty("refresh", out var r) && r.ValueKind == JsonValueKind.True;
                 var storage = Storage.Status(refresh);
                 storage["knowhow_reset"] = ResetKnowhow is not null;
+                storage["card_reset"] = ResetCards is not null;
                 return Reply(source, id, command, new JsonObject { ["storage"] = storage }, null);
             case "storage.clean":
                 var refusal = Storage.Clean(parameters.GetProperty("category").GetString()!);
@@ -715,6 +725,7 @@ internal sealed class UiMessageRouter
             {
                 var storage = Storage.Snapshot();
                 storage["knowhow_reset"] = ResetKnowhow is not null;
+                storage["card_reset"] = ResetCards is not null;
                 status["storage"] = storage;
             }
             if (Support is not null) { status["support"] = Support.Snapshot(); }

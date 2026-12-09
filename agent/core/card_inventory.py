@@ -379,12 +379,12 @@ def frame_tier(frame, box) -> str | None:
     return None
 
 
-def _rarity_check(match: "TileMatch", frame, index: "CardIndex") -> "TileMatch":
+def _rarity_check(match: "TileMatch", frame, index: "CardIndex", observed_tier: str | None = None) -> "TileMatch":
     """Reject an accepted tile whose matched rarity contradicts the tile's frame colour (unknown -> unchanged)."""
     if match.status != "accepted":
         return match
     want = FRAME_TIERS.get(str(index.meta.get(match.card_id, {}).get("rarity", "")))
-    got = frame_tier(frame, match.box)
+    got = observed_tier if observed_tier is not None else frame_tier(frame, match.box)
     if want is None or got is None or want == got:
         return match
     return dataclasses.replace(match, status="rejected", card_id=None, reason="rarity_mismatch")
@@ -406,15 +406,31 @@ def _grid_rows(layout, offset):
     return rows
 
 
+def _search_grid_offset(frame, index: CardIndex, layout, candidates):
+    import numpy as np
+
+    best = (-2.0, None, None)
+    for candidate in candidates:
+        cand = [(f"r{r + 1}c{c + 1}", (layout["x0"] + layout["dx"] * c, y, layout["tile"], layout["tile"]))
+                for r, y in enumerate(_grid_rows(layout, candidate)) for c in range(layout["cols"])]
+        if not cand:
+            continue
+        tiles = [frame.crop((x, y, x + w, y + h)) for _, (x, y, w, h) in cand]
+        mean = float(np.mean(np.max(index.coarse_scores(tiles), axis=1)))
+        if mean > best[0]:
+            best = (mean, candidate, cand)
+    return best
+
+
 def recognise(frame, index: CardIndex, layout_name: str = "idol_list", thresholds: Mapping[str, float] | None = None,
-              *, badge_retry: bool = False) -> dict:
+              *, badge_retry: bool = False, y_hint: int | None = None, skip_box=None) -> dict:
     """Recognise every tile of ``layout_name`` in a 1280x720 PIL image. Returns
     {layout, offset, tiles: [TileMatch dict], accepted: [ids], rejected: n}. Raises ValueError for a wrong canvas.
     ``badge_retry`` (the owned-card list scan, 2026-12-05): an empty grid slot is marked ``blank``; a tile rejected on
     its art is matched once more without the badge corner (stricter thresholds, full library); every plain acceptance
-    must pass the masked agreement gate (``GATE_MIN_MASKED_MARGIN``) or is rejected as ``masked_gate``."""
-    import numpy as np
-
+    must pass the masked agreement gate (``GATE_MIN_MASKED_MARGIN``) or is rejected as ``masked_gate``.
+    ``y_hint`` narrows the grid y-offset search window (falling back to full search on low confidence);
+    ``skip_box`` omits already-accepted overlapping grid boxes from matching/OCR."""
     frame = _check_frame(frame)
     layout = LAYOUTS[layout_name]
     offset = None
@@ -422,26 +438,29 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
         boxes = list(layout["boxes"].items())
     else:
         top = layout["viewport"][0]
+        bottom_off = top + layout["dy"]
         best = (-2.0, None, None)
-        for candidate in range(top, top + layout["dy"], 2):
-            cand = [(f"r{r + 1}c{c + 1}", (layout["x0"] + layout["dx"] * c, y, layout["tile"], layout["tile"]))
-                    for r, y in enumerate(_grid_rows(layout, candidate)) for c in range(layout["cols"])]
-            if not cand:
-                continue
-            tiles = [frame.crop((x, y, x + w, y + h)) for _, (x, y, w, h) in cand]
-            mean = float(np.mean(np.max(index.coarse_scores(tiles), axis=1)))
-            if mean > best[0]:
-                best = (mean, candidate, cand)
+        if y_hint is not None:
+            lo = max(top, int(y_hint) - 6)
+            hi = min(bottom_off, int(y_hint) + 7)
+            if lo < hi:
+                best = _search_grid_offset(frame, index, layout, range(lo, hi, 2))
+        if best[0] < 0.50 or best[2] is None:
+            best = _search_grid_offset(frame, index, layout, range(top, bottom_off, 2))
         _, offset, boxes = best
         boxes = boxes or []
+    if skip_box is not None:
+        boxes = [(slot, box) for slot, box in boxes if not skip_box(box)]
     tiles = [frame.crop((x, y, x + w, y + h)) for _, (x, y, w, h) in boxes]
     scores = index.coarse_scores(tiles) if tiles else []
-    tiers = [frame_tier(frame, box) if layout.get("frame_check") else None for _, box in boxes]
+    tiers = [frame_tier(frame, box) for _, box in boxes]
+    frame_check_tiers = [tiers[i] if layout.get("frame_check") else None for i in range(len(boxes))]
     slot_kinds = layout.get("slot_kinds") or {}
-    results = [index.match(tile, slot, box, thresholds, scores[i], tiers[i], kind=slot_kinds.get(slot, layout.get("card_kind")))
+    results = [index.match(tile, slot, box, thresholds, scores[i], frame_check_tiers[i],
+                           kind=slot_kinds.get(slot, layout.get("card_kind")))
                for i, (tile, (slot, box)) in enumerate(zip(tiles, boxes))]
     if layout.get("frame_check"):
-        results = [_rarity_check(m, frame, index) for m in results]
+        results = [_rarity_check(m, frame, index, tiers[i]) for i, m in enumerate(results)]
     if badge_retry and layout["kind"] == "grid":
         for i, (tile, (slot, box)) in enumerate(zip(tiles, boxes)):
             m = results[i]
@@ -451,7 +470,7 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
                 # with a clear lead over every other idol. Full library (1,528 rendered cards): 0 wrong. On the
                 # 2026-10-08 / 11-27 scans it sends 3 of 1,384 slots to 待确认 (one a duplicate misread). A card missing
                 # from the local library can still pass as a look-alike of another idol (research doc section 7.1).
-                gate = index.match(tile, slot, box, GATE_LOOSE, None, tiers[i], kind=kind, masked=True)
+                gate = index.match(tile, slot, box, GATE_LOOSE, None, frame_check_tiers[i], kind=kind, masked=True)
                 if gate.variant != m.card_id or gate.margin < GATE_MIN_MASKED_MARGIN:
                     results[i] = dataclasses.replace(m, status="rejected", card_id=None, reason="masked_gate",
                                                      variant=m.card_id)
@@ -461,14 +480,15 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
                                                  runner_up=None)
                 continue
             if m.reason in BADGE_RETRY_REASONS:
-                retry = index.match(tile, slot, box, {**(thresholds or {}), **MASKED_THRESHOLDS}, None, tiers[i],
-                                    kind=kind, masked=True)
+                retry = index.match(tile, slot, box, {**(thresholds or {}), **MASKED_THRESHOLDS}, None,
+                                    frame_check_tiers[i], kind=kind, masked=True)
                 if layout.get("frame_check"):
-                    retry = _rarity_check(retry, frame, index)
+                    retry = _rarity_check(retry, frame, index, tiers[i])
                 if retry.status == "accepted":
                     results[i] = retry
     accepted = [m.card_id for m in results if m.status == "accepted"]
-    return {"layout": layout_name, "offset": offset, "tiles": [m.to_dict() for m in results],
+    return {"layout": layout_name, "offset": offset,
+            "tiles": [{**m.to_dict(), "frame_tier": tiers[i]} for i, m in enumerate(results)],
             "accepted": list(dict.fromkeys(accepted)), "rejected": sum(m.status == "rejected" for m in results)}
 
 

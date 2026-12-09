@@ -19,7 +19,9 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import logging
+import os
 import threading
+import uuid
 from pathlib import Path
 
 from maa.custom_action import CustomAction
@@ -35,6 +37,8 @@ RUN_DIR = ROOT / "dev_assets" / "private" / "card-scan"
 
 class ContextReaders:
     """OCR through the Maa context (det+rec in a fixed box) and the tile reader of ``owned_levels``."""
+
+    supports_hints = True
 
     def __init__(self, context, index):
         self.context, self.index = context, index
@@ -57,10 +61,103 @@ class ContextReaders:
     def level_ocr(self, bgr, roi):
         return [(r["text"], r["score"]) for r in self._ocr(bgr, roi)]
 
-    def tiles(self, frame, name):
+    def popup_ocr(self, image_rgb, roi):
+        import numpy as np
+
+        return self._ocr(np.ascontiguousarray(image_rgb[:, :, ::-1]), roi)
+
+    def tiles(self, frame, name, *, y_hint=None, skip_box=None):
         from agent.core import owned_levels as ol
 
-        return ol.read_frame(frame, self.index, self.level_ocr, frame_name=name)
+        return ol.read_frame(frame, self.index, self.level_ocr, frame_name=name, y_hint=y_hint, skip_box=skip_box)
+
+
+def _read_js_export(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+        marker = "export default "
+        pos = text.find(marker)
+        if pos < 0:
+            return None
+        return json.loads(text[pos + len(marker):].rstrip().rstrip(";"))
+    except (OSError, ValueError):
+        return None
+
+
+def _merge_owned_payload(old: dict | None, new: dict) -> dict:
+    if not isinstance(old, dict) or not isinstance(old.get("cards"), dict):
+        return new
+    cards = {**old["cards"], **new["cards"]}
+    old_details = old.get("details") if isinstance(old.get("details"), dict) else {}
+    details = dict(old_details)
+    for cid, d in (new.get("details") or {}).items():
+        cur = dict(details.get(cid) or {})
+        for k, v in d.items():
+            if v is not None or k not in cur:
+                cur[k] = v
+        details[cid] = cur
+    return {**new, "cards": cards, "details": details}
+
+
+def _merge_inventory_payload(old: dict | None, new: dict) -> dict:
+    if not isinstance(old, dict) or not isinstance(old.get("cards"), list):
+        return new
+    by_id = {c["id"]: dict(c) for c in old["cards"] if isinstance(c, dict) and c.get("id")}
+    for c in new.get("cards") or ():
+        if isinstance(c, dict) and c.get("id"):
+            by_id[c["id"]] = dict(c)
+    return {**new, "cards": [by_id[k] for k in sorted(by_id)]}
+
+
+def latest_partial(run_dir: Path | str, scope: dict | None = None) -> dict | None:
+    """Newest non-empty resumable card-scan-*-partial.json newer than any complete scan."""
+    root = Path(run_dir)
+    if not root.is_dir():
+        return None
+    newest_complete = ""
+    candidates = []
+    for path in root.glob("card-scan-*.json"):
+        name = path.name
+        if not name.endswith("-partial.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict):
+                stamp = name.removesuffix(".json")
+                if stamp > newest_complete:
+                    newest_complete = stamp
+            continue
+        stamp = name.removesuffix("-partial.json")
+        candidates.append((stamp, path))
+    valid = []
+    for stamp, path in sorted(candidates, reverse=True):
+        if newest_complete and stamp <= newest_complete:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("complete") is not False:
+            continue
+        if scope is not None and data.get("scope") != scope:
+            continue
+        if not isinstance(data.get("tab_checkpoints"), dict):
+            continue
+        count = len(data.get("cards") or {}) + len(data.get("candidates") or {})
+        if count <= 0:
+            continue
+        valid.append((count, stamp, path, data))
+    if not valid:
+        return None
+    target_id = valid[0][3].get("scan_id")
+    same = [item for item in valid if target_id and item[3].get("scan_id") == target_id]
+    chosen = max(same or [valid[0]], key=lambda item: (item[0], item[1]))
+    out = dict(chosen[3])
+    out["_path"] = str(chosen[2])
+    return out
 
 
 class CardScanRuntime:
@@ -77,7 +174,10 @@ class CardScanRuntime:
     def reset(self):
         self.options = None
         self.session = None
+        self.readers = None
         self.cache = None            # (source selected tab, Decision) until the step's post-action guard / hold completes
+        self.popup_cache = None      # cached FilterStep for the current popup frame
+        self.filter_tick_box = None
         self.detail_image = None
         self.outcome = None
         self.result = None
@@ -85,6 +185,8 @@ class CardScanRuntime:
         self.frame_dir = None
         self.errors = []             # exceptions swallowed by the Maa glue (never silent: kept in the record)
         self.stop_reason = None
+        self._last_ckpt_scrolls = 0
+        self._last_ckpt_tabs = 0
 
     def note_error(self, where, exc):
         self.errors.append(f"{where}: {type(exc).__name__}: {str(exc)[:160]}")
@@ -100,7 +202,9 @@ class CardScanRuntime:
     def report(self, outcome, **extra):
         self.outcome = outcome
         payload = {"outcome": outcome, "options": None if self.options is None else {
-            "tabs": list(self.options.tabs), "max_scrolls_per_tab": self.options.max_scrolls_per_tab,
+            "tabs": list(self.options.tabs), "categories": list(self.options.categories),
+            "stop_below_ssr": self.options.stop_below_ssr, "resume_record": self.options.resume_record,
+            "max_scrolls_per_tab": self.options.max_scrolls_per_tab,
             "max_frames": self.options.max_frames}, **extra}
         self.sink.add("card_scan", payload)
         LOGGER.info("CardScan: %s", json.dumps(payload, ensure_ascii=False, default=str)[:2000])
@@ -116,6 +220,8 @@ class CardScanRuntime:
             if save_frames is not None and type(save_frames) is not bool:
                 raise ValueError("save_frames 须为布尔值")
             self._save_frames_run = self.save_frames if save_frames is None else save_frames
+            if not merged.get("scan_id"):
+                merged["scan_id"] = uuid.uuid4().hex
             self.options = cs.ScanOptions.from_params(merged)
         except Exception as exc:
             self.report("config_invalid", error=str(exc)[:200])
@@ -128,8 +234,9 @@ class CardScanRuntime:
             self.stop_reason = "card_library_missing"
             self.report("stopped:card_library_missing", errors=list(self.errors))
             return False
-        readers = ContextReaders(context, index)
-        self.session = cs.ScanSession(self.options, readers.tiles, readers.text)
+        self.readers = ContextReaders(context, index)
+        resume = latest_partial(self.run_dir, cs.scan_scope(self.options)) if self.options.resume_record == "latest" else None
+        self.session = cs.ScanSession(self.options, self.readers.tiles, self.readers.text, resume=resume)
         self.run_name = f"card-scan-{self.clock().strftime('%Y%m%dT%H%M%SZ')}"
         if self._save_frames_run:
             self.frame_dir = self.run_dir / self.run_name
@@ -155,13 +262,44 @@ class CardScanRuntime:
                 LOGGER.exception("CardScan frame save failed")
         return decision
 
+    def _write_checkpoint(self):
+        if self.session is None or self.result is not None or not self.run_name:
+            return
+        if not (self.session.records or any(t.resumed for t in self.session.tabs)):
+            return
+        try:
+            snap = self.session.result()
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            target = self.run_dir / f"{self.run_name}-partial.json"
+            tmp = self.run_dir / f".{self.run_name}-partial.tmp"
+            tmp.write_text(json.dumps(snap, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+            os.replace(tmp, target)
+        except OSError:
+            LOGGER.exception("CardScan periodic checkpoint failed")
+
+    def _maybe_checkpoint(self):
+        if self.session is None:
+            return
+        tabs = getattr(self.session, "tabs", None)
+        if not isinstance(tabs, (list, tuple)):
+            return
+        scrolls = sum(int(getattr(t, "scrolls", 0) or 0) for t in tabs)
+        done_tabs = sum(1 for t in tabs if getattr(t, "complete", False))
+        if scrolls - self._last_ckpt_scrolls >= 5 or done_tabs > self._last_ckpt_tabs:
+            self._write_checkpoint()
+            self._last_ckpt_scrolls = scrolls
+            self._last_ckpt_tabs = done_tabs
+
     def advance(self, context, p):
         """A guarded input result or a completed no-input hold permits the next observation, even for identical pixels."""
         del context, p
         if self.session is None:
             return False
         self.cache = None
+        self.popup_cache = None
+        self.filter_tick_box = None
         self.detail_image = None
+        self._maybe_checkpoint()
         return True
 
     def refused(self, context, p):
@@ -171,6 +309,8 @@ class CardScanRuntime:
         if self.session is None:
             return False
         self.cache = None
+        self.popup_cache = None
+        self.filter_tick_box = None
         self.detail_image = None
         return self.session.input_refused()
 
@@ -187,6 +327,24 @@ class CardScanRuntime:
     def want(self, context, image, p):
         """Match the fixed step decision; the Pipeline's Advance action, never a candidate match, clears it."""
         want = p.get("want")
+        if want == "filter_popup":
+            if self.session is None or self.readers is None:
+                return False
+            if self.popup_cache is None:
+                from agent.core import card_scan_filter as cf
+
+                rgb = image[:, :, ::-1].copy()
+                items = self.readers.popup_ocr(rgb, cf.CONTENT)
+                count_text = self.readers.text(rgb, cf.POPUP_COUNT_BOX)
+                self.popup_cache = self.session.observe_popup(rgb, items, count_text)
+            step = self.popup_cache
+            if step.kind == "tick":
+                self.filter_tick_box = step.box
+            if step.kind != p.get("kind"):
+                return False
+            if step.kind == "scroll":
+                return step.direction == p.get("direction")
+            return True
         if want in ("read_detail", "detail_back"):
             if self.session is None or self.session.pending_detail is None:
                 return False
@@ -226,6 +384,8 @@ class CardScanRuntime:
             ok = decision.kind == "tap_tile" and (p.get("slot") is None or decision.slot_id == p.get("slot"))
         elif want == "scroll":
             ok = decision.kind == "scroll" and decision.direction == p.get("direction")
+        elif want == "filter_open":
+            ok = decision.kind == "filter_open"
         elif want == "hold":
             ok = decision.kind == "hold"
         elif want == "settle":
@@ -251,19 +411,50 @@ class CardScanRuntime:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         record = self.run_dir / f"{name}{'' if result['complete'] else '-partial'}.json"
         record.write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        if result["complete"]:
+            try:
+                (self.run_dir / f"{name}-partial.json").unlink(missing_ok=True)
+            except OSError:
+                pass
         written = []
         if (result["cards"] or result.get("candidates")) and self.write_import:
             from tools import card_inventory_scan, owned_levels_scan
 
             payloads = cs.import_payloads(result, self.clock().isoformat(timespec="seconds"))
+            partial_scope = (self.options is not None
+                             and (self.options.tabs != cs.SCAN_TABS or bool(self.options.categories)
+                                  or self.options.stop_below_ssr))
+            if partial_scope:
+                payloads["owned_levels"] = _merge_owned_payload(
+                    _read_js_export(owned_levels_scan.OUT_FILE), payloads["owned_levels"])
+                payloads["inventory"] = _merge_inventory_payload(
+                    _read_js_export(card_inventory_scan.OUT_FILE), payloads["inventory"])
             owned_levels_scan.write_module(payloads["owned_levels"])
             card_inventory_scan.write_module(payloads["inventory"])
             written = ["ui/game-assets/owned-levels.js", "ui/game-assets/inventory-scan.js"]
+        confirmed_count = len(result["cards"])
+        unconfirmed_count = (
+            len(set(result.get("candidates") or ()) - set(result["cards"]))
+            + max(0, int(result.get("rejected_tiles") or 0))
+        )
         self.report("scanned" if result["complete"] else f"partial:{result['outcome']}", record=str(record),
-                    frames_dir=result.get("frames_dir"), written=written, cards=len(result["cards"]) + len(set(result.get("candidates") or ()) - set(result["cards"])),
-                    unconfirmed=len(set(result.get("candidates") or ()) - set(result["cards"])),
+                    frames_dir=result.get("frames_dir"), written=written, cards=confirmed_count,
+                    unconfirmed=unconfirmed_count,
                     tabs=result["tabs"])
         return True                     # left the list normally; complete or partial is in the report
+
+    def flush_on_task_end(self, capture_fail_streak=0, control_reason=None):
+        """Called by run_tasks when CardScan exits without Finish/Stop (stop button, interrupt, capture streak)."""
+        if self.session is None or self.result is not None:
+            return
+        reason = control_reason or ("capture_fail_streak" if capture_fail_streak else "interrupted")
+        if self.stop_reason is None:
+            self.stop_reason = reason
+        has_progress = bool(self.session.records or any(t.scrolls > 0 or t.resumed for t in self.session.tabs))
+        if has_progress:
+            self.finish(None, {})
+        self.report(f"stopped:{self.stop_reason}", previous=self.outcome, errors=list(self.errors),
+                    session_outcome=None if self.session.final is None else self.session.final.reason)
 
     def stop(self, context, p):
         """Terminal node of every failure path: keep what was read (private record only) and report once."""
@@ -298,8 +489,11 @@ class _Recognition(CustomRecognition):
             return None
         if not ok:
             return None
-        roi = argv.roi
-        box = (int(roi[0]), int(roi[1]), max(1, int(roi[2])), max(1, int(roi[3]))) if roi is not None else (0, 0, 1, 1)
+        if p.get("want") == "filter_popup" and p.get("kind") == "tick" and self.rt.filter_tick_box is not None:
+            box = tuple(int(v) for v in self.rt.filter_tick_box)
+        else:
+            roi = argv.roi
+            box = (int(roi[0]), int(roi[1]), max(1, int(roi[2])), max(1, int(roi[3]))) if roi is not None else (0, 0, 1, 1)
         return CustomRecognition.AnalyzeResult(box=box, detail={"want": p})
 
 

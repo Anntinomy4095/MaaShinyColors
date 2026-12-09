@@ -22,7 +22,8 @@ import { openTrainingCardPicker } from "./components/team-picker.js";
 import { openTaskPicker } from "./components/task-add.js";
 import { loadPlanStore, savePlanStore, upsertPlan, removePlan, renamePlan, renamePreset, visiblePresets, setWeekday, targetForDay, syncPlans, syncPreset, profileFromPlan, profileFromPresetEdit, openPlanDialog } from "./components/plans.js";
 import { openLevelImport } from "./components/team-levels-import.js";
-import { ownedCards } from "./components/team-store.js";
+import { ownedCards, saveOwnedCards, clearOwnedCardsLocal } from "./components/team-store.js";
+import { clearCardScanLocalState } from "./components/resource-cards.js";
 import { readingTiles, refreshHoldings } from "./components/resource-panel.js";
 import { reasonText, updateCardScanProgress } from "./components/card-scan.js";
 import { knowhowScanGate, librarySync, openKnowhowScanConfirm, openLibrarySyncPrompt, updateKnowhowScanProgress } from "./components/knowhow-scan.js";
@@ -879,6 +880,17 @@ async function main() {
         actions.storageStatus(true);
       } catch (error) { toast(error.message, "danger"); }
     },
+    cardReset: async () => {
+      try {
+        const { backed_up } = await bridge.request("cards.scan.reset", { confirmed: true });
+        clearCardScanLocalState();
+        clearOwnedCardsLocal();
+        saveOwnedCards(store.get(), actions, { p: [], s: [], details: {} });
+        await refreshHoldings(store.get(), actions, () => store.set({}, "scan")).catch(() => {});
+        toast(backed_up ? "持有卡数据已清空并备份" : "持有卡数据已清空", "success");
+        actions.storageStatus(true);
+      } catch (error) { toast(error.message, "danger"); }
+    },
     storageAuto: async (enabled, days) => {
       try {
         await bridge.request("storage.auto", { enabled: Boolean(enabled), days });
@@ -886,9 +898,16 @@ async function main() {
       } catch (error) { toast(`自动清理：${error.message}`, "danger"); }
     },
     // 资源 → 扫描持有卡: the host launches the supervised scan (the panel has already shown its own confirmation).
-    cardScanStart: async () => {
+    cardScanStart: async (options = null) => {
       try {
-        await bridge.request("cards.scan.start", { confirmed: true });
+        const params = { confirmed: true };
+        if (options && typeof options === "object") {
+          if (Array.isArray(options.tabs)) params.tabs = options.tabs;
+          if (Array.isArray(options.categories)) params.categories = options.categories;
+          if (typeof options.stop_below_ssr === "boolean") params.stop_below_ssr = options.stop_below_ssr;
+          if (typeof options.resume === "boolean") params.resume = options.resume;
+        }
+        await bridge.request("cards.scan.start", params);
         toast("扫描持有卡已开始：请勿触碰游戏画面", "warning");
       } catch (error) { toast(error.message, "danger"); }
     },

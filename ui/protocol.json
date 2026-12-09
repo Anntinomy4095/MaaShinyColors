@@ -659,6 +659,33 @@
         }
       }
     },
+    "cards.scan.reset": {
+      "description": "确认后备份并清空本机持有卡扫描导出（owned-levels.js / inventory-scan.js）、界面副本与历史扫描/续扫记录；卡牌基础资料与图标保留。",
+      "params": {
+        "type": "object",
+        "required": [
+          "confirmed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "const": true
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "backed_up"
+        ],
+        "properties": {
+          "backed_up": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
     "storage.auto": {
       "description": "设置 → 存储「自动清理」：宿主把开关（默认开）保存在自己的设置里；days 为兼容字段（7/14/30，界面固定 7）。开启时宿主在启动时和每次运行结束后清理：失败截图只留最近 20 个且不超过 7 天，诊断样本与扫描记录帧留 24 小时，运行记录留 7 天；手动采样、录像、手牌识别缓存、设置、登录与账本从不自动删除，2 小时内的文件一律保留。关闭后不自动删除任何文件。",
       "params": {
@@ -752,7 +779,7 @@
       }
     },
     "cards.scan.start": {
-      "description": "「扫描持有卡」：页面确认（confirmed 必须为 true）后，宿主以与命令行相同的监督单任务方式启动 CardScan（.venv python tools/run_tasks.py --live --supervised-task，宿主生成的私有配置：S/P 两个标签、每标签 ≤80 次滚动、≤400 帧、166 次点击上限、50 分钟会话、allow_spend 为空，只点动作表中非消费的导航/滚动动作）。页面不能提供路径、选项或预算。宿主逐项复核：以 --enable-pipeline-input 启动、card_scan_ready、宿主守卫、无识别运行、无 A 级代理、无其他程序正在操作；同一时间只允许一个扫描。完成后只写出 owned-levels.js / inventory-scan.js，不改用户档案。",
+      "description": "「扫描持有卡」：页面确认（confirmed 必须为 true，可选 tabs / categories / stop_below_ssr / resume）后，宿主以与命令行相同的监督单任务方式启动 CardScan（.venv python tools/run_tasks.py --live --supervised-task，宿主生成的私有配置：按用户选择的 P/S 标签、筛选登場種類、每标签 ≤120 次滚动、≤600 帧、allow_spend 为空，只点动作表中非消费的导航/筛选/滚动动作）。支持断线与跨版本续扫，结束后只写出/合并 owned-levels.js / inventory-scan.js，不改用户档案。",
       "params": {
         "type": "object",
         "required": [
@@ -762,6 +789,45 @@
         "properties": {
           "confirmed": {
             "const": true
+          },
+          "tabs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "support",
+                "produce"
+              ]
+            }
+          },
+          "categories": {
+            "type": "array",
+            "maxItems": 10,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "prelude",
+                "casting",
+                "twilight",
+                "mysongs",
+                "parallel",
+                "limited",
+                "general",
+                "collabo",
+                "event",
+                "other"
+              ]
+            }
+          },
+          "stop_below_ssr": {
+            "type": "boolean"
+          },
+          "resume": {
+            "type": "boolean"
           }
         }
       },
@@ -1013,7 +1079,7 @@
           },
           "card_scan": {
             "type": "object",
-            "description": "扫描持有卡状态：state（idle/running/stopping/finished）/ blocker（不能开始的原因代码或 null）/ tab / scrolls / frames / elapsed_s；结束后另含 outcome（scanned/partial/stopped/failed/uncertain）/ reason / cards / imported / tabs / finished_seq。不含路径或截图。"
+            "description": "扫描持有卡状态：state（idle/running/stopping/finished）/ blocker（不能开始的原因代码或 null）/ tab / phase（nav/filter/scan/detail）/ scrolls / frames / elapsed_s / resumable / pending_resume（磁盘未完成续扫摘要：{cards_read, total_rows, skipped_rows, tabs, categories, stop_below_ssr, same_session} 或 null）；结束后另含 outcome（scanned/partial/stopped/failed/uncertain）/ reason / cards / unconfirmed / imported / tabs / finished_seq。不含路径或截图。"
           },
           "knowhow_scan": {
             "type": "object",
@@ -1045,7 +1111,7 @@
               "object",
               "null"
             ],
-            "description": "存储状态（游戏宿主才有）：state（idle/scanning/cleaning）/ scanned_at / categories[{key（samples/logs/cache）,bytes,files,cleanable_bytes,cleanable_files}] / other_bytes（其他，不清理）/ total_bytes / auto{enabled,days} / blocker（不能清理的原因代码，null=可清理）/ last{op（clean/prune）,category,ok,freed_bytes,files,failed,days,at}。不含路径。"
+            "description": "存储状态（游戏宿主才有）：state（idle/scanning/cleaning）/ scanned_at / categories[{key（samples/logs/cache）,bytes,files,cleanable_bytes,cleanable_files}] / other_bytes（其他，不清理）/ total_bytes / auto{enabled,days} / knowhow_reset / card_reset / blocker（不能清理的原因代码，null=可清理）/ last{op（clean/prune）,category,ok,freed_bytes,files,failed,days,at}。不含路径。"
           },
           "card_library": {
             "type": [

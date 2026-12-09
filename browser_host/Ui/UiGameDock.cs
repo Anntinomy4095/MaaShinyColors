@@ -40,7 +40,7 @@ internal sealed class UiGameDock : IDisposable
         };
         _root = root;
         _hostStatus = hostStatus;
-        CardScan = new UiCardScanSupervisor(root, CardScanBlocker, sessionPath);
+        CardScan = new UiCardScanSupervisor(root, CardScanBlocker, sessionPath, hostStatus: hostStatus);
         KnowhowScan = new UiKnowhowScanSupervisor(root, KnowhowScanBlocker, sessionPath, hostStatus: hostStatus);
         Router = new UiMessageRouter(Protocol, Schema, Profiles, engine: Engine, hostStatus: hostStatus, sessionPath: sessionPath,
             replayRoot: Path.Combine(data, "ui", "replay"), policy: () => UiPolicySummary.Load(root), devTools: devTools, cardScan: CardScan,
@@ -65,6 +65,17 @@ internal sealed class UiGameDock : IDisposable
             {
                 KnowhowScan.InvalidateResume();
                 Router.AssetSync.InvalidateKnowhow();
+            }
+            return result;
+        };
+        var cardReset = new UiCardReset(root, uiFolder, () => Storage.Blocker() is not null);
+        Router.ResetCards = () =>
+        {
+            var result = cardReset.Reset();
+            if (result.Error is null)
+            {
+                CardScan.InvalidateResume();
+                Router.AssetSync.InvalidateCards();
             }
             return result;
         };

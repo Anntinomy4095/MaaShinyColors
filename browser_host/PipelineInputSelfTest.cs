@@ -1,4 +1,4 @@
-﻿using System.Net.Sockets;
+using System.Net.Sockets;
 using Microsoft.Web.WebView2.Core;
 using System.Security.Cryptography;
 using System.Text;
@@ -311,7 +311,10 @@ internal static class PipelineInputSelfTest
                 select $"training-sort-key-r{row}c{column}")
             .Concat(new[] { "training-sort-apply", "training-filter-open", "training-filter-scroll-down", "training-filter-scroll-up",
                 "training-filter-idol", "training-filter-apply", "training-filter-reset", "training-filter-cancel", "idol-portal-list",
-                "idol-list-tab-produce", "idol-list-tab-support", "idol-list-scroll-down", "idol-list-scroll-up" })
+                "idol-list-tab-produce", "idol-list-tab-support", "idol-list-scroll-down", "idol-list-scroll-up",
+                "idol-list-scroll-down-fast", "card-scan-filter-open", "card-scan-filter-scroll-down",
+                "card-scan-filter-scroll-up", "card-scan-filter-tick", "card-scan-filter-apply",
+                "card-scan-filter-reset", "card-scan-filter-cancel" })
             // Present claim catalog: non-consuming; list scrolling remains disabled.
             .Concat(new[] { "home-present", "present-unclaimed-tab", "present-bulk-receive", "present-confirm", "present-result-close", "present-list-scroll-down" })
             .Concat(new[] { "mission-login-claim", "mission-result-close", "mission-list-top", "mission-list-bottom",
@@ -568,11 +571,13 @@ internal static class PipelineInputSelfTest
         check(!table.IsConsuming("grade-difficulty-normal") && !table.IsConsuming("match-skip-open") && !table.IsConsuming("training-bronze-plus"));
         // B5b wheel actions: fixed deltas from the table, never consuming; every other action is a button click.
         check(table.WheelOf("match-skip-scroll-down") == -60 && table.WheelOf("match-skip-scroll-up") == 60 &&
-            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 23 &&   // + training filter ±120, knowhow detail -70..-90, picker 絞り込み ±120
+            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 26 &&   // + card-scan fast/filter scroll
               // + knowhow jump probe ±240
-            table.Actions.Count(a => a.Wheel is not null) == 24 && table.WheelOf("match-skip-plus-6") is null);
+            table.Actions.Count(a => a.Wheel is not null) == 27 && table.WheelOf("match-skip-plus-6") is null);
         var scanIds = new[] { "idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support",
-            "idol-list-scroll-down", "idol-list-scroll-up" };
+            "idol-list-scroll-down", "idol-list-scroll-up", "idol-list-scroll-down-fast",
+            "card-scan-filter-open", "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
+            "card-scan-filter-tick", "card-scan-filter-apply", "card-scan-filter-reset", "card-scan-filter-cancel" };
         // 2026-10-08: enabled for the one-shot supervised CardScan launcher entry only (the launcher
         // admits them by action id); still non-consuming.
         check(scanIds.All(id => table.Get(id).Enabled && !table.IsConsuming(id) && table.Get(id).Family == "card-scan"));
