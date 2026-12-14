@@ -166,6 +166,16 @@ class MatchPlaySpendError(_action(match_custom.RUNTIME, "play_spend_error")):
     """ライブ開始 failed: denied before sending ends the play part, anything else is uncertain (no retry)."""
 
 
+@AgentServer.custom_action("SC.Match.SkipEmpty")
+class MatchSkipEmpty(_action(match_custom.RUNTIME, "skip_empty")):
+    """Empty skip dialog (スキップできるステージがありません): transition to closing state."""
+
+
+@AgentServer.custom_action("SC.Match.SkipEmptyDone")
+class MatchSkipEmptyDone(_action(match_custom.RUNTIME, "skip_empty_done")):
+    """Finish cleanly once the empty skip dialog is closed."""
+
+
 # ---- Business (B6, sampling first: 営業 entry + read-only frames + back; collect/dispatch ends needs_sampling)
 AgentServer.custom_recognition("SC.Business.State")(_recognition(business_custom.RUNTIME, "state"))
 AgentServer.custom_recognition("SC.Business.Plan")(_recognition(business_custom.RUNTIME, "plan"))

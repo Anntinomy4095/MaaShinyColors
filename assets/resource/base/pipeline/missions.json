@@ -5,9 +5,9 @@
         "post_delay": 0,
         "timeout": 30000,
         "next": [
+            "[JumpBack]SC.Loading.Wait",
             "SC.MissionStatus.Read",
             "[JumpBack]SC.Popup.CloseKnown",
-            "[JumpBack]SC.Loading.Wait",
             "[JumpBack]SC.MissionStatus.AtHome",
             "[JumpBack]SC.Nav.BackOne"
         ],

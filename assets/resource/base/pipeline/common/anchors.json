@@ -292,6 +292,26 @@
             "SC.Common.Color.LoadingWhite"
         ]
     },
+    "SC.Common.Anchor.Loading.TextOCR": {
+        "recognition": "OCR",
+        "roi": [
+            826,
+            660,
+            306,
+            47
+        ],
+        "expected": [
+            "Now\\s*Loading"
+        ],
+        "threshold": 0.3
+    },
+    "SC.Common.Anchor.Loading.BusyOCR": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.LoadingWhite",
+            "SC.Common.Anchor.Loading.TextOCR"
+        ]
+    },
     "SC.Common.Anchor.Loading.Text": {
         "recognition": "TemplateMatch",
         "template": "native/loading/text.png",

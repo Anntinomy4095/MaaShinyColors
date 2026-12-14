@@ -1141,6 +1141,32 @@ class NewFeaturesUnitTests(unittest.TestCase):
         d_s2 = session_small.observe(crop(240))
         self.assertEqual((d_s2.kind, d_s2.direction), ("scroll", "down_fast"))
 
+    def test_sort_keys_accept_omoide_and_stat_orders_and_hold_tab_switch_while_loading(self):
+        for key in ("思い出アピールLv順", "Vocal順", "Dance順", "Visual順", "メンタル順", "アイドル順", "ユニット順"):
+            order, errs = cs.parse_order(key, "▼降順", "絞り込み")
+            self.assertEqual((order.key, order.direction, errs), (key, "desc", []))
+
+        from PIL import Image
+        import numpy as np
+
+        frame = np.full((720, 1280, 3), 245, dtype=np.uint8)
+        # Active tab = "fes"
+        x, y, w, h = cs.TAB_TEXT_ROI["fes"]
+        frame[y:y + h, x:x + w] = [245, 90, 160]
+        # Scrollbar status = "loading"
+        frame[169:175, 1239:1245] = 100
+        frame[692:698, 1239:1245] = 100
+        frame[176:691, 1239:1245] = 255
+        opts = cs.ScanOptions.from_params({"tabs": ["support"], "detail_check": False})
+        session = cs.ScanSession(
+            opts,
+            lambda _f, _n: [],
+            lambda _rgb, roi: "アイドル一覧" if roi == cs.TITLE_ROI else "絞り込み",
+        )
+        d = session.observe(Image.fromarray(frame))
+        self.assertEqual((d.kind, d.reason), ("hold", "list_loading"))
+        self.assertFalse(session.tab.tapped)
+
 
 if __name__ == "__main__":
     unittest.main()

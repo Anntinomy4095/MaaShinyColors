@@ -614,5 +614,15 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertIn("pointer-events: auto;", action_rule)
         self.assertIn('${action || options.dismissible ? " has-action" : ""}', common_js)
 
+    def test_card_library_wiring_icon_progress_and_support_report(self):
+        dock = (ROOT / "browser_host" / "Ui" / "UiGameDock.cs").read_text(encoding="utf-8")
+        support = (ROOT / "browser_host" / "Ui" / "UiSupport.cs").read_text(encoding="utf-8")
+        card_lib_js = (UI / "components" / "card-library.js").read_text(encoding="utf-8")
+        self.assertIn("CardLibrary.Changed += () => Router.EmitStatus();", dock)
+        self.assertIn('Path.Combine("shinycolorsdb", "last-update.json")', support)
+        self.assertIn("updatedIcons", card_lib_js)
+        self.assertIn("errorDetail", card_lib_js)
+
+
 if __name__ == "__main__":
     unittest.main()

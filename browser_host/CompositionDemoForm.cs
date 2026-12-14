@@ -873,8 +873,11 @@ internal sealed class CompositionDemoForm : Form
         {
             _manualClickSeq++;
         }
-        InvalidateFrame(kind == CoreWebView2MouseEventKind.Move ? "manual_mouse_move" :
-            kind == CoreWebView2MouseEventKind.LeftButtonDown ? "manual_mouse_down" : "manual_mouse_up");
+        if (kind != CoreWebView2MouseEventKind.Move || flags != CoreWebView2MouseEventVirtualKeys.None)
+        {
+            InvalidateFrame(kind == CoreWebView2MouseEventKind.Move ? "manual_mouse_move" :
+                kind == CoreWebView2MouseEventKind.LeftButtonDown ? "manual_mouse_down" : "manual_mouse_up");
+        }
     }
 
     private async void OpenLoginWindow(object? sender, CoreWebView2NewWindowRequestedEventArgs popup)

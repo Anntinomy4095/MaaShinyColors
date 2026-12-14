@@ -169,6 +169,9 @@
             "[JumpBack]SC.Match.Skip.Plus6",
             "[JumpBack]SC.Match.Skip.ScrollDown",
             "[JumpBack]SC.Match.Skip.ScrollUp",
+            "[JumpBack]SC.Match.SkipEmpty.Record",
+            "[JumpBack]SC.Match.SkipEmpty.Close",
+            "[JumpBack]SC.Match.SkipEmpty.Done",
             "[JumpBack]SC.Match.Skip.Sample",
             "[JumpBack]SC.Match.Skip.Hold",
             "SC.Match.Finish",
@@ -377,10 +380,106 @@
         "recognition": "Or",
         "any_of": [
             "SC.Nav.MatchSkip.Guard",
+            "SC.Match.SkipEmpty.Guard",
             "SC.Loading.Present"
         ],
         "pre_delay": 0,
         "post_delay": 0
+    },
+    "SC.Match.SkipEmpty.Title": {
+        "recognition": "OCR",
+        "roi": [60, 36, 220, 58],
+        "expected": ["スキップ"],
+        "threshold": 0.3
+    },
+    "SC.Match.SkipEmpty.Body": {
+        "recognition": "OCR",
+        "roi": [300, 300, 680, 90],
+        "expected": ["スキップできるステージがありません"],
+        "threshold": 0.3
+    },
+    "SC.Match.SkipEmpty.CloseLabel": {
+        "recognition": "OCR",
+        "roi": [557, 563, 165, 98],
+        "expected": ["閉じる"],
+        "threshold": 0.3
+    },
+    "SC.Match.SkipEmpty.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.SkipEmpty.Title",
+            "SC.Match.SkipEmpty.Body",
+            "SC.Match.SkipEmpty.CloseLabel"
+        ]
+    },
+    "SC.Match.State.SkipOpened": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {"is": "skip_opened"}
+    },
+    "SC.Match.State.CloseSkipEmpty": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {"is": "closing_skip_empty"}
+    },
+    "SC.Match.SkipEmpty.Record": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.State.SkipOpened",
+            "SC.Match.SkipEmpty.Guard"
+        ],
+        "action": "Custom",
+        "custom_action": "SC.Match.SkipEmpty",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 10000,
+        "next": ["SC.Match.SkipEmpty.Close"],
+        "on_error": ["SC.Match.Abort"],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗为空（スキップできるステージがありません）：记录并准备关闭弹窗。"
+        }
+    },
+    "SC.Match.SkipEmpty.Close": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.State.CloseSkipEmpty",
+            "SC.Match.SkipEmpty.Guard"
+        ],
+        "action": "Click",
+        "target": [557, 563, 163, 75],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": ["SC.Match.SkipEmpty.Settled"],
+        "on_error": ["SC.Match.Abort"],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗为空：点击「閉じる」返回 Match 主页。"
+        }
+    },
+    "SC.Match.SkipEmpty.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchMain.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Match.SkipEmpty.Done": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.State.CloseSkipEmpty",
+            "SC.Nav.MatchMain.Guard"
+        ],
+        "action": "Custom",
+        "custom_action": "SC.Match.SkipEmptyDone",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗为空且已关闭：结束本次 Match 跳过。"
+        }
     },
     "SC.Match.Skip.Sample": {
         "recognition": "Custom",
@@ -415,10 +514,40 @@
             "SC.Match.Skip.Cancelled"
         ],
         "on_error": [
+            "SC.Match.Skip.CancelAgain",
             "SC.Match.Abort"
         ],
         "focus": {
             "Node.Action.Starting": "スキップ弹窗：采样完成或核对结束，点「キャンセル」（非消费）。"
+        }
+    },
+    "SC.Match.Skip.CancelAgain": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.State.CancelSkip"
+        ],
+        "action": "Click",
+        "target": [
+            382,
+            621,
+            69,
+            38
+        ],
+        "pre_delay": 300,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Cancelled"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "doc": "2026-12-13 issue bundle (fd1219): after a completed skip the host refused キャンセル (rate limit); the dialog stayed open and the run ended spend_uncertain. キャンセル is non-consuming: one more tap on a fresh frame of the same dialog, then the rights read decides the result.",
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗仍在：再点一次「キャンセル」（非消费）。"
         }
     },
     "SC.Match.Skip.Cancelled": {

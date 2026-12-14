@@ -17,6 +17,7 @@ internal sealed class UiCardLibrary : IDisposable
     private readonly string _outputGameAssets;
     private readonly Func<ProcessStartInfo>? _command;
     private readonly object _gate = new();
+    internal event Action? Changed;
     private Process? _process;
     private Task? _pending;
     private bool _disposed;
@@ -24,8 +25,11 @@ internal sealed class UiCardLibrary : IDisposable
     private string _state = "idle";
     private string? _phase;
     private string? _error;
+    private string? _errorDetail;
     private int _updatedCards;
     private int _totalCards;
+    private int _updatedIcons;
+    private int _totalIcons;
     private int _finishedSeq;
     private JsonObject? _last;
     private DateTimeOffset? _lastChecked;
@@ -67,28 +71,35 @@ internal sealed class UiCardLibrary : IDisposable
     /// <summary>Null means accepted. Starts only the fixed local updater; completion is observed in Status.</summary>
     internal string? Start()
     {
+        string? refusal = null;
+        var notify = false;
         lock (_gate)
         {
             if (_disposed) { return "disposed"; }
             if (_process is not null) { return "already_running"; }
-            _phase = "icons"; _updatedCards = 0; _totalCards = 0; _error = null; _stopRequested = false; _auto = false;
+            _phase = "icons"; _updatedCards = 0; _totalCards = 0; _updatedIcons = 0; _totalIcons = 0;
+            _error = null; _errorDetail = null; _stopRequested = false; _auto = false;
             ProcessStartInfo info;
             try { info = (_command ?? DefaultCommand)(); }
             catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
-            { Finish("failed", "python_env_missing"); return "python_env_missing"; }
-            var process = new Process { StartInfo = info };
-            try
+            { Finish("failed", "python_env_missing"); refusal = "python_env_missing"; notify = true; info = null!; }
+            if (refusal is null)
             {
-                if (!process.Start()) { throw new InvalidOperationException("not started"); }
+                var process = new Process { StartInfo = info };
+                try
+                {
+                    if (!process.Start()) { throw new InvalidOperationException("not started"); }
+                    _process = process; _state = "running"; notify = true;
+                    _pending = Task.Run(() => Supervise(process));
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+                {
+                    process.Dispose(); Finish("failed", "start_failed"); refusal = "start_failed"; notify = true;
+                }
             }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
-            {
-                process.Dispose(); Finish("failed", "start_failed"); return "start_failed";
-            }
-            _process = process; _state = "running";
-            _pending = Task.Run(() => Supervise(process));
-            return null;
         }
+        if (notify) { Changed?.Invoke(); }
+        return refusal;
     }
 
     internal bool Running { get { lock (_gate) { return _process is not null; } } }
@@ -163,13 +174,15 @@ internal sealed class UiCardLibrary : IDisposable
         var stderr = DrainProgress(process.StandardError);
         string? failure = null;
         string output = "";
+        string? stderrTail = null;
         try
         {
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(TimeoutMs)); }
             catch (TimeoutException) { failure = "timeout"; Kill(process); }
             if (!process.HasExited) { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
-            await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll((Task)stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5));
             output = await stdout;
+            stderrTail = await stderr;
             if (failure is null && process.ExitCode != 0) { failure = "exit_" + process.ExitCode; }
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException)
@@ -182,6 +195,8 @@ internal sealed class UiCardLibrary : IDisposable
             catch (System.Text.Json.JsonException) { }
             if (report is not null && !ValidReport(report)) { report = null; }
             if (report is not null && !_stopRequested) { _lastChecked = DateTimeOffset.UtcNow; }
+            var detail = Text(report?["error"]) ?? Text(report?["icons"]?["stopped"]) ?? stderrTail;
+            if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 200) { detail = detail[..200]; }
             if (_stopRequested)
             {
                 if (report is not null) { _last = Summary(report); }
@@ -189,8 +204,8 @@ internal sealed class UiCardLibrary : IDisposable
             }
             else if (failure is not null && !(failure.StartsWith("exit_", StringComparison.Ordinal) && report is not null
                 && Text(report["status"]) == "stopped" && (CardsComplete(report) || Number(report["updated_cards"]) > 0)))
-            { Finish("failed", failure); }
-            else if (report is null) { Finish("failed", "invalid_report"); }
+            { Finish("failed", failure, string.IsNullOrWhiteSpace(detail) ? null : detail); }
+            else if (report is null) { Finish("failed", "invalid_report", string.IsNullOrWhiteSpace(detail) ? null : detail); }
             else
             {
                 _last = Summary(report);
@@ -204,10 +219,13 @@ internal sealed class UiCardLibrary : IDisposable
                 var partialResult = partial || !published;
                 // Older updaters use status=stopped even when only optional icons failed.
                 var usableResult = CardsComplete(report) || Number(report["updated_cards"]) > 0;
-                Finish(stopped && !usableResult ? "stopped" : partialResult ? "partial" : "done", published ? null : "publish_failed");
+                Finish(stopped && !usableResult ? "stopped" : partialResult ? "partial" : "done",
+                    published ? null : "publish_failed",
+                    partialResult && !string.IsNullOrWhiteSpace(detail) ? detail : null);
             }
             process.Dispose();
         }
+        Changed?.Invoke();
     }
 
     private static async Task<string> DrainOutput(StreamReader reader)
@@ -224,15 +242,20 @@ internal sealed class UiCardLibrary : IDisposable
         return overflow ? "" : output.ToString();
     }
 
-    private async Task DrainProgress(StreamReader reader)
+    private async Task<string?> DrainProgress(StreamReader reader)
     {
         string? line;
+        string? lastText = null;
         while ((line = await reader.ReadLineAsync()) is not null)
         {
-            JsonObject? progress;
+            JsonObject? progress = null;
             try { progress = JsonNode.Parse(line) as JsonObject; }
-            catch (System.Text.Json.JsonException) { continue; }
-            if (progress is null || Text(progress["event"]) != "card_library_progress") { continue; }
+            catch (System.Text.Json.JsonException) { }
+            if (progress is null || Text(progress["event"]) != "card_library_progress")
+            {
+                if (!string.IsNullOrWhiteSpace(line)) { lastText = line.Trim(); }
+                continue;
+            }
             var phase = Text(progress["phase"]);
             if (phase is not ("catalog" or "cards" or "icons")) { continue; }
             lock (_gate)
@@ -240,8 +263,12 @@ internal sealed class UiCardLibrary : IDisposable
                 _phase = phase;
                 if (progress["updated_cards"] is not null) { _updatedCards = Number(progress["updated_cards"]); }
                 if (progress["total_cards"] is not null) { _totalCards = Number(progress["total_cards"]); }
+                if (progress["updated_icons"] is not null) { _updatedIcons = Number(progress["updated_icons"]); }
+                if (progress["total_icons"] is not null) { _totalIcons = Number(progress["total_icons"]); }
             }
+            Changed?.Invoke();
         }
+        return lastText;
     }
 
     /// <summary>Publish only public generated data. Never overwrite owned/book/team/personal modules.</summary>
@@ -280,9 +307,9 @@ internal sealed class UiCardLibrary : IDisposable
         { CopyPublicFolder(path, Path.Combine(target, Path.GetFileName(path))); }
     }
 
-    private void Finish(string state, string? error)
+    private void Finish(string state, string? error, string? errorDetail = null)
     {
-        _process = null; _state = state; _error = error; _phase = null; _finishedSeq++;
+        _process = null; _state = state; _error = error; _errorDetail = errorDetail; _phase = null; _finishedSeq++;
     }
 
     private static string? Text(JsonNode? value) => value is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null;
@@ -346,8 +373,10 @@ internal sealed class UiCardLibrary : IDisposable
             return new JsonObject
             {
                 ["supported"] = true, ["state"] = _state, ["phase"] = _phase, ["auto"] = _auto,
-                ["updated_cards"] = _updatedCards, ["total_cards"] = _totalCards, ["finished_seq"] = _finishedSeq,
-                ["error"] = _error, ["last"] = _last?.DeepClone(),
+                ["updated_cards"] = _updatedCards, ["total_cards"] = _totalCards,
+                ["updated_icons"] = _updatedIcons, ["total_icons"] = _totalIcons,
+                ["finished_seq"] = _finishedSeq,
+                ["error"] = _error, ["error_detail"] = _errorDetail, ["last"] = _last?.DeepClone(),
             };
         }
     }

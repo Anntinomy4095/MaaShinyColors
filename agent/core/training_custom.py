@@ -143,17 +143,22 @@ class TrainingRuntime(task_custom.TaskRuntime):
         carried = self._carried(image, order)
         if carried is not None:
             return carried
-        spec = None
+        spec = reference = index = None
         try:
             index = self.card_index()
-            if run.config.card_id:      # explicit choice: any confirmed S card known to the DB thumbnail index
+        except Exception as exc:
+            if run.config.card_id:  # missing private bundle / ui/game-assets: an explicit target cannot be identified
+                run.finish("identity_reference_missing", str(exc)[:160])
+                return ts.Decision("stop", "identity_reference_missing"), None
+        if run.config.card_id:      # explicit choice: any confirmed S card known to the DB thumbnail index
+            try:
                 spec = ts.spec_for(run.config.card_id, self._meta(index, run.config.card_id))
                 if spec is None:
                     raise LookupError("no list identity for " + run.config.card_id)
                 reference = self.reference(spec)
-        except Exception as exc:  # missing private bundle / ui/game-assets: the target cannot be identified
-            run.finish("identity_reference_missing", str(exc)[:160])
-            return ts.Decision("stop", "identity_reference_missing"), None
+            except Exception as exc:
+                run.finish("identity_reference_missing", str(exc)[:160])
+                return ts.Decision("stop", "identity_reference_missing"), None
         frame = Image.fromarray(np.ascontiguousarray(np.asarray(image)[:, :, ::-1]))
         if spec:
             view = ts.locate(frame, spec, index, reference)
@@ -301,7 +306,10 @@ class TrainingRuntime(task_custom.TaskRuntime):
     def swapped_ids(self):
         """Ids whose art-manifest and card-library names cross (tt.swapped_names): no library alias for them."""
         if getattr(self, "_swapped", None) is None:
-            meta = getattr(self.card_index(), "meta", None) or {}
+            try:
+                meta = getattr(self.card_index(), "meta", None) or {}
+            except Exception:
+                meta = {}
             manifest = {cid: tt.card_name(m) for cid, m in meta.items() if tt.card_name(m)}
             library = {cid: c.get("name") for cid, c in self.card_library().items() if c.get("name")}
             self._swapped = tt.swapped_names(manifest, library)
@@ -814,6 +822,28 @@ class TrainingRuntime(task_custom.TaskRuntime):
         run.note({"stage": "List", "input_refused": run.list_search.refusals})
         return True
 
+    def spend_error(self, context, p):
+        """on_error of トレーニング開始. A tap the controller refused before any gesture (nothing reached the game) is
+        decided again on a fresh トレーニング確認 frame (new intent, new one-shot grant), at most
+        ``tt.MAX_START_REFUSALS`` more times; returns True so SC.Training.Main re-checks the dialog. After that the run
+        ends ``spend_refused``, closes the dialog with キャンセル (``confirm_cancel`` accepts a finished run) and backs
+        out home. A sent / unknown tap stays an uncertain halt and is never re-sent."""
+        run = self.run
+        outcome = self.authority.last_outcome(self.SPEND_ACTION) if self.authority is not None else None
+        if run is None or outcome != "denied" or run.phase != "awaiting_result":
+            return super().spend_error(context, p)
+        retry = run.start_refusals < tt.MAX_START_REFUSALS
+        self._log({"event": "refused", **(run.intent or {}), "reason": "click_denied_before_send", "retry": retry})
+        if retry:
+            run.start_refusals += 1
+            run.phase, run.intent, run.confirm_rejected, run.unreadable = "submitted", None, None, 0
+            run.note({"stage": "StartRefused", "attempt": run.start_refusals})
+            return True
+        run.phase = "spend_error"
+        run.finish("spend_refused", "click_denied_before_send", "confirm_cancel_then_home")
+        run.refused_cancel = True
+        return True
+
     def abort(self, context, p):
         """Shared abort; a list input whose effect was not observed (``list_error``) gets its own outcome."""
         run, reason = self.run, p.get("list_error")
@@ -1014,6 +1044,12 @@ class TrainingRuntime(task_custom.TaskRuntime):
                        "spend_not_enabled" if reasons == ["spend_not_enabled"] else "confirm_mismatch")
             run.finish(outcome, *reasons)
             return True
+        if want == "sort_popup_active":
+            return getattr(run, "sort_key_phase", None) in ("open_requested", "pick_requested", "abandon")
+        if want == "filter_popup_active":
+            plan = getattr(run, "filter_plan", None)
+            return plan is not None and plan.phase in ("open_requested", "resetting_stale", "seek", "ticked",
+                                                       "restore_requested", "restore_resetting")
         return False
 
     def plan(self, context, image, p):

@@ -284,7 +284,7 @@ internal static class PipelineInputSelfTest
             "grade-tension-confirm", "grade-fes-resume", "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
             "grade-unit-edit-tab-1", "grade-unit-edit-tab-2", "grade-unit-edit-tab-3",
             "grade-unit-edit-tab-4", "grade-unit-edit-tab-5", "grade-unit-edit-tab-6", "grade-unit-edit-tab-7", "grade-unit-edit-tab-8", "grade-unit-edit-tab-9",
-            "grade-unit-edit-tab-10", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open", "match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2",
+            "grade-unit-edit-tab-10", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open", "match-skip-cancel", "nav-match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2",
             "match-skip-plus-3", "match-skip-plus-4", "match-skip-plus-5", "match-skip-plus-6", "match-skip-clear",
             "match-skip-confirm", "match-skip-review", "match-skip-review-cancel", "match-skip-result-close", "match-skip-scroll-down", "match-skip-scroll-up",
             // 2026-10-31 Match 推进 (match_play): node-bound; ライブ開始 consumes one フェス参加権.
@@ -868,10 +868,14 @@ internal static class PipelineInputSelfTest
         var stuck = NewGate("stuck", delay: (_, _) => Task.CompletedTask);
         Capture(); check((await Exec(stuck, Req("nav-a"))).ok);
         Capture(); r = await Exec(stuck, Req("nav-a")); check(r.reason == "rate_limited_min_interval" && gestures.Count == 3);
+        // A timer that fires a few ms early waits out the remainder instead of refusing (2026-12-13 issue bundle).
+        var early = NewGate("early", delay: (ms, _) => { mono += ms > 15 ? ms - 15 : ms; return Task.CompletedTask; });
+        mono += 2000; Capture(); check((await Exec(early, Req("nav-a"))).ok);
+        Capture(); mono += 100; r = await Exec(early, Req("nav-a")); check(r.ok && gestures.Count == 5);
         // A frame that changes during the wait blocks the gesture.
         var changing = NewGate("changing", delay: (ms, _) => { mono += ms; frameSha = null; return Task.CompletedTask; });
         mono += 2000; Capture(); check((await Exec(changing, Req("nav-a"))).ok);
-        Capture(); r = await Exec(changing, Req("nav-a")); check(r.reason == "frame_changed_during_interval_wait" && gestures.Count == 4);
+        Capture(); r = await Exec(changing, Req("nav-a")); check(r.reason == "frame_changed_during_interval_wait" && gestures.Count == 6);
         // Jitter bounds: always within [800, 1000] ms, both ends reachable, never below the minimum.
         var maxJitter = NewGate("max-jitter", random: n => n - 1); mono += 2000;
         Capture(); check((await Exec(maxJitter, Req("nav-a"))).ok && maxJitter.RequiredGapMs == 1000);

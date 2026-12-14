@@ -83,6 +83,8 @@
             "SC.Common.Presence.Reward.Body",
             "SC.Common.Presence.Loading.Text",
             "SC.Common.Presence.Loading.Feather",
+            "SC.Common.Anchor.Loading.Busy",
+            "SC.Common.Anchor.Loading.BusyOCR",
             "SC.Common.Presence.MissionCompleted.Title",
             "SC.Common.Presence.MissionCompleted.Body",
             "SC.Common.Presence.MissionHelp.Title",

@@ -2517,9 +2517,10 @@
         "all_of": [
             "SC.KnowhowScan.State.Active",
             "SC.KnowhowScan.IdolList.Guard",
+            "SC.Loading.Gone",
             "SC.KnowhowScan.Anchor.IdolList.Loaded"
         ],
-        "doc": "须首格战力数字已绘出（Loaded）：2026-10-12 实机在フェスアイドル数据加载前点了ノウハウブック标签，游戏未响应；未进入时 on_error 回到本节点再点一次（max_hit 2，只读标签）。",
+        "doc": "须加载遮罩已退且非列表白条/灰度占位（Loaded）：不依赖具体排序角标文字（如思い出アピールLv順）；2026-10-12 实机在フェスアイドル数据加载前点了ノウハウブック标签，游戏未响应；未进入时 on_error 回到本节点再点一次（max_hit 2，只读标签）。",
         "pre_delay": 0,
         "post_delay": 300,
         "max_hit": 2,
@@ -2785,17 +2786,11 @@
         ]
     },
     "SC.KnowhowScan.Anchor.IdolList.Loaded": {
-        "recognition": "OCR",
-        "roi": [
-            316,
-            266,
-            64,
-            28
-        ],
-        "expected": [
-            "^[0-9]{3,4}$"
-        ],
-        "threshold": 0.3
+        "recognition": "Custom",
+        "custom_recognition": "SC.KnowhowScan.Want",
+        "custom_recognition_param": {
+            "want": "idol_list_loaded"
+        }
     },
     "SC.KnowhowScan.State.Active": {
         "recognition": "Custom",

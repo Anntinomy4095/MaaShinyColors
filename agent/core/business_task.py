@@ -66,6 +66,7 @@ DISPATCH_RETURN_SECONDS = 15.0  # after the back key: the business top (or Home)
 # readable of this kind -> "other"; only a card with none of it (and no CLEAR / 営業完了 anchor) is a candidate.
 BUSY_TEXT = re.compile(r"[0-9０-９]|時間|分|残り|あと|完了|CLEAR|Clear|TeaTime|ティータイム|インタビュー|ライブ|出演|"
                        r"営業中|解放|ジュエル|ロック|鍵")
+LOCKED_TEXT = re.compile(r"営業枠解放|枠解放")
 # Positive evidence of an EMPTY slot (native 2026-10-03 20:07, bulk/top-slot1-empty.png): header 「未選択」 and the white
 # 「営業先選択」 button. A card without either text is never empty (B6e; the blank synthetic card reads ``other`` now).
 EMPTY_TEXT = re.compile(r"未選択|営業先選択|先選択")
@@ -118,7 +119,8 @@ SUCCESS_OUTCOMES = frozenset({"sampled", "claimed", "no_completed_slot", "report
                               "no_empty_slot", "collected_and_dispatched", "nothing_to_do",
                               "collected_dispatch_disabled", "collected_and_redispatched"})
 # Batch 4: not success, not halt (the back key still returns Home).
-RETURN_FAILURE_OUTCOMES = frozenset({"team_not_configured", "dispatched_binding_unverified", "tea_time_wait"})
+RETURN_FAILURE_OUTCOMES = frozenset({"team_not_configured", "dispatched_binding_unverified", "tea_time_wait",
+                                     "bulk_dispatch_unavailable"})
 HALT_OUTCOMES = frozenset({"needs_sampling", "sampled_not_returned", "return_unverified", "not_opened", "timeout",
                            "spend_uncertain", "spend_refused", "claim_uncertain", "business_error_uncertain",
                            "uncertain_slot_today", "uncertain_result_today", "slot_changed", "log_failed",
@@ -341,10 +343,11 @@ def bulk_resolution(pending, kinds):
     return tuple(resolved), stop
 
 
-def bulk_decide(kinds, complete_state, dispatch_state, done=frozenset(), blocked=frozenset()):
-    """One decision of ``bulk_default`` on a stable business top. ``kinds``: ``completed`` / ``empty`` / ``other`` per
-    slot; ``complete_state`` / ``dispatch_state``: ``enabled`` / ``disabled`` / ``unknown`` (一括完了 pink / 一括営業
-    white = enabled, grey = disabled); ``done``: bulk actions already pressed in this run (each at most once);
+def bulk_decide(kinds, complete_state, dispatch_state, done=frozenset(), blocked=frozenset(),
+                *, dispatch_enabled=True):
+    """One decision of ``bulk_default`` on a stable business top. ``kinds``: ``completed`` / ``empty`` / ``locked`` /
+    ``other`` per slot; ``complete_state`` / ``dispatch_state``: ``enabled`` / ``disabled`` / ``unknown`` (一括完了 pink /
+    一括営業 white = enabled, grey = disabled); ``done``: bulk actions already pressed in this run (each at most once);
     ``blocked``: slots with an uncertain single claim today. Returns ``(press, outcome)``: ``press`` in
     ("complete", "dispatch") or ``None`` with the final / stop outcome."""
     if "tea_time" in kinds and complete_state == "enabled":
@@ -357,8 +360,13 @@ def bulk_decide(kinds, complete_state, dispatch_state, done=frozenset(), blocked
             return None, "bulk_complete_incomplete"
         return ("complete", None) if complete_state == "enabled" else (None, "bulk_button_unavailable")
     if "empty" in kinds:
+        if not dispatch_enabled:
+            return None, "collected_dispatch_disabled"
         if "dispatch" in done:
             return None, "bulk_dispatch_incomplete"
+        if dispatch_state == "disabled":
+            # 2026-12-13 issue bundle (1 unlocked slot, 未選択, 一括営業 grey): nothing pressed; back home, not a halt.
+            return None, "bulk_dispatch_unavailable"
         return ("dispatch", None) if dispatch_state == "enabled" else (None, "bulk_button_unavailable")
     if complete_state == "disabled" and dispatch_state == "disabled":
         return None, ("collected_and_dispatched" if done else "nothing_to_do")
@@ -429,15 +437,15 @@ def slot_team_verified(slot, config) -> bool:
             or (type(filled) is int and 1 <= filled <= SELECT_CARDS_PER_SLOT and lv == badges == filled))
 
 
-def select_binding(slots, config, forbidden=()):
+def select_binding(slots, config, forbidden=(), *, expected_slots=SELECT_SLOTS):
     """2026-10-10: the binding of the 営業アイドル選択 page before 決定. ``slots``: one dict per visible slot with ``name``
-    (header OCR), ``duration`` (hour/minute OCR) and ``filled`` (cards read, 0..5). Matched only when exactly three slots
-    are shown, every slot matches the configured business and duration, every team is verified and no resource word or
-    dialog is present. Short jobs accept smaller teams when the level labels and S badges agree on the card count.
-    The team itself is the game's own prefill (icons only) and is recorded by the caller, never compared."""
+    (header OCR), ``duration`` (hour/minute OCR) and ``filled`` (cards read, 0..5). Matched only when ``expected_slots``
+    unlocked slots are shown, every slot matches the configured business and duration, every team is verified and no
+    resource word or dialog is present. Short jobs accept smaller teams when the level labels and S badges agree on the
+    card count. The team itself is the game's own prefill (icons only) and is recorded by the caller, never compared."""
     problems = []
     slots = list(slots or ())
-    if len(slots) != SELECT_SLOTS:
+    if len(slots) != expected_slots:
         problems.append("slot_count")
     for index, slot in enumerate(slots, 1):
         name = tc.normalize_text(str(slot.get("name") or ""))
@@ -454,11 +462,11 @@ def select_binding(slots, config, forbidden=()):
     return {"matched": not problems, "problems": problems, "slots": slots}
 
 
-def select_change_slot(slots, config, forbidden=()) -> int | None:
+def select_change_slot(slots, config, forbidden=(), *, expected_slots=SELECT_SLOTS) -> int | None:
     """First 1-based slot needing a duration change on 営業アイドル選択 when every slot's team is verified and every
     slot currently holds a consistent (business, duration) pair; else None."""
     slots = list(slots or ())
-    if forbidden or len(slots) != SELECT_SLOTS:
+    if forbidden or len(slots) != expected_slots:
         return None
     target = None
     for index, slot in enumerate(slots, 1):
@@ -574,6 +582,8 @@ def classify_slot(completed, anchor_hit, texts):
     lines = [str(t).replace(" ", "") for t in texts]
     if not anchor_hit and any(TEA_TIME_TEXT.search(t) for t in lines) and any("完了" in t for t in lines):
         return "tea_time"  # finished, in the Tea Time window (TeaTime cup + 「ティータイム残り」 + 営業完了)
+    if not anchor_hit and any(LOCKED_TEXT.search(t) for t in lines):
+        return "locked"
     if anchor_hit or any(BUSY_TEXT.search(t) for t in lines):
         return "other"
     return "empty" if any(EMPTY_TEXT.search(t) for t in lines) else "other"
@@ -699,6 +709,8 @@ class BusinessRun(tc.TaskRun):
         self.ready_seen = False       # bulk_ready: the fresh frame after the decision was handed to Bulk.X
         self.bulk_refusals = 0        # bulk presses refused by the controller before any gesture (retried)
         # 2026-12-06: per-slot 変更 -> お手製差し入れ持ち込み -> < / > -> 決定
+        self.unlocked_slots = SELECT_SLOTS
+        self.top_wait_yield_digest = None
         self.change_slot = None
         self.changed_slots = set()
         self.change_steps = 0

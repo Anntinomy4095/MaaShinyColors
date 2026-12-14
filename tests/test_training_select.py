@@ -906,3 +906,60 @@ class NativeSortPopupTests(unittest.TestCase):
         self.assertEqual(run.sort_key_phase, "applied")
         self.assertTrue(harness.step(1, want="sort"))                 # Lv順/▼降順 read -> direction toggle once
         self.assertFalse(run.finished)
+
+
+class DefaultNoManifestTests(unittest.TestCase):
+    @staticmethod
+    def _synthetic_list_frame():
+        import numpy as np
+        from PIL import Image, ImageDraw
+        from agent.core import card_inventory as ci
+
+        canvas = Image.new("RGB", (1280, 720), (248, 248, 250))
+        draw = ImageDraw.Draw(canvas)
+        layout = ci.LAYOUTS["idol_list"]
+        # r1c1: dimmed untrainable S tile; r1c2: bright trainable S tile
+        for col, bright in ((0, False), (1, True)):
+            x, y = layout["x0"] + layout["dx"] * col, ts.FIRST_ROW_Y
+            bg = (150, 150, 150) if not bright else (255, 255, 255)
+            draw.rectangle((x, y, x + 107, y + 107), fill=bg)
+            bx, by, bw, bh = ts.BADGE_BOX
+            blue = (35, 95, 165) if not bright else (55, 150, 245)
+            draw.rectangle((x + bx, y + by, x + bx + bw - 1, y + by + bh - 1), fill=blue)
+            if bright:
+                draw.rectangle((x + bx + 10, y + by + 8, x + bx + 20, y + by + 26), fill=(255, 255, 255))
+        return np.ascontiguousarray(np.asarray(canvas)[:, :, ::-1]), canvas
+
+    def test_default_mode_runs_without_manifest_while_explicit_card_stops(self):
+        from agent.core import training_custom as tc
+
+        bgr, pil_rgb = self._synthetic_list_frame()
+        view = ts.locate_default(pil_rgb, None, require_top=True)
+        self.assertEqual(view.status, "found")
+        self.assertEqual(view.targets[0].slot, "r1c2")
+
+        def missing_index():
+            raise FileNotFoundError("ui/game-assets/manifest.json")
+
+        tmp = PRIVATE / "run_logs" / "_unittest_tsel_no_manifest"
+        shutil.rmtree(tmp, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, tmp, True)
+        rt = tc.TrainingRuntime(
+            log_root=tmp,
+            card_index=missing_index,
+            reference_loader=lambda _spec: "ref",
+            table=SCROLL_TABLE,
+        )
+        rt.read_order = lambda _ctx, _img: (("デフォルト", "▼降順", "絞り込み"), ts.ListOrder("default", "desc"), [])
+        # Default mode: card_id="" skips manifest and selects r1c2
+        rt.run = tt.TrainingRun(tt.TrainingConfig(""), rt.log)
+        dec, act = None, None
+        for _ in range(3):
+            dec, act = rt._list_decision(None, bgr)
+        self.assertEqual((dec.kind, act), ("open", "training-select-card"))
+        self.assertFalse(rt.run.finished)
+        # Explicit card mode: missing manifest still stops cleanly
+        rt.run = tt.TrainingRun(tt.TrainingConfig(tt.CARD_ID), rt.log)
+        dec_explicit, _ = rt._list_decision(None, bgr)
+        self.assertEqual((dec_explicit.kind, dec_explicit.reason), ("stop", "identity_reference_missing"))
+        self.assertEqual(rt.run.outcome, "identity_reference_missing")

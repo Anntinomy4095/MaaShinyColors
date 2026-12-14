@@ -54,8 +54,20 @@ class ContextReaders:
     def text(self, image_rgb, roi):
         import numpy as np
 
-        rows = self._ocr(np.ascontiguousarray(image_rgb[:, :, ::-1]), roi)
-        text = "".join(r["text"] for r in sorted(rows, key=lambda r: r["box"][0]) if r["text"])
+        rows = [r for r in self._ocr(np.ascontiguousarray(image_rgb[:, :, ::-1]), roi) if r["text"]]
+        if not rows:
+            return None
+        lines: list[list[dict]] = []
+        for row in sorted(rows, key=lambda r: (r["box"][1], r["box"][0])):
+            y, h = row["box"][1], max(1, row["box"][3])
+            if lines:
+                ref_y = sum(r["box"][1] for r in lines[-1]) / len(lines[-1])
+                ref_h = max(1, max(r["box"][3] for r in lines[-1]))
+                if abs(y - ref_y) <= max(6, min(h, ref_h) * 0.6):
+                    lines[-1].append(row)
+                    continue
+            lines.append([row])
+        text = "".join(r["text"] for line in lines for r in sorted(line, key=lambda r: r["box"][0]))
         return text or None
 
     def level_ocr(self, bgr, roi):

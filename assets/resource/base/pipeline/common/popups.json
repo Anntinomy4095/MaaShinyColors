@@ -192,7 +192,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -249,7 +252,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -365,7 +371,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -422,7 +431,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -479,7 +491,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -596,7 +611,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -652,7 +670,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -794,7 +815,10 @@
             "SC.Nav.TrainingSelected.Guard",
             "SC.Nav.MatchMain.Guard",
             "SC.Nav.FesMain.Guard",
-            "SC.Nav.ShopList.Guard"
+            "SC.Nav.ShopList.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0,
@@ -1032,7 +1056,10 @@
             "SC.Nav.CollaboUnit.Guard",
             "SC.Nav.ProduceEvent.Guard",
             "SC.Nav.ScenarioEvent.Guard",
-            "SC.Collabo.Home.Guard"
+            "SC.Collabo.Home.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Match.Play.Unit.Guard",
+            "SC.Match.Latest.Stage.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0

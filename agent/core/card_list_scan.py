@@ -64,7 +64,8 @@ PINK_UPPER = (255, 140, 200)
 FILTER_BOX = (760, 104, 176, 52)
 SORT_BOX = (960, 104, 180, 52)
 DIRECTION_BOX = (1144, 104, 104, 52)
-SORT_KEYS = ("デフォルト", "Lv順", "特訓回数順", "加入順", "リリース順", "楽曲適性", "パフォーマンス適性", "環境適性")
+SORT_KEYS = ("デフォルト", "Lv順", "特訓回数順", "加入順", "リリース順", "楽曲適性", "パフォーマンス適性", "環境適性",
+             "Vocal順", "Dance順", "Visual順", "メンタル順", "思い出アピールLv順", "アイドル順", "ユニット順")
 DIRECTIONS = {"降順": "desc", "昇順": "asc"}
 ARROWS = "▼▲▽△↓↑"
 FILTER_OFF = "絞り込み"
@@ -796,6 +797,8 @@ class ScanSession:
             return self._hold("tab_unreadable")
         tab = self.tab
         if current_tab != tab.name:
+            if bar.status == "loading" or card_thumbnails_loading(rgb):
+                return self._hold("list_loading")
             if tab.tapped or pending is not None and pending[0] == "scroll":
                 return self._decide(Decision("stop", "tab_switch_failed", notes=(current_tab,)))
             tab.tapped = True

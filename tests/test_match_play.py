@@ -491,6 +491,24 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(runtime.play_failed(None, {}))
         self.assertEqual(runtime.run.outcome, "play_return_failed")
 
+    def test_skip_empty_dialog_transitions_and_concludes_cleanly(self):
+        runtime = self.runtime(FakeAuthority())
+        runtime.run.phase = "skip_opened"
+        self.assertTrue(runtime.extra_state("skip_opened", None, IMAGE, {}))
+        self.assertTrue(runtime.skip_empty(None, {}))
+        self.assertEqual(runtime.run.phase, "closing_skip_empty")
+        self.assertTrue(runtime.extra_state("closing_skip_empty", None, IMAGE, {}))
+        self.assertTrue(runtime.skip_empty_done(None, {}))
+        self.assertEqual((runtime.run.outcome, runtime.run.finished, runtime.run.succeeded, runtime.run.halted),
+                         ("latest_not_skippable", True, False, False))
+
+        runtime2 = self.runtime(FakeAuthority())
+        runtime2.run.phase = "skip_opened"
+        runtime2.play.lives = [{"stage": 5, "result": "win"}]
+        self.assertTrue(runtime2.skip_empty(None, {}))
+        self.assertTrue(runtime2.skip_empty_done(None, {}))
+        self.assertEqual((runtime2.run.outcome, runtime2.run.succeeded), ("played", True))
+
 
 class StaticContractTests(unittest.TestCase):
     def setUp(self):
@@ -636,6 +654,14 @@ class NativeReplayTests(unittest.TestCase):
         self.assertEqual(len(self.authority.grants), 2)
         self.assertEqual([decide(n) for n in ("touch", "live", "lose_notice")], ["touch", "skip", "lose_close"])
         self.assertEqual(play.losses, {6: 1})
+
+        shot = ROOT / "dev_assets/private/work/issues/issue-20261213-192043/failures/20261213T111922310822Z.png"
+        if shot.is_file():
+            from tests.maa_probe import NodeProbe
+
+            probe = NodeProbe()
+            self.assertTrue(probe.hits(shot, "SC.Match.SkipEmpty.Guard"))
+            self.assertTrue(probe.hits(shot, "SC.Match.Skip.Opened"))
 
 
 if __name__ == "__main__":

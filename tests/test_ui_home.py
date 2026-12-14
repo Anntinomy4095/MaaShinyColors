@@ -79,7 +79,8 @@ class TabLayoutTests(unittest.TestCase):
             self.assertNotIn(forbidden, home)
         # 2026-10-26: 已核对 (hides a reminder, retries nothing) and 去修改 (opens the task's settings); 2026-10-27: × closes
         # any other line (closeNote: hidden for the day while its text is unchanged)
-        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote", "addTask", "setEnabled"})
+        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote", "addTask", "setEnabled",
+                                                                          "openUpdateSection"})   # 去导出 opens 设置 → 更新与关于
         self.assertIn('{ id: "jewel", label: "ジュエル" }', home)
         self.assertNotIn('id: "bronze_ticket"', home)
         self.assertEqual(home.count("actions.startRun()"), 1)
@@ -187,12 +188,15 @@ class HomeHelpersJsTests(unittest.TestCase):
             " off: attentionItems(off, '2026-10-04'), outcome: runOutcome(demo.runs[0]), counts: runCounts(demo.runs[0]) }));")
         out = run_node(script)
         keys = [i["key"] for i in out["busy"]]
-        self.assertEqual(keys, ["task:Shop", "run:MatchSkip", "ledger", "host"])  # demo host: game input off
-        self.assertEqual([i.get("tab") for i in out["busy"]], ["tasks", "tasks", "resources", None])
-        self.assertIn("MaaShinyColors.exe", out["busy"][3]["text"])
-        self.assertNotIn(".cmd", out["busy"][3]["text"])
+        self.assertEqual(keys, ["task:Shop", "run:MatchSkip", "feedback", "ledger", "host"])  # demo host: game input off
+        self.assertEqual([i.get("tab") for i in out["busy"]], ["tasks", "tasks", None, "resources", None])
+        self.assertIn("MaaShinyColors.exe", out["busy"][4]["text"])
+        self.assertNotIn(".cmd", out["busy"][4]["text"])
         self.assertIn("未执行", out["busy"][0]["text"])
-        self.assertIn("2 条消耗记录待核对", out["busy"][2]["text"])
+        self.assertIn("2 条消耗记录待核对", out["busy"][3]["text"])
+        # after an error, where to export the issue bundle; the line opens 设置 → 更新与关于
+        self.assertEqual(out["busy"][2]["text"], "部分任务出错：可于设置 → 更新与关于 → 导出问题包进行反馈")
+        self.assertEqual(out["busy"][2]["section"], ["settings", "settings-about"])
         self.assertEqual(out["calm"], [])
         self.assertEqual(out["off"], [{"key": "host", "tone": "danger", "text": "游戏窗口未连接"}])
         self.assertEqual(out["outcome"], "uncertain")

@@ -136,6 +136,8 @@ function attentionView(attention, actions, running = false) {
         onclick: () => { if (running) return; if (item.event.action === "add") actions.addTask(item.event.task); else actions.setEnabled(item.event.task, true); } }
         : item.ack ? { label: "已核对", focusKey: `ack-${item.key}`, title: "已在游戏里核对：隐藏这条提醒", onclick: () => actions.ackStatus(item.ack) }
         : item.task ? { label: "去修改", focusKey: `goto-${item.key}`, onclick: () => actions.openTask(item.task) }
+          : item.section ? { label: "去导出", focusKey: `goto-${item.key}`, title: "打开 设置 → 更新与关于",
+            onclick: () => actions.openUpdateSection(...item.section) }
           : item.tab ? { label: TAB_LABEL[item.tab] || "查看", focusKey: `goto-${item.key}`, onclick: () => actions.setTab(item.tab) } : null,
       close: item.ack ? null : { focusKey: `close-${item.key}`, title: "关闭这条提醒",
         onclick: () => (item.key.startsWith("task:") ? actions.ackStatus(item.key.slice(5)) : actions.closeNote(noteKey(item))) } })),

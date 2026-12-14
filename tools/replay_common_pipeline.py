@@ -283,7 +283,14 @@ PAGE_CASES = (
     Case("page-match-main", _s((MATCH_READER + "match_main_top.png", "click"), (HOME, "click")), ("nav-back",), "home"),
     Case("page-match-skip-dialog", _s((MATCH_READER + "match_skip_top.png", "click"),
                                       (MATCH_READER + "match_skip_cancelled.png", "click"), (HOME, "click")),
-         ("match-skip-cancel", "nav-back"), "home", note="遗留的スキップ弹窗：只点キャンセル（非消费）再返回"),
+         ("nav-match-skip-cancel", "nav-back"), "home", note="遗留的スキップ弹窗：只点キャンセル（非消费）再返回"),
+    # 2026-12-13 issue bundle (ui-20261213-012829-fd1219): after a skip used all 20 rights, Match's キャンセル was refused
+    # (rate limit) and MissionsClaim met this dialog (0/20, 参加権消費数 0 / 0). The shared キャンセル is the nav-family
+    # action so it is enabled in every task (match-fes nodes are disabled outside MatchSkip).
+    Case("page-match-skip-dialog-rights-used",
+         _s(("work/issues/20261213-issue-20261213-230611/failures/20261212T143159057253Z.png", "click"),
+            (MATCH_READER + "match_skip_cancelled.png", "click"), (HOME, "click")),
+         ("nav-match-skip-cancel", "nav-back"), "home", note="参加权用完后遗留的スキップ弹窗（2560x1600 用户机）"),
     Case("page-training-list", _s((MATCH_READER + "training_list_descending.png", "click"),
                                   (KNOW + "idol_portal_after_lists.png", "click"), (HOME, "click")),
          ("nav-back", "nav-back"), "home", note="训练列表 → アイドル页 → 首页"),
@@ -360,6 +367,17 @@ PROPOSAL_CASES = (
          ("nav-back",), "home", note="アイテム一覧其他标签页"),
     Case("gacha-top-to-home", _s((GACHA_PAGE, "click"), (HOME, "click")),
          ("nav-back",), "home", note="ガシャ页（8.5周年 10連無料 已抽完）：只按返回键，不点抽卡/スタンプ"),
+    Case("match-info-to-home", _s(("wing_samples/2026-10-31/20261031T004732925069Z-capture.png", "click"),
+                                  ("wing_samples/2026-10-31/20261031T004419709373Z-capture.png", "click"),
+                                  ("wing_samples/2026-10-31/20261031T004316432944Z-capture.png", "click"),
+                                  (HOME, "click")),
+         ("nav-back", "nav-back", "nav-back"), "home", note="Match ステージ詳細 → ステージ選択 → MATCH 主页 → 首页"),
+    Case("match-unit-to-home", _s(("wing_samples/2026-10-31/20261031T004758891871Z-capture.png", "click"),
+                                  ("wing_samples/2026-10-31/20261031T004732925069Z-capture.png", "click"),
+                                  ("wing_samples/2026-10-31/20261031T004419709373Z-capture.png", "click"),
+                                  ("wing_samples/2026-10-31/20261031T004316432944Z-capture.png", "click"),
+                                  (HOME, "click")),
+         ("nav-back", "nav-back", "nav-back", "nav-back"), "home", note="Match ユニット編成 → ステージ詳細 → ステージ選択 → MATCH 主页 → 首页"),
 )
 
 

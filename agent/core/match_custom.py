@@ -389,6 +389,10 @@ class MatchRuntime(task_custom.TaskRuntime):
                 return True
             # A skip dialog this run did not open (left over): キャンセル is non-consuming, close it and go on.
             return run.phase in ("active", "finished", "play") and not run.halted
+        if want == "skip_opened":
+            return run.phase == "skip_opened"
+        if want == "closing_skip_empty":
+            return run.phase == "closing_skip_empty"
         if want == "cancel_review":
             # 「加上自动点cancel」: スキップ確認 this run rejected (aborting), or one left over from an
             # earlier run; never this run's own pending review or a started skip.
@@ -729,6 +733,24 @@ class MatchRuntime(task_custom.TaskRuntime):
             run.notes.append(f"sampled_frames {len(run.saver.saved)} in {run.saver.directory}")
         return super().spend_error(context, p)
 
+    def skip_empty(self, context, p):
+        del context, p
+        run = self.run
+        if run is None or run.phase != "skip_opened":
+            return False
+        run.phase = "closing_skip_empty"
+        run.note({"stage": "SkipEmpty"})
+        return True
+
+    def skip_empty_done(self, context, p):
+        del context, p
+        run = self.run
+        if run is None or run.phase != "closing_skip_empty":
+            return False
+        played = self.play is not None and self.play.lives
+        run.finish("played" if played else "latest_not_skippable", "no_skippable_stages")
+        return True
+
     def abort(self, context, p):
         run = self.run
         play = self.play
@@ -772,7 +794,8 @@ RECOGNITIONS = {"State": "state", "Plan": "plan", "Sample": "sample", "Check": "
                 "Latest.Plan": "latest_plan", "Play.Check": "play_check"}
 ACTIONS = {"Begin": "begin", "Finish": "finish_action", "Abort": "abort", "SpendError": "spend_error",
            "MarkAbort": "mark_abort", "Advance": "advance", "Latest.Advance": "latest_advance",
-           "Latest.Error": "latest_error", "Play.Failed": "play_failed", "Play.SpendError": "play_spend_error"}
+           "Latest.Error": "latest_error", "Play.Failed": "play_failed", "Play.SpendError": "play_spend_error",
+           "SkipEmpty": "skip_empty", "SkipEmptyDone": "skip_empty_done"}
 
 
 def match_registrations(runtime):

@@ -193,21 +193,44 @@ class Importer:
         self.requests = 0
 
     def _get(self, url: str, extra: Mapping[str, str] | None = None) -> Response:
+        import http.client
+        from urllib.error import URLError
+
         check_url(url)
-        if self.last_request is not None:
-            gap = random.uniform(self.min_interval, max(self.min_interval, MAX_INTERVAL))
-            wait = gap - (self.clock() - self.last_request)
-            if wait > 0:
-                self.sleep(wait)
-        self.last_request = self.clock()
-        self.requests += 1
-        status, headers, body = self.transport(url, {"User-Agent": USER_AGENT, "Accept": "application/json",
-                                                     **(extra or {})})
-        if len(body) > MAX_BODY_BYTES:
-            raise ImportRefused(f"response exceeds {MAX_BODY_BYTES} bytes: {url}")
-        if status not in (200, 304):
-            raise ImportRefused(f"HTTP {status} for {url}; stopping without retry")
-        return status, headers, body
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            if self.last_request is not None:
+                gap = random.uniform(self.min_interval, max(self.min_interval, MAX_INTERVAL))
+                wait = gap - (self.clock() - self.last_request)
+                if wait > 0:
+                    self.sleep(wait)
+            self.last_request = self.clock()
+            self.requests += 1
+            try:
+                status, headers, body = self.transport(url, {"User-Agent": USER_AGENT, "Accept": "application/json",
+                                                             **(extra or {})})
+            except HTTPError as exc:
+                if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
+                    last_exc = exc
+                    self.sleep(0.5 * (attempt + 1))
+                    continue
+                raise
+            except (URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+                if attempt < 2:
+                    last_exc = exc
+                    self.sleep(0.5 * (attempt + 1))
+                    continue
+                raise
+            if len(body) > MAX_BODY_BYTES:
+                raise ImportRefused(f"response exceeds {MAX_BODY_BYTES} bytes: {url}")
+            if status in (429, 500, 502, 503, 504) and attempt < 2:
+                self.sleep(0.5 * (attempt + 1))
+                continue
+            if status not in (200, 304):
+                raise ImportRefused(f"HTTP {status} for {url}; stopping without retry")
+            return status, headers, body
+        assert last_exc is not None
+        raise last_exc
 
     def _robots(self) -> None:
         if self.robots is not None:
@@ -275,7 +298,7 @@ class Importer:
         (self.out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return manifest
 
-    def fetch(self, jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    def fetch(self, jobs: list[dict[str, Any]], *, progress: Any = None) -> dict[str, Any]:
         """Fetch ``jobs`` serially.  Batches into the same snapshot merge into one manifest
         (same card -> replaced); the manifest is rewritten after every card so a stop leaves
         an accurate record of what was saved."""
@@ -284,7 +307,7 @@ class Importer:
         batch_ids = {job["enza_id"] for job in jobs}
         entries = [e for e in previous if e.get("enza_id") not in batch_ids]
         self._robots()
-        for job in jobs:
+        for done, job in enumerate(jobs, 1):
             if not self.robots.can_fetch(ROBOTS_AGENT, job["url"]):
                 raise ImportRefused(f"robots.txt disallows {job['url']}")
             known = self.etags.get(job["url"])
@@ -311,6 +334,8 @@ class Importer:
                                 card_hash_changed=bool(job.get("card_hash") and card.get("cardHash") != job["card_hash"]),
                                 last_modified=card.get("lastModified"), release_date=card.get("releaseDate")))
             self._write_manifest(entries, previous_requests)
+            if progress is not None:
+                progress(done, len(jobs))
         return self._write_manifest(entries, previous_requests)
 
 

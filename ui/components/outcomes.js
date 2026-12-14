@@ -229,6 +229,7 @@ export const OUTCOME_TEXT = {
   uncertain_slot_today: "该槽位结果不确定，已停止；请在游戏中核对营业状态",
   bulk_result_uncertain: "一括操作结果不确定；请在游戏中核对营业状态",
   bulk_button_unavailable: "一括按钮不可用；未操作",
+  bulk_dispatch_unavailable: "一括営業 不可用：空槽需先在游戏里手动派出一次",
   bulk_complete_incomplete: "一括收取未完成，已停止；请在游戏中核对营业状态",
   bulk_dispatch_incomplete: "一括派出未完成，已停止；请在游戏中核对营业状态",
   bulk_report_limit: "营业报告页数超过上限，已停止；请在游戏中核对",

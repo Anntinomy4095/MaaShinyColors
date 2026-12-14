@@ -115,6 +115,25 @@ HOLD_PHASES = ("top_wait", "claim_ready", "claim_sent", "report_wait", "report_r
                "change_wait", "change_prev_ready", "change_next_ready", "change_decide_ready",
                "change_step_sent", "change_decide_sent")
 POST_OPEN_PHASES = ("sampling", "sampled") + HOLD_PHASES
+POPUP_OR_LOADING_GUARDS = (
+    "SC.Loading.Present",
+    "SC.Popup.AnyHelp.Guard",
+    "SC.Popup.Reward.Guard",
+    "SC.Popup.MissionCompleted.Guard",
+    "SC.Popup.Announcement.Guard",
+    "SC.Popup.Pickup.Guard",
+    "SC.Popup.LoginBoard",
+    "SC.Popup.Birthday.Guard",
+    "SC.Popup.FesHelp.Guard",
+    "SC.Popup.TrainingHelp.Guard",
+    "SC.Popup.MissionHelp.Guard",
+    "SC.Popup.MatchHelp.Guard",
+    "SC.Popup.MatchSeason.Guard",
+    "SC.Popup.NewGacha.Guard",
+    "SC.Popup.GachaAnnouncement.Guard",
+    "SC.Popup.EventFanReward.Guard",
+    "SC.Popup.Story.Guard",
+)
 
 
 def change_dot(image):
@@ -369,6 +388,12 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if want == "claim_sent":  # post-tap guard of Claim.SlotK: the tap was bound to a logged claim_intent
             return run.phase == "claim_sent"
         if want == "hold":  # sample_collect_one on the business screen: never fall through to pop-up/back navigation
+            if run.phase == "top_wait":
+                if run.top_wait_yield_digest == tc.image_digest(image):
+                    return False
+                vision = self.vision(context)
+                if not vision.hit(TOP_GUARD, image) and self._popup_or_loading(vision, image):
+                    return False
             return run.phase in HOLD_PHASES
         if want == "report_sent":  # post-tap guard of Report.Next
             return run.phase == "report_sent"
@@ -675,6 +700,10 @@ class BusinessRuntime(task_custom.TaskRuntime):
             return True
         return False
 
+    @staticmethod
+    def _popup_or_loading(vision, image):
+        return any(vision.hit(node, image) for node in POPUP_OR_LOADING_GUARDS)
+
     def _top_wait(self, run, vision, image, context=None):
         """sample_collect_one before the tap: read-only until the business top reads the same slot states on two
         frames (>= settle_seconds apart), then decide: claim the first CLEAR slot / nothing to claim / stop."""
@@ -693,9 +722,17 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if now - run.left_home_at >= self.top_wait_seconds:
             run.finish("needs_sampling", "business_top_not_recognised")
             return True
-        if now - run.left_home_at < self.settle_seconds or not vision.hit(TOP_GUARD, image):
+        if now - run.left_home_at < self.settle_seconds:
             run.top_reading = None
             return True
+        if not vision.hit(TOP_GUARD, image):
+            run.top_reading = None
+            if self._popup_or_loading(vision, image):
+                run.top_wait_yield_digest = tc.image_digest(image)
+                return False
+            run.top_wait_yield_digest = None
+            return True
+        run.top_wait_yield_digest = None
         if self._dispatch(run):
             return self._top_dispatch(context, run, vision, image, now)
         if self._bulk(run):
@@ -792,6 +829,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
         and decide the next press (``bt.bulk_decide``) or the final outcome."""
         kinds, texts = self.slot_kinds(context, vision, image)
         buttons = self.bulk_states(vision, image)
+        unlocked = sum(1 for k in kinds if k != "locked")
+        if unlocked > 0:
+            run.unlocked_slots = unlocked
         reading = (kinds, buttons)
         previous = run.top_reading
         if previous is None or previous[0] != reading:
@@ -840,16 +880,16 @@ class BusinessRuntime(task_custom.TaskRuntime):
                 run.note(note)
                 run.finish(stop, "bulk press uncertain today", "kinds " + ",".join(kinds))
                 return True
-            press, outcome = bt.bulk_decide(kinds, *buttons, frozenset(run.bulk_done), blocked)
+            gate = bt.bulk_dispatch_gate(run.config)
+            press, outcome = bt.bulk_decide(kinds, *buttons, frozenset(run.bulk_done), blocked,
+                                            dispatch_enabled=(gate is None))
+            if outcome == "collected_dispatch_disabled" and gate is not None:
+                outcome = gate
         except Exception as exc:
             run.finish("log_failed", "business_log_unreadable", str(exc)[:120])
             return True
         if press == "dispatch":
-            gate = bt.bulk_dispatch_gate(run.config)
-            if gate is not None:  # batch 4: 一括営業 off (default) or no team to bind -> leave the empty slots
-                press, outcome = None, gate
-            else:
-                run.dispatch_kinds = tuple(kinds)
+            run.dispatch_kinds = tuple(kinds)
         if outcome == "collected_and_dispatched" and run.dispatch_unverified:
             outcome = "dispatched_binding_unverified"
         note.update(press=press, outcome=outcome)
@@ -860,6 +900,10 @@ class BusinessRuntime(task_custom.TaskRuntime):
                               f"tea_time_left_minutes {left if left is not None else 'unread'}",
                               "rerun after Tea Time ends (slots show CLEAR); 一括完了 is not pressed in Tea Time"])
         run.note(note)
+        if outcome == "bulk_dispatch_unavailable":
+            # The single-slot 営業先選択 dispatch has no verified frames yet (営業先選択 list, the single-slot
+            # 営業アイドル選択 and the screen after 決定), so the empty slot is left for a manual dispatch.
+            run.notes.append("single_slot_dispatch_unsampled")
         if outcome in bt.RETURN_FAILURE_OUTCOMES:
             run.phase, run.pending = "sampled", outcome
             return False  # back key -> Home on this frame; the run ends failed with this outcome
@@ -1087,17 +1131,18 @@ class BusinessRuntime(task_custom.TaskRuntime):
                 return self._select_leave(run, "redispatch_binding_mismatch", {"problems": ["unreadable"]})
             run.finish("redispatch_binding_mismatch", "unreadable")
             return True
-        slots = self.select_slots(vision, image)
+        expected_slots = max(1, min(bt.SELECT_SLOTS, getattr(run, "unlocked_slots", bt.SELECT_SLOTS)))
+        slots = self.select_slots(vision, image, expected_slots=expected_slots)
         try:
             forbidden = bt.dialog_forbidden(" ".join(f"{s['name']} {s['duration']}" for s in slots).split())
             error = self.error_text(context, image)
         except Exception:
             forbidden, error = [], None
         all_forbidden = forbidden + (["error_dialog"] if error else [])
-        binding = bt.select_binding(slots, run.config, all_forbidden)
+        binding = bt.select_binding(slots, run.config, all_forbidden, expected_slots=expected_slots)
         if bt.select_loading(slots):
             # 2026-10-12 live (samples business-top-20261012T064115785252Z #046–#049): after 再営業へ the page shows
-            # three empty 「未選択」 slots (決定 grey) for a few seconds before the previous teams appear. Keep reading
+            # empty 「未選択」 slots (決定 grey) for a few seconds before the previous teams appear. Keep reading
             # until the page timeout instead of binding the empty page.
             run.select_reading = None
             return True
@@ -1118,7 +1163,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if run.config.redispatch != "decide":
             return self._select_leave(run, "collected_dispatch_disabled", binding)
         if not binding["matched"]:
-            slot = bt.select_change_slot(slots, run.config, all_forbidden)
+            slot = bt.select_change_slot(slots, run.config, all_forbidden, expected_slots=expected_slots)
             if slot is not None and slot not in run.changed_slots:
                 run.phase, run.change_slot = "select_change_ready", slot
                 run.note({"stage": "SelectChange", "slot": slot, "target": run.config.business,
@@ -1386,10 +1431,11 @@ class BusinessRuntime(task_custom.TaskRuntime):
                 return kind
         return None
 
-    def select_slots(self, vision, image):
-        """The three slots of 営業アイドル選択: header, duration and how many 「Lv.NN」 card labels were read."""
+    def select_slots(self, vision, image, expected_slots=bt.SELECT_SLOTS):
+        """The unlocked slots of 営業アイドル選択: header, duration and how many 「Lv.NN」 card labels were read."""
         slots = []
-        for k in range(bt.SELECT_SLOTS):
+        count = max(1, min(bt.SELECT_SLOTS, int(expected_slots)))
+        for k in range(count):
             try:
                 name = " ".join(self.box_texts(vision, image, SELECT_NAME_BOX(k)))
                 duration = " ".join(self.box_texts(vision, image, SELECT_DURATION_BOX(k)))

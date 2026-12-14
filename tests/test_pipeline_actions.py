@@ -43,7 +43,7 @@ class ActionTableTests(unittest.TestCase):
                "grade-difficulty-normal", "grade-difficulty-hard", "grade-bulk-toggle", "grade-tension-confirm", "grade-fes-resume",
                "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
                *(f"grade-unit-edit-tab-{n}" for n in range(1, 11)), "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open",
-               "match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2", "match-skip-plus-3", "match-skip-plus-4",
+               "match-skip-cancel", "nav-match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2", "match-skip-plus-3", "match-skip-plus-4",
                "match-skip-plus-5", "match-skip-plus-6", "match-skip-clear", "match-skip-confirm", "match-skip-review", "match-skip-review-cancel",
                "match-skip-result-close", "match-skip-scroll-down",
                "match-skip-scroll-up",

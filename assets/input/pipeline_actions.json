@@ -126,7 +126,7 @@
             "consuming": false,
             "rect": [20, 628, 74, 66],
             "source": "native/shop_list/back.png [20,628,74,66]; the same lower-left back key on announcement, mission, idol, training, match, fes and shop pages; also the back key of the business top screen (B6 sampling, only when visible and undimmed) and of the Grade difficulty dialog and of 参加ユニット (before テンション決定 only) and of the フェスユニット編成 page opened from it (2026-11-29, Grade unit choice)",
-            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back"]
+            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back", "SC.Nav.MatchInfo.Back", "SC.Nav.MatchUnit.Back"]
         },
         {
             "id": "home-mission",
@@ -610,7 +610,15 @@
             "consuming": false,
             "rect": [382, 621, 69, 38],
             "source": "キャンセル of the スキップ dialog (native dev_assets/private/match-skip-native-20261002-frames/frame-005.png (native skip dialog, B5b): button [380,582,166,80]); clipped to x<451, y>=621 so it stays disjoint from shop-offer-open-2, popup-mission-completed-ok and shop-exchange-cancel",
-            "nodes": ["SC.Match.Skip.Cancel", "SC.Nav.MatchSkip.Cancel"]
+            "nodes": ["SC.Match.Skip.Cancel", "SC.Match.Skip.CancelAgain"]
+        },
+        {
+            "id": "nav-match-skip-cancel",
+            "family": "nav",
+            "consuming": false,
+            "rect": [382, 621, 69, 38],
+            "source": "same キャンセル as match-skip-cancel, for the shared go-home page only: a スキップ dialog left by an earlier task must close in every task (2026-12-13 issue bundle: MissionsClaim reached SC.Nav.NotHandled because match-fes nodes are disabled outside MatchSkip); non-consuming",
+            "nodes": ["SC.Nav.MatchSkip.Cancel"]
         },
         {
             "id": "match-skip-plus-1",
@@ -699,7 +707,7 @@
             "consuming": false,
             "rect": [557, 563, 163, 75],
             "source": "2026-10-11 native 70 Skip result receipt Close, background cost 0/18",
-            "nodes": ["SC.Match.Skip.Result.Close"],
+            "nodes": ["SC.Match.Skip.Result.Close", "SC.Match.SkipEmpty.Close"],
             "enabled": true
         },
         {

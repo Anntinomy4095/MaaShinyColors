@@ -2274,6 +2274,45 @@ class BottomAndThumbTests(unittest.TestCase):
         self.assertEqual((n, stopped), (11, None))
         self.assertEqual(note["thumb_px"], 0.0)
 
+    def test_idol_list_loaded_accepts_non_numeric_sort_and_rejects_loading(self):
+        from pathlib import Path
+        from unittest import mock
+        from agent.core import knowhow_scan_actions as ksa
+
+        open_node = json.loads(PIPELINE.read_text(encoding="utf-8"))["SC.KnowhowScan.IdolList.OpenKnowhow"]
+        anchor = json.loads(PIPELINE.read_text(encoding="utf-8"))["SC.KnowhowScan.Anchor.IdolList.Loaded"]
+        self.assertIn("SC.Loading.Gone", open_node["all_of"])
+        self.assertIn("SC.KnowhowScan.Anchor.IdolList.Loaded", open_node["all_of"])
+        self.assertEqual(anchor["custom_recognition"], "SC.KnowhowScan.Want")
+        self.assertEqual(anchor["custom_recognition_param"], {"want": "idol_list_loaded"})
+
+        rt = ksa.KnowhowScanRuntime(write_inventory=False)
+        rt.session = mock.Mock(final=None)
+        bgr = kf.np.full((720, 1280, 3), 240, dtype=kf.np.uint8)
+        self.assertTrue(rt.want(None, bgr, {"want": "idol_list_loaded"}))
+        rt.session.observe.assert_not_called()
+
+        # White loading scrollbar track blocks OpenKnowhow
+        loading_bar = bgr.copy()
+        loading_bar[169:175, 1239:1245] = 100
+        loading_bar[692:698, 1239:1245] = 100
+        loading_bar[176:691, 1239:1245] = 255
+        self.assertFalse(rt.want(None, loading_bar, {"want": "idol_list_loaded"}))
+
+        # Grey placeholder thumbnails block OpenKnowhow
+        thumbs = bgr.copy()
+        for col in range(2):
+            x = 267 + col * 138
+            thumbs[201:231, x + 20:x + 88] = 195
+            thumbs[231:261, x + 20:x + 88] = 240
+        self.assertFalse(rt.want(None, thumbs, {"want": "idol_list_loaded"}))
+
+        issue2_shot = ROOT / "dev_assets/private/work/issues/gh-issue-2/20261210T095330851073Z.png"
+        if issue2_shot.is_file():
+            from PIL import Image
+            shot_bgr = kf.np.asarray(Image.open(issue2_shot).convert("RGB"))[:, :, ::-1].copy()
+            self.assertTrue(rt.want(None, shot_bgr, {"want": "idol_list_loaded"}))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -572,7 +572,7 @@ def _db_json(fetcher, url, target, refresh):
     return parsed, "downloaded"
 
 
-def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=None):
+def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=None, progress=None):
     """ShinyColorsDB card enumeration + P/S card icons (resumable). Stops on 429/403 or the byte cap."""
     report = {"lists": {"downloaded": 0, "present": 0}, "cards": 0, "downloaded": 0, "present": 0, "bytes": 0,
               "failed": [], "skipped_ids": 0, "stopped": None, "catalog_complete": False}
@@ -627,8 +627,15 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
             jobs.append(card)
     stop = threading.Event()
     lock = threading.Lock()
+    processed = 0
+    total_cards = len(cards)
+
+    def report_progress(force=False):
+        if progress is not None and (force or processed % 5 == 0 or processed == len(jobs)):
+            progress(report["present"] + processed, total_cards)
 
     def download(card):
+        nonlocal processed
         if stop.is_set():
             return
         if fetcher.total - start >= max_bytes:
@@ -646,11 +653,15 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
         except (urllib.error.URLError, OSError, ValueError, PermissionError) as error:
             with lock:
                 report["failed"].append({"card_id": card["card_id"], "error": str(error)[:200]})
+                processed += 1
+                report_progress()
             return
         fmt = image_format(data)
         if fmt is None:
             with lock:
                 report["failed"].append({"card_id": card["card_id"], "error": "不是 PNG/WebP"})
+                processed += 1
+                report_progress()
             return
         target = DB_ICON_DIR / f"{card['card_id']}.{fmt}"
         _write(target, data)
@@ -659,6 +670,11 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
         card["retrieved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         with lock:
             report["downloaded"] += 1
+            processed += 1
+            report_progress()
+
+    if progress is not None and total_cards:
+        report_progress(force=True)
 
     if jobs and hasattr(fetcher, "robots_ok"):
         try:

@@ -469,5 +469,126 @@ class NativeFrameTests(unittest.TestCase):
         self.assertEqual(owned["Vo"], (310, 694))
 
 
+class Issue3ReviewPerformanceAndRecoveryTests(unittest.TestCase):
+    def test_card_info_caches_manifest_and_sp_nodes_hoists_members(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_root = Path(tmpdir)
+            manifest = fake_root / "ui" / "game-assets" / "manifest.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({
+                "p_cards": [{"id": "1040010010", "idol": "櫻木真乃"}],
+                "cards": [{"id": "2040010010", "idol": "八宮めぐる"}],
+            }), encoding="utf-8")
+            # Point card_info's ROOT / "ui/game-assets/manifest.json" resolution at tmpdir
+            orig_card_info = nav.card_info
+            nav._CARD_INFO_CACHE = (None, {})
+            with mock.patch("pathlib.Path.resolve", return_value=fake_root / "agent" / "core" / "wing_nav.py"):
+                reads = 0
+                orig_read_text = Path.read_text
+
+                def counted_read(path_self, *args, **kwargs):
+                    nonlocal reads
+                    if path_self == manifest:
+                        reads += 1
+                    return orig_read_text(path_self, *args, **kwargs)
+
+                with mock.patch.object(Path, "read_text", autospec=True, side_effect=counted_read):
+                    self.assertEqual(orig_card_info("1040010010")["idol"], "櫻木真乃")
+                    self.assertEqual(orig_card_info("2040010010")["idol"], "八宮めぐる")
+                    self.assertEqual(orig_card_info("2040010010")["idol"], "八宮めぐる")
+                    self.assertEqual(reads, 1)
+
+        rt = nav.WingNavRuntime()
+        rt.memory.team_slots = {"P": "1040010010", "S": ["2040010010", "2040020010", "2040030010", "2040040010"]}
+        graph = {
+            f"skill_node_c0{i}_r06": {"cost": 20, "requires": (), "blocked": False}
+            for i in range(1, 7)
+        }
+        slots = {k: {"slot": (1, -2), "cost": 20, "state": "open", "petal": "top_right"} for k in graph}
+        known = {k: {"kind": "passive", "value": 0.1, "cost": 20, "condition": "八宮めぐる", "name": f"P{i}"}
+                 for i, k in enumerate(graph)}
+        with mock.patch("agent.core.wing_nav.card_idol_name", return_value="八宮めぐる") as spy:
+            nodes = rt._sp_nodes(graph, slots, known, [], sp=100, lookahead=False)
+        self.assertEqual(len(nodes), 6)
+        self.assertEqual(spy.call_count, 4)   # hoisted outside loop: 4 S-cards total, not 4 * 6
+
+    def test_slow_requeue_rollback_does_not_resurrect_confirmed_learning_and_caps_reused(self):
+        from unittest import mock
+        import numpy as np
+        from agent.core import wing_custom as wcu
+        from agent.core import wing_screen as wsc
+        from tests import test_wing_click_outcome as wco
+
+        clock = wco.Clock()
+        s = wcu.WingSession(input_enabled=True, authority=wco.History(), clock=clock)
+        s.backend_factory = lambda ctx: wsc.BoxBackend()
+        s.begin({})
+        rt = wco.learn_ready(wco.runtime())
+        rt.options = nav.RunOptions(sp_mode="auto", input_enabled=True, sp_small_view=False)
+        rt.memory.sp_session["learning"] = {
+            "intent": wco.C08, "cost": 20, "sp_before": 138, "confirmed": True,
+            "name": "あなたと、月の満ちる頃", "kind": "live_skill", "attributes": ["Vo"], "multiplier": 3.0,
+        }
+        learned_frame = wco.review(118, selected=wco.C08, state="learned",
+                                   open_slots=("skill_node_c06_r06",), learned=(wco.C08,))
+        same_img = np.zeros((720, 1280, 3), dtype=np.uint8)
+        s.runtime = rt
+        with mock.patch.object(wsc.Evaluator, "hit", return_value=True), \
+                mock.patch.object(wsc, "read_screen", side_effect=lambda screen, ev, fr: dict(learned_frame)):
+            # Round 1: slow decision (>3.5s) on fresh frame triggers rollback + requeue, BUT learning must stay settled
+            clock.step = 4.0
+            self.assertTrue(s.state({"want": "round", "screen": "Review"}, same_img))
+            self.assertIsNone(s.pick(None, same_img, "Review", "page_return"))
+            self.assertIsNone(s.runtime.memory.sp_session["learning"])
+            self.assertEqual(len(s.runtime.memory.sp_session["learned"]), 1)
+            # Consecutive reused-reading stale decisions stop cleanly within 3 rounds instead of looping 20+ times
+            for step in range(3):
+                self.assertTrue(s.state({"want": "round", "screen": "Review"}, same_img))
+                res = s.pick(None, same_img, "Review", "page_return")
+                self.assertIsNone(res)
+                if s.runtime.finished == "decision_too_slow":
+                    break
+            self.assertEqual(s.runtime.finished, "decision_too_slow")
+            self.assertLessEqual(step + 1, 3)
+
+    def test_resumed_learning_accepts_excess_manual_spend_when_target_learned(self):
+        import tempfile
+        from agent.core import wing_custom as wcu
+
+        rt = nav.WingNavRuntime()
+        rt.memory.pending = "spend_sp"
+        rt.options = nav.RunOptions(sp_mode="auto", sp_small_view=True)
+        rt.memory.strategy = "vo"
+        rt.memory.sp_session = {
+            "key": [2, 5], "owned": "done", "caps": {"Vo": 500}, "stats": {"Vo": 300},
+            "learned": [], "skipped": [], "taps": 1, "unstable": 0, "reentered": False,
+            "zoom_attempted": False, "last_tap": None, "slots_seen": {},
+            "catalog": {"skill_node_c08_r06": {"kind": "cap_up", "name": "Visual上限UP", "attributes": ["Vi"], "value": 50, "cost": 25, "state": "learnable"}},
+            "learning": {"intent": "skill_node_c08_r06", "cost": 25, "sp_before": 187, "confirmed": True,
+                         "name": "Visual上限UP", "kind": "cap_up", "attributes": ["Vi"], "value": 50},
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "memory.json"
+            path.write_text(json.dumps(rt.memory.snapshot(), default=str), encoding="utf-8")
+            resumed = nav.WingNavRuntime()
+            resumed.options = nav.RunOptions(sp_mode="auto", sp_small_view=True)
+            resumed.memory.strategy = "vo"
+            wcu.WingSession()._restore_memory(resumed, path)
+            self.assertTrue(resumed.memory.sp_session["learning"]["resumed"])
+            # User also manually learned another 135 SP (sp dropped 187 -> 27); target node reads as learned
+            target_coord = wsp.SLOT_INTENTS["skill_node_c08_r06"]
+            nodes = panel_nodes(costs={target_coord: (0, "learned")})
+            panel = wsp.read_panel(nodes)
+            frame = {"sp": 27, "panel": panel, "skill_info": {}, "skill_text": {}}
+            settled = resumed.settle_review_learning("Review", frame)
+            self.assertIsNone(settled)
+            self.assertIsNone(resumed.memory.sp_session["learning"])
+            self.assertEqual(resumed.memory.sp_session["owned"], "unread")
+            self.assertTrue(any(e.get("resumed_excess_spend") == 135 for e in resumed.log if e.get("event") == "sp_learned"))
+
+
 if __name__ == "__main__":
     unittest.main()

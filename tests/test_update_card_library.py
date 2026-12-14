@@ -408,6 +408,63 @@ class CardLibraryUpdateTest(unittest.TestCase):
                 self.assertEqual(client.requests, 3)
                 self.assertEqual({p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
 
+    def test_importer_retries_transient_errors_and_not_404(self):
+        from urllib.error import URLError
+
+        sleeps = []
+        responses = iter([
+            URLError("timed out"),
+            (503, {}, b"unavailable"),
+            (200, {"Content-Type": "application/json"}, b"{}"),
+        ])
+
+        def transport(*_):
+            item = next(responses)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        client = imp.Importer(self.root, transport=transport, sleep=sleeps.append, clock=lambda: 0)
+        status, _, body = client._get(f"{imp.API_BASE}/info/idolList")
+        self.assertEqual((status, body, client.requests), (200, b"{}", 3))
+        self.assertEqual(sleeps[:1], [0.5])
+        self.assertIn(1.0, sleeps)
+
+        sleeps.clear()
+        client_404 = imp.Importer(self.root, transport=lambda *_: (404, {}, b""), sleep=sleeps.append, clock=lambda: 0)
+        with self.assertRaises(imp.ImportRefused):
+            client_404._get(f"{imp.API_BASE}/info/idolList")
+        self.assertEqual((client_404.requests, sleeps), (1, []))
+
+    def test_refresh_icons_emits_progress_and_rebuilds_partial_catalog(self):
+        from tools import ui_game_assets_fetch as fetch
+        from tools import ui_game_assets as assets
+
+        path = self.root / "cards.json"
+        update.write_json(path, {"cards": [CARD]})
+        events = []
+
+        def fake_fetch_db(_fetcher, refresh_list=False, progress=None):
+            self.assertTrue(refresh_list)
+            if progress is not None:
+                progress(1, 3)
+                progress(3, 3)
+            return {"downloaded": 2, "stopped": "rate_limit", "failed": [], "catalog_complete": False}
+
+        with mock.patch.object(fetch, "DB_CARDS_FILE", path), mock.patch.object(fetch, "Fetcher"), \
+             mock.patch.object(fetch, "fetch_db", side_effect=fake_fetch_db), \
+             mock.patch.object(assets, "build") as build, \
+             mock.patch.object(update, "sync_host_assets", return_value=True):
+            rep = update.refresh_icons(progress=events.append)
+        build.assert_called_once()
+        self.assertTrue(rep["rebuilt"])
+        self.assertEqual(events, [
+            {"event": "card_library_progress", "phase": "icons", "updated_icons": 1, "total_icons": 3,
+             "updated_cards": 0, "total_cards": None},
+            {"event": "card_library_progress", "phase": "icons", "updated_icons": 3, "total_icons": 3,
+             "updated_cards": 0, "total_cards": None},
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

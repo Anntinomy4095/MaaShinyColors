@@ -329,7 +329,7 @@ internal sealed partial class UiSupport
             : Array.Empty<string>();
         runFiles = runFiles.Concat(ScanRuns("card-scan-ui")).Concat(ScanRuns("knowhow-scan-ui"));
         var singles = new[] { Path.Combine("ui", "profile.json"), Path.Combine("ui", "host-window.json"), Path.Combine("live-status", "current.json"),
-            "launcher-check.json", "decision-live.jsonl" }.Select(p => Path.Combine(_private, p)).Where(File.Exists);
+            Path.Combine("shinycolorsdb", "last-update.json"), "launcher-check.json", "decision-live.jsonl" }.Select(p => Path.Combine(_private, p)).Where(File.Exists);
         return runFiles.Concat(Newest("run_logs", "*.jsonl", 4)).Concat(Newest(Path.Combine("wing-ui", "decision-log"), "*.jsonl", 3)).Concat(singles)
             .Where(path => TextSuffixes.Contains(Path.GetExtension(path).ToLowerInvariant()))
             .Distinct(StringComparer.OrdinalIgnoreCase);

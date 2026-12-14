@@ -6,6 +6,7 @@ import json
 import shutil
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from agent.core import grade_task as gt
@@ -572,7 +573,7 @@ class TaskFilesTests(unittest.TestCase):
                                                             .read_text(encoding="utf-8")))
         start = nodes["SC.Training.Confirm.Start"]
         self.assertEqual((start["enabled"], start["target"], start["max_hit"], start["on_error"], start["all_of"]),
-                         (False, list(TABLE.get("training-start").rect), 1, ["SC.Training.SpendError"],
+                         (False, list(TABLE.get("training-start").rect), 1 + tt.MAX_START_REFUSALS, ["SC.Training.SpendError"],
                           ["SC.Training.ConfirmShell.Guard", "SC.Training.Check.Confirm"]))
         self.assertEqual(nodes["SC.Training.Confirm.Sent"]["any_of"], ["SC.Training.ResultAny.Guard"])
         # B6c: any accepted result title (成功/大成功/超成功 by OCR); the one 閉じる node is the Training node, also
@@ -696,6 +697,9 @@ class TaskFilesTests(unittest.TestCase):
                           and a.family in {"match-fes", "training-bronze", "card-scan"}},
                          {"match-skip-scroll-down": -60, "match-skip-scroll-up": 60,
                           "idol-list-scroll-down": -60, "idol-list-scroll-up": 60,  # CardScan (live-calibrated 2026-10-08)
+                          # CardScan fast list step and its 絞り込み popup (0.1.12 CardScan speedup / filter)
+                          "idol-list-scroll-down-fast": -110,
+                          "card-scan-filter-scroll-down": -240, "card-scan-filter-scroll-up": 120,
                           # training list ∓120
                           "training-list-scroll-down": -120, "training-list-scroll-up": 120,
                           # training 絞り込み popup ∓120
@@ -824,6 +828,50 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual(report["outcome"], "confirm_mismatch")
         self.assertIn("material_not_sole_basic_bronze_x1", report["notes"])
         self.assertEqual(self.events("training"), [])
+
+    def _refusing_start(self, refusals):
+        """Patch the replay so the first ``refusals`` トレーニング開始 taps are refused before any gesture (host
+        ``frame_changed_before_input_no_retry``: nothing sent)."""
+        start = TABLE.get("training-start")
+        original = launcher.ReplayScenario._input
+        left = [refusals]
+
+        def refuse_start(scenario, x, y, drag=None):
+            if drag is None and left[0] > 0 and start.contains((int(x), int(y))):
+                left[0] -= 1
+                scenario.grant = None
+                scenario.spends.append(("training-start", "denied"))
+                scenario.refused.append((int(x), int(y)))
+                return False
+            return original(scenario, x, y, drag)
+        return mock.patch.object(launcher.ReplayScenario, "_input", refuse_start)
+
+    def test_training_start_refused_before_send_is_decided_again_and_trains(self):
+        # 2026-12-13 issue bundle (ui-20261213-212643-ee63ce): the host refused トレーニング開始 before any gesture; the
+        # run halted on トレーニング確認. Nothing was sent, so a fresh confirm frame is checked again (new grant) and the
+        # second tap trains.
+        with self._refusing_start(1):
+            summary = self.run_task(["Training"], [ZERO, ONE, CONFIRM, RESULT, AFTER, LIST, IDOL, HOME],
+                                    spend=["training-start"])
+        task, = summary["tasks"]
+        self.assertEqual(task["status"], "succeeded", task)
+        self.assertEqual(task["simulated_actions"], TRAINING_ACTIONS[3:])
+        self.assertEqual(task["simulated_spends"], [["training-start", "denied"], ["training-start", "sent"]])
+        self.assertEqual(self.report(task, "training")["outcome"], "trained")
+        self.assertEqual([e["event"] for e in self.events("training")], ["intent", "refused", "intent", "result", "verified"])
+
+    def test_training_start_refused_twice_cancels_the_dialog_and_returns_home(self):
+        # Bounded: after 1 + MAX_START_REFUSALS refused taps, キャンセル (non-consuming) and back home, spend_refused.
+        with self._refusing_start(1 + tt.MAX_START_REFUSALS):
+            summary = self.run_task(["Training"], [ZERO, ONE, CONFIRM, ONE, LIST, IDOL, HOME], spend=["training-start"])
+        task, = summary["tasks"]
+        self.assertEqual(task["status"], "failed")
+        self.assertEqual(task["simulated_actions"], ["training-bronze-plus", "training-submit", "training-confirm-cancel",
+                                                     "nav-back", "nav-back", "nav-back"])
+        self.assertEqual(task["simulated_spends"], [["training-start", "denied"]] * (1 + tt.MAX_START_REFUSALS))
+        self.assertEqual(self.report(task, "training")["outcome"], "spend_refused")
+        self.assertIn("SC.Training.FinishClean", task["node_trace"])   # reported at the clean home
+        self.assertEqual([e["event"] for e in self.events("training")], ["intent", "refused"] * (1 + tt.MAX_START_REFUSALS))
 
     def test_training_unknown_result_stops_the_run_and_a_later_run_trains_from_the_screen(self):
         summary = self.run_task(["Training"], [ZERO, ONE, CONFIRM, RESULT_UNKNOWN], spend=["training-start"])
@@ -1254,6 +1302,30 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_spends"], [])
         self.assertEqual((task["status"], self.report(task, "match")["outcome"]), ("failed", "counter_mismatch"))
 
+    def test_match_refused_cancel_is_tapped_once_more_on_a_fresh_frame(self):
+        # 2026-12-13 issue bundle (fd1219): the host refused キャンセル (rate_limited_min_interval) and the dialog stayed
+        # open. キャンセル is non-consuming: SC.Match.Skip.CancelAgain taps it once more, then the run goes on as usual.
+        cancel = TABLE.get("match-skip-cancel")
+        original = launcher.ReplayScenario._input
+        left = [1]
+
+        def refuse_cancel(scenario, x, y, drag=None):
+            if drag is None and left[0] and cancel.contains((int(x), int(y))):
+                left[0] -= 1
+                scenario.refused.append((int(x), int(y)))
+                return False
+            return original(scenario, x, y, drag)
+
+        with mock.patch.object(launcher.ReplayScenario, "_input", refuse_cancel):
+            summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP, SKIP_BOTTOM, SKIP_R3_MISMATCH, SKIP_BOTTOM,
+                                                           MATCH, HOME], spend=["match-skip-confirm"])
+        task, = summary["tasks"]
+        self.assertEqual(task["simulated_actions"], ["match-skip-open", "match-skip-scroll-down", "match-skip-plus-6",
+                                                     "match-skip-clear", "match-skip-cancel", "nav-back"])
+        self.assertIn("SC.Match.Skip.CancelAgain", task["node_trace"])
+        self.assertEqual(task["simulated_spends"], [])
+        self.assertEqual(self.report(task, "match")["outcome"], "counter_mismatch")
+
     def test_match_unchanged_count_never_repeats_plus_or_spends(self):
         summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP, SKIP_BOTTOM, SKIP_BOTTOM, MATCH, HOME],
                                 spend=["match-skip-confirm"])
@@ -1299,7 +1371,7 @@ class B5ReplayTests(unittest.TestCase):
     def test_go_home_closes_a_left_over_skip_dialog(self):
         summary = self.run_task(["MissionStatus"], [SKIP, MATCH, HOME, HOME])
         task, = summary["tasks"]
-        self.assertEqual(task["simulated_actions"][:2], ["match-skip-cancel", "nav-back"])
+        self.assertEqual(task["simulated_actions"][:2], ["nav-match-skip-cancel", "nav-back"])  # nav family: enabled in every task
 
     def test_guards_match_their_own_screens_only(self):
         """Each B5 guard on the native frames of every stage: exactly the expected hits."""

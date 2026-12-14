@@ -50,6 +50,8 @@ internal static class UiCardLibrarySelfTest
             }
             if (scenario == "batches")
             {
+                var iconProgress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "icons", ["updated_icons"] = 25, ["total_icons"] = 50 };
+                commands += "[Console]::Error.WriteLine(" + Quote(iconProgress.ToJsonString()) + ");";
                 foreach (var count in new[] { 100, 200, 240 })
                 {
                     var progress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "cards", ["updated_cards"] = count, ["total_cards"] = 240 };
@@ -104,6 +106,8 @@ internal static class UiCardLibrarySelfTest
 
         using (var service = new UiCardLibrary(root, Child, destination))
         {
+            var changedCount = 0;
+            service.Changed += () => Interlocked.Increment(ref changedCount);
             Check("missing_report_idle_supported", (bool?)service.Status()["supported"] == true
                 && (string?)service.Status()["state"] == "idle" && service.Status()["last"] is null);
             WriteReport(Report());
@@ -151,6 +155,7 @@ internal static class UiCardLibrarySelfTest
             service.Start();
             Check("first_install_progress_before_final_report", Until(() => (int?)service.Status()["updated_cards"] == 100)
                 && (string?)service.Status()["phase"] == "cards" && (int?)service.Status()["total_cards"] == 240
+                && (int?)service.Status()["updated_icons"] == 25 && (int?)service.Status()["total_icons"] == 50
                 && service.Status()["last"]?.ToJsonString() == lastBeforeProgress);
             Check("duplicate_start_rejected", service.Start() == "already_running");
             File.WriteAllText(releasePath, "go"); status = Wait(service); File.Delete(releasePath);
@@ -162,9 +167,15 @@ internal static class UiCardLibrarySelfTest
             Check("stdout_and_stderr_drained_without_blocking", (string?)status["state"] == "done");
 
             var lastBeforeFailure = service.Status()["last"]?.ToJsonString();
+            var changedBefore = Volatile.Read(ref changedCount);
             scenario = "nonzero"; WriteReport(Report()); service.Start(); status = Wait(service);
             Check("nonzero_does_not_claim_success_and_preserves_local_summary", (string?)status["state"] == "failed"
-                && (string?)status["error"] == "exit_3" && status["last"]?.ToJsonString() == lastBeforeFailure);
+                && (string?)status["error"] == "exit_3" && status["last"]?.ToJsonString() == lastBeforeFailure
+                && Volatile.Read(ref changedCount) > changedBefore);
+            var detailedFailure = Report("stopped", complete: false, updated: 0); detailedFailure["error"] = "catalog_http_503";
+            WriteReport(detailedFailure); service.Start(); status = Wait(service);
+            Check("error_detail_surfaced_on_failure", (string?)status["state"] == "failed"
+                && (string?)status["error"] == "exit_3" && (string?)status["error_detail"] == "catalog_http_503");
             scenario = "bad"; service.Start(); status = Wait(service);
             Check("invalid_json_preserves_old_summary_without_claiming_success", (string?)status["state"] == "failed"
                 && (string?)status["error"] == "invalid_report" && status["last"]?.ToJsonString() == lastBeforeFailure);

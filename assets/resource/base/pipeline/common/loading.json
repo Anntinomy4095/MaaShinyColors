@@ -4,7 +4,8 @@
         "any_of": [
             "SC.Common.Anchor.Loading.Text",
             "SC.Common.Anchor.Loading.Feather",
-            "SC.Common.Anchor.Loading.Busy"
+            "SC.Common.Anchor.Loading.Busy",
+            "SC.Common.Anchor.Loading.BusyOCR"
         ]
     },
     "SC.Loading.Wait": {
@@ -12,7 +13,8 @@
         "any_of": [
             "SC.Common.Anchor.Loading.Text",
             "SC.Common.Anchor.Loading.Feather",
-            "SC.Common.Anchor.Loading.Busy"
+            "SC.Common.Anchor.Loading.Busy",
+            "SC.Common.Anchor.Loading.BusyOCR"
         ],
         "max_hit": 20,
         "pre_delay": 0,
@@ -30,7 +32,8 @@
         "any_of": [
             "SC.Common.Anchor.Loading.Text",
             "SC.Common.Anchor.Loading.Feather",
-            "SC.Common.Anchor.Loading.Busy"
+            "SC.Common.Anchor.Loading.Busy",
+            "SC.Common.Anchor.Loading.BusyOCR"
         ],
         "inverse": true,
         "pre_delay": 0,

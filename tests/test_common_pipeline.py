@@ -141,6 +141,26 @@ class CommonPipelineContractTests(unittest.TestCase):
                 self.assertEqual(node["on_error"], GACHA_STOP_ERROR if name in GACHA_CUTIN_CLICKS else FAIL)
                 self.assertTrue(0 < node["timeout"] <= 30000)
 
+    def test_shared_go_home_clicks_are_enabled_in_every_task(self):
+        # 2026-12-13 issue bundle (ui-20261213-012829-fd1219): SC.Nav.MatchSkip.Cancel was bound to the match-fes action,
+        # disabled outside MatchSkip by the per-task family scope, so MissionsClaim met the leftover スキップ dialog and
+        # ended at SC.Nav.NotHandled. Shared go-home clicks must use the nav/popup families every task has.
+        from tools.run_tasks import SEQUENCE_TASK_FAMILIES
+
+        table = default_table()
+        bound = table.node_actions(include_disabled=True)
+        shared = [n for root in ("SC.Nav.BackOne", "SC.Popup.CloseKnown") for n in self.nodes[root]["next"]
+                  if n.startswith(("SC.Nav.", "SC.Popup.")) and self.nodes.get(n, {}).get("action") == "Click"]
+        self.assertIn("SC.Nav.MatchSkip.Cancel", shared)
+        for name in shared:
+            with self.subTest(name=name):
+                family = table.get(bound[name]).family
+                self.assertIn(family, {"nav", "popup"})
+                self.assertFalse(table.get(bound[name]).consuming)
+                for task, families in SEQUENCE_TASK_FAMILIES.items():
+                    if "nav" in families:   # ResourceRead never navigates (popup only)
+                        self.assertIn(family, families, task)
+
     def test_after_click_requires_a_different_known_state(self):
         for name, node in self.clicks.items():
             with self.subTest(name=name):
@@ -345,6 +365,26 @@ class CommonPipelineContractTests(unittest.TestCase):
         self.assertEqual(fail_reason(None), "unspecified")
         self.assertEqual(len(fail_reason(json.dumps({"reason": "x" * 500}))), 120)
 
+    def test_match_settled_loading_ocr_and_mission_wait_ordering(self):
+        popups = load_jsonc(COMMON / "popups.json")
+        for node in ("SC.Popup.AnyHelp.Settled", "SC.Popup.MatchHelp.Settled"):
+            for guard in ("SC.Match.Play.Info.Guard", "SC.Match.Play.Unit.Guard", "SC.Match.Latest.Stage.Guard"):
+                self.assertIn(guard, popups[node]["any_of"], (node, guard))
+        loading = load_jsonc(COMMON / "loading.json")
+        for node in ("SC.Loading.Present", "SC.Loading.Wait", "SC.Loading.Gone"):
+            self.assertIn("SC.Common.Anchor.Loading.BusyOCR", loading[node]["any_of"], node)
+        weekly = load_jsonc(ROOT / "assets/resource/base/pipeline/weekly.json")
+        self.assertIn("SC.Common.Anchor.Loading.Busy", weekly["SC.Weekly.Overlay"]["any_of"])
+        self.assertIn("SC.Common.Anchor.Loading.BusyOCR", weekly["SC.Weekly.Overlay"]["any_of"])
+        missions = load_jsonc(ROOT / "assets/resource/base/pipeline/missions.json")
+        entry_next = missions["SC.MissionStatus.Entry"]["next"]
+        self.assertLess(entry_next.index("[JumpBack]SC.Loading.Wait"), entry_next.index("SC.MissionStatus.Read"))
+        claim = load_jsonc(ROOT / "assets/resource/base/pipeline/mission_claim.json")
+        for node in ("SC.Missions.Route", "SC.Missions.Open"):
+            nxt = claim[node]["next"]
+            self.assertLess(nxt.index("[JumpBack]SC.Loading.Wait"), nxt.index("SC.Missions.Bulk.Read"), node)
+            self.assertLess(nxt.index("[JumpBack]SC.Loading.Wait"), nxt.index("SC.Missions.Read"), node)
+
 
 ALL_CASES = harness.CASES + harness.STOP_CASES + harness.PAGE_CASES
 PRIVATE_READY = HAVE_MAA and not bundle_tool.verify() and not harness.missing_frames()
@@ -393,6 +433,20 @@ class CommonPipelineReplayTests(unittest.TestCase):
             self.assertEqual(len(result["simulated_clicks"]), 1, case_id)
             self.assertTrue(harness.FAIL_NODE in result["node_trace"]
                             or result["node_trace"][-1].startswith(harness.STOP_PREFIX), case_id)
+
+    def test_issue_1213_match_info_back_and_missions_loading_ocr(self):
+        from tests.maa_probe import NodeProbe
+
+        probe = NodeProbe()
+        match_info = ROOT / "dev_assets/private/work/issues/issue-20261213-182553/20261213T095608691980Z.png"
+        if match_info.is_file():
+            self.assertTrue(probe.hits(match_info, "SC.Nav.MatchInfo.Guard"))
+            self.assertTrue(probe.hits(match_info, "SC.Match.Play.Info.Guard"))
+        missions_loading = ROOT / "dev_assets/private/work/issues/issue-20261213-182553/20261213T094522995010Z.png"
+        if missions_loading.is_file():
+            self.assertTrue(probe.hits(missions_loading, "SC.Common.Anchor.Loading.BusyOCR"))
+            self.assertTrue(probe.hits(missions_loading, "SC.Loading.Present"))
+            self.assertFalse(probe.hits(missions_loading, "SC.Loading.Gone"))
 
 
 if __name__ == "__main__":

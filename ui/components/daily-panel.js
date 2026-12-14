@@ -28,6 +28,9 @@ const HINT = { uncertain: "结果不确定，请在游戏中核对", guard_refus
   takeover: "未知画面（弹窗等），已停止：处理后回到首页再开始", failed: "失败：详情见「日志」" };
 /** The current host was explicitly opened with game input disabled. */
 export const INPUT_OFF_TEXT = "游戏操作未开启：重新打开 MaaShinyColors.exe";
+/** After a failed / uncertain task: where the issue bundle is exported; the line opens that section. */
+export const FEEDBACK_TEXT = "部分任务出错：可于设置 → 更新与关于 → 导出问题包进行反馈";
+export const FEEDBACK_SECTION = ["settings", "settings-about"];
 /** Neither the packaged recognition crops nor local ones are installed: every page check would fail (UX review #4). */
 export const RECOGNITION_MISSING_TEXT = "识别资源缺失：重新解压完整安装包";
 export const OUTCOME_LABEL = { succeeded: "成功", uncertain: "不确定", takeover: "接管", failed: "失败", guard_refused: "未执行", skipped: "跳过" };
@@ -237,6 +240,9 @@ export function attentionItems(state, day) {
     if (seen.has(name) || acked.includes(name) || !["uncertain", "takeover"].includes(status)) continue;
     out.push({ key: `run:${name}`, tone: ATTENTION[status], tab: "tasks", ack: name,
       text: `${taskName(state, name)}：${OUTCOME_LABEL[status]}，请在游戏中核对` });
+  }
+  if (out.some((item) => item.tone === "danger" || item.tone === "uncertain")) {
+    out.push({ key: "feedback", tone: "accent", section: FEEDBACK_SECTION, text: FEEDBACK_TEXT });
   }
   const ledger = openLedger(state).length;
   if (ledger) out.push({ key: "ledger", tone: "uncertain", tab: "resources", text: `${ledger} 条消耗记录待核对` });

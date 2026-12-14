@@ -379,6 +379,18 @@ class PartialResumeAndMergeTests(unittest.TestCase):
         self.assertEqual(attach["scan_id"], "scan1")
         self.assertEqual(attach["resume_record"], "latest")
 
+    def test_context_readers_text_sorts_wrapped_lines_row_by_row(self):
+        import numpy as np
+
+        ocr = lambda _bgr, _roi: [
+            {"text": "Lv順", "box": (960, 130, 50, 20), "score": 0.9},
+            {"text": "思い出アピール", "box": (980, 108, 120, 20), "score": 0.9},
+        ]
+        readers = csa.ContextReaders(None, None)
+        readers._ocr = ocr
+        img = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.assertEqual(readers.text(img, (960, 104, 180, 52)), "思い出アピールLv順")
+
 
 if __name__ == "__main__":
     unittest.main()

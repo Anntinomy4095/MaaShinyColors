@@ -200,7 +200,8 @@ class ProposalReplayTests(unittest.TestCase):
 
     def test_every_replay_frame_exists_and_reports_one_real_path_per_page(self):
         covered = {p.key for p in pages.PAGES}
-        self.assertEqual(covered, {"Present", "IdolList", "KnowhowList", "Business", "MatchStages", "GradeDifficulty", "GradeUnit",
+        self.assertEqual(covered, {"Present", "IdolList", "KnowhowList", "Business", "MatchStages", "MatchInfo", "MatchUnit",
+                                   "GradeDifficulty", "GradeUnit",
                                    "ProduceSelect", "ProduceUnit", "ProduceItem", "ItemList", "Gacha",
                                    "ShopPremium", "AutoSchedule", "TrainingEvent",
                                    "CollaboEvent", "CollaboDifficulty", "CollaboUnit"})

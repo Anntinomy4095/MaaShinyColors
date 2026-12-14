@@ -304,6 +304,7 @@ class WingSession:
         self.round_pre = None          # runtime state before this round's decide (rollback of an unsent click)
         self.unsent = {}               # (screen, intent) -> consecutive unsent re-decisions
         self.stale_decisions = 0       # consecutive click decisions dropped as too slow for the frame permit
+        self.reused_stale_decisions = 0
         self.timing_rereads = 0        # consecutive unread APPEAL frames (TIMING_REREAD)
         self.unknown_dir = UNKNOWN_DIR if input_enabled else None   # live runs only; tests may set a temp dir
         self.unknown_saved: set[str] = set()
@@ -466,15 +467,18 @@ class WingSession:
             runtime.apply_observed_team(runtime.memory.team_observed, source="checkpoint")
         runtime.memory.segment_resumed = ident is not None
         sp = runtime.memory.sp_session
-        if isinstance(sp, dict) and sp.get("learning") is None:
-            # 2026-10-25 live (wing7): a segment that stopped on an unreadable panel had used its one re-entry; the
-            # resumed segment may re-enter 振り返り once more (back key + 振り返り, nothing spent).
-            sp.update(reentered=False, unstable=0, zoom_attempted=False)   # view unknown: zoom out again if needed
-            if sp.get("last_tap") is not None:
-                # 2026-10-25 live (wing6): the saved inspect tap of the last segment had used up its waits and the info
-                # bar was gone, so the resumed segment stopped on its first frame (sp_info_unread). An inspect tap
-                # spends nothing: wing_nav drops it after a short wait (``resumed_tap``, never set before).
-                sp["resumed_tap"] = True
+        if isinstance(sp, dict):
+            if isinstance(sp.get("learning"), dict):
+                sp["learning"] = {**sp["learning"], "resumed": True}
+            elif sp.get("learning") is None:
+                # 2026-10-25 live (wing7): a segment that stopped on an unreadable panel had used its one re-entry; the
+                # resumed segment may re-enter 振り返り once more (back key + 振り返り, nothing spent).
+                sp.update(reentered=False, unstable=0, zoom_attempted=False)   # view unknown: zoom out again if needed
+                if sp.get("last_tap") is not None:
+                    # 2026-10-25 live (wing6): the saved inspect tap of the last segment had used up its waits and the info
+                    # bar was gone, so the resumed segment stopped on its first frame (sp_info_unread). An inspect tap
+                    # spends nothing: wing_nav drops it after a short wait (``resumed_tap``, never set before).
+                    sp["resumed_tap"] = True
         runtime.log.append({"event": "memory_restored", "wins": len(runtime.memory.wins), "identity": ident})
         self._written = json.dumps(runtime.memory.snapshot(), ensure_ascii=False, sort_keys=True, default=str)
 
@@ -1123,8 +1127,11 @@ class WingSession:
                 elif static is not None:
                     self.schedule_static = (rt.acts, static)
                 laps["read"] = round(self.clock() - started, 3)
+                early_stop = None if verdict.hold else rt.settle_review_learning(screen, readings)
                 self.round_pre = self._runtime_state()
-                if verdict.hold:
+                if early_stop is not None:
+                    decision = early_stop
+                elif verdict.hold:
                     # wing_numbers: a changed or impossible number is read again on the next capture before acting.
                     decision = nav.NavDecision("requeue", reason="number_recheck", detail={"fields": verdict.hold})
                 else:
@@ -1139,10 +1146,12 @@ class WingSession:
                     decision = nav.NavDecision("requeue", reason="decision_too_slow")
                     self.slow_readings = (screen, rt.acts, _thumb(image), copy.deepcopy(readings))
                     self.stale_decisions += 1
-                    if self.stale_decisions > MAX_REQUEUES:   # Hold re-opens rounds: bound it here
+                    self.reused_stale_decisions = (self.reused_stale_decisions + 1) if laps.get("readings_reused") else 0
+                    if self.stale_decisions > MAX_REQUEUES or self.reused_stale_decisions >= 3:
                         decision = nav.NavDecision("stop", reason="decision_too_slow")
                 elif decision.action == "click":
                     self.stale_decisions = 0
+                    self.reused_stale_decisions = 0
                     if decision.intent == "giveup_hold":
                         refusal = self._stage_giveup_hold()
                         if refusal:

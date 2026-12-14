@@ -99,6 +99,9 @@ STAGE_FIELDS = {"Zero": ("inventory", "level", "remaining_exp"), "One": ("invent
                 "Confirm": ("level",), "After": ("inventory", "level", "remaining_exp")}
 
 SUCCESS_OUTCOMES = frozenset({"trained", "nothing_to_do"})
+# トレーニング開始 refused by the controller before any gesture (nothing sent): decided again on a fresh frame this many
+# times (SC.Training.Confirm.Start max_hit = 1 + this); a sent / unknown tap is never repeated.
+MAX_START_REFUSALS = 1
 # 2026-10-07 list adaptation (agent/core/training_select.py): stops before any list tap / before + on the detail page.
 LIST_OUTCOMES = frozenset({"card_not_selected", "list_sort_unknown", "list_filter_active", "target_not_visible",
                            "target_ambiguous", "target_slot_unbound", "identity_reference_missing", "identity_mismatch",
@@ -362,3 +365,12 @@ class TrainingRun(tc.TaskRun):
         self.target_name = None
         self.target_mode = None      # explicit | default
         self.default_bind_pending = False   # default mode: the opened detail page binds the card name
+        # 2026-12-13 issue bundle: トレーニング開始 refused by the controller before any gesture (nothing sent). The run
+        # ends spend_refused but is not a halt: it closes トレーニング確認 with キャンセル and backs out home, because
+        # the next task's GoHome cannot close that dialog (MatchSkip/MissionsClaim then failed on it).
+        self.refused_cancel = False
+        self.start_refusals = 0      # トレーニング開始 taps refused before any gesture, decided again (MAX_START_REFUSALS)
+
+    @property
+    def halted(self):
+        return super().halted and not self.refused_cancel

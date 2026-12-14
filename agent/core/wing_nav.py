@@ -1519,21 +1519,32 @@ class RunMemory:
                    difficulty=data.get("difficulty") if data.get("difficulty") in DIFFICULTY_CHOICES else "middle")
 
 
+_CARD_INFO_CACHE: tuple[tuple[str, int, int] | None, dict[str, dict]] = (None, {})
+
+
 def card_info(card_id) -> dict:
     """Manifest entry of a card id (``ui/game-assets/manifest.json``, private): idol / title / ...; {} if absent."""
+    global _CARD_INFO_CACHE
     if not isinstance(card_id, str):
         return {}
     try:
         import json
         from pathlib import Path
         path = Path(__file__).resolve().parents[2] / "ui" / "game-assets" / "manifest.json"
-        manifest = json.loads(path.read_text(encoding="utf-8"))
+        stat = path.stat()
+        cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
+        if _CARD_INFO_CACHE[0] != cache_key:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            table: dict[str, dict] = {}
+            for card in [*manifest.get("p_cards", []), *manifest.get("cards", [])]:
+                cid = card.get("id")
+                if cid is not None:
+                    table.setdefault(str(cid), dict(card))
+            _CARD_INFO_CACHE = (cache_key, table)
+        entry = _CARD_INFO_CACHE[1].get(card_id)
+        return dict(entry) if entry is not None else {}
     except (OSError, ValueError):
         return {}
-    for card in [*manifest.get("p_cards", []), *manifest.get("cards", [])]:
-        if str(card.get("id")) == card_id:
-            return dict(card)
-    return {}
 
 
 def card_idol_name(card_id) -> str | None:
@@ -1707,6 +1718,9 @@ class WingNavRuntime:
             ):
                 return _wait(rule.note)
             if screen == "UnitCheck":
+                checked = self._resume_identity_verdict(screen, readings)
+                if checked is not None:
+                    return checked
                 checked = self._resume_team_verdict(readings)
                 if checked is not None:
                     return checked
@@ -1719,6 +1733,9 @@ class WingNavRuntime:
         if segment is not None:
             return segment
         if screen in ("Hub", "HubSemiFinal", "HubFinal"):
+            pending = self._resume_identity_verdict(screen, readings)
+            if pending is not None:
+                return pending
             resumed = self._resume_gate(screen, readings)
             if resumed is not None:
                 return resumed
@@ -1980,9 +1997,48 @@ class WingNavRuntime:
             info["choices"] = choices
             return _stop("resume_config_mismatch", resume=info)
         if (o.mode == "start" or o.verify_resume) and not m.segment_resumed:
+            # 2026-12-13 issue bundle (ui-20261213-195656-737b8d): the Hub showed no speech bubble (idol resting), so
+            # the P idol could not be read. Verify it on the read-only ユニット確認 instead (P card + S + guest, the same
+            # proof as the start-mode 次へ) and continue on a match; stop only when that page does not prove it.
+            if m.team_slots.get("P") and "hub_unit_check" in screen_intents(screen):
+                info["verdict"] = "pending_unit_check"
+                self._resume_identity_pending = info
+                self._unit_check_tried = True
+                self.log.append({"event": "resume_identity_unit_check_open", "screen": screen})
+                return _click("hub_unit_check", "verify_resume_identity")
             info["choices"] = choices
             return _stop("resume_identity_unverified", resume=info)
         return None
+
+    def _resume_identity_verdict(self, screen: str, r: Mapping[str, Any]) -> NavDecision | None:
+        """The ユニット確認 opened by ``_resume_gate`` for an unreadable Hub bubble: the P slot must be the configured P
+        card and every configured S / guest in the team. match -> bind the Produce (``attach``, team verified) and go on;
+        mismatch -> ``resume_config_mismatch``; unreadable -> ``resume_identity_unverified``. Back on a Hub without a
+        reading -> ``resume_identity_unverified`` (never opened twice)."""
+        info = getattr(self, "_resume_identity_pending", None)
+        if info is None:
+            return None
+        choices = ["继续（resume_mismatch_ok: true）", "中断重开（由用户在游戏中处理）"]
+        if screen != "UnitCheck":
+            self._resume_identity_pending = None
+            return _stop("resume_identity_unverified", resume={**info, "why": "unit_check_not_read", "choices": choices})
+        from agent.core import wing_unit_check as wuc
+        m = self.memory
+        expected = {"P": m.team_slots.get("P"), "S": list(m.team_slots.get("S") or ()), "guest": m.team_slots.get("guest")}
+        check = wuc.compare(r.get("unit_cards"), expected)
+        self._resume_identity_pending = None
+        verdict = check.get("verdict")
+        info = {**info, "verdict": {"match": "match", "mismatch": "mismatch"}.get(verdict, "unverified"),
+                "source": "unit_check", "slots": dict(check.get("slots") or {})}
+        m.resume_info = info
+        self.log.append({"event": "resume_identity_unit_check", **info})
+        if verdict == "match":
+            self.adopt_identity("attach")
+            if isinstance(m.produce, Mapping):
+                m.produce = {**m.produce, "team_verified": True, "verified_context": self.resume_context()}
+            return None
+        reason = "resume_config_mismatch" if verdict == "mismatch" else "resume_identity_unverified"
+        return _stop(reason, resume={**info, "choices": choices})
 
     def _resume_team_needed(self) -> bool:
         """Recheck an unbound legacy identity or a team not yet verified for the current settings."""
@@ -3309,13 +3365,7 @@ class WingNavRuntime:
                          "catalog": copy.deepcopy(s.get("catalog") or {})})
         return _click("page_return", reason, **{**detail, "learned": len(s["learned"])})
 
-    def _sp_review(self, r: Mapping[str, Any], s: dict, plan_fn) -> NavDecision:
-        """One 振り返り round of an ``auto`` session: verify the previous step, read the selected node's info bar,
-        inspect each affordable open node once, then learn the first ``wing_sp.plan_sp`` step (select -> 習得する).
-
-        Each node tap uses a fixed table slot on a centered panel. A persistent shift or unreadable panel is
-        re-entered once; an unconfirmed learn stops."""
-        m = self.memory
+    def _prepare_review_panel(self, r: Mapping[str, Any], s: dict) -> tuple[int | None, dict, dict, dict, dict] | NavDecision:
         sp = r.get("sp")
         panel = r.get("panel") if isinstance(r.get("panel"), Mapping) else {}
         if panel.get("view") == "small" and not self.options.sp_small_view:
@@ -3367,71 +3417,107 @@ class WingNavRuntime:
                 small = wsv.SMALL_INTENTS.get(sl.get("action_intent") or "")
                 if intent not in slots and small is not None and wsv.under_info_bar(small):
                     slots[intent] = sl
+        return sp, panel, info, text, slots
+
+    def _settle_sp_learning(self, m, s: dict, sp: int, info: Mapping, text: Mapping, slots: Mapping) -> NavDecision | None:
         learning = s.get("learning")
-        if learning is not None:
-            if learning.get("cancelled"):
-                if sp != learning["sp_before"]:
-                    return _stop("sp_changed_after_cancel", sp=sp, learning=dict(learning))
-                s["skipped"].append(learning["intent"])
-                s["learning"] = None
-                self.log.append({"event": "sp_skip", "intent": learning["intent"], "why": learning.get("why")})
-                if learning.get("kind") == "live_skill" and len(s["key"]) != 1:
-                    # 2026-10-14 live a8/a9: after the 3.5x 「にゃんにゃんにゃ～ん♡」 was cancelled, the session spent its
-                    # 80 SP on two weak passives. Hold that skill's cost for the next session and spend only the rest
-                    # (a13: ending the session instead left 200+ SP with Vo at its cap before the final). The last
-                    # chance (stage key: semifinal / final) holds nothing.
-                    s["hold_sp"] = max(int(s.get("hold_sp") or 0), int(learning.get("cost") or 0))
-            elif (info.get("state") in ("learned", "delete") or learning.get("confirmed"))\
-                    and sp == learning["sp_before"] - learning["cost"]:
-                # live 2026-10-10 seg37: after 入れ替え OK the info box still showed the stale 「learnable」 state.
-                # 2026-10-09 live seg12: after 入れ替え OK the node label was unread while SP dropped by exactly the cost;
-                # a confirmed learn (OK pressed) plus the exact SP drop is proof enough.
-                new_skill = {"name": learning.get("name"), "attributes": list(learning.get("attributes") or ()),
-                             "multiplier": learning.get("multiplier"), "kind": "live_skill",
-                             "skill_identity": learning.get("skill_identity")}
-                if learning.get("forget") and m.live_skills:
-                    row = learning["forget"].get("row")
-                    m.live_skills = [k for k in m.live_skills if k.get("row") != row] + [dict(new_skill, row=row)]
-                elif learning.get("kind") == "live_skill" and m.live_skills is not None and len(m.live_skills) < 4:
-                    m.live_skills.append(dict(new_skill, row=len(m.live_skills) + 1))
-                s["learned"].append({k: learning.get(k) for k in ("intent", "name", "kind", "cost", "tier")})
-                run = self._sp_run()
-                if learning.get("kind") == "live_skill" and learning.get("skill_identity"):
-                    mastered = run.setdefault("mastered_skills", [])
-                    if learning["skill_identity"] not in mastered:
-                        mastered.append(learning["skill_identity"])
-                run["spent"] = int(run.get("spent") or 0) + int(learning["cost"])
-                if learning.get("kind") == "cap_up" and isinstance(learning.get("value"), (int, float)):
-                    # live 2026-10-10: the cap read on 所持スキル stayed 536 after each learned cap, so every round
-                    # still saw the primary at its cap and bought ten caps; raise the session's caps by the amount.
-                    for attr in learning.get("attributes") or ():
-                        for caps in (s.get("caps"), m.stat_caps):
-                            if isinstance(caps, dict) and isinstance(caps.get(attr), int):
-                                caps[attr] += int(learning["value"])
-                s["catalog"][learning["intent"]]["state"] = "learned"
-                run.setdefault("learned", [])
-                if learning["intent"] not in run["learned"]:
-                    run["learned"].append(learning["intent"])
-                run["catalog"][learning["intent"]] = copy.deepcopy(s["catalog"][learning["intent"]])
-                s["learning"], s["unstable"] = None, 0
-                # live 2026-10-10 seg13/seg17: the just-learned node shows no info box; don't re-inspect it.
-                s["last_tap"] = None
-                self.log.append({"event": "sp_learned", "intent": learning["intent"], "name": learning.get("name"),
-                                 "cost": learning["cost"], "sp": sp})
-            elif (sp == learning["sp_before"] and not learning.get("confirmed") and not learning.get("replace_sent")
-                  and info.get("state") == "learnable" and wsp.same_skill(text.get("name"), learning.get("name"))
-                  and s["unstable"] >= SP_LEARN_RETRY_WAITS and s.get("learn_retries", 0) < 1):
-                # Live seg8: 習得する never opened スキル習得確認 (the tap did not reach the game). 習得確認 OK
-                # was never sent (``confirmed`` False), SP is unchanged and the same node is still learnable -> nothing
-                # was spent: retry the learn chain once from this frame (select is kept, 習得する again).
-                s["learn_retries"] = s.get("learn_retries", 0) + 1
-                s["learning"], s["unstable"] = None, 0
-                self.log.append({"event": "sp_learn_retry", "intent": learning["intent"], "sp": sp})
-            elif sp == learning["sp_before"] and s["unstable"] < SP_UNSTABLE_WAITS:
-                s["unstable"] += 1                       # the learn animation may still cover the info bar
-                return _wait("sp_learn_settling", learning=dict(learning))
-            else:
-                return _stop("sp_learn_unconfirmed", sp=sp, state=info.get("state"), learning=dict(learning))
+        if learning is None:
+            return None
+        if learning.get("cancelled"):
+            if sp != learning["sp_before"]:
+                return _stop("sp_changed_after_cancel", sp=sp, learning=dict(learning))
+            s["skipped"].append(learning["intent"])
+            s["learning"] = None
+            self.log.append({"event": "sp_skip", "intent": learning["intent"], "why": learning.get("why")})
+            if learning.get("kind") == "live_skill" and len(s["key"]) != 1:
+                s["hold_sp"] = max(int(s.get("hold_sp") or 0), int(learning.get("cost") or 0))
+            return None
+        expected_sp = learning["sp_before"] - learning["cost"]
+        exact_confirmed = (info.get("state") in ("learned", "delete") or learning.get("confirmed")) and sp == expected_sp
+        target_slot = slots.get(learning.get("intent")) or {}
+        target_learned = (
+            target_slot.get("state") == "learned"
+            or (isinstance(target_slot.get("cost"), int) and target_slot["cost"] == 0)
+            or (info.get("state") == "learned" and wsp.same_skill(text.get("name"), learning.get("name")))
+        )
+        # If a resumed segment encounters lower SP because the user spent additional SP manually before resuming,
+        # accept the confirmation when the target node itself is positively observed learned on screen.
+        resumed_confirmed = bool(learning.get("resumed") and learning.get("confirmed")
+                                 and isinstance(sp, int) and sp <= expected_sp and target_learned)
+        if exact_confirmed or resumed_confirmed:
+            new_skill = {"name": learning.get("name"), "attributes": list(learning.get("attributes") or ()),
+                         "multiplier": learning.get("multiplier"), "kind": "live_skill",
+                         "skill_identity": learning.get("skill_identity")}
+            if learning.get("forget") and m.live_skills:
+                row = learning["forget"].get("row")
+                m.live_skills = [k for k in m.live_skills if k.get("row") != row] + [dict(new_skill, row=row)]
+            elif learning.get("kind") == "live_skill" and m.live_skills is not None and len(m.live_skills) < 4:
+                m.live_skills.append(dict(new_skill, row=len(m.live_skills) + 1))
+            s["learned"].append({k: learning.get(k) for k in ("intent", "name", "kind", "cost", "tier")})
+            run = self._sp_run()
+            if learning.get("kind") == "live_skill" and learning.get("skill_identity"):
+                mastered = run.setdefault("mastered_skills", [])
+                if learning["skill_identity"] not in mastered:
+                    mastered.append(learning["skill_identity"])
+            run["spent"] = int(run.get("spent") or 0) + int(learning["cost"])
+            if learning.get("kind") == "cap_up" and isinstance(learning.get("value"), (int, float)):
+                for attr in learning.get("attributes") or ():
+                    for caps in (s.get("caps"), m.stat_caps):
+                        if isinstance(caps, dict) and isinstance(caps.get(attr), int):
+                            caps[attr] += int(learning["value"])
+            if resumed_confirmed and sp < expected_sp:
+                s["owned"] = "unread"
+            s["catalog"][learning["intent"]]["state"] = "learned"
+            run.setdefault("learned", [])
+            if learning["intent"] not in run["learned"]:
+                run["learned"].append(learning["intent"])
+            run["catalog"][learning["intent"]] = copy.deepcopy(s["catalog"][learning["intent"]])
+            s["learning"], s["unstable"] = None, 0
+            s["last_tap"] = None
+            event = {"event": "sp_learned", "intent": learning["intent"], "name": learning.get("name"),
+                     "cost": learning["cost"], "sp": sp}
+            if resumed_confirmed and sp < expected_sp:
+                event["resumed_excess_spend"] = expected_sp - sp
+            self.log.append(event)
+            return None
+        if (sp == learning["sp_before"] and not learning.get("confirmed") and not learning.get("replace_sent")
+              and info.get("state") == "learnable" and wsp.same_skill(text.get("name"), learning.get("name"))
+              and s["unstable"] >= SP_LEARN_RETRY_WAITS and s.get("learn_retries", 0) < 1):
+            s["learn_retries"] = s.get("learn_retries", 0) + 1
+            s["learning"], s["unstable"] = None, 0
+            self.log.append({"event": "sp_learn_retry", "intent": learning["intent"], "sp": sp})
+            return None
+        if sp == learning["sp_before"] and s["unstable"] < SP_UNSTABLE_WAITS:
+            s["unstable"] += 1
+            return _wait("sp_learn_settling", learning=dict(learning))
+        return _stop("sp_learn_unconfirmed", sp=sp, state=info.get("state"), learning=dict(learning))
+
+    def settle_review_learning(self, screen: str, r: Mapping[str, Any]) -> NavDecision | None:
+        """Settle a pending SP learning step on Review before taking the next click's rollback snapshot."""
+        s = self.memory.sp_session
+        if screen != "Review" or self.options.sp_mode != "auto" or not isinstance(s, dict) or s.get("learning") is None:
+            return None
+        prepared = self._prepare_review_panel(r, s)
+        if isinstance(prepared, NavDecision):
+            return prepared
+        sp, _, info, text, slots = prepared
+        return self._settle_sp_learning(self.memory, s, sp, info, text, slots)
+
+    def _sp_review(self, r: Mapping[str, Any], s: dict, plan_fn) -> NavDecision:
+        """One 振り返り round of an ``auto`` session: verify the previous step, read the selected node's info bar,
+        inspect each affordable open node once, then learn the first ``wing_sp.plan_sp`` step (select -> 習得する).
+
+        Each node tap uses a fixed table slot on a centered panel. A persistent shift or unreadable panel is
+        re-entered once; an unconfirmed learn stops."""
+        m = self.memory
+        prepared = self._prepare_review_panel(r, s)
+        if isinstance(prepared, NavDecision):
+            return prepared
+        sp, panel, info, text, slots = prepared
+        if s.get("learning") is not None:
+            settled = self._settle_sp_learning(m, s, sp, info, text, slots)
+            if settled is not None:
+                return settled
         last = s.get("last_tap")
         if last is not None and not info and not text and s.get("learning") is None and (
                 s.get("resumed_tap") or panel.get("view") == "small"):
@@ -3688,7 +3774,8 @@ class WingNavRuntime:
                 try:
                     # 2026-11-28: the route's target has no tap target here, so the whole-run order (keep SP for it) does
                     # not apply to the on-screen nodes: they are planned by the session rules.
-                    plan = plan_fn(self._sp_nodes(visible, slots, known, skills, sp, lookahead), sp=max(0, sp - hold), primary=primary,
+                    visible_nodes = self._sp_nodes(visible, slots, known, skills, sp, lookahead)
+                    plan = plan_fn(visible_nodes, sp=max(0, sp - hold), primary=primary,
                                    stat=stats.get(primary), cap=caps.get(primary), skills=skills, wing_won=m.wing_won,
                                    params={**sp_params, "whole_run_plan": False}, **extra)
                 except Exception as exc:  # scorer errors stop the run; never guess
@@ -3698,7 +3785,7 @@ class WingNavRuntime:
                                            sp_left=sp, route=run["plan"])
                 self.log.append({"event": "sp_route_fallback", "route_target": focus or first, "name": wanted.get("name"),
                                  "step": plan.steps[0].node_id})
-                nodes = self._sp_nodes(visible, slots, known, skills, sp, lookahead)
+                nodes = visible_nodes
                 run["plan"]["reserve"] = int(getattr(plan, "reserve", 0) or 0)
                 run["plan"]["target"] = [{"intent": t, "name": (known.get(t) or {}).get("name"),
                                           "value": (known.get(t) or {}).get("value"),
@@ -3812,6 +3899,8 @@ class WingNavRuntime:
         Their info is read when they are selected. Without the
         lookahead only open nodes take part (legacy)."""
         from agent.core import wing_sp
+        members = [n for n in (card_idol_name(c) for c in ((self.memory.team_observed or self.memory.team_slots or {})
+                                                           .get("S") or ())) if n]
         nodes = []
         for intent, g in graph.items():
             if g["blocked"] or g["requires"] is None or (not lookahead and g["requires"]):
@@ -3834,10 +3923,7 @@ class WingNavRuntime:
                                             source=source))
                 continue
             value = float(e["value"])
-            members = [card_idol_name(c) for c in ((self.memory.team_observed or self.memory.team_slots or {})
-                                                   .get("S") or ())]
-            if e["kind"] == "passive" and wsp.condition_met(e.get("condition"), self.memory.p_idol,
-                                                            [n for n in members if n]) is False:
+            if e["kind"] == "passive" and wsp.condition_met(e.get("condition"), self.memory.p_idol, members) is False:
                 value = 0.0
             upgrades = None
             name = e.get("name") or ""

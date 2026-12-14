@@ -387,10 +387,15 @@ class KnowhowScanRuntime:
             final = self.session.final
             return {"active": final is None, "finished": final is not None,
                     "halted": final is not None and final.kind == "stop"}.get(state, False)
+        want = p.get("want")
+        if want == "idol_list_loaded":
+            from agent.core import card_list_scan as cls
+
+            rgb = image[:, :, ::-1].copy()
+            return cls.read_scrollbar(rgb).status != "loading" and not cls.card_thumbnails_loading(rgb)
         decision = self.peek(image) if p.get("peek") else self.decision(context, image)
         if decision is None:
             return False
-        want = p.get("want")
         if want in ("hold", "settle"):     # settle: a wheel's settle check (short re-capture, List.Settle)
             ok = decision.kind == "hold" and (want == "hold" or decision.reason in ks.SETTLE_REASONS)
             if ok:

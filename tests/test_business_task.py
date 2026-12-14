@@ -185,6 +185,10 @@ class BusinessRuleTests(unittest.TestCase):
         # then 一括営業 when a slot is positively empty and the button is white
         self.assertEqual(bt.bulk_decide((E, E, E), "disabled", "enabled", {"complete"}), ("dispatch", None))
         self.assertEqual(bt.bulk_decide((E, O, O), "disabled", "unknown"), (None, "bulk_button_unavailable"))
+        # 2026-12-13 issue bundle: 1 unlocked slot (未選択), 2 locked, both buttons grey -> back home, not a halt
+        self.assertEqual(bt.bulk_decide((E, "locked", "locked"), "disabled", "disabled"),
+                         (None, "bulk_dispatch_unavailable"))
+        self.assertIn("bulk_dispatch_unavailable", bt.RETURN_FAILURE_OUTCOMES)
         self.assertEqual(bt.bulk_decide((E, O, O), "disabled", "enabled", {"dispatch"}),
                          (None, "bulk_dispatch_incomplete"))
         # success only with nothing left: no CLEAR, no empty, both buttons grey
@@ -1696,3 +1700,69 @@ class BusinessRewardSelectRuntimeTests(unittest.TestCase):
         rows = [{"text": "月岡恋鐘", "box": [480, 135, 90, 25]}, {"text": "Visual上限+5", "box": [390, 178, 120, 25]}]
         self.assertEqual(bt.ex_skill_entries(rows, ["P"]),
                          [{"index": 0, "idol": "月岡恋鐘", "effect": "Visual上限+5", "badge": "P"}])
+
+    def test_locked_slots_popup_yield_and_one_or_two_slot_redispatch(self):
+        self.assertEqual(bt.classify_slot(False, False, ["未選択", "営業枠解放"]), "locked")
+        self.assertEqual(bt.classify_slot(False, False, ["枠解放"]), "locked")
+        self.assertEqual(
+            bt.bulk_decide(("empty", "locked", "locked"), "disabled", "disabled", dispatch_enabled=False),
+            (None, "collected_dispatch_disabled"),
+        )
+        # TopWait and Hold yield on known popups / loading, but still hold on unknown screens
+        rt = self.runtime("bulk_default")
+        rt.run.phase, rt.run.left_home_at = "top_wait", self.t
+        self.t += 2.0
+        for guard in ("SC.Popup.AnyHelp.Guard", "SC.Loading.Present"):
+            popup = _Frame({guard})
+            self.assertFalse(rt.check(self.ctx, popup, {"stage": "top"}))
+            self.assertFalse(rt.state(self.ctx, popup, {"is": "hold"}))
+        unknown = _Frame()
+        self.assertTrue(rt.check(self.ctx, unknown, {"stage": "top"}))
+        self.assertTrue(rt.state(self.ctx, unknown, {"is": "hold"}))
+
+        # Beginner 1-slot empty account with both bulk buttons disabled leaves cleanly with bulk_dispatch="off"
+        beginner_top = _Frame(
+            {bc.TOP_GUARD, "SC.Business.Color.BulkComplete.Dim", "SC.Business.Color.BulkDispatch.Grey"},
+            cards=(("未選択", "営業先選択"), ("未選択", "営業枠解放"), ("未選択", "営業枠解放")),
+        )
+        for _ in range(2):
+            self.t += 1.0
+            rt.check(self.ctx, beginner_top, {"stage": "top"})
+        self.assertEqual((rt.run.unlocked_slots, rt.run.phase, rt.run.pending),
+                         (1, "sampled", "collected_dispatch_disabled"))
+
+        # 1-slot & 2-slot redispatch select binding / change without false 3-slot mismatch
+        for unlocked in (1, 2):
+            rt2 = self.runtime("bulk_default")
+            rt2.box_rows = lambda _v, image, box, _t=0.3: [
+                {"text": t, "box": [box[0] + 4, box[1] + 4 + 20 * i, 80, 14]}
+                for i, t in enumerate(image.texts.get(tuple(box), []))
+            ]
+            rt2.run.phase, rt2.run.left_home_at = "top_wait", self.t
+            clear_top = _Frame(
+                {bc.TOP_GUARD, "SC.Business.Color.BulkComplete.Pink", "SC.Business.Color.BulkDispatch.Grey"},
+                cards=(("CLEAR",), ("未選択", "営業枠解放") if unlocked == 1 else ("CLEAR",), ("未選択", "営業枠解放")),
+            )
+            self.t += 2.0
+            rt2.check(self.ctx, clear_top, {"stage": "top"})
+            self.assertEqual(rt2.run.unlocked_slots, unlocked)
+            rt2.run.phase, rt2.run.report_since = "select_wait", self.t
+            rt2.select_badges = lambda image, slot: 5
+            sel = self.select_frame(filled=5, slots=unlocked)
+            for _ in range(2):
+                self.t += 1.0
+                rt2.check(self.ctx, sel, {"stage": "select"})
+            self.assertEqual(rt2.run.phase, "select_ready")
+            self.assertIsNone(bt.select_change_slot(sel_slots := rt2.select_slots(_Vision(self.ctx), sel, unlocked),
+                                                     rt2.run.config, expected_slots=unlocked))
+            self.assertEqual(len(sel_slots), unlocked)
+
+        shot = ROOT / "dev_assets/private/work/issues/issue-20261213-182553/20261213T095741664594Z.png"
+        if shot.is_file():
+            from tests.maa_probe import NodeProbe, ocr_items
+
+            probe = NodeProbe()
+            self.assertTrue(probe.hits(shot, bc.TOP_GUARD))
+            cards = [[r["text"] for r in ocr_items(shot, tuple(box))] for box in bc.SLOT_CARD_BOXES]
+            kinds = [bt.classify_slot(False, False, t) for t in cards]
+            self.assertEqual(kinds, ["empty", "locked", "locked"])

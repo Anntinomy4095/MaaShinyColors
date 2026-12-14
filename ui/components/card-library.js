@@ -9,7 +9,9 @@ export function cardLibraryModel(host) {
   const state = ["idle", "running", "done", "partial", "failed", "stopped"].includes(raw.state) ? raw.state : "idle";
   return {
     supported: raw.supported === true, state, busy: state === "running", phase: raw.phase, auto: raw.auto === true,
-    updated: count(raw.updated_cards), total: count(raw.total_cards), error: raw.error,
+    updated: count(raw.updated_cards), total: count(raw.total_cards),
+    updatedIcons: count(raw.updated_icons), totalIcons: count(raw.total_icons),
+    error: raw.error, errorDetail: typeof raw.error_detail === "string" ? raw.error_detail : "",
     cards: count(last?.local_cards), last,
   };
 }
@@ -28,7 +30,7 @@ export function cardLibraryResult(model) {
   if (model.busy) {
     // 2026-10-31: the host also refreshes the library by itself when it is read (UiCardLibrary.StartIfStale).
     const lead = model.auto ? "自动" : "正在";
-    if (model.phase === "icons") return `${lead}补卡图`;
+    if (model.phase === "icons") return model.totalIcons ? `${lead}下载卡图：${model.updatedIcons} / ${model.totalIcons}` : `${lead}下载卡图`;
     if (model.phase === "cards") return model.total ? `${lead}下载卡牌数据：${model.updated} / ${model.total}` : `${lead}更新卡牌数据`;
     return `${lead}检查卡目录`;
   }
@@ -37,7 +39,7 @@ export function cardLibraryResult(model) {
   if (model.state === "failed") {
     if (model.error === "python_env_missing") return "找不到更新程序，请重新解压完整应用";
     if (model.error === "timeout") return "下载超时，可再次更新继续";
-    return "更新未完成，请重试";
+    return model.errorDetail ? `更新未完成：${model.errorDetail}` : "更新未完成，请重试";
   }
   const last = model.last;
   if (!last || !["done", "partial"].includes(model.state)) return "";

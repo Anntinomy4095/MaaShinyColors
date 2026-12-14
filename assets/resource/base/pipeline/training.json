@@ -465,6 +465,20 @@
             "is": "confirm_cancel"
         }
     },
+    "SC.Training.State.SortPopupActive": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.State",
+        "custom_recognition_param": {
+            "is": "sort_popup_active"
+        }
+    },
+    "SC.Training.State.FilterPopupActive": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Training.State",
+        "custom_recognition_param": {
+            "is": "filter_popup_active"
+        }
+    },
     "SC.Training.State.Closing": {
         "recognition": "Custom",
         "custom_recognition": "SC.Training.State",
@@ -3178,7 +3192,7 @@
         ],
         "pre_delay": 0,
         "post_delay": 0,
-        "max_hit": 1,
+        "max_hit": 2,
         "timeout": 30000,
         "next": [
             "SC.Training.Confirm.Sent"
@@ -3460,8 +3474,11 @@
         "custom_action": "SC.Training.SpendError",
         "pre_delay": 0,
         "post_delay": 0,
+        "next": [
+            "SC.Training.Main"
+        ],
         "focus": {
-            "Node.Action.Starting": "トレーニング開始 后未观察到トレーニング成功：记为不确定消费，不重试。"
+            "Node.Action.Starting": "トレーニング開始 后未观察到トレーニング成功：记为不确定消费，不重试；点击在发送前被拦下（未消耗）则点「キャンセル」回首页。"
         }
     },
     "SC.Training.ConfirmShell.Guard": {
@@ -3625,6 +3642,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R1C1"
         ],
@@ -3662,6 +3680,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R1C2"
         ],
@@ -3699,6 +3718,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R1C3"
         ],
@@ -3736,6 +3756,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R2C1"
         ],
@@ -3773,6 +3794,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R2C2"
         ],
@@ -3810,6 +3832,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R2C3"
         ],
@@ -3847,6 +3870,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R3C1"
         ],
@@ -3884,6 +3908,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R3C2"
         ],
@@ -3921,6 +3946,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.R3C3"
         ],
@@ -3957,6 +3983,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.SortPopupActive",
             "SC.Training.SortPopup.Guard",
             "SC.Training.SortPopup.Plan.Apply"
         ],
@@ -4738,6 +4765,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.FilterPopupActive",
             "SC.Training.Filter.Guard",
             "SC.Training.Filter.Plan.Reset"
         ],
@@ -4776,6 +4804,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.FilterPopupActive",
             "SC.Training.Filter.Guard",
             "SC.Training.Filter.Plan.ScrollDown"
         ],
@@ -4814,6 +4843,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.FilterPopupActive",
             "SC.Training.Filter.Guard",
             "SC.Training.Filter.Plan.ScrollUp"
         ],
@@ -4884,6 +4914,7 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.FilterPopupActive",
             "SC.Training.Filter.Guard",
             "SC.Training.Filter.Plan.Apply"
         ],
@@ -4956,6 +4987,7 @@
     "SC.Training.Filter.Hold": {
         "recognition": "And",
         "all_of": [
+            "SC.Training.State.FilterPopupActive",
             "SC.Training.Filter.Guard",
             "SC.Training.Filter.Plan.Hold"
         ],

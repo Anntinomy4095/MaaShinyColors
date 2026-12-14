@@ -47,6 +47,7 @@ internal sealed class UiGameDock : IDisposable
             wingBlocker: WingBlocker, knowhowScan: KnowhowScan, teamPropose: new UiTeamPropose(root, () => Profiles.Path));
         CardLibrary = new UiCardLibrary(root);
         Router.CardLibrary = CardLibrary;
+        CardLibrary.Changed += () => Router.EmitStatus();
         // Modules rewritten outside the host flows (command-line scans, offline tools): copy before the panel loads, then poll.
         Router.AssetSync = new UiGameAssetSync(root);
         Router.AssetSync.SyncNow();

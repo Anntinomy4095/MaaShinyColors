@@ -488,6 +488,131 @@
         "pre_delay": 0,
         "post_delay": 0
     },
+    "SC.Nav.MatchInfo.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackUndimmed",
+            "SC.Match.Play.Anchor.InfoTitle",
+            "SC.Match.Play.Anchor.LiveStart",
+            "SC.Match.Play.Anchor.UnitButton"
+        ]
+    },
+    "SC.Nav.MatchInfo.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackUndimmed",
+            "SC.Match.Play.Anchor.InfoTitle",
+            "SC.Match.Play.Anchor.LiveStart",
+            "SC.Match.Play.Anchor.UnitButton"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.MatchInfo.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "返回上一页（Match ステージ詳細（ライブ開始前））"
+        }
+    },
+    "SC.Nav.MatchInfo.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Popup.LoginBoard",
+            "SC.Popup.Announcement.Guard",
+            "SC.Popup.Reward.Guard",
+            "SC.Popup.MissionCompleted.Guard",
+            "SC.Popup.MissionHelp.Guard",
+            "SC.Popup.MatchHelp.Guard",
+            "SC.Popup.TrainingHelp.Guard",
+            "SC.Popup.FesHelp.Guard",
+            "SC.Popup.Pickup.Guard",
+            "SC.Popup.Story.Guard",
+            "SC.Popup.NewGacha.Guard",
+            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Nav.MatchStages.Guard",
+            "SC.Match.Latest.Stage.Guard",
+            "SC.Nav.MatchMain.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.MatchUnit.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackUndimmed",
+            "SC.Match.Play.Anchor.UnitTitle",
+            "SC.Match.Play.Anchor.Omakase"
+        ]
+    },
+    "SC.Nav.MatchUnit.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackUndimmed",
+            "SC.Match.Play.Anchor.UnitTitle",
+            "SC.Match.Play.Anchor.Omakase"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.MatchUnit.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "返回上一页（Match フェスユニット編成）"
+        }
+    },
+    "SC.Nav.MatchUnit.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Popup.LoginBoard",
+            "SC.Popup.Announcement.Guard",
+            "SC.Popup.Reward.Guard",
+            "SC.Popup.MissionCompleted.Guard",
+            "SC.Popup.MissionHelp.Guard",
+            "SC.Popup.MatchHelp.Guard",
+            "SC.Popup.TrainingHelp.Guard",
+            "SC.Popup.FesHelp.Guard",
+            "SC.Popup.Pickup.Guard",
+            "SC.Popup.Story.Guard",
+            "SC.Popup.NewGacha.Guard",
+            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Nav.MatchInfo.Guard",
+            "SC.Match.Play.Info.Guard",
+            "SC.Nav.MatchStages.Guard",
+            "SC.Nav.MatchMain.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
     "SC.Nav.GradeDifficulty.Guard": {
         "recognition": "And",
         "all_of": [
@@ -496,9 +621,6 @@
             "SC.Grade.Anchor.Difficulty.ScoreNormal",
             "SC.Grade.Anchor.Difficulty.ScoreHard",
             "SC.Grade.Anchor.Difficulty.Prompt",
-            "SC.Grade.Anchor.Difficulty.PromptDigit",
-            "SC.Grade.Anchor.Difficulty.CheckboxOff",
-            "SC.Grade.Anchor.Difficulty.BulkLabel",
             "SC.Grade.Anchor.Difficulty.Back",
             "SC.Grade.Color.Difficulty.BubbleBright",
             "SC.Common.Color.BackUndimmed"
@@ -513,9 +635,6 @@
             "SC.Grade.Anchor.Difficulty.ScoreNormal",
             "SC.Grade.Anchor.Difficulty.ScoreHard",
             "SC.Grade.Anchor.Difficulty.Prompt",
-            "SC.Grade.Anchor.Difficulty.PromptDigit",
-            "SC.Grade.Anchor.Difficulty.CheckboxOff",
-            "SC.Grade.Anchor.Difficulty.BulkLabel",
             "SC.Grade.Anchor.Difficulty.Back",
             "SC.Grade.Color.Difficulty.BubbleBright",
             "SC.Common.Color.BackUndimmed"

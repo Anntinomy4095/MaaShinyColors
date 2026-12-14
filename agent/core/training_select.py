@@ -437,6 +437,31 @@ def detail_s_badge(frame_rgb):
     return share >= BADGE_SHARE_MIN and badge_v >= BRIGHT["badge_v"] and white >= BRIGHT["white"]
 
 
+def _grid_tiles_without_index(frame, hsv, *, require_top: bool):
+    layout = ci.LAYOUTS["idol_list"]
+
+    def build(offset):
+        return [
+            {"slot": f"r{r + 1}c{c + 1}", "box": box, "status": "unidentified", "card_id": None}
+            for r, y in enumerate(ci._grid_rows(layout, offset))
+            for c in range(layout["cols"])
+            for box in ((layout["x0"] + layout["dx"] * c, y, layout["tile"], layout["tile"]),)
+            if not ci.is_blank(frame, box)
+        ]
+
+    tiles = build(FIRST_ROW_Y)
+    if require_top or any(tile_state(hsv, tuple(t["box"]))[0] is not None for t in tiles):
+        return FIRST_ROW_Y, tiles
+    best_offset, best_tiles, best_hits = FIRST_ROW_Y, tiles, 0
+    top, dy = layout["viewport"][0], layout["dy"]
+    for cand in range(top, top + dy, 4):
+        cand_tiles = build(cand)
+        hits = sum(tile_state(hsv, tuple(t["box"]))[0] is not None for t in cand_tiles)
+        if hits > best_hits:
+            best_offset, best_tiles, best_hits = cand, cand_tiles, hits
+    return best_offset, best_tiles
+
+
 def locate_default(frame, index, *, require_top=True):
     """First trainable tile in the visible order, by the game's own dimming (any sort key). Dimmed tiles before it are
     skipped; an unclassifiable tile before it stops (``ambiguous``). Its identity is optional: the DB card id when the
@@ -444,15 +469,18 @@ def locate_default(frame, index, *, require_top=True):
     top before scanning downwards. A page of dimmed tiles only is ``absent`` (the bounded search may continue)."""
     import numpy as np
     frame = ci._check_frame(frame)
-    result = ci.recognise(frame, index, "idol_list")
-    tiles = result["tiles"]
-    offset = result["offset"]
+    hsv = np.asarray(frame.convert("HSV"))
     digest = grid_digest(frame)
+    if index is None:
+        offset, tiles = _grid_tiles_without_index(frame, hsv, require_top=require_top)
+    else:
+        result = ci.recognise(frame, index, "idol_list")
+        tiles = result["tiles"]
+        offset = result["offset"]
     if not tiles or (require_top and not any(t["slot"] == FIRST_TILE_SLOT for t in tiles)):
         return ListView("absent", offset, (), (), len(tiles), digest, ("no_first_tile",))
     if require_top and (offset is None or abs(offset - FIRST_ROW_Y) > FIRST_ROW_TOLERANCE):
         return ListView("ambiguous", offset, (), (), len(tiles), digest, (f"list_not_at_top:{offset}",))
-    hsv = np.asarray(frame.convert("HSV"))
     skipped = []
     for tile in sorted(tiles, key=lambda t: (t["box"][1], t["box"][0])):
         box = tuple(tile["box"])

@@ -97,11 +97,44 @@ class HubResumeTests(unittest.TestCase):
         for mode in ("start", "attach"):
             with self.subTest(mode=mode):
                 self.assertEqual(runtime(mode).decide("Hub", {"hub_speaker": "夏葉"}).reason, "resume_config_mismatch")
-                self.assertEqual(runtime(mode).decide("Hub", {}).reason, "resume_identity_unverified")
+                # no bubble without a configured P card: nothing to verify on ユニット確認 -> stop
+                self.assertEqual(runtime(mode, team={}).decide("Hub", {}).reason, "resume_identity_unverified")
         # without verify_resume (CLI default) an attach run still continues on an unread bubble
         rt = nav.WingNavRuntime(nav.RunMemory(p_idol="風野灯織", team_slots=dict(TEAM)), options=nav.RunOptions())
         rt.begin()
         self.assertNotEqual(rt.decide("Hub", {}).reason, "resume_identity_unverified")
+
+    def test_unread_bubble_is_verified_on_unit_check_then_continues(self):
+        # 2026-12-13 issue bundle (ui-20261213-195656-737b8d): the idol rested on the Hub (no speech bubble) and the
+        # run stopped resume_identity_unverified. Now the read-only ユニット確認 proves P card + team and the run goes on.
+        for mode in ("start", "attach"):
+            with self.subTest(mode=mode):
+                rt = runtime(mode)
+                d = rt.decide("Hub", {"season": 1, "weeks_left": 8})
+                self.assertEqual((d.action, d.intent, d.reason), ("click", "hub_unit_check", "verify_resume_identity"))
+                d = rt.decide("UnitCheck", {"unit_cards": cards()})
+                self.assertEqual(d.intent, "page_return")
+                self.assertEqual(rt.memory.produce["source"], "attach")
+                self.assertIs(rt.memory.produce["team_verified"], True)
+                self.assertEqual(rt.memory.resume_info["verdict"], "match")
+                d = rt.decide("Hub", {})
+                self.assertNotEqual(d.action, "stop", d)
+                self.assertNotEqual(d.intent, "hub_unit_check")
+
+    def test_unread_bubble_with_wrong_or_unread_team_stops(self):
+        rt = runtime()
+        rt.decide("Hub", {})
+        d = rt.decide("UnitCheck", {"unit_cards": cards(P="1040020010")})
+        self.assertEqual((d.action, d.reason), ("stop", "resume_config_mismatch"))
+        self.assertIsNone(rt.memory.produce)
+        rt = runtime()
+        rt.decide("Hub", {})
+        self.assertEqual(rt.decide("UnitCheck", {"unit_cards": None}).reason, "resume_identity_unverified")
+        rt = runtime()
+        rt.decide("Hub", {})
+        d = rt.decide("Hub", {})   # the page never showed: never opened twice
+        self.assertEqual((d.action, d.reason), ("stop", "resume_identity_unverified"))
+        self.assertEqual(d.detail["resume"]["why"], "unit_check_not_read")
 
     def test_own_start_and_verified_segments_are_not_rechecked(self):
         rt = runtime()

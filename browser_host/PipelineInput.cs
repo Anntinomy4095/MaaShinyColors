@@ -452,10 +452,13 @@ internal sealed class PipelineInputGate
         if (cancellation.IsCancellationRequested) { return Refuse("cancelled_before_input"); }
         if (hostGuard() is string hostRefusal) { return Refuse(hostRefusal); }
         if (!frameBound(request.Frame)) { return Refuse("frame_binding_guard_failed"); }
-        var wait = WaitMs();
-        if (wait > 0)
+        // Only ever slower: wait out the remaining gap, then require the same host state and frame again. A timer may
+        // fire a few ms early against the monotonic clock (2026-12-13 issue bundle: a non-consuming キャンセル refused
+        // rate_limited_min_interval right after its wait), so the remainder is waited again, at most 3 rounds.
+        for (var round = 0; round < 3; round++)
         {
-            // Only ever slower: wait out the remaining gap, then require the same host state and frame again.
+            var wait = WaitMs();
+            if (wait <= 0) { break; }
             if (wait > Limits.MinIntervalMs + Limits.IntervalJitterMaxMs) { return Refuse("interval_wait_out_of_bounds"); }
             try { await _delay(wait, cancellation); }
             catch (OperationCanceledException) { return Refuse("cancelled_before_input"); }

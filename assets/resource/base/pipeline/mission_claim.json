@@ -35,10 +35,10 @@
         "recognition": "DirectHit",
         "timeout": 15000,
         "next": [
+            "[JumpBack]SC.Loading.Wait",
             "SC.Missions.Bulk.Read",
             "SC.Missions.Read",
             "[JumpBack]SC.Popup.CloseKnown",
-            "[JumpBack]SC.Loading.Wait",
             "SC.Missions.AtHome",
             "[JumpBack]SC.Nav.BackOne"
         ],
@@ -145,6 +145,7 @@
         "max_hit": 2,
         "timeout": 10000,
         "next": [
+            "[JumpBack]SC.Loading.Wait",
             "SC.Missions.Bulk.Read",
             "SC.Missions.Read",
             "[JumpBack]SC.Popup.CloseKnown",

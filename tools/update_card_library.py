@@ -145,7 +145,8 @@ def cached_wiki_cards(paths: list[Path] | None = None) -> list[dict]:
 
 
 def apply_update(root: Path, index: dict[str, dict], report: dict, client: imp.Importer,
-                 *, max_cards: int = imp.HARD_MAX_IDS, wiki_cards: list[dict] | None = None) -> dict:
+                 *, max_cards: int = imp.HARD_MAX_IDS, wiki_cards: list[dict] | None = None,
+                 progress: Callable[[int, int], None] | None = None) -> dict:
     pending = report["pending"]
     if not pending:
         return {**report, "status": "unchanged", "updated_cards": 0, "rebuilt": False}
@@ -160,7 +161,7 @@ def apply_update(root: Path, index: dict[str, dict], report: dict, client: imp.I
     stage = root / f"pending-{stamp}"
     stage.mkdir()
     client.out_dir = stage
-    manifest = client.fetch(jobs)
+    manifest = client.fetch(jobs, progress=progress) if progress is not None else client.fetch(jobs)
     if any(entry.get("card_hash_changed") for entry in manifest["entries"]):
         raise imp.ImportRefused("明细与本次目录 cardHash 不一致，稍后重新检查目录")
     payload = converter.convert_snapshot(stage)
@@ -194,7 +195,7 @@ def sync_host_assets(source: Path) -> bool:
     return True
 
 
-def refresh_icons() -> dict:
+def refresh_icons(progress: Callable[[dict], None] | None = None) -> dict:
     """Optional existing thumbnail path: cached icons are reused, no host build."""
     from tools import ui_game_assets_fetch as fetch
     from tools import ui_game_assets as assets
@@ -213,15 +214,23 @@ def refresh_icons() -> dict:
     except Exception as exc:   # an item icon never blocks the card library
         items = [{"status": "failed", "error": f"{type(exc).__name__}: {str(exc)[:160]}"}]
     items_downloaded = sum(1 for row in items if row.get("status") == "downloaded")
-    report = fetch.fetch_db(fetcher, refresh_list=True)
+    db_progress = (
+        None
+        if progress is None
+        else (lambda done, total: progress({"event": "card_library_progress", "phase": "icons",
+                                            "updated_icons": done, "total_icons": total,
+                                            "updated_cards": 0, "total_cards": None}))
+    )
+    report = fetch.fetch_db(fetcher, refresh_list=True, **({"progress": db_progress} if db_progress is not None else {}))
     report["items_downloaded"] = items_downloaded
     report["items_failed"] = sum(1 for row in items if row.get("status") not in ("present", "downloaded"))
     report["rebuilt"] = False
     # A missing thumbnail does not invalidate the successfully fetched catalogue or the other icons.
     catalog_ready = (report.get("catalog_complete") is True
                      or ("catalog_complete" not in report and not report.get("stopped")))
+    partial_ready = fetch.DB_CARDS_FILE.is_file() and (report.get("downloaded", 0) > 0 or items_downloaded > 0)
     missing = not (assets.OUT_DIR / "manifest.json").is_file()
-    if catalog_ready and (report["downloaded"] or items_downloaded or missing or signature() != before):
+    if (catalog_ready or partial_ready) and (report["downloaded"] or items_downloaded or missing or signature() != before):
         assets.build()
         report["rebuilt"] = True
         report["host_synced"] = sync_host_assets(assets.OUT_DIR)
@@ -237,11 +246,11 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
               "remaining_cards": None, "completed_batches": 0,
               "snapshots": []}
     total_cards = None
-    def emit_progress(phase: str) -> None:
+    def emit_progress(phase: str, **extra) -> None:
         if progress is not None:
             progress({"event": "card_library_progress", "phase": phase,
                       "updated_cards": result["updated_cards"], "total_cards": total_cards,
-                      "catalog_cards": result.get("catalog_cards")})
+                      "catalog_cards": result.get("catalog_cards"), **extra})
     try:
         if not 1 <= max_cards <= imp.HARD_MAX_IDS:
             raise imp.ImportRefused("每批卡明细数量必须在 1–100 之间")
@@ -250,7 +259,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
             # 2026-11-23 (user): images first (~5 min on a new install: the scan and the 资源 thumbnails need only
             # them), then the slow polite card details (skills/stats for 自动挖矿)
             emit_progress("icons")
-            result["icons"] = refresh_icons()
+            result["icons"] = refresh_icons(progress=progress) if progress is not None else refresh_icons()
         client = client if client is not None else imp.Importer(root, etags=imp.previous_etags(root))
         emit_progress("catalog")
         index = fetch_catalog(client, root)
@@ -281,6 +290,8 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
             if result["icons"].get("stopped") or result["icons"].get("failed"):
                 result["status"] = "stopped"
                 result["complete"] = False
+                if isinstance(result["icons"].get("stopped"), str) and not result.get("error"):
+                    result["error"] = result["icons"]["stopped"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         result.update(status="stopped", complete=False, error=str(exc))
         # pending tracks only atomically enabled batches, never unfinished raw files.
