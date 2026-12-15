@@ -1131,6 +1131,11 @@ class WeeklyAutoRuntime:
         if not home["ready"] or home["stamina"] is None:
             return self._wait("home_unread")
         stamina = home["stamina"][0]
+        fit = stamina // STAMINA_PER_RUN
+        if not run.config.loop and 1 <= fit < run.config.runs:
+            # 2026-12-15 over-defensive audit: stamina for fewer runs than chosen -> run those (was stamina_short)
+            run.notes.append(f"runs_clamped_{run.config.runs}_to_{fit}")
+            run.config = dataclasses.replace(run.config, runs=fit)
         if stamina + run.config.soda_cap < run.config.stamina:   # soda_cap is 0 without ループ
             return self.stop(f"stamina_short_{stamina}")
         return self._go("home_open", "to_select")

@@ -4,8 +4,10 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 import urllib.request
+from unittest import mock
 from pathlib import Path
 
 from tools import ui_game_assets as build
@@ -201,10 +203,85 @@ class FetchAllowlistTests(unittest.TestCase):
             fetch.time.sleep = sleep
         self.assertEqual(len(calls), 1)  # one attempt, no retry loop
 
+    def test_cdn_429_waits_for_retry_after_slows_down_and_succeeds(self):
+        # 2026-12-15: 429/503 honour Retry-After for every worker and halve the pace; then the download succeeds
+        import io
+        import urllib.error
+
+        fetcher = fetch.Fetcher()
+        calls = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        def opener(request, timeout=None):
+            calls.append(request.full_url)
+            if len(calls) == 1:
+                raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "2"}, io.BytesIO(b""))
+            return Response(b"\x89PNG\r\n\x1a\nicon")
+
+        fetcher.opener.open = opener
+        sleeps = []
+        fetch.time.sleep, sleep = sleeps.append, fetch.time.sleep
+        try:
+            data = fetcher._raw("https://cf-static.shinycolors.moe/images/content/idols/icon/1040010130.png")
+        finally:
+            fetch.time.sleep = sleep
+        self.assertTrue(data.startswith(b"\x89PNG"))
+        self.assertEqual(len(calls), 2)
+        self.assertGreaterEqual(max(sleeps), 1.9)                 # waited for Retry-After
+        self.assertEqual(fetcher.cdn_interval, fetch.CDN_INTERVAL * 2)
+        self.assertEqual(fetcher.backoffs, 1)
+
+    def test_icon_downloads_are_bounded_parallel_and_404_is_not_a_failure(self):
+        import threading
+        import urllib.error
+
+        cards = [{"card_id": f"20400{i:05d}", "icon_url": fetch.db_icon_url(f"20400{i:05d}")} for i in range(30)]
+        lists = [{"idolId": 1}]
+        info = {"cardLists": [{"enzaId": c["card_id"], "cardType": "S_SSR", "cardName": "【t】x"} for c in cards]}
+        state = {"now": 0, "max": 0}
+        lock = threading.Lock()
+
+        class FakeFetcher:
+            total = 0
+
+            def get(self, url):
+                with lock:
+                    state["now"] += 1
+                    state["max"] = max(state["max"], state["now"])
+                fetch.time.sleep(0.01)
+                with lock:
+                    state["now"] -= 1
+                if url.endswith("2040000007.png"):
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                return b"\x89PNG\r\n\x1a\nicon"
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            with mock.patch.object(fetch, "DB_DIR", base), mock.patch.object(fetch, "DB_IDOLS_DIR", base / "idols"), \
+                 mock.patch.object(fetch, "DB_ICON_DIR", base / "icons"), mock.patch.object(fetch, "SRC_DIR", base), \
+                 mock.patch.object(fetch, "DB_CARDS_FILE", base / "cards.json"), \
+                 mock.patch.object(fetch, "_write", lambda path, data: (Path(path).parent.mkdir(parents=True, exist_ok=True),
+                                                                       Path(path).write_bytes(data))), \
+                 mock.patch.object(fetch, "_db_json", side_effect=lambda _f, url, _t, _r: (lists, "present")
+                                   if url.endswith("idolList") else (info, "present")):
+                report = fetch.fetch_db(FakeFetcher())
+        self.assertLessEqual(state["max"], fetch.ICON_WORKERS)
+        self.assertGreater(state["max"], 1)
+        self.assertEqual(report["downloaded"], 29)
+        self.assertEqual([row["card_id"] for row in report["missing_upstream"]], ["2040000007"])
+        self.assertEqual((report["failed"], report["stopped"]), ([], None))
+
     def test_only_the_icon_cdn_is_paced_faster(self):
-        # 2026-11-23: card icons (static CDN) at >= 0.2 s between starts with 4 workers; API/wiki stay >= 1 s
-        self.assertGreaterEqual(fetch.CDN_INTERVAL, 0.2)
-        self.assertLessEqual(fetch.ICON_WORKERS, 4)
+        # 2026-11-23: card icons (static CDN) paced faster with parallel workers; API/wiki stay >= 1 s
+        # 2026-12-15 (user approved): 4-6 workers, >= 0.15 s between request starts
+        self.assertGreaterEqual(fetch.CDN_INTERVAL, 0.15)
+        self.assertTrue(4 <= fetch.ICON_WORKERS <= 6)
         fetcher = fetch.Fetcher()
         sleeps = []
         fetch.time.sleep, sleep = sleeps.append, fetch.time.sleep

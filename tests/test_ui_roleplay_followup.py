@@ -96,8 +96,8 @@ class HomeFollowupTests(unittest.TestCase):
             "const busyButtons = all(firstRunView([], {}, busy)).filter((e) => e.tagName === 'BUTTON').length;"
             "console.log(JSON.stringify({ missing, busy, ready, calls, busyButtons,"
             " unsupported: firstRunTip(lib({ supported: false })) }));")
-        self.assertEqual(out["missing"], {"text": "Produce 需要卡牌数据，首次约 45 分钟", "busy": False})
-        self.assertEqual(out["busy"]["text"], "卡牌数据下载中 400 / 1522 · 约 33 分钟")
+        self.assertEqual(out["missing"], {"text": "Produce 需要卡牌数据，首次约 30 分钟", "busy": False})
+        self.assertEqual(out["busy"]["text"], "卡牌数据下载中 400 / 1522 · 约 22 分钟")
         self.assertEqual((out["ready"], out["unsupported"]), (None, None))                # on this PC: no tip
         self.assertEqual((out["calls"], out["busyButtons"]), ([1], 0))
 

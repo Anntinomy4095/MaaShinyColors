@@ -23,6 +23,7 @@ internal static class UiCardLibrarySelfTest
         var releasePath = Path.Combine(root, "release.fixture");
         var childPidPath = Path.Combine(root, "child.pid");
         var historicalPath = Path.Combine(root, "dev_assets", "private", "shinycolorsdb", "last-update.json");
+        var stopPath = Path.Combine(root, "dev_assets", "private", "shinycolorsdb", UiCardLibrary.StopFileName);
         foreach (var name in new[] { "manifest.json", "manifest.js", "cards/a.json", "items/a.json", "icons/a.webp" })
         {
             var path = Path.Combine(assets, name.Replace('/', Path.DirectorySeparatorChar));
@@ -39,7 +40,11 @@ internal static class UiCardLibrarySelfTest
         ProcessStartInfo Child()
         {
             var commands = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);";
-            if (scenario is "wait" or "tree")
+            if (scenario == "pause")   // a cooperative updater: stops after the current request once the stop file appears
+            {
+                commands += "while(-not [IO.File]::Exists(" + Quote(stopPath) + ")){Start-Sleep -Milliseconds 30};";
+            }
+            if (scenario is "wait" or "tree" or "stall" or "pause-ignored")
             {
                 if (scenario == "tree")
                 {
@@ -52,6 +57,9 @@ internal static class UiCardLibrarySelfTest
             {
                 var iconProgress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "icons", ["updated_icons"] = 25, ["total_icons"] = 50 };
                 commands += "[Console]::Error.WriteLine(" + Quote(iconProgress.ToJsonString()) + ");";
+                var owned = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "owned", ["icons_ready"] = true,
+                    ["owned_known"] = true, ["owned_done"] = 5, ["owned_total"] = 10, ["rest_done"] = 0, ["rest_total"] = 230, ["eta_s"] = 240 };
+                commands += "[Console]::Error.WriteLine(" + Quote(owned.ToJsonString()) + ");";
                 foreach (var count in new[] { 100, 200, 240 })
                 {
                     var progress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "cards", ["updated_cards"] = count, ["total_cards"] = 240 };
@@ -63,7 +71,7 @@ internal static class UiCardLibrarySelfTest
             // Both pipes exceed their OS buffer, proving concurrent drain rather than waiting before reading.
             if (scenario == "verbose") { commands += "1..1000|%{[Console]::Error.WriteLine(('log-'+('x'*100)))};"; }
             commands += scenario == "bad" ? "[Console]::Out.Write('not-json');" : "[Console]::Out.Write([IO.File]::ReadAllText(" + Quote(reportPath) + "));";
-            commands += scenario is "nonzero" or "partial-exit" ? "exit 3" : "exit 0";
+            commands += scenario is "nonzero" or "partial-exit" or "network" ? "exit 3" : "exit 0";
             var info = UiEngineSupervisor.NewStartInfo(root, "powershell.exe");
             info.RedirectStandardInput = false;
             foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", commands }) { info.ArgumentList.Add(arg); }
@@ -157,6 +165,11 @@ internal static class UiCardLibrarySelfTest
                 && (string?)service.Status()["phase"] == "cards" && (int?)service.Status()["total_cards"] == 240
                 && (int?)service.Status()["updated_icons"] == 25 && (int?)service.Status()["total_icons"] == 50
                 && service.Status()["last"]?.ToJsonString() == lastBeforeProgress);
+            // 2026-12-15: per-step progress (owned first) and icons-ready reach the panel while details download
+            Check("owned_step_progress_and_icons_ready", (int?)service.Status()["owned_done"] == 5
+                && (int?)service.Status()["owned_total"] == 10 && (bool?)service.Status()["owned_known"] == true
+                && (int?)service.Status()["rest_total"] == 230 && (int?)service.Status()["eta_s"] == 240
+                && (bool?)service.Status()["icons_ready"] == true && service.IconsReady);
             Check("duplicate_start_rejected", service.Start() == "already_running");
             File.WriteAllText(releasePath, "go"); status = Wait(service); File.Delete(releasePath);
             Check("first_install_multiple_batches_complete", (string?)status["state"] == "done" && (int?)status["last"]?["updated_cards"] == 240);
@@ -182,6 +195,24 @@ internal static class UiCardLibrarySelfTest
             scenario = "wait"; service.Start();
             Check("stop_accepted_once", service.RequestStop() && !service.RequestStop()); status = Wait(service);
             Check("stop_finishes_without_retries", (string?)status["state"] == "stopped" && status["last"]?.ToJsonString() == lastBeforeFailure);
+
+            // 2026-12-15 (user): pause stops after the current request, keeps the cache, and 继续 is a normal start
+            var paused = Report("paused", complete: false, updated: 30); paused["resumable"] = true;
+            scenario = "pause"; WriteReport(paused); service.Start();
+            Check("pause_writes_stop_file_once", service.RequestPause() && !service.RequestPause() && File.Exists(stopPath)
+                && (bool?)service.Status()["pausing"] == true);
+            status = Wait(service);
+            Check("pause_finishes_as_resumable_with_summary", (string?)status["state"] == "paused" && (bool?)status["resumable"] == true
+                && (int?)status["last"]?["updated_cards"] == 30);
+            WriteReport(Report()); scenario = "success";
+            Check("resume_clears_stop_file_and_continues", service.Start() is null && !File.Exists(stopPath));
+            status = Wait(service);
+            Check("resumed_run_completes", (string?)status["state"] == "done");
+            var network = Report("stopped", complete: false, updated: 0);
+            network["error_kind"] = "network"; network["error"] = "urlopen error"; network["resumable"] = true;
+            scenario = "network"; WriteReport(network); service.Start(); status = Wait(service);
+            Check("network_stop_is_resumable_failure", (string?)status["state"] == "failed" && (string?)status["error"] == "network"
+                && (bool?)status["resumable"] == true && (bool?)status["last"]?["resumable"] == true);
 
             // 2026-10-31: reading the library refreshes it when the last check is older than AutoInterval.
             var now = DateTimeOffset.UtcNow;
@@ -253,7 +284,24 @@ internal static class UiCardLibrarySelfTest
             Check("fixed_background_command", command.FileName == fakePython && command.WorkingDirectory == root
                 && command.CreateNoWindow && !command.UseShellExecute && command.RedirectStandardOutput && command.RedirectStandardError
                 && command.ArgumentList.SequenceEqual(new[] { "-X", "utf8", "tools/update_card_library.py", "--fetch", "--all", "--with-icons", "--progress-json" }));
-            Check("first_install_timeout_ninety_minutes", UiCardLibrary.TimeoutMs == 90 * 60 * 1000);
+            Check("stall_watchdog_replaces_fixed_timeout", UiCardLibrary.DefaultStallTimeout == TimeSpan.FromMinutes(5)
+                && UiCardLibrary.DefaultPauseGrace == TimeSpan.FromSeconds(60)
+                && service.StopFile == Path.Combine(root, "dev_assets", "private", "shinycolorsdb", "pause.request"));
+        }
+        // no output for the stall window: stopped as resumable, not after a fixed run time
+        scenario = "stall"; WriteReport(Report());
+        using (var service = new UiCardLibrary(root, Child, destination, stallTimeout: TimeSpan.FromMilliseconds(800)))
+        {
+            service.Start(); var status = Wait(service);
+            Check("silent_updater_is_stopped_as_stalled", (string?)status["state"] == "failed" && (string?)status["error"] == "stalled"
+                && (bool?)status["resumable"] == true);
+        }
+        // an updater that ignores the stop file is ended after the pause grace and still counts as paused
+        scenario = "pause-ignored";
+        using (var service = new UiCardLibrary(root, Child, destination, pauseGrace: TimeSpan.FromMilliseconds(300)))
+        {
+            service.Start(); service.RequestPause(); var status = Wait(service);
+            Check("pause_grace_ends_unresponsive_updater", (string?)status["state"] == "paused");
         }
         scenario = "success"; WriteReport(Report());
         var blockedTarget = Path.Combine(root, "blocked-assets"); File.WriteAllText(blockedTarget, "file");

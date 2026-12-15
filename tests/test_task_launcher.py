@@ -22,20 +22,24 @@ PIPELINE = ROOT / "assets/resource/base/pipeline"
 PRIVATE = ROOT / "dev_assets/private"
 # 2026-10-11: 礼物箱 / 任务奖励 one-click claims on by default (claims after Fes); 营业 (再営業へ → 決定) before the read-only status.
 DAILY_ORDER = ["Startup", "PresentClaim", "Shop", "Training", "GradeFes", "MatchSkip", "MissionsClaim", "Business",
-               "MissionStatus", "CollaboFes"]
-# 2026-11-19 user: 礼物箱, Grade Fes and Collabo Fes stay in the 方案 order but start unchecked.
-DAILY_UNCHECKED = {"PresentClaim", "GradeFes", "CollaboFes"}
+               "MissionStatus"]
+# 2026-11-19 user: 礼物箱 and Grade Fes stay in the 方案 order but start unchecked.
+DAILY_UNCHECKED = {"PresentClaim", "GradeFes"}
 # 2026-10-22: WeeklyProduce left the placeholders (real flow, every click disabled; tests/test_weekly_auto.py).
 PLACEHOLDERS = {"AutoProduce": "SC.Produce.Entry"}
-# Ordinary daily input includes the three rehearsal difficulty entries. Match consumes on Start;
+# Ordinary daily input includes both 3-btn and 4-btn rehearsal difficulty entries. Match consumes on Start;
 # Confirm only prepares its amount. Wing is supervised-only and excluded by ordinary_click_nodes().
 SPENDING_NODES = {"SC.Shop.Confirm.Exchange", "SC.Training.Confirm.Start", "SC.Grade.Unit.Confirm",
                   "SC.Grade.Rehearsal.Easy", "SC.Grade.Rehearsal.Normal", "SC.Grade.Rehearsal.Hard",
+                  "SC.Grade.Rehearsal4.Easy", "SC.Grade.Rehearsal4.Normal",
+                  "SC.Grade.Rehearsal4.Hard", "SC.Grade.Rehearsal4.VeryHard",
                   "SC.Match.Skip.Start", "SC.WeeklyProduce.Dialog.Start", "SC.WeeklyProduce.Recovery.Start",
                   "SC.Match.Play.LiveStart", "SC.Collabo.Do.Tension"}
 ALL_SPEND = ("shop-exchange-confirm", "training-start", "grade-tension-confirm", "match-skip-confirm",
-             "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "weekly-auto-start",
-             "weekly-auto-soda-start", "match-play-live-start", "collabo-tension-decide")
+             "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard",
+             "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard",
+             "grade-rehearsal4-very-hard", "weekly-auto-start", "weekly-auto-soda-start",
+             "match-play-live-start", "collabo-tension-decide")
 
 V24 = "dev_assets/private/nav-v24-game-start-rep-20261002-frames/"
 V25 = "dev_assets/private/nav-v25-reward-ack-20261002-frames/"
@@ -225,6 +229,40 @@ class LauncherExecutionTests(unittest.TestCase):
         results = launcher.execute_plan(self.plans("SC.A.Entry", "SC.B.Entry", "SC.C.Entry"), tasker)
         self.assertEqual([e for e, _ in tasker.posted], ["SC.A.Entry", "SC.B.Entry", "SC.C.Entry"])
         self.assertEqual([r["status"] for r in results], ["succeeded", "failed", "succeeded"])
+
+    def test_startup_failure_and_global_blockers_cascade_skip_remaining_tasks(self):
+        tasker = FakeTasker({"SC.Startup.Entry": "fail", "SC.Shop.Entry": "ok", "SC.Training.Entry": "ok"})
+        plans = [launcher.TaskPlan("Startup", "SC.Startup.Entry", {}),
+                 launcher.TaskPlan("Shop", "SC.Shop.Entry", {}),
+                 launcher.TaskPlan("Training", "SC.Training.Entry", {})]
+        results = launcher.execute_plan(plans, tasker)
+        self.assertEqual([e for e, _ in tasker.posted], ["SC.Startup.Entry"])
+        self.assertEqual([r["status"] for r in results], ["failed", "skipped", "skipped"])
+        self.assertEqual(results[1]["fail_reasons"], ["cascade_stop:startup_failed"])
+        self.assertEqual(results[2]["fail_reasons"], ["cascade_stop:startup_failed"])
+
+        class MaintenanceSink:
+            def __init__(self):
+                self.items = []
+            def drain(self):
+                out, self.items = self.items, []
+                return out
+
+        sink = MaintenanceSink()
+
+        class BlockerTasker(FakeTasker):
+            def post_task(self, entry, override):
+                if entry == "SC.Shop.Entry":
+                    sink.items.append({"kind": "fail", "reason": "maintenance"})
+                return super().post_task(entry, override)
+
+        blocker_tasker = BlockerTasker({"SC.Shop.Entry": "fail", "SC.Training.Entry": "ok"})
+        b_results = launcher.execute_plan(
+            [launcher.TaskPlan("Shop", "SC.Shop.Entry", {}), launcher.TaskPlan("Training", "SC.Training.Entry", {})],
+            blocker_tasker, sink=sink)
+        self.assertEqual([e for e, _ in blocker_tasker.posted], ["SC.Shop.Entry"])
+        self.assertEqual([r["status"] for r in b_results], ["failed", "skipped"])
+        self.assertEqual(b_results[1]["fail_reasons"], ["cascade_stop:maintenance"])
 
     def test_exception_and_timeout_are_isolated(self):
         ticks = iter(range(0, 10000, 5))

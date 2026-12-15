@@ -33,18 +33,34 @@ internal static partial class UiSelfTest
         var failures = Path.Combine(data, "run_logs", "diagnostics", "failures");
         Directory.CreateDirectory(failures);
         File.WriteAllBytes(Path.Combine(failures, "20261015T000000Z.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        var wingUnknown = Path.Combine(data, "run_logs", "diagnostics", "wing_unknown");
+        Directory.CreateDirectory(wingUnknown);
+        File.WriteAllBytes(Path.Combine(wingUnknown, "20261015T000001Z.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        var samples = Path.Combine(data, "run_logs", "diagnostics", "samples");
+        Directory.CreateDirectory(samples);
+        File.WriteAllBytes(Path.Combine(samples, "20261015T000002Z.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47 });
 
         var support = new UiSupport(root);
         var info = support.Info();
         checks.Add(P, "info_reads_jsonc_version_and_repo", (string?)info["version"] == "1.2.0" && (string?)info["repo"] == "example/maa-test"
             && info["links"] is System.Text.Json.Nodes.JsonArray { Count: 3 }, info.ToJsonString());
+        for (var i = 1; i <= 6; i++)
+        {
+            File.WriteAllText(Path.Combine(data, "run_logs", $"task-{i}.jsonl"), $"{{\"log\":{i}}}\n");
+        }
+        var activeLog = Path.Combine(data, "run_logs", "2026-10-15.jsonl");
+        using var openLock = new FileStream(activeLog, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
         var (report, files, _) = support.WriteIssueReport();
+        var (report2, _, _) = support.WriteIssueReport();
         using (var zip = ZipFile.OpenRead(report))
         {
             var names = zip.Entries.Select(e => e.FullName).ToList();
             checks.Add(P, "report_has_logs_and_failure_shots_only", names.Contains("info.json") && names.Contains("ui/runs/ui-1/events.jsonl")
                 && names.Contains("run_logs/2026-10-15.jsonl") && names.Contains("failures/20261015T000000Z.png")
-                && names.Count(n => n.EndsWith(".png", StringComparison.Ordinal)) == 1 && !names.Any(n => n.Contains("webview2", StringComparison.Ordinal)),
+                && names.Contains("wing_unknown/20261015T000001Z.png") && names.Contains("samples/20261015T000002Z.png")
+                && Enumerable.Range(1, 6).All(i => names.Contains($"run_logs/task-{i}.jsonl"))
+                && !string.Equals(report, report2, StringComparison.OrdinalIgnoreCase)
+                && names.Count(n => n.EndsWith(".png", StringComparison.Ordinal)) == 3 && !names.Any(n => n.Contains("webview2", StringComparison.Ordinal)),
                 string.Join(", ", names));
             using var reader = new StreamReader(zip.GetEntry("ui/runs/ui-1/events.jsonl")!.Open(), Encoding.UTF8);
             var text = reader.ReadToEnd();
@@ -52,7 +68,9 @@ internal static partial class UiSelfTest
                 && !text.Contains(homeSlash, StringComparison.OrdinalIgnoreCase) && text.Contains("<ROOT>", StringComparison.Ordinal)
                 && text.Contains("<HOME>", StringComparison.Ordinal), text);
         }
-        checks.Add(P, "report_inside_private_folder", Path.GetDirectoryName(report) == Path.Combine(data, "issue-reports") && files == 3, report);
+        openLock.Dispose();
+        if (File.Exists(report2)) { File.Delete(report2); }
+        checks.Add(P, "report_inside_private_folder", Path.GetDirectoryName(report) == Path.Combine(data, "issue-reports") && files == 11, report);
         checks.Add(P, "version_compare", UiSupport.CompareVersions("v1.3.0", "1.2.9") > 0 && UiSupport.CompareVersions("1.2.0", "v1.2.0") == 0
             && UiSupport.CompareVersions("1.2.0-beta.1", "1.2.0") < 0 && UiSupport.CompareVersions("1.2.0", "1.2.0-beta.2") > 0);
         checks.Add(P, "version_prerelease_numeric_segments", UiSupport.CompareVersions("1.2.0-beta.10", "1.2.0-beta.9") > 0

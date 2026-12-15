@@ -154,11 +154,29 @@ class ImporterTest(unittest.TestCase):
         self.assertEqual((entry["card_hash"], entry["etag"], entry["card_hash_changed"]), ("h1", 'W/"a"', False))
         self.assertIn("retrieved_at", entry)
 
-    def test_http_error_stops_without_retry(self):
-        err = HTTPError("u", 429, "Too Many", {}, None)
-        importer, transport, _ = self.make([(200, {}, b""), err, (200, JSON, b"{}")])
+    def test_429_honours_retry_after_then_stops(self):
+        # 2026-12-15: 429/503 wait for Retry-After (bounded attempts); a persistent 429 still stops the run
+        err = HTTPError("u", 429, "Too Many", {"Retry-After": "3"}, None)
+        importer, transport, clock = self.make([(200, {}, b"")] + [err] * imp.MAX_ATTEMPTS)
         with self.assertRaises(HTTPError):
             importer.fetch(self.jobs)
+        self.assertEqual(len(transport.calls), 1 + imp.MAX_ATTEMPTS)
+        self.assertIn(3.0, clock.slept)
+
+    def test_long_retry_after_is_a_resumable_stop(self):
+        err = HTTPError("u", 503, "Busy", {"Retry-After": "600"}, None)
+        importer, transport, _ = self.make([(200, {}, b""), err])
+        with self.assertRaises(imp.SourceBusy):
+            importer.fetch(self.jobs)
+        self.assertEqual(len(transport.calls), 2)
+
+    def test_pause_stops_between_requests(self):
+        importer, transport, _ = self.make([(200, {}, b""), (200, JSON, card_body("1040130050", UUID_P, "P_SSR"))])
+        importer.should_stop = lambda: len(transport.calls) >= 2
+        with self.assertRaises(imp.Paused):
+            importer.fetch(self.jobs)
+        saved = json.loads((self.out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["enza_id"] for e in saved["entries"]], ["1040130050"])
         self.assertEqual(len(transport.calls), 2)
 
     def test_non_200_status_stops(self):
@@ -206,8 +224,8 @@ class ImporterTest(unittest.TestCase):
         self.assertEqual(manifest["requests"], 6)
 
     def test_stop_mid_batch_keeps_manifest_of_saved_cards(self):
-        importer, _, _ = self.make([(200, {}, b""), (200, JSON, card_body("1040130050", UUID_P, "P_SSR")),
-                                    (429, JSON, b"")])
+        importer, _, _ = self.make([(200, {}, b""), (200, JSON, card_body("1040130050", UUID_P, "P_SSR"))]
+                                   + [(429, JSON, b"")] * imp.MAX_ATTEMPTS)
         with self.assertRaises(imp.ImportRefused):
             importer.fetch(self.jobs)
         saved = json.loads((self.out / "manifest.json").read_text(encoding="utf-8"))

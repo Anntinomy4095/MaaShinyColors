@@ -35,30 +35,29 @@ BACK_UNDIMMED = "SC.Common.Color.BackUndimmed"
 PAGES_FILE = "common/pages.json"
 NAVIGATION_FILE = "common/navigation.json"
 
+def _page_header(expected):
+    return {"recognition": "Custom", "custom_recognition": "SC.Common.PageHeader",
+            "custom_recognition_param": {"expected": list(expected)}}
+
+
 # Static header text only: titles and tab labels, never numbers, badges or portraits.
 ANCHORS = {
-    "SC.Common.Anchor.MatchStages.Title": {"recognition": "OCR", "roi": [38, 10, 220, 52], "expected": ["^ステージ選択$"],
-                                           "threshold": 0.5},
+    "SC.Common.Anchor.MatchStages.Title": _page_header(["^ステージ選択$"]),
     "SC.Common.Anchor.MatchStages.Progress": {"recognition": "OCR", "roi": [160, 90, 90, 40], "expected": ["^達成率$"],
                                               "threshold": 0.5},
-    "SC.Common.Anchor.ProduceSetup.SelectTitle": {"recognition": "OCR", "roi": [38, 10, 230, 52],
-                                                  "expected": ["^プロデュース選択$"], "threshold": 0.5},
-    "SC.Common.Anchor.ProduceSetup.UnitTitle": {"recognition": "OCR", "roi": [38, 10, 230, 52],
-                                                "expected": ["^ユニット編成$"], "threshold": 0.5},
-    "SC.Common.Anchor.ProduceSetup.ItemTitle": {"recognition": "OCR", "roi": [38, 10, 330, 52],
-                                                "expected": ["^プロデュースアイテム準備$"], "threshold": 0.5},
+    "SC.Common.Anchor.ProduceSetup.SelectTitle": _page_header(["^プロデュース選択$"]),
+    "SC.Common.Anchor.ProduceSetup.UnitTitle": _page_header(["^ユニット編成$"]),
+    "SC.Common.Anchor.ProduceSetup.ItemTitle": _page_header(["^プロデュースアイテム準備$"]),
     # The three-tab strip exists only on the pre-start setup pages (プロデュース選択 | ユニット編成 | アイテム選択).
     "SC.Common.Anchor.ProduceSetup.TabUnit": {"recognition": "OCR", "roi": [740, 10, 150, 45],
                                               "expected": ["^ユニット編成$"], "threshold": 0.5},
     "SC.Common.Anchor.ProduceSetup.TabItem": {"recognition": "OCR", "roi": [980, 10, 150, 50],
                                               "expected": ["^アイテム選択$"], "threshold": 0.5},
     # 2026-10-13 (pending --apply): pages the user may leave the game on; only the back key, never a page button.
-    "SC.Common.Anchor.ItemList.Title": {"recognition": "OCR", "roi": [38, 10, 260, 52], "expected": ["^アイテム[一ー－-]?覧$"],
-                                        "threshold": 0.5},
+    "SC.Common.Anchor.ItemList.Title": _page_header(["^アイテム[一ー－-]?覧$"]),
     "SC.Common.Anchor.ItemList.ConsumeTab": {"recognition": "OCR", "roi": [20, 92, 166, 72],
                                              "expected": ["消費アイテム"], "threshold": 0.5},
-    "SC.Common.Anchor.Gacha.Title": {"recognition": "OCR", "roi": [38, 10, 190, 52], "expected": ["^ガシャ$"],
-                                     "threshold": 0.5},
+    "SC.Common.Anchor.Gacha.Title": _page_header(["^ガシャ$"]),
     "SC.Common.Anchor.Gacha.Rates": {"recognition": "OCR", "roi": [980, 660, 130, 50], "expected": ["^提供割合$"],
                                      "threshold": 0.5},
     # 2026-10-26 live (popup-samples-20261026/event-mission-receipt-on-training-event.png): the 育成イベント page the
@@ -96,8 +95,8 @@ PAGES = (
     Page("KnowhowList", "ノウハウブック一覧", (("from", "SC.KnowhowScan.List.Guard"),),
          ("SC.Nav.IdolList.Guard", "SC.Nav.IdolPortal.Guard"),
          "标题 + 所持数 + 返回键未变暗（弹窗/並び替え/絞り込み遮暗时不满足）；回到アイドル一覧（2026-10-12 实机）"),
-    Page("Business", "営業 Top", (("from", "SC.Business.Top.Guard"),), (HOME,),
-         "営業 Top 守卫（标题 + Talk + 返回键）；结果报告页不在此列（business_report_pending 停止）"),
+    Page("Business", "営業 Top", (BACK_UNDIMMED, "SC.Business.Anchor.BackKey", "SC.Business.Anchor.Top.Title"), (HOME,),
+         "营业 Top 页首守卫（返回键 + 标题）；不依赖 Talk 等易长角标按钮，任务失败时仍可回首页"),
     Page("MatchStages", "Match ステージ選択", ("SC.Common.Anchor.MatchStages.Title", "SC.Common.Anchor.MatchStages.Progress",
                                               BACK_UNDIMMED), ("SC.Nav.MatchMain.Guard",),
          "标题 ステージ選択 + 達成率 + 返回键；返回 MATCH 主页（区域列表）"),
@@ -107,9 +106,11 @@ PAGES = (
     Page("MatchUnit", "Match フェスユニット編成", (BACK_UNDIMMED, ("from", "SC.Match.Play.Unit.Guard")),
          ("SC.Nav.MatchInfo.Guard", "SC.Match.Play.Info.Guard", "SC.Nav.MatchStages.Guard", "SC.Nav.MatchMain.Guard"),
          "フェスユニット編成 + おまかせ編成 + 返回键未变暗；只按返回键，不点おまかせ編成"),
-    Page("GradeDifficulty", "Grade 难度选择", (("from", "SC.Grade.Difficulty.Guard"), BACK_UNDIMMED),
+    Page("GradeDifficulty", "Grade 难度选择",
+         (BACK_UNDIMMED, "SC.Grade.Anchor.Difficulty.Back", "SC.Grade.Anchor.Difficulty.Title"),
          ("SC.Nav.FesMain.Guard",), "返回键在弹窗外，不改任何难度/まとめて消費；落点 Fes 主页（或模式选择）"),
-    Page("GradeUnit", "Grade 参加ユニット（テンション決定之前）", (("from", "SC.Grade.Unit.Guard"),),
+    Page("GradeUnit", "Grade 参加ユニット（テンション決定之前）",
+         (BACK_UNDIMMED, "SC.Common.Anchor.FesMain.Back", "SC.Grade.Anchor.Unit.Title", "SC.Grade.Anchor.Unit.TensionLabel"),
          ("SC.Grade.Difficulty.Guard", "SC.Nav.FesMain.Guard"),
          "テンション決定之前的参加ユニット页；决定后（Tension/Live）由 SC.Common.Stop.GradeLive 停止"),
     Page("ProduceSelect", "Produce プロデュース選択（开始前）",
@@ -131,8 +132,9 @@ PAGES = (
          "标题 ガシャ + 「提供割合」+ 返回键未变暗；只按返回键，不点任何抽卡/购买按钮；购买确认框遮暗返回键→停止"),
     # 2026-10-22 live: the shop opens on プレミアム (ジュエルSALE); after a failed Shop run every later task started there.
     Page("ShopPremium", "ショップ プレミアム标签",
-         (("from", "SC.Shop.Premium.Guard"), "SC.Common.Anchor.ShopList.Back", BACK_UNDIMMED), (HOME,),
-         "ショップ标题 + プレミアム选中 + マニー未选 + 特定商取引法表示 + 返回键未变暗；只按返回键，不点任何商品/购买按钮"),
+         (BACK_UNDIMMED, "SC.Common.Anchor.ShopList.Back", "SC.Common.Anchor.ShopList.Title",
+          "SC.Shop.Anchor.Premium.PremiumSelected"), (HOME,),
+         "返回键未变暗 + ショップ标题 + プレミアム选中；只按返回键，不点任何商品/购买按钮"),
     # 2026-10-25 live: the WeeklyProduce read-only sample stops on this page (row1_empty / input_disabled).
     Page("AutoSchedule", "オートスケジュール（周常 Auto，开始前）", (("from", "SC.WeeklyProduce.Schedule.Guard"),),
          ("SC.Nav.ProduceSelect.Guard",),
@@ -181,17 +183,17 @@ def _guard_all_of(page, nodes):
             items.extend(nodes[entry[1]]["all_of"])
         else:
             items.append(entry)
-    out = []
+    out = [BACK_UNDIMMED]  # cheap ColorMatch short-circuits before OCR/templates
     for item in items:  # keep order, drop duplicates
         if item not in out:
             out.append(item)
-    if BACK_UNDIMMED not in out:
-        out.append(BACK_UNDIMMED)
     return out
 
 
 def popup_settled_base(nodes):
-    """The known-popup and loading guards every Settled list shares (from an existing Settled node)."""
+    """The shared popup/loading settled guards referenced by every Nav Settled node."""
+    if "SC.Common.Settled.Popups" in nodes:
+        return ["SC.Loading.Present", "SC.Common.Settled.Popups"]
     base = nodes["SC.Nav.TrainingSelected.Settled"]["any_of"]
     return [name for name in base if not name.startswith("SC.Nav.")]
 
@@ -205,7 +207,10 @@ def build_pages(nodes):
         guard = page_guard_name(page)
         all_of = _guard_all_of(page, nodes)
         out[guard] = {"recognition": "And", "all_of": all_of}
-        settled = [HOME] + [n for n in popups if n != HOME] + list(page.lands)
+        settled = []
+        for item in [HOME, *popups, *page.lands]:
+            if item not in settled:
+                settled.append(item)
         out[f"SC.Nav.{page.key}.Back"] = {
             "enabled": False, "recognition": "And", "all_of": list(all_of), "action": "Click",
             "target": list(BACK_RECT), "pre_delay": 0, "post_delay": 500, "max_hit": 3, "timeout": page.timeout,

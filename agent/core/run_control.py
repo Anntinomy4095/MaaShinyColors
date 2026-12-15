@@ -42,6 +42,11 @@ TASK_OUTCOMES = {
                 "decide_error", "scan_without_scroll", "intent_rejected", "intent_error",
                 "not_sent_live_input_closed", "result_without_pending", "result_overflow",
                 "result_error", "result_uncertain", "confirm_without_receipt", "uncertain"},
+    "weeklyauto": {"started", "stopped", "config_invalid", "spend_uncertain", "spend_refused", "timeout"},
+    "collabo": {"done", "no_event", "spend_uncertain", "spend_refused", "timeout",
+                "collabo_banner_not_found", "collabo_navigation_exhausted", "collabo_page_unread",
+                "collabo_level_not_set", "collabo_unexpected_start", "collabo_unexpected_tension",
+                "collabo_log_failed", "collabo_tap_failed"},
 }
 
 

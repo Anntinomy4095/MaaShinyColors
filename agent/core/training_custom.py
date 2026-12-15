@@ -1079,6 +1079,15 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.note({"stage": "Zero", "ocr": texts, "ticket": run.config.ticket, "row": row, "reasons": reasons})
             if reasons == ["ocr_unreadable"]:
                 return self._unreadable(run, "Zero")
+            if reasons == ["insufficient_tickets"] and fields["inventory"] >= 1:
+                # 2026-12-15 over-defensive audit: fewer tickets than the chosen count -> train with what there is
+                run.note({"stage": "Zero", "quantity_clamped": [run.config.quantity, fields["inventory"]]})
+                run.notes.append(f"quantity_clamped_{run.config.quantity}_to_{fields['inventory']}")
+                run.config = dataclasses.replace(run.config, quantity=fields["inventory"])
+                reasons = []
+            if reasons == ["no_remaining_exp"] and run.target_mode != "default":
+                run.finish("card_at_max_level")   # the chosen card has nothing left to train
+                return False
             if reasons:
                 outcome = ("insufficient_tickets" if "insufficient_tickets" in reasons else
                            "default_card_not_trainable" if run.target_mode == "default" else "baseline_mismatch")

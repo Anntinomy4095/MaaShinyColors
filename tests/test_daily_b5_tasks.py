@@ -560,8 +560,9 @@ class TaskFilesTests(unittest.TestCase):
         for task in ("Shop", "Training", "Business", "Grade", "Match"):
             self.assertEqual(nodes[f"SC.{task}.Finish"]["next"],
                              [f"SC.{task}.FinishClean", "[JumpBack]SC.Popup.CloseKnown", "[JumpBack]SC.Loading.Wait"])
-        self.assertEqual(nodes["SC.Common.HomeReached"]["next"][1:],
-                         ["[JumpBack]SC.Popup.CloseKnown", "[JumpBack]SC.Loading.Wait"])
+        self.assertEqual(nodes["SC.Common.HomeReached"]["next"],
+                         ["[JumpBack]SC.Common.HomeLeft", "SC.Common.HomeClean",
+                          "[JumpBack]SC.Popup.CloseKnown", "[JumpBack]SC.Loading.Wait"])
 
     def test_pipeline_shape_and_spend_points(self):
         nodes = pipeline_nodes()
@@ -641,7 +642,9 @@ class TaskFilesTests(unittest.TestCase):
         self.assertGreater(leave, main.index("[JumpBack]SC.Grade.Main.Join"))
         self.assertGreater(leave, main.index("[JumpBack]SC.Grade.Menu.Grade"))
         self.assertLess(leave, main.index("[JumpBack]SC.Nav.BackOne"))
-        self.assertTrue(all(nodes[n]["recognition"] in ("TemplateMatch", "ColorMatch") or n.startswith("SC.Common.")
+        self.assertTrue(all(nodes[n]["recognition"] in ("TemplateMatch", "ColorMatch")
+                            or nodes[n].get("custom_recognition") == "SC.Common.PageHeader"
+                            or n.startswith("SC.Common.")
                             for n in nodes["SC.Grade.Tension.Guard"]["all_of"]))
         self.assertEqual(nodes["SC.Grade.Done"]["action"], "Custom")
         for d in ("easy", "normal", "hard"):
@@ -1026,7 +1029,7 @@ class B5ReplayTests(unittest.TestCase):
         task, = again["tasks"]
         self.assertEqual(task["simulated_spends"], [])
         report = self.report(task, "grade")
-        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "nothing_to_do"), task)
+        self.assertEqual((task["status"], report["outcome"]), ("skipped", "nothing_to_do"), task)
         self.assertIn("samples_cap_reached", " ".join(map(str, report["notes"] + report["decisions"])))
 
     def test_grade_on_fes_main_after_a_reported_live_leaves_with_nothing_to_do(self):
@@ -1212,10 +1215,12 @@ class B5ReplayTests(unittest.TestCase):
         task, = summary["tasks"]
         self.assertEqual((task["status"], task["simulated_actions"]), ("failed", ["nav-back"]))
         self.assertEqual(self.report(task, "match")["outcome"], "skip_not_enabled")
-        summary = self.run_task([self.skip_option("20")], [MATCH, HOME], spend=["match-skip-confirm"])
+        # 2026-12-15 over-defensive audit: a count above the rights is clamped; with nothing left after the reserve the
+        # task is a normal no-op (Match main shows 1/20, reserve 1), no longer rights_insufficient
+        summary = self.run_task([self.skip_option("20", **{"Match参加权保留": "1"})], [MATCH, HOME], spend=["match-skip-confirm"])
         task, = summary["tasks"]
-        self.assertEqual((task["status"], task["simulated_actions"]), ("failed", ["nav-back"]))
-        self.assertEqual(self.report(task, "match")["outcome"], "rights_insufficient")  # Match main shows 1/20
+        self.assertEqual((task["status"], task["simulated_actions"]), ("skipped", ["nav-back"]))
+        self.assertEqual(self.report(task, "match")["outcome"], "rights_reserved")
 
     def test_match_skips_the_latest_stage_once_and_never_clicks_after_the_spend(self):
         summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP, SKIP_BOTTOM, SKIP_R3_1, SYN + "match-confirm-a2s6.png", MATCH],

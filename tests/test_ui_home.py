@@ -202,6 +202,33 @@ class HomeHelpersJsTests(unittest.TestCase):
         self.assertEqual(out["outcome"], "uncertain")
         self.assertEqual(out["counts"], ["成功 2", "不确定 1", "跳过 1"])
 
+    def test_outcomes_and_feedback_visible_on_cascade_failures(self):
+        script = (
+            "import { readFileSync } from 'node:fs';"
+            "import { profileFromPreset } from './ui/components/store.js';"
+            "import { attentionItems } from './ui/components/daily-panel.js';"
+            "import { outcomeText, TRAINING_OUTCOME_TEXT } from './ui/components/outcomes.js';"
+            "const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));"
+            "const annotations = JSON.parse(readFileSync('ui/annotations.json', 'utf8'));"
+            "const base = { schema, annotations, profile: profileFromPreset(schema, 'daily'), prefs: {}, run: { active: false }, host: { connected: true }, runs: [], ledger: [] };"
+            "const cascade = { ...base, taskStatus: { Shop: { status: 'failed' }, Training: { status: 'failed' }, GradeFes: { status: 'failed' }, Business: { status: 'failed' } } };"
+            "console.log(JSON.stringify({ trained: TRAINING_OUTCOME_TEXT.trained,"
+            " noEvent: outcomeText('no_event', 'CollaboFes'),"
+            " row1: outcomeText('row1_empty', 'WeeklyProduce'),"
+            " autoTeam: outcomeText('auto_team:no_p', 'WeeklyProduce'),"
+            " cascadeStartup: outcomeText('cascade_stop:startup_failed', 'Shop'),"
+            " cascadeMaint: outcomeText('cascade_stop:maintenance', 'Training'),"
+            " keys: attentionItems(cascade, '2026-12-15').slice(0, 3).map((i) => i.key) }));"
+        )
+        out = run_node(script)
+        self.assertEqual(out["trained"], "已完成训练")
+        self.assertIn("Collabo", out["noEvent"])
+        self.assertIn("オート1", out["row1"])
+        self.assertIn("自动编队", out["autoTeam"])
+        self.assertIn("启动未进入首页", out["cascadeStartup"])
+        self.assertIn("游戏维护中", out["cascadeMaint"])
+        self.assertIn("feedback", out["keys"])
+
     def test_closed_notes_stay_hidden_until_their_text_changes(self):
         # 「通知需要换成可以清除关闭的」
         script = (

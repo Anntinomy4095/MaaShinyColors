@@ -494,7 +494,7 @@ const READING_LABEL = {
 const READING_STATE = {
   starting: "准备", succeeded: "成功", failed: "失败", error: "出错", timeout: "超时", interrupted: "中断", skipped: "跳过", sent: "已发送",
   refused: "已拒绝", denied: "已拒绝", unknown: "未知", intent: "已记录意图", not_sent: "未发送", uncertain: "不确定", verified: "已核实",
-  takeover: "需接管", completed: "已完成", claimable: "可领取", incomplete: "未完成", nothing_to_do: "无事可做", stopped: "已停止",
+  takeover: "需接管", completed: "已完成", claimable: "可领取", incomplete: "未完成", nothing_to_do: "已跳过", rights_used_up: "已跳过", rights_reserved: "已跳过", card_at_max_level: "已跳过", stopped: "已停止",
   bought: "已购买", trained: "已训练", played: "已进行", claimed: "已领取", dispatched: "已派遣", sampled: "已采样",
 };
 

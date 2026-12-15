@@ -75,8 +75,10 @@ class RehearsalLauncherTests(unittest.TestCase):
             self.assertEqual(ui_schema.profile_to_run_config(self.schema, profile)["allow_spend"],
                              ["grade-rehearsal-" + difficulty.lower(), "grade-rehearsal4-" + difficulty.lower()])
             self.assertEqual(ui_schema.spend_flags_for_profile(self.schema, profile), ["allow_grade_spend"])
-            raw["option"]["Grade使用参加权"] = "No"
-            self.assertNotIn("allow_spend", ui_schema.profile_to_run_config(self.schema, profile))
+            # 2026-12-15: Grade consent is fixed on when enabled; removing the option falls back to default "Yes".
+            del raw["option"]["Grade使用参加权"]
+            self.assertEqual(ui_schema.profile_to_run_config(self.schema, profile)["allow_spend"],
+                             ["grade-rehearsal-" + difficulty.lower(), "grade-rehearsal4-" + difficulty.lower()])
 
     def test_fes_preflight_includes_rehearsal_only_with_its_authority(self):
         from agent.core import fes_allocation as fa

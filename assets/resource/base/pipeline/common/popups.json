@@ -903,6 +903,35 @@
             "Node.Recognition.Succeeded": "「マッチライブ更新」已关闭；没关掉：不再点击，结束任务。"
         }
     },
+    "SC.Common.Settled.Popups": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Loading.Present",
+            "SC.Popup.LoginBoard",
+            "SC.Popup.Announcement.Guard",
+            "SC.Popup.Reward.Guard",
+            "SC.Popup.EventFanReward.Guard",
+            "SC.Popup.FesPeriodReward.Guard",
+            "SC.Popup.Birthday.Guard",
+            "SC.Popup.ProduceEventHelp.Guard",
+            "SC.Popup.EventFanReceipt.Guard",
+            "SC.Popup.EventMissionReceipt.Guard",
+            "SC.Popup.ScenarioPlay.Guard",
+            "SC.Popup.MissionCompleted.Guard",
+            "SC.Popup.MissionHelp.Guard",
+            "SC.Popup.MatchHelp.Guard",
+            "SC.Popup.MatchSeason.Guard",
+            "SC.Popup.TrainingHelp.Guard",
+            "SC.Popup.FesHelp.Guard",
+            "SC.Popup.AnyHelp.Guard",
+            "SC.Popup.Pickup.Guard",
+            "SC.Popup.Story.Guard",
+            "SC.Popup.NewGacha.Guard",
+            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.FesResume.Guard",
+            "SC.Training.ResultAny.Guard"
+        ]
+    },
     "SC.Popup.CloseKnown": {
         "recognition": "Or",
         "any_of": [

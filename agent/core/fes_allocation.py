@@ -6,9 +6,11 @@ user decides how the pool is split:
 
 * Match ``count_mode="all"`` (default 「全部用完」): Grade and rehearsal take their explicit counts first, Match skips
   everything that is left (``min(20, current - Match reserve)``, read on the Match page at run time). For this to
-  leave Grade its share the Fes tasks must run Grade before Match (the daily preset does); an all-in Match ordered
-  before an enabled Grade is refused at preflight (``match_all_before_grade``).
-* Match ``count_mode="fixed"`` (custom count N): every task uses its explicit count; the total must fit the rights.
+  2026-12-15 (user): tasks run in list order; an all-in Match listed before Grade holds Grade's share as extra
+  reserve (``run_tasks.fes_hold_for_grade`` -> ``MatchConfig.held_rights``).
+* Match ``count_mode="fixed"`` (custom count N): every task uses its explicit count. 2026-12-15 (over-defensive audit):
+  a total above the rights is a warning (``over_allocated``, 「参加权不足：需要 N，剩余 M」), not a refusal: the earlier
+  task in the list takes its full share first.
 
 Each task still re-reads the rights on its own Fes page right before spending and stops (``rights_insufficient`` /
 ``skipped_rights``) when its share is not there: a profile-time plan is a check, never a spend authority.
@@ -53,13 +55,21 @@ MESSAGES = {
     "recovery_policy_disabled": "回复券未开放：关闭「参加权不足时用回复券」",
     "recovery_cap_exceeds_policy": "回复券上限超出允许范围",
     "recovery_not_implemented": "参加权不足，回复券的使用画面还没采样：已停止，未消耗",
-    "match_all_before_grade": "Match「全部」会用掉 Grade 的参加权：把 Grade 排在 Match 前面，或给 Match 指定次数。",
-    "over_allocated": "计划消耗超过当前参加权：减少 Match 次数或 Grade 局数。",
-    "over_allocated_capacity": "计划消耗超过上限 20 个参加权：减少 Match 次数或 Grade 局数。",
+    "over_allocated": "参加权不足，按任务顺序优先",
+    "over_allocated_capacity": "参加权不足，按任务顺序优先",
     "rights_unknown": "当前参加权尚未读取：各任务在 Fes 页面读到后再核对，不足时停止。",
     "match_all_nothing_left": "Grade/彩排之后没有剩余参加权，Match 不跳过。",
     "plus_not_counted": "首页读数的 +c 部分不计入（跳过弹窗是否包含未核实）。",
 }
+
+
+def shortfall_message(code, required, available):
+    """「参加权不足：需要 18，剩余 12」 (2026-12-15); tasks then take their share in list order."""
+    if code == "over_allocated" and required is not None and available is not None:
+        return f"参加权不足：需要 {required}，剩余 {available}，按任务顺序优先"
+    if code == "over_allocated_capacity" and required is not None:
+        return f"参加权不足：需要 {required}，上限 {RIGHTS_CAPACITY}，按任务顺序优先"
+    return None
 
 
 def _require(condition, message):
@@ -154,7 +164,7 @@ class Allocation:
         names = [n for n in order if (n == "MatchSkip" and match is not None) or (n == "GradeFes" and grade is not None)]
         fields = {"order": tuple(names)}
         if match is not None:
-            fields.update(match_mode=match.count_mode, match_count=match.count, match_reserve=match.rights_reserve,
+            fields.update(match_mode=match.count_mode, match_count=match.count, match_reserve=match.rights_reserve - getattr(match, "held_rights", 0),
                           match_recovery=match.use_recovery_tickets, match_recovery_cap=match.recovery_cap)
         if grade is not None:
             fields.update(grade_runs=getattr(grade, "grade_runs", grade.runs_per_day), rehearsal_runs=grade.rehearsal_runs,
@@ -198,13 +208,15 @@ class Plan:
     recovery: dict = dataclasses.field(default_factory=dict)  # task -> tickets that WOULD be needed (never used now)
     errors: tuple = ()
     warnings: tuple = ()
+    required: int = None               # rights the whole plan needs (set with an over_allocated warning)
 
     @property
     def refused(self):
         return bool(self.errors)
 
     def messages(self):
-        return [MESSAGES.get(code, code) for code in (*self.errors, *self.warnings)]
+        return [shortfall_message(code, self.required, self.available) or MESSAGES.get(code, code)
+                for code in (*self.errors, *self.warnings)]
 
     def to_dict(self):
         data = dataclasses.asdict(self)
@@ -227,8 +239,8 @@ def plan(allocation, observed=None, policy=None):
             errors.append(reason)
     match_all = allocation.match and allocation.match_mode == "all"
     grade_part = allocation.grade_demand()
-    if match_all and grade_part and allocation.order.index("MatchSkip") < allocation.order.index("GradeFes"):
-        errors.append("match_all_before_grade")
+    # 2026-12-15 (user): tasks run in list order; a Match 「全部用完」 listed first holds Grade's share
+    # (run_tasks.fes_hold_for_grade), so the order no longer matters for the split.
 
     rights = Rights.coerce(observed)
     available = rights.usable() if rights is not None else None
@@ -249,6 +261,7 @@ def plan(allocation, observed=None, policy=None):
         match = 0
     shortfall = need + (reserve if need else 0) - bound
     recovery = {}
+    required = None
     if shortfall > 0:
         caps = [(n, c) for n, on, c in (("MatchSkip", allocation.match and allocation.match_recovery,
                                          allocation.match_recovery_cap),
@@ -261,8 +274,9 @@ def plan(allocation, observed=None, policy=None):
                 if take:
                     recovery[name] = take
                     left -= take
-        else:
-            errors.append("over_allocated" if available is not None else "over_allocated_capacity")
+        else:   # warning, not a refusal: tasks are satisfied in list order (the earlier task gets its full share)
+            required = need + (reserve if need else 0)
+            warnings.append("over_allocated" if available is not None else "over_allocated_capacity")
     total = None if match is None else need + (match if match_all else 0)
     if errors:
         status = "refused"
@@ -272,7 +286,8 @@ def plan(allocation, observed=None, policy=None):
     else:
         status = "ok"
     return Plan(status, available, match, allocation.grade_runs if allocation.grade else 0,
-                allocation.rehearsal_runs if allocation.grade else 0, total, recovery, tuple(errors), tuple(warnings))
+                allocation.rehearsal_runs if allocation.grade else 0, total, recovery, tuple(errors), tuple(warnings),
+                required)
 
 
 def match_all_count(current, reserve, cap=MATCH_MAX_COUNT):

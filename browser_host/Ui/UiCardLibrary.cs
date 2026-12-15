@@ -8,7 +8,13 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// <summary>Public card-data updater. It has no game/input dependency and accepts no page-supplied command or paths.</summary>
 internal sealed class UiCardLibrary : IDisposable
 {
-    internal const int TimeoutMs = 90 * 60 * 1000;
+    /// <summary>2026-12-15 (user): no fixed 90-minute kill. The updater prints a progress line for every card (and for
+    /// every source backoff); this long without any output means it is stuck, so it is stopped and can be resumed.</summary>
+    internal static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromMinutes(5);
+    /// <summary>A pause lets the current request finish; an updater that has not exited by then is stopped (the per-card
+    /// files are on disk and the next run continues from them).</summary>
+    internal static readonly TimeSpan DefaultPauseGrace = TimeSpan.FromSeconds(60);
+    internal const string StopFileName = "pause.request";
     /// <summary>2026-10-31 (user): reading the card library (panel start, 推荐编队, 扫描持有卡) refreshes it first, at most
     /// once per interval; a failed or offline attempt also waits. The manual 「更新卡资料」 stays as it is.</summary>
     internal static readonly TimeSpan AutoInterval = TimeSpan.FromHours(12);
@@ -22,6 +28,19 @@ internal sealed class UiCardLibrary : IDisposable
     private Task? _pending;
     private bool _disposed;
     private bool _stopRequested;
+    private bool _pauseRequested;
+    private readonly TimeSpan _stallTimeout;
+    private readonly TimeSpan _pauseGrace;
+    private long _lastOutputTicks;
+    private bool _iconsReady;
+    private bool _ownedKnown;
+    private bool _ownedReady;
+    private int _ownedDone;
+    private int _ownedTotal;
+    private int _restDone;
+    private int _restTotal;
+    private int _etaSeconds;
+    private int _retryIn;
     private string _state = "idle";
     private string? _phase;
     private string? _error;
@@ -36,9 +55,12 @@ internal sealed class UiCardLibrary : IDisposable
     private DateTimeOffset? _lastAuto;
     private bool _auto;
 
-    internal UiCardLibrary(string repoRoot, Func<ProcessStartInfo>? command = null, string? outputGameAssets = null)
+    internal UiCardLibrary(string repoRoot, Func<ProcessStartInfo>? command = null, string? outputGameAssets = null,
+        TimeSpan? stallTimeout = null, TimeSpan? pauseGrace = null)
     {
         _repoRoot = Path.GetFullPath(repoRoot);
+        _stallTimeout = stallTimeout ?? DefaultStallTimeout;
+        _pauseGrace = pauseGrace ?? DefaultPauseGrace;
         _outputGameAssets = Path.GetFullPath(outputGameAssets ?? Path.Combine(UiPaths.OutputUiFolder(), "game-assets"));
         _command = command;
         try
@@ -56,6 +78,9 @@ internal sealed class UiCardLibrary : IDisposable
         // reach the served UI copy once, at start, instead of waiting for the next card-library update.
         if (!AssetsMissing && !File.Exists(Path.Combine(_outputGameAssets, "manifest.json"))) { PublishAssets(); }
     }
+
+    /// <summary>The fixed file the updater polls between requests; created only by <see cref="RequestPause"/>.</summary>
+    internal string StopFile => Path.Combine(_repoRoot, "dev_assets", "private", "shinycolorsdb", StopFileName);
 
     internal ProcessStartInfo DefaultCommand()
     {
@@ -77,8 +102,13 @@ internal sealed class UiCardLibrary : IDisposable
         {
             if (_disposed) { return "disposed"; }
             if (_process is not null) { return "already_running"; }
-            _phase = "icons"; _updatedCards = 0; _totalCards = 0; _updatedIcons = 0; _totalIcons = 0;
-            _error = null; _errorDetail = null; _stopRequested = false; _auto = false;
+            _phase = "catalog"; _updatedCards = 0; _totalCards = 0; _updatedIcons = 0; _totalIcons = 0;
+            _error = null; _errorDetail = null; _stopRequested = false; _pauseRequested = false; _auto = false;
+            _iconsReady = false; _ownedKnown = false; _ownedReady = false; _ownedDone = 0; _ownedTotal = 0;
+            _restDone = 0; _restTotal = 0; _etaSeconds = 0; _retryIn = 0;
+            Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
+            try { File.Delete(StopFile); }   // a pause request belongs to one run only
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
             ProcessStartInfo info;
             try { info = (_command ?? DefaultCommand)(); }
             catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -117,7 +147,7 @@ internal sealed class UiCardLibrary : IDisposable
         get
         {
             if (AssetsMissing) { return false; }
-            lock (_gate) { return _process is null || _phase is "catalog" or "cards"; }
+            lock (_gate) { return _process is null || _iconsReady || _phase is "owned" or "rest" or "cards"; }
         }
     }
 
@@ -162,6 +192,32 @@ internal sealed class UiCardLibrary : IDisposable
         }
     }
 
+    /// <summary>2026-12-15 (user): pause = stop after the current request and keep everything fetched; resume is a
+    /// normal start that continues from the saved cards. False when nothing runs or a stop/pause is already pending.</summary>
+    internal bool RequestPause()
+    {
+        Process process;
+        lock (_gate)
+        {
+            if (_process is null || _stopRequested || _pauseRequested) { return false; }
+            process = _process;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(StopFile)!);
+                File.WriteAllText(StopFile, "pause");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            { _pauseRequested = true; Kill(process); return true; }   // per-card files are on disk; the next run resumes
+            _pauseRequested = true;
+        }
+        _ = Task.Delay(_pauseGrace).ContinueWith(_ =>
+        {
+            lock (_gate) { if (ReferenceEquals(_process, process)) { Kill(process); } }
+        }, TaskScheduler.Default);
+        Changed?.Invoke();
+        return true;
+    }
+
     private static void Kill(Process process)
     {
         try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
@@ -177,8 +233,17 @@ internal sealed class UiCardLibrary : IDisposable
         string? stderrTail = null;
         try
         {
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(TimeoutMs)); }
-            catch (TimeoutException) { failure = "timeout"; Kill(process); }
+            // stall watchdog instead of a fixed run time: a slow but progressing download is never cut off
+            var poll = TimeSpan.FromMilliseconds(Math.Clamp(_stallTimeout.TotalMilliseconds / 4, 20, 15_000));
+            while (!process.HasExited)
+            {
+                try { await process.WaitForExitAsync().WaitAsync(poll); }
+                catch (TimeoutException)
+                {
+                    var quiet = DateTime.UtcNow - new DateTime(Interlocked.Read(ref _lastOutputTicks), DateTimeKind.Utc);
+                    if (quiet > _stallTimeout) { failure = "stalled"; Kill(process); break; }
+                }
+            }
             if (!process.HasExited) { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
             await Task.WhenAll((Task)stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5));
             output = await stdout;
@@ -201,6 +266,20 @@ internal sealed class UiCardLibrary : IDisposable
             {
                 if (report is not null) { _last = Summary(report); }
                 Finish("stopped", null);
+            }
+            else if ((_pauseRequested && Text(report?["status"]) is not ("updated" or "unchanged")) || Text(report?["status"]) == "paused")
+            {
+                // paused after the current request (or stopped at the end of the grace): cards so far stay enabled
+                if (report is not null) { _last = Summary(report); }
+                PublishAssets();
+                Finish("paused", null);
+            }
+            else if (failure == "stalled") { PublishAssets(); Finish("failed", "stalled"); }
+            else if (report is not null && Text(report["error_kind"]) == "network")
+            {
+                _last = Summary(report);
+                PublishAssets();
+                Finish("failed", "network", string.IsNullOrWhiteSpace(detail) ? null : detail);
             }
             else if (failure is not null && !(failure.StartsWith("exit_", StringComparison.Ordinal) && report is not null
                 && Text(report["status"]) == "stopped" && (CardsComplete(report) || Number(report["updated_cards"]) > 0)))
@@ -248,6 +327,7 @@ internal sealed class UiCardLibrary : IDisposable
         string? lastText = null;
         while ((line = await reader.ReadLineAsync()) is not null)
         {
+            Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
             JsonObject? progress = null;
             try { progress = JsonNode.Parse(line) as JsonObject; }
             catch (System.Text.Json.JsonException) { }
@@ -257,7 +337,7 @@ internal sealed class UiCardLibrary : IDisposable
                 continue;
             }
             var phase = Text(progress["phase"]);
-            if (phase is not ("catalog" or "cards" or "icons")) { continue; }
+            if (phase is not ("catalog" or "cards" or "icons" or "owned" or "rest")) { continue; }
             lock (_gate)
             {
                 _phase = phase;
@@ -265,6 +345,15 @@ internal sealed class UiCardLibrary : IDisposable
                 if (progress["total_cards"] is not null) { _totalCards = Number(progress["total_cards"]); }
                 if (progress["updated_icons"] is not null) { _updatedIcons = Number(progress["updated_icons"]); }
                 if (progress["total_icons"] is not null) { _totalIcons = Number(progress["total_icons"]); }
+                if (Boolean(progress["icons_ready"]) is bool iconsReady) { _iconsReady = iconsReady; }
+                if (Boolean(progress["owned_known"]) is bool ownedKnown) { _ownedKnown = ownedKnown; }
+                if (Boolean(progress["owned_ready"]) is bool ownedReady) { _ownedReady = ownedReady; }
+                if (progress["owned_done"] is not null) { _ownedDone = Number(progress["owned_done"]); }
+                if (progress["owned_total"] is not null) { _ownedTotal = Number(progress["owned_total"]); }
+                if (progress["rest_done"] is not null) { _restDone = Number(progress["rest_done"]); }
+                if (progress["rest_total"] is not null) { _restTotal = Number(progress["rest_total"]); }
+                if (progress["eta_s"] is not null) { _etaSeconds = Number(progress["eta_s"]); }
+                _retryIn = Number(progress["retry_in"]);
             }
             Changed?.Invoke();
         }
@@ -319,7 +408,7 @@ internal sealed class UiCardLibrary : IDisposable
     private static int Count(JsonNode? value) => value is JsonArray array ? array.Count : 0;
     private static bool ValidReport(JsonObject report)
     {
-        if (Text(report["status"]) is not ("updated" or "unchanged" or "stopped")) { return false; }
+        if (Text(report["status"]) is not ("updated" or "unchanged" or "stopped" or "paused")) { return false; }
         if (report["icons"] is not null && report["icons"] is not JsonObject) { return false; }
         if (report["icons"]?["failed"] is not null && report["icons"]?["failed"] is not JsonArray) { return false; }
         foreach (var field in new[] { "added", "changed" })
@@ -363,7 +452,14 @@ internal sealed class UiCardLibrary : IDisposable
         ["catalog_cards"] = Number(report["catalog_cards"]), ["added_cards"] = Count(report["added"]),
         ["changed_cards"] = Count(report["changed"]), ["updated_cards"] = Number(report["updated_cards"]),
         ["remaining_cards"] = Number(report["remaining_cards"]), ["icons_failed"] = Count(report["icons"]?["failed"]),
-        ["icons_stopped"] = IsStopped(report["icons"]?["stopped"]),
+        ["icons_stopped"] = IsStopped(report["icons"]?["stopped"]) && Text(report["icons"]?["stopped"]) != "paused",
+        // 2026-12-15: readiness by step, the catalogue date and a resumable flag for 「继续」
+        ["icons_present"] = Number(report["icons"]?["present"]) + Number(report["icons"]?["downloaded"]),
+        ["icons_total"] = Number(report["icons"]?["cards"]),
+        ["icons_missing_upstream"] = Count(report["icons"]?["missing_upstream"]),
+        ["owned_known"] = Boolean(report["owned_known"]) == true, ["owned_ready"] = Boolean(report["owned_ready"]) == true,
+        ["owned_total"] = Number(report["owned_total"]), ["latest_release"] = Text(report["latest_release"]),
+        ["resumable"] = Boolean(report["resumable"]) == true, ["error_kind"] = Text(report["error_kind"]),
     };
 
     internal JsonObject Status()
@@ -375,6 +471,13 @@ internal sealed class UiCardLibrary : IDisposable
                 ["supported"] = true, ["state"] = _state, ["phase"] = _phase, ["auto"] = _auto,
                 ["updated_cards"] = _updatedCards, ["total_cards"] = _totalCards,
                 ["updated_icons"] = _updatedIcons, ["total_icons"] = _totalIcons,
+                ["icons_ready"] = _process is not null ? _iconsReady : !AssetsMissing,
+                ["owned_known"] = _ownedKnown, ["owned_ready"] = _ownedReady,
+                ["owned_done"] = _ownedDone, ["owned_total"] = _ownedTotal,
+                ["rest_done"] = _restDone, ["rest_total"] = _restTotal,
+                ["eta_s"] = _etaSeconds, ["retry_in"] = _retryIn, ["pausing"] = _pauseRequested && _process is not null,
+                ["resumable"] = _state is "paused" || (_state is "failed" && _error is "network" or "stalled")
+                    || (_state is not "running" && Boolean(_last?["resumable"]) == true && Boolean(_last?["cards_complete"]) != true),
                 ["finished_seq"] = _finishedSeq,
                 ["error"] = _error, ["error_detail"] = _errorDetail, ["last"] = _last?.DeepClone(),
             };

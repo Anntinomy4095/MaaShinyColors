@@ -32,8 +32,11 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertEqual(out["before"], 0)
         self.assertEqual(out["updates"], 1)
         self.assertIsNone(out["disabled"])
-        self.assertIn("下载卡牌数据", out["text"])
+        self.assertIn("卡牌数据", out["text"])
+        self.assertIn("未下载", out["text"])
+        self.assertNotIn("卡图", out["text"])
         self.assertIn("不含持有卡、Lv、凸", out["title"])   # 2026-10-24: the explanation is the button tooltip
+        self.assertIn("约 35 分钟", out["title"])
         self.assertNotIn("持有卡", out["text"])
 
     def test_card_details_status_for_auto_produce(self):
@@ -43,8 +46,8 @@ class CardLibraryUiTests(unittest.TestCase):
             "const busy=m.cardDetailsStatus({card_library:{supported:true,state:'running',phase:'cards',updated_cards:400,total_cards:1522}});"
             "const done=m.cardDetailsStatus({card_library:{supported:true,state:'done',last:{cards_complete:true,local_cards:1522}}});"
             "console.log(JSON.stringify({fresh,busy,done}));")
-        self.assertEqual((out["fresh"]["ready"], out["fresh"]["minutes"]), (False, 45))
-        self.assertEqual((out["busy"]["ready"], out["busy"]["minutes"]), (False, 33))      # 1122 left x 1.75 s
+        self.assertEqual((out["fresh"]["ready"], out["fresh"]["minutes"]), (False, 30))
+        self.assertEqual((out["busy"]["ready"], out["busy"]["minutes"]), (False, 22))      # 1122 left x 1.15 s (2026-12-15)
         self.assertTrue(out["done"]["ready"])
 
     def test_wing_banner_shows_until_details_are_complete(self):
@@ -69,50 +72,146 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertFalse(out["busyButton"])
         self.assertTrue(out["done"])
 
-    def test_progress_can_be_stopped_without_second_start(self):
+    def test_progress_can_be_paused_without_second_start(self):
+        # 2026-12-15: 暂停 instead of 停止; no second start button while it runs
         out = self.run_node(
-            "let stops=0; const host={card_library:{supported:true,state:'running',phase:'cards',updated_cards:100,total_cards:1471}};"
-            "const view=m.cardLibraryView({host},{cardLibraryStop:()=>stops++});"
-            "find(view,'card-library-stop').listeners.click[0]();"
-            "console.log(JSON.stringify({stops,disabled:find(view,'card-library-update').getAttribute('disabled'),text:view.textContent}));")
-        self.assertEqual(out["stops"], 1)
-        self.assertIsNotNone(out["disabled"])
-        self.assertIn("100 / 1471", out["text"])
+            "let pauses=0; const host={card_library:{supported:true,state:'running',phase:'cards',updated_cards:100,total_cards:1471}};"
+            "const view=m.cardLibraryView({host},{cardLibraryPause:()=>pauses++});"
+            "find(view,'card-library-pause').listeners.click[0]();"
+            "console.log(JSON.stringify({pauses,update:!!find(view,'card-library-update'),text:view.textContent}));")
+        self.assertEqual(out["pauses"], 1)
+        self.assertFalse(out["update"])
+        self.assertIn("100/1471", out["text"])
 
-    def test_automatic_refresh_is_labelled(self):
-        # 2026-10-31: the host refreshes a stale library when it is read; the line says so.
-        out = self.run_node("console.log(JSON.stringify(m.cardLibraryResult(m.cardLibraryModel(data))));",
-                            {"card_library": {"state": "running", "phase": "catalog", "auto": True}})
-        self.assertEqual(out, "自动检查卡目录")
+    CARD = ("const view=m.cardLibraryView({host:data.host,policy:data.policy},{cardLibraryResume:()=>0});"
+            "const bars={};const walk=(n)=>{if(n?.dataset?.bar)bars[n.dataset.bar]={text:n.textContent,done:n.getAttribute('class').includes('is-complete')};(n?.childNodes||[]).forEach(walk)};walk(view);"
+            "console.log(JSON.stringify({kind:view.dataset.state,text:view.textContent,bars,summary:m.cardLibrarySummary(m.cardLibraryModel(data.host)),"
+            "scan:!!find(view,'card-library-scan'),"
+            "pause:!!find(view,'card-library-pause'),resume:!!find(view,'card-library-resume'),update:find(view,'card-library-update')?.textContent||null}));")
 
-    def test_missing_images_do_not_hide_successful_card_update(self):
-        model = {"card_library": {"state": "partial", "last": {"cards_complete": True, "status": "stopped",
-                 "local_cards": 1471, "added_cards": 4, "changed_cards": 0, "icons_failed": 1}}}
-        out = self.run_node("const model=m.cardLibraryModel(data);console.log(JSON.stringify({result:m.cardLibraryResult(model),summary:m.cardLibrarySummary(model)}));", model)
-        self.assertIn("新增 4 张", out["result"])
-        self.assertIn("1 张图片未下载", out["result"])
-        self.assertIn("1471", out["summary"])
+    def card(self, host, policy=None):
+        return self.run_node(self.CARD, {"host": {"card_library": host}, "policy": policy})
+
+    def test_state_downloading_art_shows_two_bars_without_hint(self):
+        out = self.card({"supported": True, "state": "running", "phase": "icons", "icons_ready": False, "updated_icons": 300,
+                         "total_icons": 1538, "owned_known": False, "eta_s": 2000})
+        self.assertEqual(out["kind"], "downloading")
+        self.assertIn("下载中 · 约 33 分钟", out["text"])
+        self.assertIn("300/1538", out["bars"]["icons"]["text"])
+        self.assertFalse(out["bars"]["icons"]["done"])
+        self.assertIn("卡牌资料", out["text"])
+        self.assertTrue(out["pause"])
+        self.assertFalse(out["scan"])
+        self.assertNotIn("扫描", out["text"])
+
+    def test_state_art_done_data_downloading_shows_scan_hint(self):
+        out = self.card({"supported": True, "state": "running", "phase": "rest", "icons_ready": True, "updated_icons": 1538,
+                         "total_icons": 1538, "owned_known": False, "rest_done": 340, "rest_total": 1538, "eta_s": 1400},
+                        {"card_scan_ready": True})
+        self.assertTrue(out["bars"]["icons"]["done"])
+        self.assertIn("✓", out["bars"]["icons"]["text"])
+        self.assertIn("340/1538", out["bars"]["data"]["text"])
+        self.assertIn("卡图已就绪，可扫描持有卡", out["text"])
+        self.assertTrue(out["scan"])
+        self.assertNotIn("持有卡资料", out["text"])
+        self.assertIn("%", out["summary"])
+
+    def test_state_catalogue_check_has_no_bars(self):
+        out = self.card({"supported": True, "state": "running", "phase": "catalog"})
+        self.assertIn("检查卡牌列表…", out["text"])
+        self.assertEqual(out["bars"], {})
+
+    def test_state_busy_source_keeps_its_line(self):
+        out = self.card({"supported": True, "state": "running", "phase": "cards", "retry_in": 30, "updated_cards": 10, "total_cards": 100})
+        self.assertIn("数据源繁忙，稍后自动继续", out["text"])
+
+    def test_state_paused_shows_saved_progress_and_resume(self):
+        out = self.card({"supported": True, "state": "paused", "resumable": True, "last": {
+            "cards_complete": False, "local_cards": 500, "catalog_cards": 1000, "icons_present": 1000, "icons_total": 1000,
+            "owned_ready": False, "owned_total": 0}})
+        self.assertEqual(out["kind"], "paused")
+        self.assertIn("已暂停 · 进度已保存", out["text"])
+        self.assertIn("500/1000", out["bars"]["data"]["text"])
+        self.assertIn("1000/1000", out["bars"]["icons"]["text"])
+        self.assertTrue(out["resume"])
+        self.assertEqual(out["summary"], "已暂停")
+
+    def test_state_network_error_offers_resume_with_progress_kept(self):
+        host = {"card_library": {"supported": True, "state": "failed", "error": "network", "resumable": True,
+                                 "last": {"cards_complete": False, "local_cards": 500, "catalog_cards": 1538,
+                                          "icons_present": 1538, "icons_total": 1538, "owned_known": True,
+                                          "owned_ready": True, "owned_total": 300, "resumable": True}}}
+        out = self.run_node(
+            "let resumes=0; const view=m.cardLibraryView({host:data.host},{cardLibraryResume:()=>resumes++});"
+            "find(view,'card-library-resume').listeners.click[0]();"
+            "console.log(JSON.stringify({resumes,text:view.textContent}));", {"host": host})
+        self.assertEqual(out["resumes"], 1)
+        self.assertIn("网络中断 · 进度已保存", out["text"])
+        self.assertIn("卡图", out["text"])
+
+    def test_state_update_checking_then_new_cards(self):
+        last = {"cards_complete": True, "local_cards": 1538, "catalog_cards": 1538, "latest_release": "2026-12-08"}
+        checking = self.card({"supported": True, "state": "running", "phase": "catalog", "last": last})
+        self.assertIn("检查更新…", checking["text"])
+        self.assertEqual(checking["kind"], "checking")
+        self.assertEqual(checking["summary"], "检查更新…")
+        new = self.card({"supported": True, "state": "running", "phase": "cards", "updated_cards": 3, "total_cards": 12,
+                         "icons_ready": True, "last": last})
+        self.assertIn("新增 12 张 · 3/12", new["bars"]["data"]["text"])
+        self.assertNotIn("icons", new["bars"])       # an update counts only the new cards
+        self.assertFalse(new["scan"])
+        self.assertTrue(new["pause"])
+
+    def test_state_up_to_date_and_done(self):
+        last = {"cards_complete": True, "status": "unchanged", "local_cards": 1538, "catalog_cards": 1538,
+                "latest_release": "2026-12-08", "checked_at": "2026-12-15T00:00:00Z"}
+        up = self.card({"supported": True, "state": "done", "last": last})
+        self.assertIn("已是最新", up["text"])
+        self.assertIn("1538 张 · 截至 12-08", up["text"])
+        self.assertEqual(up["update"], "更新")
+        self.assertEqual(up["bars"], {})
+        done = self.card({"supported": True, "state": "idle", "last": last})
+        self.assertIn("1538 张 · 截至 12-08", done["text"])
+        self.assertNotIn("已是最新", done["text"])
+        self.assertEqual(done["update"], "更新")
+        added = self.card({"supported": True, "state": "done", "last": {**last, "status": "updated", "added_cards": 12, "changed_cards": 1}})
+        self.assertIn("新增 12 张 · 更新 1 张", added["text"])
+
+    def test_no_owned_details_step_anywhere(self):
+        source = (ROOT / "ui/components/card-library.js").read_text(encoding="utf-8")
+        self.assertNotIn("持有卡资料", source)
+        self.assertNotIn("cl-step", source)
 
     def test_partial_card_download_never_claims_latest(self):
-        out = self.run_node("console.log(JSON.stringify(m.cardLibraryResult(m.cardLibraryModel(data))));",
-                             {"card_library": {"state": "partial", "last": {"cards_complete": False, "updated_cards": 100, "remaining_cards": 1371}}})
-        self.assertIn("剩余 1371 张", out)
-        self.assertNotIn("最新", out)
+        out = self.card({"supported": True, "state": "partial", "last": {"cards_complete": False, "local_cards": 100,
+                         "catalog_cards": 1471, "updated_cards": 100, "remaining_cards": 1371}})
+        self.assertNotIn("最新", out["text"])
+        self.assertTrue(out["resume"])
 
-    def test_stop_and_missing_host_explain_the_actual_action(self):
+    def test_missing_images_do_not_hide_successful_card_update(self):
+        out = self.card({"state": "partial", "supported": True, "last": {"cards_complete": True, "status": "stopped",
+                         "local_cards": 1471, "added_cards": 4, "changed_cards": 0, "icons_failed": 1}})
+        self.assertIn("1 张图片未下载", out["text"])
+        self.assertIn("1471", out["text"])
+
+    def test_owned_details_make_produce_ready_before_the_rest(self):
         out = self.run_node(
-            "const view=m.cardLibraryView({host:{}},{});console.log(JSON.stringify({disabled:find(view,'card-library-update').getAttribute('disabled'),"
-            "result:m.cardLibraryResult(m.cardLibraryModel({card_library:{state:'stopped'}}))}));")
-        self.assertIsNotNone(out["disabled"])
-        self.assertIn("已停止", out["result"])
+            "const busy=m.cardDetailsStatus({card_library:{supported:true,state:'running',phase:'owned',owned_known:true,owned_done:50,owned_total:300}});"
+            "const ready=m.cardDetailsStatus({card_library:{supported:true,state:'running',phase:'rest',owned_known:true,owned_ready:true,owned_done:300,owned_total:300}});"
+            "console.log(JSON.stringify({busy,ready}));")
+        self.assertEqual((out["busy"]["ready"], out["busy"]["updated"], out["busy"]["total"], out["busy"]["minutes"]), (False, 50, 300, 5))
+        self.assertEqual(out["busy"]["phase"], "cards")
+        self.assertTrue(out["ready"]["ready"])
 
     def test_protocol_uses_empty_params_and_refreshes_the_active_list(self):
         protocol = json.loads((ROOT / "ui/protocol.json").read_text(encoding="utf-8"))
-        for command in ("cards.library.update", "cards.library.stop"):
+        for command in ("cards.library.update", "cards.library.stop", "cards.library.pause", "cards.library.resume"):
             self.assertFalse(protocol["commands"][command]["params"]["additionalProperties"])
             self.assertEqual(protocol["commands"][command]["params"]["properties"], {})
         app = (ROOT / "ui/app.js").read_text(encoding="utf-8")
         self.assertIn('bridge.request("cards.library.update", {})', app)
+        self.assertIn('bridge.request("cards.library.pause", {})', app)
+        self.assertIn('bridge.request("cards.library.resume", {})', app)
         self.assertIn('loadGameAssets({ force: true })', app)
         self.assertIn('libraryAfter > libraryBefore', app)
 

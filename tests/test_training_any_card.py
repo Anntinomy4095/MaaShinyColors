@@ -649,13 +649,31 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.open())
         self.assertEqual(run.outcome, "target_uncalibrated")
 
-    def test_explicit_card_without_exp_keeps_the_old_outcome(self):
+    def test_explicit_card_without_exp_has_nothing_to_do(self):
+        # 2026-12-15 over-defensive audit: a chosen card at max level is done, not a failure (was baseline_mismatch)
         run = self.start(card_id=ASAHI)
         self.view = found(ASAHI)
         self.assertTrue(self.open())
         self.runtime.read = lambda context, image, stage: ({}, {"inventory": 5, "level": 80, "remaining_exp": 0})
         self.assertFalse(self.runtime.plan(None, frame(11), {"step": "plus"}))
-        self.assertEqual(run.outcome, "baseline_mismatch")
+        self.assertEqual((run.outcome, run.succeeded), ("card_at_max_level", True))
+
+    def test_fewer_tickets_than_the_count_trains_with_what_there_is(self):
+        # 2026-12-15 over-defensive audit: count 3 with 2 tickets -> train x2 (was insufficient_tickets); 0 still stops
+        run = self.start(card_id=ASAHI, quantity=3)
+        self.view = found(ASAHI)
+        self.assertTrue(self.open())
+        self.runtime.read = lambda context, image, stage: ({}, {"inventory": 2, "level": 3, "remaining_exp": 40})
+        self.runtime.can_spend = lambda: True
+        self.assertTrue(self.runtime.plan(None, frame(11), {"step": "plus"}))
+        self.assertEqual((run.config.quantity, run.baseline["inventory"], run.finished), (2, 2, False))
+        self.assertIn("quantity_clamped_3_to_2", run.notes)
+        self.assertEqual(tt.confirm_reasons(run.config, run.baseline, {"level": 3}), [])
+        empty = self.start(card_id=ASAHI, quantity=3)
+        self.assertTrue(self.open())
+        self.runtime.read = lambda context, image, stage: ({}, {"inventory": 0, "level": 3, "remaining_exp": 40})
+        self.assertFalse(self.runtime.plan(None, frame(11), {"step": "plus"}))
+        self.assertEqual(empty.outcome, "insufficient_tickets")
 
     def test_intent_log_names_the_bound_card(self):
         self.runtime._open_uncalibrated = True

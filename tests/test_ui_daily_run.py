@@ -35,13 +35,13 @@ const app = readFileSync('ui/app.js', 'utf8');
 const persistSource = app.slice(app.indexOf('  const persist = () => {'), app.indexOf('  // U17: undoable'));
 const startSource = app.slice(app.indexOf('startRun: async') + 'startRun: '.length, app.indexOf('    startWing:'))
   .trim().replace(/,$/, '');
-async function attempt({fail = false, blocked = false, single = false} = {}) {
+async function attempt({fail = false, blocked = false, single = false, taskStatus = {}} = {}) {
   // A clean install has no saved tasks, while the page already shows the default daily plan.
   const profile = S.applyTaskPlacement(S.sanitizeProfile(schema, {schema_version: 1}, 'daily'),
     D.taskPlacement(annotations, schema));
   if (single) profile.tasks.find(t => t.name === 'Training').enabled = false;
   const original = JSON.stringify(profile);
-  let state = {schema, annotations, profile, prefs: {}, dailyManual: {}, taskStatus: {},
+  let state = {schema, annotations, profile, prefs: {}, dailyManual: {}, taskStatus: structuredClone(taskStatus),
     saveStatus: {state: 'saved'}, run: {active: false}, runMode: 'supervised_daily'};
   const calls = [], messages = [];
   let saved = null, releaseSave;
@@ -76,10 +76,10 @@ async function attempt({fail = false, blocked = false, single = false} = {}) {
   await pending;
   return {beforeSave, commands: calls.map(c => c.command), saved, original: JSON.parse(original),
     unchanged: JSON.stringify(state.profile) === original, run: state.run, status: state.saveStatus,
-    request: calls.find(c => c.command === 'run.start')?.params, messages};
+    taskStatus: state.taskStatus, request: calls.find(c => c.command === 'run.start')?.params, messages};
 }
 console.log(JSON.stringify({fresh: await attempt(), failed: await attempt({fail: true}),
-  blocked: await attempt({blocked: true}), single: await attempt({single: true})}));
+  blocked: await attempt({blocked: true}), single: await attempt({single: true, taskStatus: {Shop: {status: 'failed', reason: 'maintenance'}}})}));
 """)
         fresh = out["fresh"]
         self.assertEqual(fresh["beforeSave"], ["profile.save"])
@@ -100,6 +100,8 @@ console.log(JSON.stringify({fresh: await attempt(), failed: await attempt({fail:
         self.assertTrue(single["unchanged"])
         self.assertFalse(next(t for t in single["saved"]["tasks"] if t["name"] == "Training")["enabled"])
         self.assertEqual([t["name"] for t in single["request"]["config"]["tasks"] if t["enabled"]], ["Training"])
+        self.assertEqual(single["taskStatus"]["Shop"], {"status": "failed", "reason": "maintenance"})
+        self.assertEqual(single["taskStatus"]["Training"], {"status": "pending", "reason": None})
 
     def test_passive_tiles_and_newest_wins(self):
         out = self.run_node(

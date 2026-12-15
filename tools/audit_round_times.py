@@ -103,7 +103,9 @@ def _custom_names(recognition, data, out, seen=None):
     if not isinstance(recognition, dict):
         return out
     if recognition.get("type") == "Custom":
-        out.add(recognition.get("param", {}).get("custom_recognition"))
+        custom_name = recognition.get("param", {}).get("custom_recognition")
+        if custom_name != "SC.Common.PageHeader":
+            out.add(custom_name)
     param = recognition.get("param", {})
     for part in param.get("all_of", []) + param.get("any_of", []):
         _custom_names(part, data, out, seen)

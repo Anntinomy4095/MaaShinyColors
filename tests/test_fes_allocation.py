@@ -63,10 +63,13 @@ class AllocationMathTests(unittest.TestCase):
         unknown = fa.plan(a, None, OFF)
         self.assertEqual((unknown.status, unknown.grade, unknown.match), ("rights_unknown", 2, None))
 
-    def test_all_in_match_before_grade_is_refused(self):
-        plan = fa.plan(alloc(("MatchSkip", "GradeFes"), grade_runs=1), (20, 20), OFF)
-        self.assertEqual(plan.errors, ("match_all_before_grade",))
-        self.assertTrue(plan.refused)
+    def test_all_in_match_before_grade_keeps_grade_share(self):
+        # 2026-12-15 (user): list order kept; Match 「全部用完」 = total - Grade share - reserve in either order
+        for order in (("MatchSkip", "GradeFes"), ("GradeFes", "MatchSkip")):
+            plan = fa.plan(alloc(order, grade_runs=1), (20, 20), OFF)
+            self.assertEqual((plan.errors, plan.match, plan.grade, plan.total), ((), 19, 1, 20))
+            five = fa.plan(alloc(order, grade_runs=2, grade_bulk=5, match_reserve=2), (20, 20), OFF)
+            self.assertEqual((five.errors, five.match, five.total), ((), 8, 18))
         # A fixed Match count does not depend on the order.
         fixed = fa.plan(alloc(("MatchSkip", "GradeFes"), match_mode="fixed", match_count=10, grade_runs=1), (20, 20), OFF)
         self.assertEqual((fixed.status, fixed.match, fixed.total), ("ok", 10, 11))
@@ -75,14 +78,16 @@ class AllocationMathTests(unittest.TestCase):
         a = alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=10, grade_runs=3)
         self.assertEqual(fa.plan(a, (13, 20), OFF).status, "ok")
         over = fa.plan(a, (12, 20), OFF)
-        self.assertEqual((over.status, over.errors), ("refused", ("over_allocated",)))
+        # 2026-12-15 over-defensive audit: a warning, not a refusal (Grade first, Match clamped on its page)
+        self.assertEqual((over.status, over.errors, over.warnings), ("ok", (), ("over_allocated",)))
+        self.assertEqual(over.messages(), ["参加权不足：需要 13，剩余 12，按任务顺序优先"])
         # Unknown rights: only the capacity 20 bound.
         big = alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=19, grade_runs=3)
-        self.assertEqual(fa.plan(big, None, OFF).errors, ("over_allocated_capacity",))
+        self.assertEqual(fa.plan(big, None, OFF).warnings, ("rights_unknown", "over_allocated_capacity"))
         self.assertEqual(fa.plan(a, None, OFF).status, "rights_unknown")
         # Reserves count once (the largest).
         reserve = alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=10, match_reserve=5, grade_runs=3)
-        self.assertEqual(fa.plan(reserve, (17, 20), OFF).errors, ("over_allocated",))
+        self.assertEqual(fa.plan(reserve, (17, 20), OFF).warnings, ("over_allocated",))
         self.assertEqual(fa.plan(reserve, (18, 20), OFF).status, "ok")
 
     def test_rehearsal_is_planned_in_its_selected_mode(self):
@@ -126,7 +131,7 @@ class RecoveryTicketTests(unittest.TestCase):
         self.assertEqual(plan.recovery, {"MatchSkip": 2})
         short = fa.plan(alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=20, match_recovery=True,
                               match_recovery_cap=1, grade_runs=2), (19, 20), ON)
-        self.assertIn("over_allocated", short.errors)
+        self.assertIn("over_allocated", short.warnings)
         self.assertNotIn("recovery_not_implemented", short.errors)
 
     def test_config_fields(self):
@@ -147,7 +152,10 @@ class MatchCountResolutionTests(unittest.TestCase):
         self.assertEqual(config.resolved((20, 20)).count, 19)
         self.assertIsNone(config.resolved((1, 20)))
         fixed = mt.MatchConfig(count=5, count_mode="fixed")
-        self.assertIs(fixed.resolved((2, 20)), fixed)  # fixed keeps its count; the rights check then stops
+        # 2026-12-15 over-defensive audit: a fixed count is clamped to the rights left after the reserve, never refused
+        self.assertEqual((fixed.resolved((2, 20)).count, fixed.resolved((2, 20)).count_mode), (2, "fixed"))
+        self.assertIs(fixed.resolved((9, 20)), fixed)
+        self.assertIsNone(mt.MatchConfig(count=5, count_mode="fixed", rights_reserve=3).resolved((3, 20)))
         self.assertEqual(fa.match_all_count(30, 0), 20)  # never more than one batch of 20
 
 
@@ -247,20 +255,23 @@ class ProfilePreflightTests(unittest.TestCase):
         self.assertEqual(fa.recovery_stop(True), "recovery_not_implemented")
         self.assertIsNone(fa.recovery_stop(False))
 
-    def test_refusals_carry_clear_reasons(self):
-        cases = {
-            "排在": self.profile(self.MATCH, self.grade()),
-            "超过上限": self.profile(self.grade(**{"Grade每日次数": "3"}),
-                                 {"name": "MatchSkip", "option": {"Match次数": "18"}}),
-        }
-        for needle, profile in cases.items():
-            with self.subTest(needle), self.assertRaisesRegex(ValueError, needle):
-                ui_schema.profile_to_run_config(self.schema, profile)
+    def test_match_first_and_over_capacity_profiles_still_run(self):
+        # 2026-12-15 (user): never refused and never reordered; list order = run order
+        for profile, order in ((self.profile(self.MATCH, self.grade()), ["MatchSkip", "GradeFes"]),
+                               (self.profile(self.grade(**{"Grade每日次数": "3"}),
+                                             {"name": "MatchSkip", "option": {"Match次数": "18"}}), ["GradeFes", "MatchSkip"])):
+            config = ui_schema.profile_to_run_config(self.schema, profile)
+            names = [p.name for p in run_tasks.plan_tasks(run_tasks.load_interface(), config)]
+            self.assertEqual([n for n in names if n in order], order)
+        plan = ui_schema.fes_preflight(self.schema, self.profile(self.MATCH, self.grade(**{"Grade每日次数": "3"})),
+                                       observed=(20, 20))
+        self.assertEqual((plan.errors, plan.grade, plan.match), ((), 3, 17))   # Match first leaves Grade its 3
 
     def test_grade_without_rights_consent_and_sample_only_match_are_not_planned(self):
-        profile = self.profile(self.MATCH, {"name": "GradeFes", "enabled": True, "option": {"Grade每日次数": "3"}})
+        # 2026-12-15: Grade consent is fixed on; only an explicit (legacy) "No" leaves it unplanned
+        profile = self.profile(self.MATCH, {"name": "GradeFes", "enabled": True, "option": {"Grade每日次数": "3", "Grade使用参加权": "No"}})
         plan = ui_schema.fes_preflight(self.schema, profile, observed=(20, 20))
-        self.assertEqual((plan.grade, plan.match), (0, 20))
+        self.assertEqual((plan.grade, plan.match), (3, 17))   # an old saved "No" is migrated to the fixed Yes
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -374,10 +385,17 @@ class RuntimeStopTests(unittest.TestCase):
         self.assertEqual(runtime.run.config.count_mode, "fixed")
         empty = self.match_runtime(mt.MatchConfig(sample_only=False, rights_reserve=2), "2/20")
         self.assertFalse(empty._open_skip(None, self.Frame()))
-        self.assertEqual((empty.run.outcome, empty.run.succeeded), ("nothing_to_do", True))
+        self.assertEqual((empty.run.outcome, empty.run.succeeded), ("rights_reserved", True))
+        used_up = self.match_runtime(mt.MatchConfig(sample_only=False), "0/20")
+        self.assertFalse(used_up._open_skip(None, self.Frame()))
+        self.assertEqual((used_up.run.outcome, used_up.run.succeeded), ("rights_used_up", True))
         fixed = self.match_runtime(mt.MatchConfig(count=10, count_mode="fixed", sample_only=False), "9/20")
-        self.assertFalse(fixed._open_skip(None, self.Frame()))
-        self.assertEqual(fixed.run.outcome, "rights_insufficient")
+        self.assertTrue(fixed._open_skip(None, self.Frame()))          # 2026-12-15: skips the 9 there are
+        self.assertEqual((fixed.run.config.count, fixed.run.planner.config.count), (9, 9))
+        self.assertIn("count_clamped_10_to_9", fixed.run.notes)
+        none_left = self.match_runtime(mt.MatchConfig(count=10, count_mode="fixed", sample_only=False, rights_reserve=2), "2/20")
+        self.assertFalse(none_left._open_skip(None, self.Frame()))
+        self.assertEqual((none_left.run.outcome, none_left.run.succeeded), ("rights_reserved", True))
 
 
 if __name__ == "__main__":

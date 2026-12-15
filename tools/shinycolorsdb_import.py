@@ -6,9 +6,10 @@ Usage (network only with --fetch; default is a dry run that prints the plan):
 
 * Mapping is exact: a 10-digit Enza ID must equal ``enzaId`` in a local index file
   (catalog / latestPInfo / latestSInfo / getAllTable shapes).  No name matching.
-* Serial requests, 1.5-2 s apart, no cookies, no redirects, robots.txt honoured,
-  bounded body size, ETag/If-None-Match against earlier snapshots, stop on any
-  HTTP error without retry.
+* Serial requests about 1 s apart (2026-12-15; a robots crawl-delay wins), no cookies,
+  no redirects, robots.txt honoured, bounded body size, ETag/If-None-Match against
+  earlier snapshots. 429/5xx and connection errors get a bounded backoff (Retry-After
+  honoured); other HTTP errors stop. A pause is checked before every request.
 * Raw JSON lands in ``dev_assets/private/shinycolorsdb/snapshot-YYYYMMDD/`` with
   a manifest (URL, sha256, retrieval time, cardHash).  Never commit these files.
 """
@@ -44,7 +45,11 @@ ROBOTS_AGENT = "MaaShinyColorsResearch"
 DEFAULT_MAX_IDS = 20      # above this an explicit --allow-many is required
 HARD_MAX_IDS = 100        # never a bulk fetch, even with --allow-many
 MAX_BODY_BYTES = 2_000_000
-MIN_INTERVAL, MAX_INTERVAL = 1.5, 2.0
+# 2026-12-15 (user): about one request per second, serial; a robots crawl-delay above this still wins.
+MIN_INTERVAL, MAX_INTERVAL = 1.0, 1.2
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+MAX_ATTEMPTS = 4
+MAX_RETRY_AFTER = 120.0   # seconds; a longer Retry-After stops the run (resumable) instead of waiting
 # 10-digit Enza ID: [12] = P/S, then 0 (ordinary) or 9 (IdolRoad 19xx / P-Cup 29xx special cards).
 ENZA_RE = re.compile(r"^[12][09]\d{8}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -53,6 +58,23 @@ ENDPOINT = {"P": "/info/pCardInfo", "S": "/info/sCardInfo"}
 
 class ImportRefused(ValueError):
     """Input or policy violation; nothing was fetched for the refused request."""
+
+
+class SourceBusy(ImportRefused):
+    """The source asked for a longer wait than one bounded session allows; resume later."""
+
+
+class Paused(Exception):
+    """The user asked to pause; raised between requests, everything fetched so far is on disk."""
+
+
+def retry_after_seconds(headers: Mapping[str, str] | None, default: float) -> float:
+    """Seconds from a Retry-After header (delta-seconds form); the default when absent or unreadable."""
+    value = {k.lower(): v for k, v in (headers or {}).items()}.get("retry-after")
+    try:
+        return max(0.0, float(str(value).strip())) if value is not None else default
+    except ValueError:
+        return default
 
 
 def parse_ids(values: Iterable[str], *, allow_many: bool = False) -> list[str]:
@@ -101,7 +123,8 @@ def index_cards(sources: Iterable[tuple[Any, str]]) -> dict[str, dict[str, Any]]
                     and UUID_RE.match(uuid) and isinstance(ctype, str) and ctype[:2] in ("P_", "S_")):
                 continue
             row = dict(card_uuid=uuid, kind=ctype[0], card_type=ctype, card_hash=entry.get("cardHash"),
-                       name=entry.get("cardName"), index_file=source)
+                       name=entry.get("cardName"), index_file=source,
+                       release_date=str(entry.get("releaseDate") or "")[:10])
             old = index.get(enza)
             if old and (old["card_uuid"] != uuid or old["kind"] != row["kind"]):
                 raise ImportRefused(f"index conflict for {enza}: {old['card_uuid']} vs {uuid}")
@@ -191,6 +214,8 @@ class Importer:
         self.min_interval = MIN_INTERVAL
         self.robots: RobotFileParser | None = None
         self.requests = 0
+        self.should_stop: Callable[[], bool] | None = None   # checked before every request (pause)
+        self.on_wait: Callable[[float], None] | None = None  # told about each backoff (keeps the host's stall watchdog fed)
 
     def _get(self, url: str, extra: Mapping[str, str] | None = None) -> Response:
         import http.client
@@ -198,7 +223,10 @@ class Importer:
 
         check_url(url)
         last_exc: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(MAX_ATTEMPTS):
+            last = attempt == MAX_ATTEMPTS - 1
+            backoff = 2.0 ** attempt          # 1, 2, 4 s between attempts (plus the pacing gap)
+            self.check_stop()
             if self.last_request is not None:
                 gap = random.uniform(self.min_interval, max(self.min_interval, MAX_INTERVAL))
                 wait = gap - (self.clock() - self.last_request)
@@ -210,27 +238,38 @@ class Importer:
                 status, headers, body = self.transport(url, {"User-Agent": USER_AGENT, "Accept": "application/json",
                                                              **(extra or {})})
             except HTTPError as exc:
-                if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
+                if exc.code in RETRY_STATUSES and not last:
                     last_exc = exc
-                    self.sleep(0.5 * (attempt + 1))
+                    self._backoff(retry_after_seconds(exc.headers, backoff), url)
                     continue
                 raise
             except (URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-                if attempt < 2:
+                if not last:
                     last_exc = exc
-                    self.sleep(0.5 * (attempt + 1))
+                    self._backoff(backoff, url)
                     continue
                 raise
             if len(body) > MAX_BODY_BYTES:
                 raise ImportRefused(f"response exceeds {MAX_BODY_BYTES} bytes: {url}")
-            if status in (429, 500, 502, 503, 504) and attempt < 2:
-                self.sleep(0.5 * (attempt + 1))
+            if status in RETRY_STATUSES and not last:
+                self._backoff(retry_after_seconds(headers, backoff), url)
                 continue
             if status not in (200, 304):
                 raise ImportRefused(f"HTTP {status} for {url}; stopping without retry")
             return status, headers, body
         assert last_exc is not None
         raise last_exc
+
+    def check_stop(self) -> None:
+        if self.should_stop is not None and self.should_stop():
+            raise Paused("pause requested")
+
+    def _backoff(self, seconds: float, url: str) -> None:
+        if seconds > MAX_RETRY_AFTER:
+            raise SourceBusy(f"source asked to wait {int(seconds)} s: {url}")
+        if self.on_wait is not None:
+            self.on_wait(seconds)
+        self.sleep(seconds)
 
     def _robots(self) -> None:
         if self.robots is not None:
@@ -295,7 +334,18 @@ class Importer:
                         generated_at=datetime.now(timezone.utc).isoformat(), source=API_BASE,
                         note="Private research cache. Do not commit or redistribute.",
                         requests=previous_requests + self.requests, entries=entries)
-        (self.out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        # temp + rename: a pause, kill or power loss never leaves a half-written manifest (resume reads it)
+        target = self.out_dir / "manifest.json"
+        temp = target.with_suffix(".json.part")
+        temp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        for attempt in range(6):   # Windows indexers/antivirus may hold the old file for a moment
+            try:
+                temp.replace(target)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
         return manifest
 
     def fetch(self, jobs: list[dict[str, Any]], *, progress: Any = None) -> dict[str, Any]:
@@ -308,6 +358,7 @@ class Importer:
         entries = [e for e in previous if e.get("enza_id") not in batch_ids]
         self._robots()
         for done, job in enumerate(jobs, 1):
+            self.check_stop()
             if not self.robots.can_fetch(ROBOTS_AGENT, job["url"]):
                 raise ImportRefused(f"robots.txt disallows {job['url']}")
             known = self.etags.get(job["url"])

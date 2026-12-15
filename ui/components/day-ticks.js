@@ -5,6 +5,7 @@
 // is not unticked a second time by the same run. Pure helpers first (node-tested), storage wrappers below.
 import { gameDay } from "./store.js";
 import { loadLocal, saveLocal } from "./bridge.js";
+import { dayStatus } from "./outcomes.js";
 
 export const TICKS_KEY = "sc-ui-day-ticks";
 const MAX_SEEN = 60;
@@ -38,7 +39,7 @@ export function untickDone(profile, runs, day, ticks, activePlan = null) {
     if (!key || seen.includes(key) || (run.mode && run.mode !== "supervised_daily")) continue;
     if (gameDay(new Date(run.started_at)) !== day) continue;
     seen.push(key);
-    for (const t of run.tasks || []) if (t.status === "succeeded") done.add(t.name);
+    for (const t of run.tasks || []) if (dayStatus(t) === "succeeded") done.add(t.name);
   }
   const names = profile.tasks.filter((t) => t.enabled && done.has(t.name) && !(profile.removed_tasks || []).includes(t.name)).map((t) => t.name);
   for (const name of names) if (!entries.some((e) => e.plan === activePlan && e.name === name)) entries.push({ plan: activePlan, name });
@@ -58,7 +59,9 @@ export function forgetTicks(ticks, names) {
  * New game day: tick the remembered tasks again, in their plan (`plans`) and, when that plan (or a 预设, plan null) is the
  * selected one, in the live `profile`. Returns { plans, profile, ticks, changed } with an emptied memory for `day`.
  */
-export function retickForDay(plans, profile, activePlan, ticks, day) {
+export function retickForDay(plans, profile, activePlan, ticks, day, consent = {}) {
+  // a re-ticked task that consents by its tick gets its consent back too (issue #2, 2026-12-15)
+  const tick = (t) => ({ ...t, enabled: true, ...(consent[t.name] ? { option: { ...t.option, [consent[t.name]]: "Yes" } } : {}) });
   if (!ticks.day || ticks.day === day) return { plans, profile, ticks, changed: false };
   let nextPlans = plans;
   let nextProfile = profile;
@@ -66,11 +69,11 @@ export function retickForDay(plans, profile, activePlan, ticks, day) {
   for (const { plan, name } of ticks.entries) {
     const stored = plan === null ? null : plans.find((p) => p.name === plan);
     if (stored && !(stored.removed_tasks || []).includes(name)) {
-      nextPlans = nextPlans.map((p) => (p === stored ? { ...p, tasks: p.tasks.map((t) => (t.name === name && t.enabled !== true ? { ...t, enabled: true } : t)) } : p));
+      nextPlans = nextPlans.map((p) => (p === stored ? { ...p, tasks: p.tasks.map((t) => (t.name === name && t.enabled !== true ? tick(t) : t)) } : p));
       changed = true;
     }
     if (plan === activePlan && !(nextProfile.removed_tasks || []).includes(name)) {
-      nextProfile = { ...nextProfile, tasks: nextProfile.tasks.map((t) => (t.name === name && !t.enabled ? { ...t, enabled: true } : t)) };
+      nextProfile = { ...nextProfile, tasks: nextProfile.tasks.map((t) => (t.name === name && !t.enabled ? tick(t) : t)) };
       changed = true;
     }
   }

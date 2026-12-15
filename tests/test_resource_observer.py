@@ -267,6 +267,8 @@ class ObserverNativeFrameTests(unittest.TestCase):
         model = ocr_model_dir()
         if model is not None:
             assert cls.resource.post_ocr_model(model).wait().succeeded
+        from agent.core.page_header import PageHeaderRecognition
+        assert cls.resource.register_custom_recognition("SC.Common.PageHeader", PageHeaderRecognition())
         cls.observer = ro.install(cls.resource, cls.sink, store=None, min_interval_s=0.0, refresh_s=0.0)
 
     def read(self, path):

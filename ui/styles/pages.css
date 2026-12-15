@@ -121,6 +121,17 @@
 .first-run-tip { display: flex; align-items: center; gap: var(--sp-2); min-height: 34px; border-top: 1px solid var(--sc-line); }
 .first-run-step.is-done .first-run-num { border-color: var(--sc-success); background: var(--sc-success); color: var(--sc-on-primary); }
 .first-run-step.is-done .first-run-text { color: var(--sc-text-2); }
+/* 资源 → 卡牌数据 (2026-12-16): title + status + button, two labelled bars (卡图, 卡牌资料), one small line. */
+.card-library { display: grid; gap: var(--sp-2); }
+.cl-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; flex-wrap: wrap; }
+.cl-title { min-width: 0; font-weight: 600; font-size: var(--fs-13); }
+.cl-status { overflow-wrap: anywhere; }
+.cl-head .btn { flex: none; }
+.cl-bar { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); }
+.cl-bar-count { text-align: right; color: var(--sc-text-2); }
+.cl-bar.is-complete .cl-bar-count { color: var(--sc-success); }
+.cl-hint, .cl-line { margin: 0; display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.card-library.is-uptodate .cl-status { color: var(--sc-success); }
 
 .home-counters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .home-counter {

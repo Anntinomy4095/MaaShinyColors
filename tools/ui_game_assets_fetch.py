@@ -37,6 +37,7 @@ import json
 import re
 import subprocess
 import sys
+import http.client
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -55,10 +56,14 @@ SRC_DIR = ROOT / "dev_assets" / "private" / "game-assets-src"
 WIKI_DIR = SRC_DIR / "wiki-support"
 USER_AGENT = "MaaShinyColors-local-thumbnails/0.1 (personal local UI; 1 req/s)"
 MIN_INTERVAL = 1.1  # seconds between requests (<= 1 request per second)
-# 2026-11-23 (user approved): the static card-icon CDN gets 4 parallel workers and >= 0.2 s between request starts
-# (about 5/s; the API and wiki hosts keep 1/s). 429/403 still stops the run.
-CDN_INTERVAL = 0.2
-ICON_WORKERS = 4
+# 2026-11-23 (user approved): the static card-icon CDN gets parallel workers; the API and wiki hosts keep 1/s.
+# 2026-12-15 (user approved): 6 workers, >= 0.15 s between request starts (at most ~6.7/s). 429/503 honour
+# Retry-After (all workers wait, the pace halves); 403 or a wait longer than CDN_MAX_RETRY_AFTER stops the run.
+CDN_INTERVAL = 0.15
+CDN_MAX_INTERVAL = 1.0
+ICON_WORKERS = 6
+RETRY_ATTEMPTS = 3
+CDN_MAX_RETRY_AFTER = 30.0
 MAX_TOTAL_BYTES = 50 * 1024 * 1024
 MAX_FILE_BYTES = 8 * 1024 * 1024
 TIMEOUT = 60
@@ -227,7 +232,19 @@ _DB_CDN_PATHS = re.compile(r"^/(?:robots\.txt|images/content/idols/icon/1\d{9}\.
 
 
 class RateLimited(Exception):
-    """HTTP 429 / 403 from a source: stop the run instead of retrying."""
+    """HTTP 403, or 429/503 that persists or asks for a long wait: stop the run (resumable later)."""
+
+
+class Paused(Exception):
+    """The user asked to pause; nothing half-written is kept."""
+
+
+def _retry_after(headers, default):
+    try:
+        value = headers.get("Retry-After") if headers is not None else None
+        return max(0.0, float(str(value).strip())) if value is not None else default
+    except (TypeError, ValueError):
+        return default
 
 
 def db_icon_url(card_id):
@@ -313,10 +330,19 @@ class Fetcher:
         self._last = {}            # host -> next permitted request start (monotonic)
         self._robots = {}
         self._lock = threading.Lock()
+        self.cdn_interval = CDN_INTERVAL
+        self.backoffs = 0
+        self.should_stop = None    # callable -> True once the user paused; checked before every request
+
+    def _defer(self, host, seconds):
+        """Every worker on ``host`` waits at least ``seconds`` before its next request."""
+        with self._lock:
+            self._last[host] = max(self._last.get(host, 0.0), time.monotonic() + seconds)
+            self.backoffs += 1
 
     def _wait(self, url=""):
         host = urllib.parse.urlsplit(url).hostname or ""
-        interval = CDN_INTERVAL if host == DB_CDN_HOST else MIN_INTERVAL
+        interval = self.cdn_interval if host == DB_CDN_HOST else MIN_INTERVAL
         with self._lock:
             now = time.monotonic()
             start = max(now, self._last.get(host, 0.0))
@@ -328,14 +354,38 @@ class Fetcher:
     def _raw(self, url):
         if not is_allowed_url(url):
             raise ValueError(f"URL 不在允许列表中: {url}")
-        self._wait(url)
-        try:
-            with self.opener.open(urllib.request.Request(url, headers={"Accept": "*/*"}), timeout=TIMEOUT) as response:
-                data = response.read(MAX_FILE_BYTES + 1)
-        except urllib.error.HTTPError as error:
-            if error.code in (429, 403) and not url.endswith("/robots.txt"):
-                raise RateLimited(f"HTTP {error.code}（{error.headers.get('Retry-After') or '无 Retry-After'}）: {url}") from error
-            raise
+        host = urllib.parse.urlsplit(url).hostname or ""
+        robots = url.endswith("/robots.txt")
+        for attempt in range(RETRY_ATTEMPTS):
+            last = attempt == RETRY_ATTEMPTS - 1
+            if self.should_stop is not None and self.should_stop():
+                raise Paused("pause requested")
+            self._wait(url)
+            try:
+                with self.opener.open(urllib.request.Request(url, headers={"Accept": "*/*"}), timeout=TIMEOUT) as response:
+                    data = response.read(MAX_FILE_BYTES + 1)
+                break
+            except urllib.error.HTTPError as error:
+                if robots:
+                    raise
+                if error.code in (429, 503):
+                    wait = _retry_after(error.headers, 2.0 ** (attempt + 1))
+                    if last or wait > CDN_MAX_RETRY_AFTER:
+                        raise RateLimited(f"HTTP {error.code}（{error.headers.get('Retry-After') or '无 Retry-After'}）: {url}") from error
+                    with self._lock:   # be gentler for the rest of this run
+                        self.cdn_interval = min(CDN_MAX_INTERVAL, self.cdn_interval * 2)
+                    self._defer(host, wait)
+                    continue
+                if error.code == 403:
+                    raise RateLimited(f"HTTP 403: {url}") from error
+                if error.code in (500, 502, 504) and not last:
+                    self._defer(host, 2.0 ** attempt)
+                    continue
+                raise
+            except (urllib.error.URLError, OSError, http.client.HTTPException):
+                if last:
+                    raise
+                self._defer(host, 2.0 ** attempt)    # 1 s, then 2 s
         if len(data) > MAX_FILE_BYTES:
             raise ValueError(f"单个文件超过 {MAX_FILE_BYTES} 字节: {url}")
         return data
@@ -575,7 +625,9 @@ def _db_json(fetcher, url, target, refresh):
 def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=None, progress=None):
     """ShinyColorsDB card enumeration + P/S card icons (resumable). Stops on 429/403 or the byte cap."""
     report = {"lists": {"downloaded": 0, "present": 0}, "cards": 0, "downloaded": 0, "present": 0, "bytes": 0,
-              "failed": [], "skipped_ids": 0, "stopped": None, "catalog_complete": False}
+              "failed": [], "skipped_ids": 0, "stopped": None, "catalog_complete": False,
+              # 2026-12-15: 404 = the CDN has no icon for this id (e.g. 1040020080); listed, never a stop or a failure
+              "missing_upstream": [], "paused": False, "network": False}
     start = fetcher.total
     cards, seen = [], set()
     try:
@@ -600,10 +652,13 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
                     seen.add(card["card_id"])
                     cards.append(card)
         report["catalog_complete"] = True
+    except Paused:
+        report["stopped"], report["paused"] = "paused", True
     except (RateLimited, OverflowError) as error:
         report["stopped"] = str(error)
     except (urllib.error.URLError, OSError, ValueError, PermissionError) as error:
         report["stopped"] = f"卡列表获取失败: {str(error)[:200]}"
+        report["network"] = isinstance(error, OSError) and not isinstance(error, urllib.error.HTTPError)
     cards.sort(key=lambda c: c["card_id"])
     report["cards"] = len(cards)
     previous = {}
@@ -629,6 +684,7 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
     lock = threading.Lock()
     processed = 0
     total_cards = len(cards)
+    streak = [0]   # consecutive connection failures (not HTTP answers): 5 in a row = network down, stop
 
     def report_progress(force=False):
         if progress is not None and (force or processed % 5 == 0 or processed == len(jobs)):
@@ -645,16 +701,35 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
             return
         try:
             data = fetcher.get(card["icon_url"])
+        except Paused:
+            with lock:
+                report["stopped"], report["paused"] = report["stopped"] or "paused", True
+            stop.set()
+            return
         except (RateLimited, OverflowError) as error:
             with lock:
                 report["stopped"] = report["stopped"] or str(error)
             stop.set()
+            return
+        except urllib.error.HTTPError as error:
+            with lock:
+                streak[0] = 0
+                key = "missing_upstream" if error.code in (404, 410) else "failed"
+                report[key].append({"card_id": card["card_id"], "error": str(error)[:200]})
+                processed += 1
+                report_progress()
             return
         except (urllib.error.URLError, OSError, ValueError, PermissionError) as error:
             with lock:
                 report["failed"].append({"card_id": card["card_id"], "error": str(error)[:200]})
                 processed += 1
                 report_progress()
+                if not isinstance(error, (ValueError, PermissionError)):
+                    streak[0] += 1
+                    if streak[0] >= 5:
+                        report["stopped"] = report["stopped"] or f"网络中断: {str(error)[:160]}"
+                        report["network"] = True
+                        stop.set()
             return
         fmt = image_format(data)
         if fmt is None:
@@ -669,6 +744,7 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
         card["sha256"], card["bytes"] = sha256_bytes(data), len(data)
         card["retrieved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         with lock:
+            streak[0] = 0
             report["downloaded"] += 1
             processed += 1
             report_progress()
@@ -679,8 +755,11 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
     if jobs and hasattr(fetcher, "robots_ok"):
         try:
             fetcher.robots_ok(jobs[0]["icon_url"])   # read robots.txt once, before the workers share the cache
+        except Paused:
+            report["stopped"], report["paused"], jobs = "paused", True, []
         except (urllib.error.URLError, OSError, ValueError, RateLimited) as error:
             report["stopped"] = f"robots.txt 读取失败: {str(error)[:200]}"
+            report["network"] = isinstance(error, OSError) and not isinstance(error, urllib.error.HTTPError)
             jobs = []
     if jobs:
         with ThreadPoolExecutor(max_workers=ICON_WORKERS) as pool:

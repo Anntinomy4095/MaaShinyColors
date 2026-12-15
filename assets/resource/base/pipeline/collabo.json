@@ -69,6 +69,7 @@
             "[JumpBack]SC.Collabo.Do.ReportOk",
             "[JumpBack]SC.Collabo.Do.DragSecond",
             "[JumpBack]SC.Collabo.Idle",
+            "[JumpBack]SC.Nav.BackOne",
             "[JumpBack]SC.Collabo.Wait"
         ],
         "on_error": [

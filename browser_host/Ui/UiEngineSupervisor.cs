@@ -413,8 +413,17 @@ internal sealed partial class UiEngineSupervisor : IDisposable
                 var (status, reason) = MapTaskStatus(raw);
                 if (row["reports_complete"] is JsonValue complete && complete.TryGetValue<bool>(out var ok) && !ok)
                 { (status, reason) = ("uncertain", "报告不完整，需人工核对"); }
-                if (raw == "skipped") { reason = Str(row["reason"]) == "run_stopped" ? "已停止，未开始" : "未开始"; }
+                if (raw == "skipped")
+                {
+                    var rawReason = Str(row["reason"]);
+                    reason = rawReason == "run_stopped"
+                        ? "已停止，未开始"
+                        : (rawReason is not null && (Regex.IsMatch(rawReason, @"\Acascade_stop:[a-z0-9_]{1,48}\z")
+                                || rawReason is "nothing_to_do" or "rights_used_up" or "rights_reserved" or "card_at_max_level")
+                            ? rawReason : "未开始");
+                }
                 reason = UiTaskResult.Reason(task, status, reason, run.Readings);
+                if (status == "failed" && UiTaskResult.IsUncertainOutcome(reason)) { status = "uncertain"; }
                 run.EventStatus[task] = (status, raw);
                 // Live display only; the final result is reconciled with the summary when the run ends.
                 Emit("run.update", new JsonObject { ["run_id"] = id, ["state"] = "running", ["task"] = task, ["status"] = status, ["reason"] = reason });
@@ -490,6 +499,30 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         if (Str(task["status"]) is not ("failed" or "timeout" or "error") || task["layout_hint"] is not JsonObject hint
             || Str(hint["page"]) is not { } page || !Regex.IsMatch(page, @"\A[A-Za-z][A-Za-z0-9.]{0,60}\z")) { return null; }
         return $"画面与已知布局不一致（{page}），可能是游戏更新；截图已存入运行日志";
+    }
+
+    /// <summary>
+    /// Sanitized screen hint from <c>failure_snapshot</c> when no more specific outcome explained a failure:
+    /// <c>near_miss</c> -> layout mismatch, <c>page</c> -> recognized page name, <c>title</c> -> short header/modal OCR text.
+    /// </summary>
+    internal static string? ScreenHint(JsonObject task)
+    {
+        if (Str(task["status"]) is not ("failed" or "timeout" or "error") || task["screen_hint"] is not JsonObject hint) { return null; }
+        var kind = Str(hint["kind"]);
+        if (kind == "near_miss" && Str(hint["page"]) is { } nmPage && Regex.IsMatch(nmPage, @"\A[A-Za-z][A-Za-z0-9.]{0,60}\z"))
+        { return $"画面与已知布局不一致（{nmPage}），可能是游戏更新；截图已存入运行日志"; }
+        if (kind == "page" && Str(hint["page"]) is { } page && Regex.IsMatch(page, @"\A[A-Za-z][A-Za-z0-9.]{0,60}\z"))
+        { return "unknown_or_unhandled_state：" + page; }
+        if (kind == "title" && Str(hint["text"]) is { } raw)
+        {
+            var cleaned = Regex.Replace(raw, @"[\x00-\x1f\x7f\\/]+", "").Trim();
+            if (cleaned.Length >= 2)
+            {
+                if (cleaned.Length > 24) { cleaned = cleaned[..24]; }
+                return "unknown_or_unhandled_state：" + cleaned;
+            }
+        }
+        return null;
     }
 
     internal static (string Status, string? Reason) MapTaskStatus(string raw) => raw switch
@@ -573,7 +606,9 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             if (refusedBeforeStart) { final = ("skipped", "未运行：" + (refusal ?? "配置被拒绝")); }
             else if (hasEvent && fromSummary is { } s)
             {
-                final = fromEvent.Status == s.Status ? (s.Status, s.Reason) : ("uncertain", "事件与运行摘要不一致，需人工核对");
+                var consistent = fromEvent.Status == s.Status
+                    || (fromEvent.Status == "failed" && s.Status == "uncertain" && UiTaskResult.IsUncertainOutcome(s.Reason));
+                final = consistent ? (s.Status, s.Reason) : ("uncertain", "事件与运行摘要不一致，需人工核对");
             }
             else if (hasEvent)
             {
@@ -589,14 +624,20 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             else { final = ("uncertain", run.Killed ? "引擎被终止，结果不确定" : "引擎异常结束，结果不确定"); }
             if (run.Killed && final.Status == "succeeded" && fromSummary is null) { final = ("uncertain", "引擎被终止，结果不确定"); }
             outcome[task] = final;
+            if (final.Status is "failed" or "uncertain" && !string.IsNullOrEmpty(final.Reason))
+            {
+                Log(final.Status == "failed" ? "error" : "warn", task, "task_reason",
+                    $"原因：{final.Reason}");
+            }
             tasks.Add(new JsonObject { ["name"] = task, ["status"] = final.Status, ["reason"] = final.Reason });
             Emit("run.update", new JsonObject { ["run_id"] = run.Launch.RunId, ["state"] = "running", ["task"] = task, ["status"] = final.Status, ["reason"] = final.Reason });
         }
         var statuses = outcome.Values.Select(item => item.Status).ToList();
+        var allSucceeded = outcome.Values.All(item => item.Status == "succeeded" || (item.Status == "skipped" && item.Reason is "event_absent" or "nothing_to_do" or "rights_used_up" or "rights_reserved" or "card_at_max_level"));
         var result = refusedBeforeStart ? "refused"
             : statuses.Contains("uncertain") || run.Killed || run.Emergency || !clean ? "uncertain"
             : statuses.Contains("takeover") || run.StopRequestedMs is not null || run.EngineStopSeen ? "stopped"
-            : statuses.All(item => item is "succeeded") ? "succeeded" : "failed";
+            : allSucceeded ? "succeeded" : "failed";
         var reason = result switch
         {
             "refused" => "未运行：" + (refusal ?? "配置被拒绝"),
@@ -670,23 +711,36 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     /// </summary>
     internal static (string Status, string? Reason) SummaryRow(string name, JsonObject task, string raw, IEnumerable<JsonObject> readings)
     {
-        var mapped = MapTaskStatus(raw);
-        if (task["reports_incomplete"] is JsonValue incomplete && incomplete.TryGetValue<bool>(out var yes) && yes)
-        { mapped = ("uncertain", "报告不完整，需人工核对"); }
         if (raw == "skipped")
         {
             // 有活动时 and no event on the home banner (run_tasks ``event_absent``): a quiet skip the page words itself.
             var absent = task["event_absent"] is JsonValue flag && flag.TryGetValue<bool>(out var isAbsent) && isAbsent;
-            mapped = ("skipped", absent ? "event_absent" : "未开始");
+            // 2026-12-15: nothing to do (run_tasks ``skip_reason``): skipped with its own reason code.
+            var skip = task["skip_reason"] is JsonValue code && code.TryGetValue<string>(out var why)
+                && Regex.IsMatch(why, @"\A[a-z][a-z0-9_]{0,63}\z") ? why : null;
+            var stop = UiTaskResult.StopReason(task);
+            var cascade = stop is not null && stop.StartsWith("cascade_stop:", StringComparison.Ordinal) ? stop : null;
+            return ("skipped", absent ? "event_absent" : (skip ?? cascade ?? "未开始"));
         }
-        else if (LayoutHint(task) is { } hint) { mapped = (mapped.Status, hint); }
+        var incomplete = task["reports_incomplete"] is JsonValue inc && inc.TryGetValue<bool>(out var yes) && yes;
+        if (incomplete) { return ("uncertain", "报告不完整，需人工核对"); }
+
+        var mapped = MapTaskStatus(raw);
         mapped = (mapped.Status, UiTaskResult.Reason(name, mapped.Status, mapped.Reason, readings));
-        // A Pipeline stop (SC.FailTask reason such as maintenance / gacha_announcement_unhandled) names a failed task's cause.
-        if (mapped.Status == "failed" && mapped.Reason is null && UiTaskResult.StopReason(task) is { } stop)
-        { mapped = (mapped.Status, Redact(stop)); }
         // W.I.N.G. stops: the wing report's outcome code (+ wing_nav's Chinese detail text) instead of no reason.
         if (name == WingTask && mapped.Status is "failed" or "takeover" or "uncertain" && UiTaskResult.WingReason(task) is { } wing)
         { mapped = (mapped.Status, Redact(wing)); }
+        if (mapped.Status == "failed" && UiTaskResult.IsUncertainOutcome(mapped.Reason))
+        { mapped = ("uncertain", mapped.Reason); }
+        // Preserve LayoutHint over generic/stop reasons, then named StopReason, then ScreenHint (page / title OCR).
+        if (mapped.Status == "failed" && mapped.Reason is null or "timeout" or "unknown_or_unhandled_state")
+        {
+            var stop = UiTaskResult.StopReason(task);
+            if (LayoutHint(task) is { } hint) { mapped = (mapped.Status, hint); }
+            else if (stop is not null and not "unknown_or_unhandled_state") { mapped = (mapped.Status, Redact(stop)); }
+            else if (ScreenHint(task) is { } screenHint) { mapped = (mapped.Status, screenHint); }
+            else if (mapped.Reason is null && stop is not null) { mapped = (mapped.Status, Redact(stop)); }
+        }
         return mapped;
     }
 

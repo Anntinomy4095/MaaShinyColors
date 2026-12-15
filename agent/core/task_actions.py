@@ -214,19 +214,26 @@ class FailureSnapshotAction(CustomAction):
         self.sink, self.save_dir, self.save = sink, Path(save_dir), save
         self.now = now or (lambda: _dt.datetime.now(_dt.timezone.utc))
         self.budget_s = gd.DEFAULT_BUDGET_S if budget_s is None else budget_s
-        self._nodes = self._guards = None
+        self._nodes = self._guards = self._all_guards = None
 
     def run(self, context, argv):
         from agent.core import guard_diagnosis as gd
+        from agent.core import page_header
         params = _params(argv.custom_action_param)
         try:
             if self._guards is None:
                 self._nodes = gd.pipeline_nodes()
                 self._guards = gd.page_guards(self._nodes)
+                self._all_guards = gd.all_screen_guards(self._nodes)
             image = context.tasker.controller.post_screencap().wait().get()
             if image is None or getattr(image, "size", 0) == 0:
                 raise ValueError("截图失败")
-            report = gd.evaluate(context, image, self._nodes, self._guards, budget_s=self.budget_s)
+            report = gd.evaluate(context, image, self._nodes, self._guards, budget_s=self.budget_s,
+                                 extra_guards=self._all_guards)
+            if not report.get("hits") and gd.layout_hint(report) is None:
+                title_hint = page_header.read_title_hint(context, image)
+                if title_hint:
+                    report["ocr_title"] = title_hint
             report["task"] = params.get("task")
             report["screenshot"] = save_frame(self.save_dir, self.now(), image) if self.save else None
         except Exception as exc:

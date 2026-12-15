@@ -63,7 +63,7 @@ class UiSchemaExportTests(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)), key)
             if option["type"] == "switch":
                 # 2026-10-13: the retired 开局 choice keeps only Yes (saved "No" values are migrated away)
-                self.assertEqual(set(names), {"Yes"} if key in ("Produce可开新局", "Collabo使用Pass", "Auto开始消耗体力", "训练使用铜券", "Match使用参加权") else {"Yes", "No"}, key)
+                self.assertEqual(set(names), {"Yes"} if key in ("Produce可开新局", "Collabo使用Pass", "Auto开始消耗体力", "训练使用铜券", "Match使用参加权", "Grade使用参加权", "商店兑换") else {"Yes", "No"}, key)
 
     def test_cases_carry_no_pipeline_override(self):
         self.assertNotIn("pipeline_override", json.dumps(self.schema, ensure_ascii=False))
@@ -104,7 +104,7 @@ class UiSchemaExportTests(unittest.TestCase):
         # default is to use the remaining rights); Grade rights off until the user configures and opens them.
         consenting_by_default = {n for n, t in by_task.items() if t["ui"]["spend_option"]
                                  and self.schema["options"][t["ui"]["spend_option"]["key"]]["default_case"] == t["ui"]["spend_option"]["when"]}
-        self.assertEqual(consenting_by_default, {"Shop", "Training", "MatchSkip", "AutoProduce", "CollaboFes", "WeeklyProduce"})  # Collabo: 11-18 「默认用完」; WeeklyProduce: 11-21 勾选即同意
+        self.assertEqual(consenting_by_default, {"Shop", "Training", "MatchSkip", "AutoProduce", "CollaboFes", "WeeklyProduce", "GradeFes"})  # Grade: 12-15 勾选即同意 (issue #2)  # Collabo: 11-18 「默认用完」; WeeklyProduce: 11-21 勾选即同意
         self.assertEqual(by_task["GradeFes"]["ui"]["spend_option"], {"key": "Grade使用参加权", "when": "Yes"})
         self.assertEqual(by_task["MatchSkip"]["ui"]["spend_option"], {"key": "Match使用参加权", "when": "Yes"})
         # 2026-10-12 (user): one run = one W.I.N.G.; a new Produce (stamina 30) is allowed by default and the host's
@@ -237,9 +237,9 @@ class UiSchemaExportTests(unittest.TestCase):
         self.assertFalse(out["gradeVisible"])
         self.assertEqual(out["consent"], {"GradeFes": "Grade使用参加权"})
         self.assertEqual((out["ticked"]["enabled"], out["ticked"]["option"]["Grade使用参加权"]), (True, "Yes"))
-        self.assertEqual(out["unticked"]["option"]["Grade使用参加权"], "No")
-        # a saved profile ticked without the consent never spent: it loads unticked, never switched on
-        self.assertEqual((out["loaded"]["enabled"], out["loaded"]["option"]["Grade使用参加权"]), (False, "No"))
+        # 2026-12-15 audit (issue #2): the consent is fixed on: never written "No", and a loaded ticked task stays ticked
+        self.assertEqual((out["unticked"]["enabled"], out["unticked"]["option"]["Grade使用参加权"]), (False, "Yes"))
+        self.assertEqual((out["loaded"]["enabled"], out["loaded"]["option"]["Grade使用参加权"]), (True, "Yes"))
         # 2026-10-11: the default 再营业 uses the game's prefilled team (checked on the select page): no team field for
         # users; the old 一括営業 team input stays a developer option.
         self.assertFalse(out["teamOff"])
@@ -306,9 +306,9 @@ class UiProfileRoundTripTests(unittest.TestCase):
         self.assertLessEqual(set(config), run_tasks.RUN_CONFIG_KEYS)
         for forbidden in ("input_enabled", "families", "max_clicks", "task_max_clicks"):
             self.assertNotIn(forbidden, config)
-        # Shop is enabled and its spend option defaults on; Grade is enabled but 使用 Fes 参加权 is off; Match disabled.
-        self.assertEqual(config["allow_spend"], ["shop-exchange-confirm"])
-        self.assertEqual(ui_schema.spend_flags_for_profile(self.schema, profile), ["allow_shop_spend"])
+        # Shop and Grade are enabled and both consent by their tick (Grade since 2026-12-15, issue #2); Match disabled.
+        self.assertEqual(config["allow_spend"], ["grade-tension-confirm", "shop-exchange-confirm"])
+        self.assertEqual(ui_schema.spend_flags_for_profile(self.schema, profile), ["allow_grade_spend", "allow_shop_spend"])
         plans = run_tasks.plan_tasks(self.interface, config)
         self.assertEqual([p.name for p in plans], ["Startup", "MissionStatus", "Shop", "GradeFes"])
         shop = next(p for p in plans if p.name == "Shop")
@@ -360,7 +360,7 @@ class UiProfileRoundTripTests(unittest.TestCase):
                     self.assertFalse(self.schema["options"][key].get("ui_only"), key)
             return flags
 
-        self.assertEqual(run([{"name": "GradeFes", "enabled": True}]), [])
+        self.assertEqual(run([{"name": "GradeFes", "enabled": True}]), ["allow_grade_spend"])   # 12-15: ticking consents
         self.assertEqual(run([{"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes"}}]), ["allow_grade_spend"])
         self.assertEqual(run([{"name": "GradeFes", "enabled": False, "option": {"Grade使用参加权": "Yes"}}]), [])
         self.assertEqual(run([{"name": "MatchSkip", "enabled": True}]), ["allow_match_spend"])   # ticking the task consents
@@ -371,7 +371,8 @@ class UiProfileRoundTripTests(unittest.TestCase):
         self.assertEqual(ui_schema.profile_to_run_config(self.schema, advance)["allow_spend"],
                          ["match-play-live-start", "match-skip-confirm"])
         self.assertEqual(run([{"name": "MatchSkip", "enabled": False}]), [])
-        self.assertEqual(run([{"name": "Shop", "enabled": True, "option": {"商店兑换": "No"}}]), [])
+        # 2026-12-15 audit: 商店兑换 is fixed on too; an old developer-mode "No" no longer silently turns Shop read-only
+        self.assertEqual(run([{"name": "Shop", "enabled": True, "option": {"商店兑换": "No"}}]), ["allow_shop_spend"])
         # 2026-11-27 user: the Training switch is gone (fixed Yes, hidden); a saved "No" is migrated away.
         old = {"schema_version": 1, "tasks": [{"name": "Training", "enabled": True, "option": {"训练使用铜券": "No"}}]}
         migrated = ui_schema.migrate_legacy_profile(self.schema, old)

@@ -47,7 +47,9 @@ PROFILE_KEYS = {"schema_version", "preset", "tasks", "task_timeout_s", "removed_
 # U0.2: the per-task spend switch, MAA style. ``key`` is either an existing
 # interface option or a UI-only switch exported into the schema with
 # ``ui_only: true`` (never sent to run_tasks as an option). ``when`` is the case that consents to the task's own
-# --allow-*-spend flag. Ordinary approved daily consumption defaults on; Grade Fes participation rights default off.
+# --allow-*-spend flag. 2026-12-15: every spend option is a fixed-on UI-only switch (single case "Yes"): ticking the task is
+# the consent (勾选即同意). tests/test_spend_consent_paths.py checks this; a real exception must be listed in
+# SPEND_OPTION_EXCEPTIONS with its reason.
 SPEND_OPTIONS = {
     "Shop": {"key": "商店兑换", "when": "Yes"},
     "Training": {"key": "训练使用铜券", "when": "Yes"},
@@ -60,6 +62,7 @@ SPEND_OPTIONS = {
     # 2026-11-18 user: Collabo Fes uses the Passes by default (「默认用完和match一样」).
     "CollaboFes": {"key": "Collabo使用Pass", "when": "Yes"},
 }
+SPEND_OPTION_EXCEPTIONS: dict = {}
 # Options that pick a task's consuming action: Grade's mode/difficulty button; WeeklyProduce's ループ (the recovery
 # dialog's プロデュース開始, weekly-auto-soda-start, instead of weekly-auto-start).
 SPEND_ACTION_OPTIONS = {"GradeFes": ("Grade模式", "Grade难度"), "WeeklyProduce": ("Autoループ",),
@@ -71,8 +74,10 @@ TASK_SPEND_ACTIONS = {"AutoProduce": {"spend_action": "wing-produce-start", "spe
 # stamina consent is the UI-only 「Auto开始消耗体力」 (2026-11-21: fixed on, ticking the task consents). weekly-auto-skip
 # stays disabled.
 UI_ONLY_OPTIONS = {
-    "商店兑换": {"label": "兑换", "default_case": "Yes",
-                 "description": "关闭则只识别本日限定列表，不兑换。"},
+    # 2026-12-15 (over-defensive audit): was a developer-only Yes/No switch; a "No" saved in developer mode stayed hidden
+    # after leaving it and every Shop run only read the list. Ticking Shop is the consent, like the other tasks.
+    "商店兑换": {"label": "兑换", "default_case": "Yes", "cases": ("Yes",),
+                 "description": "固定开启：勾选任务即同意。消耗：マニー（只买所选的本日限定商品）。"},
     # 2026-11-27 user: the switch meant nothing; ticking the task is the consent (ticket and count are the task's
     # 训练券 / 训练数量 options), so it is fixed to Yes and hidden like Collabo使用Pass.
     "训练使用铜券": {"label": "使用训练券", "default_case": "Yes", "cases": ("Yes",),
@@ -80,8 +85,10 @@ UI_ONLY_OPTIONS = {
     # 2026-12-02 user: the sampling-period 「Match只采样」 is gone; ticking Match is the consent (fixed on, hidden).
     "Match使用参加权": {"label": "使用 Fes 参加权", "default_case": "Yes", "cases": ("Yes",),
                         "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。"},
-    "Grade使用参加权": {"label": "使用 Fes 参加权", "default_case": "No",
-                        "description": "默认关闭：不开始演出，不消耗参加权。"},
+    # 2026-12-15 (issue #2, 0.1.13): fixed on like the other tasks — ticking Grade Fes is the consent. The old default
+    # "No" was lost whenever the panel re-ticked the task by itself (new game day), so the run had no spend grant.
+    "Grade使用参加权": {"label": "使用 Fes 参加权", "default_case": "Yes", "cases": ("Yes",),
+                        "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每局 1（五倍消耗时 5）。"},
     # 2026-10-12 (user): one run = one W.I.N.G.; resume an in-progress run, otherwise start one (stamina 30), at most
     # one Produce per run. 2026-10-13 (user): this saved setting itself is the stamina consent (no extra start dialog;
     # the page still sends confirmed:true and the host re-derives the spend flag from the saved profile). Renamed from
@@ -250,7 +257,10 @@ def _profile_spends(schema, profile):
         if not spend_option or flag not in run_tasks.SPEND_FLAGS:
             continue
         key = spend_option["key"]
-        value = (item.get("option") or {}).get(key, schema["options"][key]["default_case"])
+        spec = schema["options"][key]
+        value = (item.get("option") or {}).get(key)
+        if value not in {case["name"] for case in spec["cases"]}:
+            value = spec["default_case"]   # unset, or a case the option no longer has (2026-12-15: an old saved "No")
         if value == spend_option["when"]:
             if task["name"] in SPEND_ACTION_OPTIONS:
                 option = {k: (item.get("option") or {}).get(k, schema["options"][k]["default_case"])

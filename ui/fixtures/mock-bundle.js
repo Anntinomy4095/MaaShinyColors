@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.13",
-    "version": "0.1.13",
+    "title": "MaaShinyColors v0.1.14",
+    "version": "0.1.14",
     "interface_version": 2
   },
   "run_config": {
@@ -2969,14 +2969,11 @@ export const schema = {
       "key": "商店兑换",
       "type": "switch",
       "label": "兑换",
-      "description": "关闭则只识别本日限定列表，不兑换。",
+      "description": "固定开启：勾选任务即同意。消耗：マニー（只买所选的本日限定商品）。",
       "default_case": "Yes",
       "cases": [
         {
           "name": "Yes"
-        },
-        {
-          "name": "No"
         }
       ],
       "ui_only": true
@@ -3024,14 +3021,11 @@ export const schema = {
       "key": "Grade使用参加权",
       "type": "switch",
       "label": "使用 Fes 参加权",
-      "description": "默认关闭：不开始演出，不消耗参加权。",
-      "default_case": "No",
+      "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每局 1（五倍消耗时 5）。",
+      "default_case": "Yes",
       "cases": [
         {
           "name": "Yes"
-        },
-        {
-          "name": "No"
         }
       ],
       "ui_only": true
@@ -4808,7 +4802,8 @@ export const annotations = {
     },
     "商店兑换": {
       "label": "兑换",
-      "dev": true
+      "hidden": true,
+      "note": "固定开启：勾选任务即同意。消耗：マニー（只买所选的本日限定商品）。"
     },
     "训练卡": {
       "label": "S 卡",
@@ -5013,7 +5008,7 @@ export const annotations = {
     "Grade使用参加权": {
       "label": "使用 Fes 参加权",
       "hidden": true,
-      "note": "2026-10-26：勾选 Grade Fes 即同意消耗参加权（consent_option），这个开关跟随勾选"
+      "note": "固定开启：勾选任务即同意。消耗：Fes 参加权，每局 1（五倍消耗时 5）。"
     },
     "Grade模式": {
       "label": "模式",

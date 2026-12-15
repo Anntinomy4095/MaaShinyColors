@@ -8,20 +8,17 @@
             56,
             17
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Shop.Anchor.Premium.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/shop_premium/title.png",
-        "roi": [
-            6,
-            16,
-            150,
-            40
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^ショップ$"
+            ]
+        }
     },
     "SC.Shop.Anchor.Premium.PremiumSelected": {
         "recognition": "TemplateMatch",
@@ -32,7 +29,7 @@
             128,
             40
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Shop.Anchor.Premium.MoneyIdle": {
@@ -44,7 +41,7 @@
             112,
             42
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Shop.Anchor.Premium.NewbieSubtab": {
@@ -56,7 +53,7 @@
             172,
             44
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Shop.Anchor.Premium.LegalNotice": {
@@ -68,7 +65,7 @@
             250,
             60
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Shop.Anchor.Card1.Banner": {
@@ -382,8 +379,7 @@
         "all_of": [
             "SC.Shop.Anchor.Premium.Title",
             "SC.Shop.Anchor.Premium.PremiumSelected",
-            "SC.Shop.Anchor.Premium.MoneyIdle",
-            "SC.Shop.Anchor.Premium.LegalNotice"
+            "SC.Shop.Anchor.Premium.MoneyIdle"
         ]
     },
     "SC.Shop.Confirm.Guard": {
@@ -737,47 +733,7 @@
     "SC.Shop.HomeClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.IdolPortal.Title",
-            "SC.Common.Presence.IdolPortal.TrainingEntry",
-            "SC.Common.Presence.IdolPortal.TrainingEntryNative",
-            "SC.Common.Presence.TrainingList.Title",
-            "SC.Common.Presence.TrainingList.SupportTab",
-            "SC.Common.Presence.TrainingList.SupportTabNative",
-            "SC.Common.Presence.TrainingList.AsahiPortrait",
-            "SC.Common.Presence.TrainingSelected.CardName",
-            "SC.Common.Presence.TrainingSelected.Portrait",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.MatchHelp.Title",
-            "SC.Common.Presence.TrainingHelp.Title",
-            "SC.Common.Presence.FesHelp.Title",
-            "SC.Common.Presence.FesHelp.Icon",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide",
-            "SC.Common.Presence.MatchMain.Title",
-            "SC.Common.Presence.MatchMain.AreaPrompt",
-            "SC.Common.Presence.MatchMain.SkipTarget",
-            "SC.Common.Presence.FesMenu.MatchLabel",
-            "SC.Common.Presence.FesMenu.GradeLabel",
-            "SC.Common.Presence.FesMain.Title",
-            "SC.Common.Presence.FesMain.UnitButton",
-            "SC.Common.Presence.FesMain.JoinLabel",
-            "SC.Common.Presence.ShopList.Title",
-            "SC.Common.Presence.ShopList.MoneySelected",
-            "SC.Common.Presence.ShopList.AllSelected"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "pre_delay": 0,
@@ -1145,47 +1101,7 @@
     "SC.Shop.FinishClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.IdolPortal.Title",
-            "SC.Common.Presence.IdolPortal.TrainingEntry",
-            "SC.Common.Presence.IdolPortal.TrainingEntryNative",
-            "SC.Common.Presence.TrainingList.Title",
-            "SC.Common.Presence.TrainingList.SupportTab",
-            "SC.Common.Presence.TrainingList.SupportTabNative",
-            "SC.Common.Presence.TrainingList.AsahiPortrait",
-            "SC.Common.Presence.TrainingSelected.CardName",
-            "SC.Common.Presence.TrainingSelected.Portrait",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.MatchHelp.Title",
-            "SC.Common.Presence.TrainingHelp.Title",
-            "SC.Common.Presence.FesHelp.Title",
-            "SC.Common.Presence.FesHelp.Icon",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide",
-            "SC.Common.Presence.MatchMain.Title",
-            "SC.Common.Presence.MatchMain.AreaPrompt",
-            "SC.Common.Presence.MatchMain.SkipTarget",
-            "SC.Common.Presence.FesMenu.MatchLabel",
-            "SC.Common.Presence.FesMenu.GradeLabel",
-            "SC.Common.Presence.FesMain.Title",
-            "SC.Common.Presence.FesMain.UnitButton",
-            "SC.Common.Presence.FesMain.JoinLabel",
-            "SC.Common.Presence.ShopList.Title",
-            "SC.Common.Presence.ShopList.MoneySelected",
-            "SC.Common.Presence.ShopList.AllSelected"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "action": "Custom",

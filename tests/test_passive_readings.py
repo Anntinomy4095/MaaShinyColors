@@ -483,6 +483,8 @@ class TrainingListNativeTests(unittest.TestCase):
         model = ocr_model_dir()
         if model is not None:
             assert cls.resource.post_ocr_model(model).wait().succeeded
+        from agent.core.page_header import PageHeaderRecognition
+        assert cls.resource.register_custom_recognition("SC.Common.PageHeader", PageHeaderRecognition())
         cls.observer = ro.install(cls.resource, cls.sink, store=None, list_min_interval_s=0.0, list_miss_interval_s=0.0)
         cls.index = ci.CardIndex.from_assets()
         cls.observer.index, cls.observer._index_state = cls.index, "ready"

@@ -25,18 +25,46 @@ class GuardSetTests(unittest.TestCase):
         guards = gd.page_guards(nodes)
         self.assertEqual(guards["SC.Shop.Premium.Guard"],
                          ["SC.Shop.Anchor.Premium.Title", "SC.Shop.Anchor.Premium.PremiumSelected",
-                          "SC.Shop.Anchor.Premium.MoneyIdle", "SC.Shop.Anchor.Premium.LegalNotice"])
+                          "SC.Shop.Anchor.Premium.MoneyIdle"])
         self.assertIn("SC.Nav.ShopPremium.Guard", guards)
+        self.assertIn("SC.Business.Top.Guard", guards)
         self.assertTrue(all(name.endswith(".Guard") and len(parts) >= gd.MIN_ANCHORS for name, parts in guards.items()))
-        for parts in guards.values():  # a Custom step needs its runtime: never part of a one-frame diagnosis
-            self.assertTrue(all(nodes[p].get("recognition") != "Custom" for p in parts))
+        for parts in guards.values():  # only stateless common recognizers (never task-runtime Custom steps)
+            self.assertTrue(all(nodes[p].get("recognition") != "Custom"
+                                or nodes[p].get("custom_recognition") in gd.STATELESS_CUSTOM for p in parts))
+
+    def test_all_screen_guards_includes_small_guards_and_stops(self):
+        nodes = gd.pipeline_nodes()
+        all_guards = gd.all_screen_guards(nodes)
+        self.assertIn("SC.Startup.StartScreen.Guard", all_guards)
+        self.assertIn("SC.Business.Select.Guard", all_guards)
+        self.assertIn("SC.Common.Stop.Maintenance", all_guards)
 
     def test_summary_lines(self):
-        report = {"near_miss": [{"guard": "SC.Shop.Premium.Guard", "anchor": "SC.Shop.Anchor.Premium.PremiumSelected",
+        report = {"hits": ["SC.Common.Stop.Maintenance"],
+                  "near_miss": [{"guard": "SC.Shop.Premium.Guard", "anchor": "SC.Shop.Anchor.Premium.PremiumSelected",
                                  "score": 0.91, "threshold": 0.95},
                                 {"guard": "G", "anchor": "A", "score": None, "threshold": None}]}
         self.assertEqual(gd.summary_lines(report),
-                         ["near_miss:SC.Shop.Premium.Guard/SC.Shop.Anchor.Premium.PremiumSelected@0.91", "near_miss:G/A"])
+                         ["near_miss:SC.Shop.Premium.Guard/SC.Shop.Anchor.Premium.PremiumSelected@0.91",
+                          "near_miss:G/A",
+                          "hit:SC.Common.Stop.Maintenance"])
+
+    def test_screen_hint_priority(self):
+        self.assertEqual(gd.screen_hint({"hits": ["SC.Common.Home.Guard", "SC.Popup.Reward.Guard"]}),
+                         {"kind": "page", "page": "Popup.Reward"})
+        self.assertEqual(gd.screen_hint({"hits": ["SC.Nav.Mission.Guard", "SC.Common.Stop.Maintenance"]}),
+                         {"kind": "page", "page": "Common.Stop.Maintenance"})
+        near = {"guard": "SC.Shop.Premium.Guard", "anchor": "SC.Shop.Anchor.Premium.PremiumSelected",
+                "score": 0.91, "threshold": 0.95}
+        self.assertEqual(gd.screen_hint({"hits": [], "near_miss": [near], "ocr_title": "ショップ"}),
+                         {"kind": "near_miss", "page": "Shop.Premium", "anchor": near["anchor"], "score": 0.91})
+        ocr_near = {"guard": "SC.Present.Page", "anchor": "SC.Present.Title", "score": None, "threshold": None}
+        self.assertEqual(gd.screen_hint({"hits": [], "near_miss": [ocr_near], "ocr_title": "プレゼント"}),
+                         {"kind": "near_miss", "page": "Present.Page", "anchor": "SC.Present.Title", "score": None})
+        self.assertEqual(gd.screen_hint({"hits": [], "near_miss": [], "ocr_title": "限定イベント"}),
+                         {"kind": "title", "text": "限定イベント"})
+        self.assertIsNone(gd.screen_hint(None))
 
     def test_layout_hint_only_on_an_unrecognised_page_with_a_close_template_anchor(self):
         near = {"guard": "SC.Shop.Premium.Guard", "anchor": "SC.Shop.Anchor.Premium.PremiumSelected", "score": 0.91,

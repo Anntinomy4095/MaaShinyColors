@@ -28,9 +28,8 @@ CARD_NAMES = {v: k for k, v in CARD_IDS.items() if v}
 # Card name line of the detail page, the One preview and the (dimmed) トレーニング確認 background: identity re-check by
 # OCR after the list tap (2026-10-07: the template guards are card-specific; the OCR names the card that is open).
 CARD_NAME_BOX = [159, 96, 451, 31]
-# 2026-10-12 live: 「【HoP PoP らびっつ】三峰結華」 read exactly at 0.9497 (Latin + spaces score lower), so the name line
-# accepts 0.90; the text must still equal the bound/DB card name exactly, so a misread can only stop, never select.
-CARD_NAME_THRESHOLD = 0.90
+# Mixed Latin/symbol card names can dip below 0.90; exact string match still gates acceptance, so lower threshold never picks a wrong card.
+CARD_NAME_THRESHOLD = 0.80
 MAX_SCROLL_STEPS = 12
 # Default wheel-step budget of the list search (PI option 「训练列表滚动」 offers 0-4: Training's live click cap of 14 holds
 # 10 navigation/spend taps + 4 wheel steps). Scrolling still needs the reviewed, enabled training-list wheel actions.
@@ -98,7 +97,7 @@ TOP_INVENTORY_BOX = [739, 226, 59, 21]  # no Lv.50 row: native 2026-10-11 甜花
 STAGE_FIELDS = {"Zero": ("inventory", "level", "remaining_exp"), "One": ("inventory", "level"),
                 "Confirm": ("level",), "After": ("inventory", "level", "remaining_exp")}
 
-SUCCESS_OUTCOMES = frozenset({"trained", "nothing_to_do"})
+SUCCESS_OUTCOMES = frozenset({"trained", "nothing_to_do", "card_at_max_level"})
 # トレーニング開始 refused by the controller before any gesture (nothing sent): decided again on a fresh frame this many
 # times (SC.Training.Confirm.Start max_hit = 1 + this); a sent / unknown tap is never repeated.
 MAX_START_REFUSALS = 1

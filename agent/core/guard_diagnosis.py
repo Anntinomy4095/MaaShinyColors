@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_DIR = ROOT / "assets" / "resource" / "base" / "pipeline"
 MIN_ANCHORS = 3          # guards with fewer components are too small for a meaningful "all but one"
 DEFAULT_BUDGET_S = 20.0  # live failure snapshot: never hold the run longer than this
+STATELESS_CUSTOM = frozenset({"SC.Common.PageHeader"})
 
 
 def _load(path):
@@ -34,42 +35,66 @@ def pipeline_nodes(pipeline_dir=PIPELINE_DIR):
     return nodes
 
 
-def page_guards(nodes):
-    """{guard: [component, ...]}: ``*.Guard`` And-nodes of >= MIN_ANCHORS named components, none of them Custom
-    (a Custom step needs its task runtime and cannot be judged from one frame)."""
-    def custom(name, depth=0):
-        node = nodes.get(name) or {}
-        if node.get("recognition") == "Custom":
-            return True
-        if depth > 4:
-            return False
-        return any(custom(c, depth + 1) for c in (node.get("all_of") or []) + (node.get("any_of") or [])
-                   if isinstance(c, str))
+def _has_runtime_custom(nodes, name, depth=0):
+    node = nodes.get(name) or {}
+    if node.get("recognition") == "Custom":
+        return node.get("custom_recognition") not in STATELESS_CUSTOM
+    if depth > 4:
+        return False
+    return any(_has_runtime_custom(nodes, c, depth + 1)
+               for c in (node.get("all_of") or []) + (node.get("any_of") or [])
+               if isinstance(c, str))
 
+
+def page_guards(nodes, min_anchors=MIN_ANCHORS):
+    """{guard: [component, ...]}: ``*.Guard`` And-nodes of >= min_anchors named components, none requiring task runtime."""
     guards = {}
     for name, node in nodes.items():
         parts = node.get("all_of")
         if (not name.endswith(".Guard") or node.get("recognition") != "And" or not isinstance(parts, list)
-                or len(parts) < MIN_ANCHORS or not all(isinstance(p, str) and p in nodes for p in parts)):
+                or len(parts) < min_anchors or not all(isinstance(p, str) and p in nodes for p in parts)):
             continue
-        if any(custom(p) for p in parts):
+        if any(_has_runtime_custom(nodes, p) for p in parts):
             continue
         guards[name] = list(parts)
+    return guards
+
+
+def all_screen_guards(nodes):
+    """All non-runtime-custom ``*.Guard`` (including 2-anchor guards) and ``SC.Common.Stop.*`` nodes for hit detection."""
+    guards = page_guards(nodes, min_anchors=1)
+    for name, node in nodes.items():
+        if not name.startswith("SC.Common.Stop.") or name in guards:
+            continue
+        if _has_runtime_custom(nodes, name):
+            continue
+        rec = node.get("recognition")
+        if rec == "And" and isinstance(node.get("all_of"), list):
+            parts = [p for p in node["all_of"] if isinstance(p, str) and p in nodes]
+            if len(parts) == len(node["all_of"]) and parts:
+                guards[name] = parts
+        elif rec in ("OCR", "TemplateMatch", "ColorMatch", "Or", "Custom"):
+            guards[name] = [name]
     return guards
 
 
 CHEAP = ("TemplateMatch", "ColorMatch")
 
 
-def evaluate(context, image, nodes, guards, budget_s=None, clock=time.monotonic):
+def evaluate(context, image, nodes, guards, budget_s=None, clock=time.monotonic, extra_guards=None):
     """Each needed component once: hit, and for TemplateMatch the best score (also below its threshold).
 
     Cheap components (template/colour) of every guard run first; the costly ones (OCR, nested Or/And) only for guards
-    that can still be a hit or a near miss (at most one cheap component missing).
+    that can still be a hit or a near miss (at most one cheap component missing). ``extra_guards`` (if supplied) are
+    checked only for exact hits, never generating noisy near-misses.
 
     Returns {"hits": [guard...], "near_miss": [{guard, anchor, score, threshold}], "evaluated": n, "complete": bool}."""
     started = clock()
     results, complete = {}, True
+    hit_guards = dict(guards)
+    if extra_guards:
+        for name, parts in extra_guards.items():
+            hit_guards.setdefault(name, parts)
 
     def run(part):
         node = nodes.get(part) or {}
@@ -85,11 +110,12 @@ def evaluate(context, image, nodes, guards, budget_s=None, clock=time.monotonic)
         return (nodes.get(part) or {}).get("recognition") in CHEAP
 
     for costly in (False, True):
-        for guard, parts in guards.items():
+        for guard, parts in hit_guards.items():
             if costly:
                 missing = [p for p in parts if cheap(p) and not results.get(p, (True,))[0]]
-                if len(missing) > 1:
-                    continue  # neither a hit nor a near miss, whatever the costly parts read
+                allowed = 1 if guard in guards else 0
+                if len(missing) > allowed:
+                    continue
             for part in parts:
                 if part in results or cheap(part) == costly:
                     continue
@@ -102,13 +128,13 @@ def evaluate(context, image, nodes, guards, budget_s=None, clock=time.monotonic)
         if not complete:
             break
     hits, near = [], []
-    for guard, parts in guards.items():
+    for guard, parts in hit_guards.items():
         if any(p not in results for p in parts):
             continue
         missing = [p for p in parts if not results[p][0]]
         if not missing:
             hits.append(guard)
-        elif len(missing) == 1:
+        elif guard in guards and len(missing) == 1:
             _, score, threshold = results[missing[0]]
             near.append({"guard": guard, "anchor": missing[0],
                          "score": None if score is None else round(score, 3), "threshold": threshold})
@@ -132,6 +158,11 @@ def _score(detail):
 LAYOUT_HINT_MIN_SCORE = 0.6  # a template anchor this close, on a frame no page guard recognises, suggests a layout change
 
 
+def _short_guard_name(guard):
+    page = guard[3:] if guard.startswith("SC.") else guard
+    return page[:-6] if page.endswith(".Guard") else page
+
+
 def layout_hint(report):
     """{page, anchor, score} for the player-facing note 「画面与已知布局不一致」, or None.
 
@@ -143,10 +174,39 @@ def layout_hint(report):
         score = item.get("score")
         if score is None or score < LAYOUT_HINT_MIN_SCORE:
             continue
-        guard = item["guard"]
-        page = guard[3:] if guard.startswith("SC.") else guard
-        page = page[:-6] if page.endswith(".Guard") else page
-        return {"page": page, "anchor": item["anchor"], "score": score}
+        return {"page": _short_guard_name(item["guard"]), "anchor": item["anchor"], "score": score}
+    return None
+
+
+def _pick_hit_guard(hits):
+    for prefix in ("SC.Common.Stop.", "SC.Popup."):
+        for hit in hits:
+            if hit.startswith(prefix) and hit != "SC.Popup.LoginBoard":
+                return hit
+    for hit in hits:
+        if hit != "SC.Common.Home.Guard":
+            return hit
+    return hits[0]
+
+
+def screen_hint(report):
+    """Best concise screen hint across exact hits, template/OCR near-misses, and OCR title fallback."""
+    if not report:
+        return None
+    hits = report.get("hits") or []
+    if hits:
+        return {"kind": "page", "page": _short_guard_name(_pick_hit_guard(hits))}
+    hint = layout_hint(report)
+    if hint is not None:
+        return {"kind": "near_miss", **hint}
+    near = report.get("near_miss") or []
+    if near:
+        top = near[0]
+        return {"kind": "near_miss", "page": _short_guard_name(top["guard"]),
+                "anchor": top["anchor"], "score": top.get("score")}
+    ocr_title = report.get("ocr_title")
+    if isinstance(ocr_title, str) and ocr_title.strip():
+        return {"kind": "title", "text": ocr_title.strip()}
     return None
 
 
@@ -156,4 +216,6 @@ def summary_lines(report, limit=3):
     for item in report.get("near_miss", [])[:limit]:
         score = "" if item["score"] is None else f"@{item['score']}"
         out.append(f"near_miss:{item['guard']}/{item['anchor']}{score}")
+    for hit in report.get("hits", [])[:limit]:
+        out.append(f"hit:{hit}")
     return out

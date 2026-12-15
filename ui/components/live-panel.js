@@ -9,6 +9,7 @@ import { h, clear } from "./dom.js";
 import { taskIcon } from "./task-icons.js";
 import { taskName, teamDisplayText } from "./display.js";
 import { logViewSwitch, logViewBody, logList } from "./log-panel.js";
+import { outcomeText } from "./outcomes.js";
 
 const STYLE_HREF = "styles/live.css";
 const RUNNING = new Set(["starting", "running", "stopping"]);
@@ -75,6 +76,7 @@ export function liveModel(state) {
   // A W.I.N.G. segment can finish while the GUI run is waiting to start its next segment.
   // Keep the active run's derived queue visible until the whole run ends.
   if (live && live.state !== "finished") {
+    if (run.active === false && run.id && run.id === live.runId) return null;
     const stale = live.age !== null && (RUNNING.has(live.state) ? live.age > STALE_S : live.age > KEEP_FINISHED_S);
     if (!stale || (run.active && run.id === live.runId)) return { ...live, stale: stale && RUNNING.has(live.state) };
     if (!run.active) return null;
@@ -84,7 +86,9 @@ export function liveModel(state) {
   const map = { pending: "pending", running: "running", succeeded: "done", failed: "failed", skipped: "skipped", uncertain: "stopped", guard_refused: "failed", takeover: "stopped" };
   const tasks = (run.tasks || []).map((name) => {
     const s = statuses[name]?.status || "pending";
-    return { name, label: taskName(state, name), state: map[s] || "pending", text: statuses[name]?.reason || ({ pending: "待办", running: "进行", succeeded: "完成" }[s] || "") };
+    const reason = statuses[name]?.reason;
+    const text = (reason ? outcomeText(reason, name) : "") || ({ pending: "待办", running: "进行", succeeded: "完成" }[s] || "");
+    return { name, label: taskName(state, name), state: map[s] || "pending", text };
   });
   const current = tasks.find((t) => t.state === "running") || null;
   return { runId: run.id, state: run.stopping ? "stopping" : "running", outcome: null, outcomeText: null, elapsed: null, age: null, tasks,

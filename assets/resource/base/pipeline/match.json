@@ -216,47 +216,7 @@
     "SC.Match.HomeClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.IdolPortal.Title",
-            "SC.Common.Presence.IdolPortal.TrainingEntry",
-            "SC.Common.Presence.IdolPortal.TrainingEntryNative",
-            "SC.Common.Presence.TrainingList.Title",
-            "SC.Common.Presence.TrainingList.SupportTab",
-            "SC.Common.Presence.TrainingList.SupportTabNative",
-            "SC.Common.Presence.TrainingList.AsahiPortrait",
-            "SC.Common.Presence.TrainingSelected.CardName",
-            "SC.Common.Presence.TrainingSelected.Portrait",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.MatchHelp.Title",
-            "SC.Common.Presence.TrainingHelp.Title",
-            "SC.Common.Presence.FesHelp.Title",
-            "SC.Common.Presence.FesHelp.Icon",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide",
-            "SC.Common.Presence.MatchMain.Title",
-            "SC.Common.Presence.MatchMain.AreaPrompt",
-            "SC.Common.Presence.MatchMain.SkipTarget",
-            "SC.Common.Presence.FesMenu.MatchLabel",
-            "SC.Common.Presence.FesMenu.GradeLabel",
-            "SC.Common.Presence.FesMain.Title",
-            "SC.Common.Presence.FesMain.UnitButton",
-            "SC.Common.Presence.FesMain.JoinLabel",
-            "SC.Common.Presence.ShopList.Title",
-            "SC.Common.Presence.ShopList.MoneySelected",
-            "SC.Common.Presence.ShopList.AllSelected"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "pre_delay": 0,
@@ -388,20 +348,41 @@
     },
     "SC.Match.SkipEmpty.Title": {
         "recognition": "OCR",
-        "roi": [60, 36, 220, 58],
-        "expected": ["スキップ"],
+        "roi": [
+            60,
+            36,
+            220,
+            58
+        ],
+        "expected": [
+            "スキップ"
+        ],
         "threshold": 0.3
     },
     "SC.Match.SkipEmpty.Body": {
         "recognition": "OCR",
-        "roi": [300, 300, 680, 90],
-        "expected": ["スキップできるステージがありません"],
+        "roi": [
+            300,
+            300,
+            680,
+            90
+        ],
+        "expected": [
+            "スキップできるステージがありません"
+        ],
         "threshold": 0.3
     },
     "SC.Match.SkipEmpty.CloseLabel": {
         "recognition": "OCR",
-        "roi": [557, 563, 165, 98],
-        "expected": ["閉じる"],
+        "roi": [
+            557,
+            563,
+            165,
+            98
+        ],
+        "expected": [
+            "閉じる"
+        ],
         "threshold": 0.3
     },
     "SC.Match.SkipEmpty.Guard": {
@@ -415,12 +396,16 @@
     "SC.Match.State.SkipOpened": {
         "recognition": "Custom",
         "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {"is": "skip_opened"}
+        "custom_recognition_param": {
+            "is": "skip_opened"
+        }
     },
     "SC.Match.State.CloseSkipEmpty": {
         "recognition": "Custom",
         "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {"is": "closing_skip_empty"}
+        "custom_recognition_param": {
+            "is": "closing_skip_empty"
+        }
     },
     "SC.Match.SkipEmpty.Record": {
         "recognition": "And",
@@ -433,8 +418,12 @@
         "pre_delay": 0,
         "post_delay": 0,
         "timeout": 10000,
-        "next": ["SC.Match.SkipEmpty.Close"],
-        "on_error": ["SC.Match.Abort"],
+        "next": [
+            "SC.Match.SkipEmpty.Close"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
         "focus": {
             "Node.Action.Starting": "スキップ弹窗为空（スキップできるステージがありません）：记录并准备关闭弹窗。"
         }
@@ -447,13 +436,22 @@
             "SC.Match.SkipEmpty.Guard"
         ],
         "action": "Click",
-        "target": [557, 563, 163, 75],
+        "target": [
+            557,
+            563,
+            163,
+            75
+        ],
         "pre_delay": 0,
         "post_delay": 500,
         "max_hit": 2,
         "timeout": 10000,
-        "next": ["SC.Match.SkipEmpty.Settled"],
-        "on_error": ["SC.Match.Abort"],
+        "next": [
+            "SC.Match.SkipEmpty.Settled"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
         "focus": {
             "Node.Action.Starting": "スキップ弹窗为空：点击「閉じる」返回 Match 主页。"
         }
@@ -582,47 +580,7 @@
     "SC.Match.FinishClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.IdolPortal.Title",
-            "SC.Common.Presence.IdolPortal.TrainingEntry",
-            "SC.Common.Presence.IdolPortal.TrainingEntryNative",
-            "SC.Common.Presence.TrainingList.Title",
-            "SC.Common.Presence.TrainingList.SupportTab",
-            "SC.Common.Presence.TrainingList.SupportTabNative",
-            "SC.Common.Presence.TrainingList.AsahiPortrait",
-            "SC.Common.Presence.TrainingSelected.CardName",
-            "SC.Common.Presence.TrainingSelected.Portrait",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.MatchHelp.Title",
-            "SC.Common.Presence.TrainingHelp.Title",
-            "SC.Common.Presence.FesHelp.Title",
-            "SC.Common.Presence.FesHelp.Icon",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide",
-            "SC.Common.Presence.MatchMain.Title",
-            "SC.Common.Presence.MatchMain.AreaPrompt",
-            "SC.Common.Presence.MatchMain.SkipTarget",
-            "SC.Common.Presence.FesMenu.MatchLabel",
-            "SC.Common.Presence.FesMenu.GradeLabel",
-            "SC.Common.Presence.FesMain.Title",
-            "SC.Common.Presence.FesMain.UnitButton",
-            "SC.Common.Presence.FesMain.JoinLabel",
-            "SC.Common.Presence.ShopList.Title",
-            "SC.Common.Presence.ShopList.MoneySelected",
-            "SC.Common.Presence.ShopList.AllSelected"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "action": "Custom",

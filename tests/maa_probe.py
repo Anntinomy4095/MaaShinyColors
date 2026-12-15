@@ -29,6 +29,7 @@ class NodeProbe:
         if cls._resource is None:
             from maa.resource import Resource
 
+            from agent.core.page_header import PageHeaderRecognition
             from agent.core.resource_bundles import bundle_paths, ocr_model_dir
 
             resource = Resource()
@@ -37,6 +38,7 @@ class NodeProbe:
             model = ocr_model_dir()
             if model is not None:
                 assert resource.post_ocr_model(model).wait().succeeded
+            assert resource.register_custom_recognition("SC.Common.PageHeader", PageHeaderRecognition())
             cls._resource = resource
         return cls._resource
 

@@ -3,7 +3,7 @@
 // outcomes. Pure functions only (no DOM), so they are node-tested.
 import { gameDay } from "./store.js";
 import { taskName, taskShown, startBlockers } from "./display.js";
-import { outcomeText } from "./outcomes.js";
+import { outcomeText, dayStatus } from "./outcomes.js";
 import { gradeDailyPlan } from "./fes-plan.js";
 import { ackedTasks, openLedger } from "./acks.js";
 
@@ -41,7 +41,7 @@ export function todayStatuses(runs, day) {
   const sorted = [...runs].sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
   for (const run of sorted) {
     if (gameDay(new Date(run.started_at)) !== day) continue;
-    for (const t of run.tasks) result[t.name] = t.status;
+    for (const t of run.tasks) result[t.name] = dayStatus(t);
   }
   return result;
 }
@@ -242,7 +242,9 @@ export function attentionItems(state, day) {
       text: `${taskName(state, name)}：${OUTCOME_LABEL[status]}，请在游戏中核对` });
   }
   if (out.some((item) => item.tone === "danger" || item.tone === "uncertain")) {
-    out.push({ key: "feedback", tone: "accent", section: FEEDBACK_SECTION, text: FEEDBACK_TEXT });
+    const feedback = { key: "feedback", tone: "accent", section: FEEDBACK_SECTION, text: FEEDBACK_TEXT };
+    if (out.length >= 3) out.splice(2, 0, feedback);
+    else out.push(feedback);
   }
   const ledger = openLedger(state).length;
   if (ledger) out.push({ key: "ledger", tone: "uncertain", tab: "resources", text: `${ledger} 条消耗记录待核对` });

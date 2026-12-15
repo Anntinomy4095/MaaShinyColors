@@ -399,13 +399,17 @@ def decide(config, view, state, run_bought=frozenset(), can_spend=True):
         if card.price is not None and not config.allows(card.name, card.price):
             # A selected name at a price that is not one of its selected catalog entries (e.g. ゴールド 283 while only
             # the 10 offer is selected, or a changed price): skipped, not an error. A grey card's unreadable price
-            # cannot be matched, so it still falls through to card_not_purchasable below.
+            # cannot be matched, so it still falls through to the grey-button skip below.
             notes.append(f"rank{rank}:price_{card.price}_not_selected")
             continue
+        # 2026-12-15 over-defensive audit: a grey button (not enough マニー / sold out) or a used limit (bought by hand)
+        # skips this offer and goes on to the next selected one; it used to fail the whole task (card_not_purchasable).
         if not card.enabled:
-            return Decision("fail", outcome="card_not_purchasable", notes=tuple(notes + [f"rank{rank}:button_disabled"]))
+            notes.append(f"rank{rank}:button_disabled")
+            continue
         if card.limit != "0/1":
-            return Decision("fail", outcome="card_not_purchasable", notes=tuple(notes + [f"rank{rank}:limit_{card.limit}"]))
+            notes.append(f"rank{rank}:limit_{card.limit}")
+            continue
         if view.money - card.price < config.coin_reserve:
             notes.append(f"rank{rank}:coin_reserve")
             continue
@@ -417,7 +421,7 @@ def decide(config, view, state, run_bought=frozenset(), can_spend=True):
     seen = {_entry(n, p) for n, p in (state.snapshot or view.key()) if isinstance(n, str)}
     notes += [f"selected_absent:{i}" for i in MAIN_ITEMS                       # slot-3 entries rotate daily
               if i in config.selected and (item_name(i), catalog_price(i)) not in seen]
-    skipped = any(":price_" in n or n.endswith("coin_reserve") for n in notes)
+    skipped = any(":price_" in n or n.endswith(("coin_reserve", "button_disabled")) or ":limit_" in n for n in notes)
     return Decision("done", outcome="skipped_rules" if skipped else "nothing_to_do", notes=tuple(notes))
 
 

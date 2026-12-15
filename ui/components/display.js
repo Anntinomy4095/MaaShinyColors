@@ -290,7 +290,8 @@ export function spendOn(state, task, entry) {
   const spend = task?.ui?.spend_option;
   if (!spend || !entry?.enabled) return false;
   const spec = state.schema.options[spend.key];
-  return (entry.option?.[spend.key] ?? spec?.default_case) === spend.when;
+  const stored = entry.option?.[spend.key];
+  return (spec?.cases?.some((c) => c.name === stored) ? stored : spec?.default_case) === spend.when;
 }
 
 export function itemFor(state, name) {

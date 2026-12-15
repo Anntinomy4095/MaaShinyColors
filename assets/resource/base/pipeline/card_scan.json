@@ -210,23 +210,7 @@
     "SC.CardScan.HomeClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "pre_delay": 0,
@@ -2989,14 +2973,28 @@
     },
     "SC.CardScan.Filter.Title": {
         "recognition": "OCR",
-        "roi": [190, 40, 140, 44],
-        "expected": ["絞り込み"],
+        "roi": [
+            190,
+            40,
+            140,
+            44
+        ],
+        "expected": [
+            "絞り込み"
+        ],
         "threshold": 0.3
     },
     "SC.CardScan.Filter.CountLabel": {
         "recognition": "OCR",
-        "roi": [826, 44, 176, 36],
-        "expected": ["該当するアイドル"],
+        "roi": [
+            826,
+            44,
+            176,
+            36
+        ],
+        "expected": [
+            "該当するアイドル"
+        ],
         "threshold": 0.3
     },
     "SC.CardScan.Filter.Guard": {
@@ -3009,37 +3007,60 @@
     "SC.CardScan.Want.Filter.Reset": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "reset"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "reset"
+        }
     },
     "SC.CardScan.Want.Filter.ScrollDown": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "scroll", "direction": "down"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "scroll",
+            "direction": "down"
+        }
     },
     "SC.CardScan.Want.Filter.ScrollUp": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "scroll", "direction": "up"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "scroll",
+            "direction": "up"
+        }
     },
     "SC.CardScan.Want.Filter.Tick": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "tick"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "tick"
+        }
     },
     "SC.CardScan.Want.Filter.Apply": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "apply"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "apply"
+        }
     },
     "SC.CardScan.Want.Filter.Cancel": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "cancel"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "cancel"
+        }
     },
     "SC.CardScan.Want.Filter.Hold": {
         "recognition": "Custom",
         "custom_recognition": "SC.CardScan.Want",
-        "custom_recognition_param": {"want": "filter_popup", "kind": "hold"}
+        "custom_recognition_param": {
+            "want": "filter_popup",
+            "kind": "hold"
+        }
     },
     "SC.CardScan.Filter.Settled": {
         "recognition": "Or",
@@ -3051,8 +3072,12 @@
         "pre_delay": 0,
         "post_delay": 0,
         "timeout": 10000,
-        "next": ["SC.CardScan.Advance"],
-        "on_error": ["SC.CardScan.Abort"]
+        "next": [
+            "SC.CardScan.Advance"
+        ],
+        "on_error": [
+            "SC.CardScan.Abort"
+        ]
     },
     "SC.CardScan.Filter.Open": {
         "enabled": false,
@@ -3062,12 +3087,21 @@
             "SC.CardScan.Want.FilterOpen"
         ],
         "action": "Click",
-        "target": [826, 110, 86, 26],
+        "target": [
+            826,
+            110,
+            86,
+            26
+        ],
         "pre_delay": 0,
         "post_delay": 450,
         "max_hit": 10,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.Reset": {
         "enabled": false,
@@ -3077,12 +3111,21 @@
             "SC.CardScan.Want.Filter.Reset"
         ],
         "action": "Click",
-        "target": [586, 606, 110, 36],
+        "target": [
+            586,
+            606,
+            110,
+            36
+        ],
         "pre_delay": 0,
         "post_delay": 450,
         "max_hit": 10,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.ScrollDown": {
         "enabled": false,
@@ -3092,12 +3135,21 @@
             "SC.CardScan.Want.Filter.ScrollDown"
         ],
         "action": "Click",
-        "target": [1060, 300, 30, 40],
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
         "pre_delay": 0,
         "post_delay": 350,
         "max_hit": 60,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.ScrollUp": {
         "enabled": false,
@@ -3107,12 +3159,21 @@
             "SC.CardScan.Want.Filter.ScrollUp"
         ],
         "action": "Click",
-        "target": [1060, 300, 30, 40],
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
         "pre_delay": 0,
         "post_delay": 350,
         "max_hit": 60,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.Tick": {
         "enabled": false,
@@ -3127,8 +3188,12 @@
         "pre_delay": 0,
         "post_delay": 350,
         "max_hit": 40,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.Apply": {
         "enabled": false,
@@ -3138,12 +3203,21 @@
             "SC.CardScan.Want.Filter.Apply"
         ],
         "action": "Click",
-        "target": [770, 604, 96, 40],
+        "target": [
+            770,
+            604,
+            96,
+            40
+        ],
         "pre_delay": 0,
         "post_delay": 600,
         "max_hit": 10,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.Cancel": {
         "enabled": false,
@@ -3153,12 +3227,21 @@
             "SC.CardScan.Want.Filter.Cancel"
         ],
         "action": "Click",
-        "target": [404, 606, 115, 36],
+        "target": [
+            404,
+            606,
+            115,
+            36
+        ],
         "pre_delay": 0,
         "post_delay": 450,
         "max_hit": 10,
-        "next": ["SC.CardScan.Filter.Settled"],
-        "on_error": ["SC.CardScan.List.InputRefused"]
+        "next": [
+            "SC.CardScan.Filter.Settled"
+        ],
+        "on_error": [
+            "SC.CardScan.List.InputRefused"
+        ]
     },
     "SC.CardScan.Filter.Hold": {
         "recognition": "And",
@@ -3169,7 +3252,11 @@
         "pre_delay": 0,
         "post_delay": 400,
         "max_hit": 40,
-        "next": ["SC.CardScan.Advance"],
-        "on_error": ["SC.CardScan.Abort"]
+        "next": [
+            "SC.CardScan.Advance"
+        ],
+        "on_error": [
+            "SC.CardScan.Abort"
+        ]
     }
 }

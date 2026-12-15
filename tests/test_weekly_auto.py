@@ -258,9 +258,13 @@ class RuntimeDecisionTests(unittest.TestCase):
         self.rt.run.collect, self.rt.run.phase = "collected", "start"
         self.assertEqual(self.decide(reader).kind, "none")
         self.assertEqual(self.rt.run.reason, "auto_produce_running")
+        # 2026-12-15 over-defensive audit: stamina for 4 of 5 runs -> 4 runs (was stamina_short_120); < 30 still stops
         self.begin(runs=5)
-        self.decide(FakeReader("home", home={"running": False, "ready": True, "stamina": (120, 300)}))
-        self.assertEqual(self.rt.run.reason, "stamina_short_120")
+        decision = self.decide(FakeReader("home", home={"running": False, "ready": True, "stamina": (120, 300)}))
+        self.assertEqual((decision.kind, self.rt.run.config.runs, self.rt.run.notes[-1]), ("home_open", 4, "runs_clamped_5_to_4"))
+        self.begin(runs=5)
+        self.decide(FakeReader("home", home={"running": False, "ready": True, "stamina": (20, 300)}))
+        self.assertEqual(self.rt.run.reason, "stamina_short_20")
         self.begin(runs=4)
         decision = self.decide(FakeReader("home", home={"running": False, "ready": True, "stamina": (120, 300)}))
         self.assertEqual((decision.kind, self.rt.run.phase), ("home_open", "to_select"))

@@ -2,14 +2,24 @@
     "SC.Startup.Anchor.TouchToStart": {
         "recognition": "TemplateMatch",
         "template": "native/start_screen/touch_to_start.png",
-        "roi": [430, 604, 425, 52],
-        "threshold": 0.95
+        "roi": [
+            430,
+            604,
+            425,
+            52
+        ],
+        "threshold": 0.85
     },
     "SC.Startup.Anchor.Publisher": {
         "recognition": "TemplateMatch",
         "template": "native/start_screen/publisher.png",
-        "roi": [1046, 24, 212, 36],
-        "threshold": 0.95
+        "roi": [
+            1046,
+            24,
+            212,
+            36
+        ],
+        "threshold": 0.85
     },
     "SC.Startup.StartScreen.Guard": {
         "recognition": "And",

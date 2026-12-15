@@ -72,6 +72,16 @@ class LiveModelTests(unittest.TestCase):
         self.assertIsNone(out[3])                                     # a finished run: the tab hides again
         self.assertIsNone(out[4])
 
+    def test_crashed_own_run_hides_immediately_and_derived_uses_outcome_text(self):
+        body = ("import { outcomeText } from './ui/components/outcomes.js';"
+                "const crashed = m.liveModel({ host: { run_live: data.raw }, run: { active: false, id: data.raw.run_id }, taskStatus: {} });"
+                "const derived = m.liveModel({ host: {}, run: { active: true, id: 'd1', tasks: ['Shop'] },"
+                " taskStatus: { Shop: { status: 'failed', reason: 'maintenance' } }, schema: { tasks: [] }, annotations: { tasks: { Shop: { name: '商店' } } } });"
+                "console.log(JSON.stringify({ crashed, tip: derived?.tasks?.[0]?.text, mapped: outcomeText('maintenance', 'Shop') }));")
+        out = run_node(body, {"raw": snapshot(run_id="r1", state="running", age_s=1)})
+        self.assertIsNone(out["crashed"])
+        self.assertEqual(out["tip"], out["mapped"])
+
     def test_derived_queue_without_run_live(self):
         body = ("const st = { host: {}, run: { active: true, id: 'u1', tasks: ['Shop', 'Training'] }, taskStatus: { Shop: { status: 'succeeded' }, Training: { status: 'running' } },"
                 " schema: { tasks: [] }, annotations: { tasks: { Shop: { name: '商店' }, Training: { name: '训练' } } } };"

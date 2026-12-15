@@ -6,6 +6,20 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// <summary>Use the task's filtered outcome for display, without changing its status or reconciliation.</summary>
 internal static class UiTaskResult
 {
+    private static readonly HashSet<string> UncertainOutcomes = new(StringComparer.Ordinal)
+    {
+        "spend_uncertain", "claim_uncertain", "dispatch_uncertain", "result_uncertain",
+        "result_unverified", "business_error_uncertain", "tension_uncertain", "uncertain",
+    };
+
+    internal static bool IsUncertainOutcome(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) { return false; }
+        var colon = reason.IndexOfAny([':', '：']);
+        var code = (colon >= 0 ? reason[..colon] : reason).Trim();
+        return UncertainOutcomes.Contains(code);
+    }
+
     internal static string? Reason(string task, string status, string? fallback, IEnumerable<JsonObject> readings)
     {
         if (status is not ("succeeded" or "failed" or "takeover")) { return fallback; }
@@ -13,7 +27,8 @@ internal static class UiTaskResult
         {
             "Shop" => "shop", "Training" => "training", "GradeFes" => "grade",
             "MatchSkip" => "match", "Business" => "business",
-            "MissionsClaim" => "missions_claim", "PresentClaim" => "present", _ => null,
+            "MissionsClaim" => "missions_claim", "PresentClaim" => "present",
+            "WeeklyProduce" => "weeklyauto", "CollaboFes" => "collabo", _ => null,
         };
         if (kind is null) { return fallback; }
         foreach (var row in readings.Reverse())
@@ -28,6 +43,15 @@ internal static class UiTaskResult
                     .Where(reason => reason is "coin_reserve" or "coin_budget_exceeded" or "price_over_max" or "price_unreadable")
                     .Distinct().ToArray();
                 if (known.Length > 0) { return outcome + ": " + string.Join(", ", known); }
+            }
+            if (kind == "weeklyauto" && outcome == "stopped" && data["notes"] is JsonArray notes)
+            {
+                foreach (var noteNode in notes)
+                {
+                    if (noteNode is JsonValue noteValue && noteValue.TryGetValue<string>(out var note)
+                        && Regex.IsMatch(note, @"\A[a-z][a-z0-9_]{0,63}(?::[A-Za-z0-9_.\-]{1,64})?\z"))
+                    { return note; }
+                }
             }
             return outcome;
         }
@@ -47,8 +71,9 @@ internal static class UiTaskResult
         if (task["fail_reasons"] is not JsonArray reasons) { return null; }
         foreach (var node in reasons)
         {
-            if (node is JsonValue value && value.TryGetValue<string>(out var code)
-                && Regex.IsMatch(code, @"\A[a-z][a-z0-9_]{0,63}\z") && code != "unspecified") { return code; }
+            if (node is not JsonValue value || !value.TryGetValue<string>(out var code) || code == "unspecified") { continue; }
+            if (Regex.IsMatch(code, @"\A[a-z][a-z0-9_]{0,63}\z")
+                || Regex.IsMatch(code, @"\A(?:auto_team|cascade_stop):[a-z0-9_]{1,48}\z")) { return code; }
         }
         return null;
     }

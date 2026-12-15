@@ -424,8 +424,12 @@ def replay(cases=CASES):
     try:
         runtime = weekly_auto.WeeklyAutoRuntime(authority=ReplaySpendAuthority(scenario), log_root=log_dir)
         recognitions, actions = weekly_auto.registrations(runtime)
+        from agent.core.page_header import PageHeaderRecognition
         fail_action = RecordFail()
+        header_rec = PageHeaderRecognition()
         require(resource.register_custom_action("SC.FailTask", fail_action), "SC.FailTask 注册失败")
+        require(resource.register_custom_recognition("SC.Common.PageHeader", header_rec),
+                "SC.Common.PageHeader 注册失败")
         for name, action in actions.items():
             require(resource.register_custom_action(name, action), f"自定义动作注册失败: {name}")
         for name, recognition in recognitions.items():

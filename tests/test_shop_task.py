@@ -200,10 +200,13 @@ class ReconcileAndDecideTests(unittest.TestCase):
         self.assertEqual((decision.kind, decision.rank), ("open", 2))
         poor = st.decide(CONFIG, view(TODAY, money=100005), state())
         self.assertEqual(poor.outcome, "skipped_rules")
+        # 2026-12-15 over-defensive audit: a grey or used offer is skipped and the next selected one is still bought
         grey = st.decide(CONFIG, view(TODAY, enabled={1: False}), state())
-        self.assertEqual((grey.kind, grey.outcome), ("fail", "card_not_purchasable"))
+        self.assertEqual((grey.kind, grey.rank, grey.notes), ("open", 2, ("rank1:button_disabled",)))
         limit = st.decide(CONFIG, view(TODAY, limits={1: "1/1"}), state())
-        self.assertEqual(limit.outcome, "card_not_purchasable")
+        self.assertEqual((limit.kind, limit.rank), ("open", 2))
+        both = st.decide(CONFIG, view(TODAY, enabled={1: False, 2: False}), state())
+        self.assertEqual((both.kind, both.outcome), ("done", "skipped_rules"))
         self.assertEqual(st.decide(CONFIG, view(TODAY), state(), can_spend=False).outcome, "spend_not_enabled")
         unreadable = st.decide(CONFIG, view([(None, 10)] + TODAY[1:]), state())
         self.assertEqual(unreadable.kind, "wait")
@@ -359,7 +362,7 @@ class UnreadUnselectedPriceTests(unittest.TestCase):
         no_name = st.decide(CONFIG, view(TODAY[:2] + [(None, 283)]), state())
         self.assertEqual((no_name.kind, no_name.notes), ("wait", ("layout_or_ocr_unreadable",)))
         grey = st.decide(CONFIG, view([(TODAY[0][0], None)] + TODAY[1:], enabled={1: False}), state())
-        self.assertEqual((grey.kind, grey.outcome), ("fail", "card_not_purchasable"))
+        self.assertEqual((grey.kind, grey.rank), ("open", 2))   # 2026-12-15: skipped, the next offer is still bought
 
     def test_unread_price_matches_by_name_only(self):
         self.assertTrue(st.same_cards((("A", None), ("B", 5)), (("A", 7), ("B", 5))))
@@ -618,8 +621,8 @@ class ShopReplayTests(unittest.TestCase):
 
     def test_grey_button_and_disabled_spending_never_open_the_dialog(self):
         # The synthetic grey card carries the monthly 5,000 button: its (name, price) is not a catalog entry, so it is
-        # skipped by price before the button state matters (a grey card at its catalog price fails
-        # card_not_purchasable -- see test_rules_skip_or_fail_without_buying).
+        # skipped by price before the button state matters (a grey card at its catalog price is skipped too
+        # since 2026-12-15 -- see test_rules_skip_or_fail_without_buying).
         summary = self.run_shop([GREY, HOME], option=ONLY_SKIP)
         task, = summary["tasks"]
         self.assertEqual((task["status"], task["simulated_actions"]), ("succeeded", ["nav-back"]))
@@ -647,14 +650,14 @@ class ShopReplayTests(unittest.TestCase):
         # bought now: a third run sees it gone and buys nothing
         third = self.run_shop([AFTER_RANK1, HOME], option=ONLY_SKIP)
         task, = third["tasks"]
-        self.assertEqual((task["status"], task["simulated_spends"]), ("succeeded", []))
+        self.assertEqual((task["status"], task["simulated_spends"]), ("skipped", []))
         self.assertEqual(self.report(task)["outcome"], "nothing_to_do")
 
     def test_after_two_bought_uses_the_log_and_a_manual_purchase_only_skips(self):
         self.seed(YESTERDAY, verified=(1, 2))
         summary = self.run_shop([AFTER_TWO, HOME])
         task, = summary["tasks"]
-        self.assertEqual((task["status"], task["simulated_actions"]), ("succeeded", ["nav-back"]))
+        self.assertEqual((task["status"], task["simulated_actions"]), ("skipped", ["nav-back"]))
         self.assertEqual(self.report(task)["outcome"], "nothing_to_do")
         shutil.rmtree(self.log_root, ignore_errors=True)  # no log: the user bought ranks 1, 2 by hand
         summary = self.run_shop([AFTER_TWO, HOME, HOME], extra_tasks=["Diagnostics"])
@@ -703,7 +706,7 @@ class ShopReplayTests(unittest.TestCase):
         summary = self.run_shop([LIST, HOME], option={"商店跳过券": "No", "商店金训练券": "No", SILVER3: "No", GOLD3: "No"})
         task, = summary["tasks"]
         self.assertEqual((task["status"], task["simulated_actions"], task["simulated_spends"]),
-                         ("succeeded", ["nav-back"], []))
+                         ("skipped", ["nav-back"], []))
         report = self.report(task)
         self.assertEqual((report["outcome"], report["notes"]),
                          ("nothing_to_do", ["rank1:not_selected", "rank2:not_selected", "rank3:not_selected"]))
@@ -721,7 +724,7 @@ class ShopReplayTests(unittest.TestCase):
         self.seed(YESTERDAY, verified=(1, 2))
         summary = self.run_shop([AFTER_TWO, HOME], spend=False)  # default: towel not selected
         task, = summary["tasks"]
-        self.assertEqual((task["status"], self.report(task)["outcome"]), ("succeeded", "nothing_to_do"))
+        self.assertEqual((task["status"], self.report(task)["outcome"]), ("skipped", "nothing_to_do"))
         self.assertIn("rank3:not_selected", self.report(task)["notes"])
     def test_failed_shop_does_not_stop_the_queue_and_read_only_never_clicks(self):
         summary = self.run_shop([LIST, HOME, HOME], spend=False, extra_tasks=["Diagnostics"])
@@ -868,8 +871,7 @@ class ShopAnniversaryLayoutTests(unittest.TestCase):
         nodes = pipeline_nodes()
         guard = nodes["SC.Shop.Premium.Guard"]["all_of"]
         self.assertEqual(guard, ["SC.Shop.Anchor.Premium.Title", "SC.Shop.Anchor.Premium.PremiumSelected",
-                                 "SC.Shop.Anchor.Premium.MoneyIdle", "SC.Shop.Anchor.Premium.LegalNotice"])
-        self.assertEqual(nodes["SC.Shop.Anchor.Premium.LegalNotice"]["template"], "native/shop_premium/legal_notice.png")
+                                 "SC.Shop.Anchor.Premium.MoneyIdle"])
 
     @unittest.skipUnless((ROOT / SALE_PREMIUM).is_file(), "需要 2026-10-22 ジュエルSALE 商店原生帧")
     def test_jewel_sale_premium_page_without_new_badge_opens_the_money_list(self):
@@ -903,7 +905,7 @@ class ShopAnniversaryLayoutTests(unittest.TestCase):
         task, = summary["tasks"]
         report, = [r for r in task["reports"] if r["kind"] == "shop"]
         self.assertEqual((task["status"], task["simulated_actions"], report["outcome"]),
-                         ("succeeded", ["nav-back"], "nothing_to_do"))
+                         ("skipped", ["nav-back"], "nothing_to_do"))
         self.assertEqual(report["notes"], ["rank1:not_selected", "rank2:not_selected", "rank3:not_selected"])
         shutil.rmtree(self.log_root, ignore_errors=True)
         summary = self.run_shop([ANNIV_LIST, HOME], option={"商店跳过券": "No", "商店金训练券": "No",

@@ -447,13 +447,17 @@ class MatchRuntime(task_custom.TaskRuntime):
                 run.finish("skip_not_enabled", "needs_--allow-match-spend", *mt.plan_notes(run.config, rights))
                 return False
             resolved = run.config.resolved(rights)
-            if resolved is None:  # 「全部用完」 with nothing left after the reserve: a normal no-op
+            if resolved is None:  # nothing left after the reserve (「全部用完」 or a fixed count): a normal no-op
                 played = self.play is not None and self.play.lives
-                run.finish("played" if played else "nothing_to_do", "all_mode_no_rights_left",
+                # 2026-12-15: a skip with its own reason (参加权已用完 / 剩余参加权已保留), not 「无事可做」
+                run.finish("played" if played else ("rights_used_up" if rights[0] <= 0 else "rights_reserved"),
+                           "all_mode_no_rights_left" if run.config.count_mode == "all" else "no_rights_left_after_reserve",
                            *mt.plan_notes(run.config, rights))
                 return False
             if resolved is not run.config:
-                run.note({"count_mode": "all", "resolved_count": resolved.count, "rights": list(rights)})
+                run.note({"count_mode": run.config.count_mode, "resolved_count": resolved.count, "rights": list(rights)})
+                if run.config.count_mode == "fixed":   # 2026-12-15: fewer rights than the chosen count: skip what is there
+                    run.notes.append(f"count_clamped_{run.config.count}_to_{resolved.count}")
                 run.config = run.planner.config = resolved
             if rights[0] - run.config.rights_reserve < run.config.count:
                 run.finish(fa.recovery_stop(run.config.use_recovery_tickets) or "rights_insufficient", *mt.plan_notes(run.config, rights))

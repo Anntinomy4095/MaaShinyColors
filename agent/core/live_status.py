@@ -43,6 +43,8 @@ TASK_RESULT = {
     "error": ("failed", "出错"),
     "timeout": ("failed", "超时"),
     "interrupted": ("stopped", "中断"),
+    "takeover": ("stopped", "需接管"),
+    "paused": ("stopped", "已暂停"),
     "skipped": ("skipped", "跳过"),
 }
 RUN_RESULT = {"succeeded": "全部完成", "failed": "有未完成", "stopped": "已停止", "error": "出错停止"}

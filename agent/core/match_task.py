@@ -62,7 +62,7 @@ SCROLLBAR_X, SCROLLBAR_TOP, SCROLLBAR_BOTTOM = 1198, 193, 561
 HEADER_PATTERN = re.compile(r"エリア([0-9]{1,2})ステージ([0-9]{1,3})")
 
 # "played": the play part used the rights it was allowed (match_play) and nothing was left to skip.
-SUCCESS_OUTCOMES = frozenset({"sampled", "skipped", "nothing_to_do", "played"})
+SUCCESS_OUTCOMES = frozenset({"sampled", "skipped", "nothing_to_do", "played", "rights_used_up", "rights_reserved"})
 LATEST_FAILURE_OUTCOMES = frozenset({"latest_progress_unreadable", "latest_frame_order_invalid",
     "latest_area_overlap_missing", "latest_area_order_unreadable", "latest_area_boundary_changed",
     "latest_area_start_not_observed", "latest_area_end_not_observed", "latest_navigation_failed"})
@@ -98,12 +98,13 @@ class MatchConfig:
     play: str = "advance"          # "advance" | "off"
     unit: int = 0
     retries: int = 3
+    held_rights: int = 0           # 2026-12-15: rights held for a later Grade in this run (folded into rights_reserve)
 
     @classmethod
     def from_params(cls, params):
         tc.require(isinstance(params, dict), "Match 配置必须为对象")
         allowed = {"stage", "count", "rights_reserve", "use_recovery_tickets", "sample_only", "count_mode",
-                   "recovery_cap", "play", "unit", "retries"}
+                   "recovery_cap", "play", "unit", "retries", "held_rights"}
         tc.require(set(params) <= allowed, "Match 配置含未知字段: " + ",".join(sorted(set(params) - allowed)))
         stage = params.get("stage", "latest")
         tc.require(stage == "latest" or stage in mst.TARGETS
@@ -127,14 +128,20 @@ class MatchConfig:
         tc.require(type(unit) is int and 0 <= unit <= PLAY_UNIT_TABS, "unit 只能为 0（当前）或 1–10")
         retries = params.get("retries", 3)
         tc.require(type(retries) is int and retries in PLAY_RETRIES, "retries 只能为 0/1/2/3/5")
-        return cls(stage, count, reserve, recovery, sample, mode, cap, play, unit, retries)
+        held = params.get("held_rights", 0)
+        tc.require(type(held) is int and 0 <= held <= 100, "held_rights 必须为 0–100 的整数")
+        # 2026-12-15 (user): each Fes task spends only its own share in list order; the share held for a later Grade
+        # acts as extra reserve, so every reserve check below keeps it.
+        return cls(stage, count, reserve + held, recovery, sample, mode, cap, play, unit, retries, held)
 
     def resolved(self, rights):
-        """The run-time count for the Match page reading ``rights`` (current, max): ``fixed`` keeps ``count``;
-        ``all`` becomes ``min(count, current - reserve)`` with mode ``fixed`` (0 when nothing is left)."""
-        if self.count_mode == "fixed":
-            return self
+        """The run-time count for the Match page reading ``rights`` (current, max): ``all`` becomes
+        ``min(count, current - reserve)`` with mode ``fixed``; ``fixed`` is clamped the same way (2026-12-15
+        over-defensive audit: skip what the rights allow instead of failing ``rights_insufficient``; the reserve stays).
+        None when nothing is left after the reserve."""
         n = fa.match_all_count(rights[0], self.rights_reserve, self.count)
+        if self.count_mode == "fixed":
+            return (self if n == self.count else dataclasses.replace(self, count=n)) if n else None
         return dataclasses.replace(self, count=n, count_mode="fixed") if n else None
 
     def to_dict(self):

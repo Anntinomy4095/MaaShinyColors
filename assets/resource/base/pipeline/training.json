@@ -1,15 +1,12 @@
 {
     "SC.Training.Anchor.Detail.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/training_detail/title.png",
-        "roi": [
-            48,
-            24,
-            177,
-            31
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "トレーニング"
+            ]
+        }
     },
     "SC.Training.Anchor.Detail.CardName": {
         "doc": "完整卡名区域OCR；Python在准备、确认和训练后再次核对本次所选卡名。阈值0.90：2026-10-12实机「【HoP PoP らびっつ】三峰結華」读对但仅0.9497；卡名仍须与所选卡完全一致。",
@@ -34,7 +31,7 @@
             99,
             75
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Detail.BronzeLabel": {
@@ -110,16 +107,13 @@
         "method": 5
     },
     "SC.Training.Anchor.One.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/training_one/title.png",
-        "roi": [
-            48,
-            24,
-            177,
-            31
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "トレーニング"
+            ]
+        }
     },
     "SC.Training.Anchor.One.CardName": {
         "doc": "完整卡名区域OCR；Python在准备、确认和训练后再次核对本次所选卡名。",
@@ -144,7 +138,7 @@
             99,
             75
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.One.BronzeLabel": {
@@ -303,7 +297,7 @@
             260,
             35
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Result.CardNamePrefix": {
@@ -315,7 +309,7 @@
             271,
             31
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Result.Portrait": {
@@ -327,7 +321,7 @@
             99,
             75
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Result.StatsLabels": {
@@ -339,7 +333,7 @@
             40,
             88
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Result.Close": {
@@ -351,7 +345,7 @@
             154,
             65
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Result.TitleStem": {
@@ -363,7 +357,7 @@
             160,
             35
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Anchor.Result.CardNameShort": {
@@ -375,7 +369,7 @@
             190,
             31
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Training.Detail.Guard": {
@@ -741,47 +735,7 @@
     "SC.Training.HomeClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.IdolPortal.Title",
-            "SC.Common.Presence.IdolPortal.TrainingEntry",
-            "SC.Common.Presence.IdolPortal.TrainingEntryNative",
-            "SC.Common.Presence.TrainingList.Title",
-            "SC.Common.Presence.TrainingList.SupportTab",
-            "SC.Common.Presence.TrainingList.SupportTabNative",
-            "SC.Common.Presence.TrainingList.AsahiPortrait",
-            "SC.Common.Presence.TrainingSelected.CardName",
-            "SC.Common.Presence.TrainingSelected.Portrait",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.MatchHelp.Title",
-            "SC.Common.Presence.TrainingHelp.Title",
-            "SC.Common.Presence.FesHelp.Title",
-            "SC.Common.Presence.FesHelp.Icon",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide",
-            "SC.Common.Presence.MatchMain.Title",
-            "SC.Common.Presence.MatchMain.AreaPrompt",
-            "SC.Common.Presence.MatchMain.SkipTarget",
-            "SC.Common.Presence.FesMenu.MatchLabel",
-            "SC.Common.Presence.FesMenu.GradeLabel",
-            "SC.Common.Presence.FesMain.Title",
-            "SC.Common.Presence.FesMain.UnitButton",
-            "SC.Common.Presence.FesMain.JoinLabel",
-            "SC.Common.Presence.ShopList.Title",
-            "SC.Common.Presence.ShopList.MoneySelected",
-            "SC.Common.Presence.ShopList.AllSelected"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "pre_delay": 0,
@@ -3361,47 +3315,7 @@
     "SC.Training.FinishClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.IdolPortal.Title",
-            "SC.Common.Presence.IdolPortal.TrainingEntry",
-            "SC.Common.Presence.IdolPortal.TrainingEntryNative",
-            "SC.Common.Presence.TrainingList.Title",
-            "SC.Common.Presence.TrainingList.SupportTab",
-            "SC.Common.Presence.TrainingList.SupportTabNative",
-            "SC.Common.Presence.TrainingList.AsahiPortrait",
-            "SC.Common.Presence.TrainingSelected.CardName",
-            "SC.Common.Presence.TrainingSelected.Portrait",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.MatchHelp.Title",
-            "SC.Common.Presence.TrainingHelp.Title",
-            "SC.Common.Presence.FesHelp.Title",
-            "SC.Common.Presence.FesHelp.Icon",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide",
-            "SC.Common.Presence.MatchMain.Title",
-            "SC.Common.Presence.MatchMain.AreaPrompt",
-            "SC.Common.Presence.MatchMain.SkipTarget",
-            "SC.Common.Presence.FesMenu.MatchLabel",
-            "SC.Common.Presence.FesMenu.GradeLabel",
-            "SC.Common.Presence.FesMain.Title",
-            "SC.Common.Presence.FesMain.UnitButton",
-            "SC.Common.Presence.FesMain.JoinLabel",
-            "SC.Common.Presence.ShopList.Title",
-            "SC.Common.Presence.ShopList.MoneySelected",
-            "SC.Common.Presence.ShopList.AllSelected"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "action": "Custom",

@@ -432,6 +432,44 @@ export default {
         }
       }
     },
+    "cards.library.pause": {
+      "description": "暂停本次公开卡资料更新：当前请求结束后停止，已下载的卡图和卡资料都保留并可用。",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "paused"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "cards.library.resume": {
+      "description": "继续上次暂停或中断的公开卡资料更新：从已保存的卡继续，只下载剩余部分。进度见 status.update.card_library。",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
     "team.propose": {
       "description": "「重新生成推荐」：宿主在本机运行离线推荐（tools/auto_team_propose.py），p_card 为所选 P 卡，或 auto（推荐编队：Maa 在可计算的持有 P 卡中选评分最高的一队）；primary 为主属性，或 auto（每张 P 卡按其特长）；按持有卡与 Lv/凸 重新计算并改写本地 team-proposal.js。只读本地文件：不取帧、不发送输入、不联网，也不是运行授权。v2 请求交给宿主的常驻推荐进程（卡库索引常驻内存，资料文件或规则版本变化时重建），它失败时改用单次运行。进度见 status.update.team_propose。",
       "params": {
@@ -1128,7 +1166,7 @@ export default {
               "object",
               "null"
             ],
-            "description": "公开卡资料更新：supported/state/phase/updated_cards/total_cards/finished_seq/error/last。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
+            "description": "公开卡资料更新：supported/state（idle/running/done/partial/paused/failed/stopped）/phase（catalog/icons/owned/rest）/updated_cards/total_cards/updated_icons/total_icons/icons_ready/owned_known/owned_done/owned_total/owned_ready/rest_done/rest_total/eta_s/retry_in/pausing/resumable/finished_seq/error/last。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
           },
           "game_assets": {
             "type": [

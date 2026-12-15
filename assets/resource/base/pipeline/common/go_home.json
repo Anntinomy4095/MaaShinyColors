@@ -2,7 +2,7 @@
     "SC.Common.Home.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Common.Anchor.Home.FesText",
+            "SC.Common.Variant.HomeFes",
             "SC.Common.Variant.HomeMission",
             "SC.Common.Color.HomeUndimmed"
         ]
@@ -29,7 +29,7 @@
     "SC.Common.HomeReached": {
         "recognition": "And",
         "all_of": [
-            "SC.Common.Anchor.Home.FesText",
+            "SC.Common.Variant.HomeFes",
             "SC.Common.Variant.HomeMission",
             "SC.Common.Color.HomeUndimmed"
         ],
@@ -38,6 +38,7 @@
         "post_delay": 0,
         "timeout": 8000,
         "next": [
+            "[JumpBack]SC.Common.HomeLeft",
             "SC.Common.HomeClean",
             "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait"
@@ -47,7 +48,30 @@
             "SC.Common.FailTask"
         ]
     },
-    "SC.Common.HomeClean": {
+    "SC.Common.HomeLeft": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Home.Guard"
+        ],
+        "inverse": true,
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 5000,
+        "next": [
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait",
+            "SC.Common.Home.Guard",
+            "[JumpBack]SC.Nav.BackOne"
+        ],
+        "on_error": [
+            "SC.Common.Stop.FesMenuOpen",
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Recognition.Succeeded": "已离开首页（弹窗跳转或遮罩）：先处理弹窗/加载或返回首页，再重新确认干净首页。"
+        }
+    },
+    "SC.Common.HomeOverlay": {
         "recognition": "Or",
         "any_of": [
             "SC.Common.Presence.Announcement.Title",
@@ -91,6 +115,12 @@
             "SC.Common.Presence.ShopList.Title",
             "SC.Common.Presence.ShopList.MoneySelected",
             "SC.Common.Presence.ShopList.AllSelected"
+        ]
+    },
+    "SC.Common.HomeClean": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "pre_delay": 0,

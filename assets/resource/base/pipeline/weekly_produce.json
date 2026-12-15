@@ -198,6 +198,7 @@
             "SC.WeeklyProduce.Home.OpenProduce",
             "[JumpBack]SC.WeeklyProduce.Collect.GoHome",
             "SC.WeeklyProduce.Wait",
+            "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait",
             "[JumpBack]SC.Popup.HelpFallback"
         ],

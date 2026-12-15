@@ -48,7 +48,7 @@ console.log(JSON.stringify({keys:Object.keys(TRAINING_OUTCOME_TEXT),
         self.assertNotIn('交換確認', data['training'])
         self.assertIn('交換確認', data['shop'])
         self.assertIn('排序', data['sort'])
-        self.assertIn('1 张铜', data['done'])
+        self.assertEqual(data['done'], '已完成训练')
         self.assertIn('可能已消耗', data['common'])
         self.assertEqual(data['unknown'], 'constructor')
         self.assertIn('本轮未购买', data['reserve'])

@@ -121,7 +121,8 @@ LIVE_TASK_CLICK_CAPS["Diagnostics"] = 0
 # GoHome 8 s: one BackOne round (~30 page guards, several OCR) takes 1-3 s; 3 s expired before a
 # 3-capture frame advanced (Startup login-board replay). 12 s: rounds of ~2.5 s on a busy machine still
 # let 8 s expire on the login board's third capture.
-OFFLINE_TIMEOUTS = {"SC.Common.GoHome": 12000, "SC.Common.HomeReached": 1500, "SC.Loading.Wait": 3000,
+OFFLINE_TIMEOUTS = {"SC.Common.GoHome": 12000, "SC.Common.HomeReached": 1500, "SC.Common.HomeLeft": 1500,
+                    "SC.Loading.Wait": 3000,
                     "SC.MissionStatus.Entry": 3000, "SC.MissionStatus.AtHome": 1500,
                     "SC.MissionStatus.HomeClean": 1500, "SC.ResourceRead.Entry": 8000, "SC.Shop.Main": 6000, "SC.Shop.AtHome": 1500,
                     "SC.Shop.HomeClean": 1500, "SC.Shop.Finish": 1500, "SC.Shop.FinishClean": 1500,
@@ -591,6 +592,10 @@ def spend_grant_limits(config):
     return {**limits, **{action: grants for action in selected.spend_actions if action in config.get("allow_spend", ())}}
 
 
+# 2026-12-15 (user): a task that had nothing to do shows the skipped light with its reason (ui outcomes.js)
+SKIP_OUTCOMES = frozenset({"nothing_to_do", "rights_used_up", "rights_reserved", "card_at_max_level"})
+
+
 def plan_tasks(interface, config):
     """Ordered TaskPlan list: run config ``tasks`` if given, else the preset (``enabled: false`` skipped)."""
     validate_run_config(config)
@@ -623,7 +628,29 @@ def plan_tasks(interface, config):
         for key in task.get("option", []) or []:
             merge_override(override, option_override(interface, key, chosen.get(key)))
         plans.append(TaskPlan(name, task["entry"], override))
-    return plans
+    return fes_hold_for_grade(plans, config.get("allow_spend", ()))
+
+
+def fes_hold_for_grade(plans, allow_spend=()):
+    """2026-12-15 (user): tasks run in list order; each Fes task spends only its own share. A Match 「全部用完」
+    listed before a spending Grade holds Grade's share (plays × 1 or 5) as extra reserve. A fixed Match count keeps
+    list-order priority (it takes its full share first)."""
+    from agent.core import fes_allocation as fa, grade_task as gt, match_task as mt
+    names = [p.name for p in plans]
+    if "MatchSkip" not in names or "GradeFes" not in names or names.index("GradeFes") < names.index("MatchSkip"):
+        return plans
+    match, grade = plans[names.index("MatchSkip")], plans[names.index("GradeFes")]
+    if task_spend_action(grade) not in allow_spend or task_config(match, "match.json", mt.MatchConfig).count_mode != "all":
+        return plans
+    selected = task_config(grade, "grade.json", gt.GradeConfig)
+    share = fa.Allocation.from_configs(None, selected).grade_demand()
+    if not selected.live_play:
+        share = min(share, selected.bulk_count)
+    if not share:
+        return plans
+    held = TaskPlan(match.name, match.entry, merge_override(copy.deepcopy(match.pipeline_override),
+                                                            {"SC.Match.Config.Reserve": {"attach": {"held_rights": share}}}))
+    return [held if p is match else p for p in plans]
 
 
 def select_tasks(config, names):
@@ -1410,11 +1437,39 @@ def settle_stop(tasker, job, *, clock, sleep, timeout_s, input_idle=None):
     return False
 
 
+CASCADE_STOP_REASONS = frozenset({
+    "maintenance", "communication_error", "spend_uncertain", "claim_uncertain",
+    "dispatch_uncertain", "result_uncertain", "result_unverified",
+    "business_error_uncertain", "tension_uncertain", "grade_live_in_progress",
+    "business_report_pending",
+})
+
+
+def _cascade_stop_reason(plan_name, status, entry):
+    """Return a global blocker token when a task ended in a state that makes continuing the queue unsafe or pointless."""
+    if plan_name == "Startup" and status in ("failed", "timeout", "error"):
+        return "startup_failed"
+    tokens = list(entry.get("fail_reasons") or ())
+    for report in entry.get("reports") or ():
+        if isinstance(report, dict):
+            for key in ("outcome", "reason"):
+                val = report.get(key)
+                if isinstance(val, str) and val:
+                    tokens.append(val)
+    for raw in tokens:
+        if not isinstance(raw, str):
+            continue
+        code = raw.split(":", 1)[0].split("：", 1)[0].strip()
+        if code in CASCADE_STOP_REASONS:
+            return code
+    return None
+
+
 def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT_TASK_TIMEOUT_S,
                  clock=time.monotonic, sleep=time.sleep, observer=None, before_task=None, after_task=None,
                  control=None, on_stop=None, input_idle=None, stop_timeout_s=5.0, failure_snapshot=False,
                  task_timeouts=None):
-    """Ordinary failures continue; a latched run stop skips every remaining task.
+    """Ordinary failures continue; a latched run stop or global blocker skips every remaining task.
     ``before_task(plan)`` may return a reason to skip the task (e.g. the session length cap).
     ``after_task(plan)`` runs once the job ended, before the reports are drained (flushes unreported task runs).
     ``task_timeouts``: {task name: seconds} replacing ``timeout_s`` for that task (live CollaboFes waits).
@@ -1425,6 +1480,7 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
         sink.drain()
     cleanup_done = False
     takeover_pending = False
+    cascade_reason = None
 
     def stopped():
         nonlocal cleanup_done
@@ -1443,14 +1499,20 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
     for plan in plans:
         if control is not None:
             control.task = plan.name
-        skip = (control.reason if control is not None else "manual_takeover") if stopped() else (before_task(plan) if before_task else None)
+        if stopped():
+            skip = control.reason if control is not None else "manual_takeover"
+        elif cascade_reason is not None:
+            skip = f"cascade_stop:{cascade_reason}"
+        else:
+            skip = before_task(plan) if before_task else None
         if stopped():
             skip = control.reason if control is not None else "manual_takeover"
         if skip:
             results.append({"name": plan.name, "entry": plan.entry, "status": "skipped", "node_trace": [],
                             "reports": [], "fail_reasons": [skip], "elapsed_seconds": 0.0})
             if control is not None:
-                control.emit("task.finished", task=plan.name, status="skipped", reason="run_stopped" if control.reason else "task_not_started")
+                finish_reason = "run_stopped" if control.reason else (skip if skip.startswith("cascade_stop:") else "task_not_started")
+                control.emit("task.finished", task=plan.name, status="skipped", reason=finish_reason)
             continue
         override = merge_override(copy.deepcopy(base_override or {}), plan.pipeline_override)
         started = clock()
@@ -1536,12 +1598,19 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
         event_absent = status == "succeeded" and any(r.get("kind") == "collabo" and r.get("outcome") == "no_event" for r in reports)
         if event_absent:   # 有活动时 and no event on the home banner: a quiet skip, not a result
             status = "skipped"
+        outcomes = [r.get("outcome") for r in reports if r.get("outcome") is not None]
+        skip_reason = (outcomes[-1] if status == "succeeded" and outcomes and set(outcomes) <= SKIP_OUTCOMES
+                       else None)
+        if skip_reason:    # 2026-12-15 (user): nothing done is a skip with its reason, not a success/error light
+            status = "skipped"
         entry = {"name": plan.name, "entry": plan.entry, "status": status, "node_trace": trace[-80:],
                  "reports": reports, "fail_reasons": [r.get("reason") for r in reports if r.get("kind") == "fail"],
                  "elapsed_seconds": round(clock() - started, 3)}
         if event_absent:
             entry["fail_reasons"].append("event_absent")
             entry["event_absent"] = True
+        if skip_reason:
+            entry["skip_reason"] = skip_reason
         for r in reports:   # a CardScan stop / swallowed exception must never leave fail_reasons empty
             if r.get("kind") == "card_scan" and str(r.get("outcome", "")).startswith("stopped:"):
                 entry["fail_reasons"].append(f"card_scan_{r['outcome']}" + (f":{r['session_outcome']}" if r.get("session_outcome") else ""))
@@ -1552,13 +1621,16 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
         if error:
             entry["error"] = error
         if failure_snapshot and status in ("failed", "timeout", "error") and quiescent and not stopped():
-            snapshot = run_failure_snapshot(tasker, sink, plan.name, clock=clock, sleep=sleep)
+            snapshot = run_failure_snapshot(tasker, sink, plan.name, clock=clock, sleep=sleep, stopped=stopped)
             if snapshot is not None:
                 entry["failure_snapshot"] = snapshot
                 entry["fail_reasons"].extend(guard_summary_lines(snapshot))
                 hint = layout_hint(snapshot)
                 if hint is not None:
                     entry["layout_hint"] = hint  # the host shows 「画面与已知布局不一致（page）」 for this task
+                sh = screen_hint(snapshot)
+                if sh is not None:
+                    entry["screen_hint"] = sh
         if observer:
             entry.update(observer(before))
         if control is not None:
@@ -1566,11 +1638,14 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
                 entry["fail_reasons"].append(control.reason)
             if not quiescent:
                 entry["reports_incomplete"] = True
-            control.emit("task.finished", task=plan.name, status=status, reports_complete=quiescent)
+            control.emit("task.finished", task=plan.name, status=status, reports_complete=quiescent,
+                         **({"reason": skip_reason} if skip_reason else {}))
             if stopped():
                 stop_current()
                 if control.stop_verified is False:
                     entry["reports_incomplete"] = True
+        if cascade_reason is None:
+            cascade_reason = _cascade_stop_reason(plan.name, status, entry)
         results.append(entry)
     return results
 
@@ -1588,15 +1663,22 @@ def layout_hint(snapshot):
     return gd.layout_hint(snapshot) if snapshot.get("ok") else None
 
 
+def screen_hint(snapshot):
+    from agent.core import guard_diagnosis as gd
+    return gd.screen_hint(snapshot) if snapshot.get("ok") else None
+
+
 def run_failure_snapshot(tasker, sink, task_name, clock=time.monotonic, sleep=time.sleep,
-                         timeout_s=FAILURE_SNAPSHOT_TIMEOUT_S):
+                         timeout_s=FAILURE_SNAPSHOT_TIMEOUT_S, stopped=None):
     """One read-only diagnosis job after a failed task; its report, or None (never fails the run)."""
     try:
+        if stopped is not None and stopped():
+            return None
         job = tasker.post_task("SC.Diagnostics.FailureSnapshot",
                                {"SC.Diagnostics.FailureSnapshot": {"custom_action_param": {"task": task_name}}})
         started = clock()
         while not job.done:
-            if clock() - started > timeout_s:
+            if (stopped is not None and stopped()) or clock() - started > timeout_s:
                 tasker.post_stop().wait()
                 break
             sleep(0.02)
@@ -1739,8 +1821,10 @@ def build_tasker(controller, sink, save_diagnostics=True, shop_runtime=None, run
     actions.update(shop_custom.shop_actions(runtimes["shop"]))
     recognitions = shop_custom.shop_recognitions(runtimes["shop"])
     from agent.core import mission_claim_actions, present_actions
+    from agent.core.page_header import PageHeaderRecognition
     actions.update(present_actions.present_registrations(
         runtime=runtimes["present"], sink=sink, **({} if weekly_store is None else {"weekly_store": weekly_store})))
+    recognitions["SC.Common.PageHeader"] = PageHeaderRecognition()
     recognitions["SC.Present.Ready"] = present_actions.PresentReadyRecognition(runtimes["present"])
     for register, kind in ((training_custom.training_registrations, "training"),
                            (grade_custom.grade_registrations, "grade"), (match_custom.match_registrations, "match"),
@@ -2154,7 +2238,7 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
         "order": [p.name for p in plans],
         "tasks": results,
         "succeeded": sum(r["status"] == "succeeded" for r in results),
-        "failed": sum(r["status"] != "succeeded" and not r.get("event_absent") for r in results),
+        "failed": sum(r["status"] != "succeeded" and not r.get("event_absent") and not r.get("skip_reason") for r in results),
     }
     observer = getattr(tasker, "_sc_resource_observer", None)
     if observer is not None:
@@ -2241,14 +2325,22 @@ def live_task_names(config, interface=None):
 
 
 def start_live_status(path, control, config, interface=None):
-    """``path``: None/False = off, True = the default private file, else a private path. Never blocks a run."""
+    """``path``: None/False = off, True = the default private file (or reuse ``control.live``), a ``LiveStatus`` =
+    shared (caller finishes/closes it), else a private path. Never blocks a run."""
     if path is None or path is False:
         return None
     from agent.core import live_status as ls
+    existing = path if isinstance(path, ls.LiveStatus) else (getattr(control, "live", None) if path is True else None)
+    if existing is not None:
+        existing._owned_by_run_tasks = False
+        control.live = existing
+        ls.activate(existing)
+        return existing
     try:
         live = ls.LiveStatus(ls.DEFAULT_PATH if path is True else path)
         cap = config.get("max_clicks", DEFAULT_MAX_CLICKS) if isinstance(config, dict) else None
         live.start(control.run_id, live_task_names(config, interface), cap if type(cap) is int else None)
+        live._owned_by_run_tasks = True
         control.live = live
         ls.activate(live)
         return live
@@ -2260,11 +2352,13 @@ def stop_live_status(live, control):
     if live is None:
         return
     from agent.core import live_status as ls
-    if live.snapshot.get("state") != "finished":
-        live.finish("stopped" if control.reason else "error")
-    live.close()
+    owned = getattr(live, "_owned_by_run_tasks", True)
+    if owned:
+        if live.snapshot.get("state") != "finished":
+            live.finish("stopped" if control.reason else "error")
+        live.close()
+        control.live = None
     ls.deactivate(live)
-    control.live = None
 
 
 _FAULT_LOG = None

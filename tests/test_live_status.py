@@ -195,6 +195,30 @@ class LiveStatusTests(unittest.TestCase):
         self.assertIsNone(ls.current())
         self.assertEqual(self.read()["outcome_text"], "全部完成")
 
+    def test_takeover_and_paused_task_results_and_shared_live_status_ownership(self):
+        import run_tasks
+        control = rc.RunControl()
+        shared = ls.LiveStatus(self.path, clock=self.clock, wall=lambda: "2026-10-10T00:00:00+00:00",
+                               schedule=self.clock.schedule, labels=dict(ls.TASK_LABELS))
+        self.addCleanup(shared.close)
+        shared.start("shared-1", ["Shop", "GradeFes", "WeeklyProduce"])
+        control.live = shared
+        got = run_tasks.start_live_status(True, control, {"tasks": ["Shop"]})
+        self.assertIs(got, shared)
+        control.emit("task.started", task="GradeFes")
+        control.emit("task.finished", task="GradeFes", status="takeover")
+        control.emit("task.started", task="WeeklyProduce")
+        control.emit("task.finished", task="WeeklyProduce", status="paused")
+        run_tasks.stop_live_status(got, control)
+        # Non-owned shared LiveStatus stays running until the coordinator (DailyControl) finishes it.
+        self.assertEqual(shared.snapshot["state"], "running")
+        self.assertIs(control.live, shared)
+        shared.flush()
+        snap = self.read()
+        by_name = {t["name"]: t for t in snap["tasks"]}
+        self.assertEqual((by_name["GradeFes"]["state"], by_name["GradeFes"]["text"]), ("stopped", "需接管"))
+        self.assertEqual((by_name["WeeklyProduce"]["state"], by_name["WeeklyProduce"]["text"]), ("stopped", "已暂停"))
+
 
 class WingFeedTests(unittest.TestCase):
     def setUp(self):

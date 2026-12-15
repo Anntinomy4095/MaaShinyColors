@@ -1,16 +1,12 @@
 {
     "SC.Common.Anchor.MatchStages.Title": {
-        "recognition": "OCR",
-        "roi": [
-            38,
-            10,
-            220,
-            52
-        ],
-        "expected": [
-            "^ステージ選択$"
-        ],
-        "threshold": 0.5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^ステージ選択$"
+            ]
+        }
     },
     "SC.Common.Anchor.MatchStages.Progress": {
         "recognition": "OCR",
@@ -26,43 +22,31 @@
         "threshold": 0.5
     },
     "SC.Common.Anchor.ProduceSetup.SelectTitle": {
-        "recognition": "OCR",
-        "roi": [
-            38,
-            10,
-            230,
-            52
-        ],
-        "expected": [
-            "^プロデュース選択$"
-        ],
-        "threshold": 0.5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^プロデュース選択$"
+            ]
+        }
     },
     "SC.Common.Anchor.ProduceSetup.UnitTitle": {
-        "recognition": "OCR",
-        "roi": [
-            38,
-            10,
-            230,
-            52
-        ],
-        "expected": [
-            "^ユニット編成$"
-        ],
-        "threshold": 0.5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^ユニット編成$"
+            ]
+        }
     },
     "SC.Common.Anchor.ProduceSetup.ItemTitle": {
-        "recognition": "OCR",
-        "roi": [
-            38,
-            10,
-            330,
-            52
-        ],
-        "expected": [
-            "^プロデュースアイテム準備$"
-        ],
-        "threshold": 0.5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^プロデュースアイテム準備$"
+            ]
+        }
     },
     "SC.Common.Anchor.ProduceSetup.TabUnit": {
         "recognition": "OCR",
@@ -91,17 +75,13 @@
         "threshold": 0.5
     },
     "SC.Common.Anchor.ItemList.Title": {
-        "recognition": "OCR",
-        "roi": [
-            38,
-            10,
-            260,
-            52
-        ],
-        "expected": [
-            "^アイテム[一ー－-]?覧$"
-        ],
-        "threshold": 0.5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^アイテム[一ー－-]?覧$"
+            ]
+        }
     },
     "SC.Common.Anchor.ItemList.ConsumeTab": {
         "recognition": "OCR",
@@ -117,17 +97,13 @@
         "threshold": 0.5
     },
     "SC.Common.Anchor.Gacha.Title": {
-        "recognition": "OCR",
-        "roi": [
-            38,
-            10,
-            190,
-            52
-        ],
-        "expected": [
-            "^ガシャ$"
-        ],
-        "threshold": 0.5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^ガシャ$"
+            ]
+        }
     },
     "SC.Common.Anchor.Gacha.Rates": {
         "recognition": "OCR",
@@ -191,18 +167,18 @@
     "SC.Nav.Present.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Present.Guard.Title",
-            "SC.Nav.Present.Tab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Nav.Present.Tab"
         ]
     },
     "SC.Nav.Present.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Present.Guard.Title",
-            "SC.Nav.Present.Tab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Nav.Present.Tab"
         ],
         "action": "Click",
         "target": [
@@ -230,19 +206,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -250,20 +214,20 @@
     "SC.Nav.IdolList.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.CardScan.Anchor.List.Title",
             "SC.CardScan.Anchor.List.Filter",
-            "SC.CardScan.Color.ListTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.CardScan.Color.ListTab"
         ]
     },
     "SC.Nav.IdolList.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.CardScan.Anchor.List.Title",
             "SC.CardScan.Anchor.List.Filter",
-            "SC.CardScan.Color.ListTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.CardScan.Color.ListTab"
         ],
         "action": "Click",
         "target": [
@@ -291,18 +255,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.IdolPortal.Guard"
         ],
         "pre_delay": 0,
@@ -311,18 +264,18 @@
     "SC.Nav.KnowhowList.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.KnowhowScan.Anchor.List.Title",
-            "SC.KnowhowScan.Anchor.List.Owned",
-            "SC.Common.Color.BackUndimmed"
+            "SC.KnowhowScan.Anchor.List.Owned"
         ]
     },
     "SC.Nav.KnowhowList.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.KnowhowScan.Anchor.List.Title",
-            "SC.KnowhowScan.Anchor.List.Owned",
-            "SC.Common.Color.BackUndimmed"
+            "SC.KnowhowScan.Anchor.List.Owned"
         ],
         "action": "Click",
         "target": [
@@ -350,18 +303,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.IdolList.Guard",
             "SC.Nav.IdolPortal.Guard"
         ],
@@ -371,20 +313,18 @@
     "SC.Nav.Business.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Business.Anchor.Top.Title",
-            "SC.Business.Anchor.Top.Talk",
-            "SC.Business.BackKey.Ready",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Color.BackUndimmed",
+            "SC.Business.Anchor.BackKey",
+            "SC.Business.Anchor.Top.Title"
         ]
     },
     "SC.Nav.Business.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Business.Anchor.Top.Title",
-            "SC.Business.Anchor.Top.Talk",
-            "SC.Business.BackKey.Ready",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Color.BackUndimmed",
+            "SC.Business.Anchor.BackKey",
+            "SC.Business.Anchor.Top.Title"
         ],
         "action": "Click",
         "target": [
@@ -412,19 +352,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -432,18 +360,18 @@
     "SC.Nav.MatchStages.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.MatchStages.Title",
-            "SC.Common.Anchor.MatchStages.Progress",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.MatchStages.Progress"
         ]
     },
     "SC.Nav.MatchStages.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.MatchStages.Title",
-            "SC.Common.Anchor.MatchStages.Progress",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.MatchStages.Progress"
         ],
         "action": "Click",
         "target": [
@@ -471,18 +399,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.MatchMain.Guard"
         ],
         "pre_delay": 0,
@@ -532,18 +449,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.MatchStages.Guard",
             "SC.Match.Latest.Stage.Guard",
             "SC.Nav.MatchMain.Guard"
@@ -593,18 +499,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.MatchInfo.Guard",
             "SC.Match.Play.Info.Guard",
             "SC.Nav.MatchStages.Guard",
@@ -616,28 +511,18 @@
     "SC.Nav.GradeDifficulty.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Anchor.Difficulty.Title",
-            "SC.Grade.Anchor.Difficulty.ScoreEasy",
-            "SC.Grade.Anchor.Difficulty.ScoreNormal",
-            "SC.Grade.Anchor.Difficulty.ScoreHard",
-            "SC.Grade.Anchor.Difficulty.Prompt",
+            "SC.Common.Color.BackUndimmed",
             "SC.Grade.Anchor.Difficulty.Back",
-            "SC.Grade.Color.Difficulty.BubbleBright",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Grade.Anchor.Difficulty.Title"
         ]
     },
     "SC.Nav.GradeDifficulty.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Anchor.Difficulty.Title",
-            "SC.Grade.Anchor.Difficulty.ScoreEasy",
-            "SC.Grade.Anchor.Difficulty.ScoreNormal",
-            "SC.Grade.Anchor.Difficulty.ScoreHard",
-            "SC.Grade.Anchor.Difficulty.Prompt",
+            "SC.Common.Color.BackUndimmed",
             "SC.Grade.Anchor.Difficulty.Back",
-            "SC.Grade.Color.Difficulty.BubbleBright",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Grade.Anchor.Difficulty.Title"
         ],
         "action": "Click",
         "target": [
@@ -665,18 +550,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.FesMain.Guard"
         ],
         "pre_delay": 0,
@@ -685,22 +559,20 @@
     "SC.Nav.GradeUnit.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Anchor.Unit.Title",
-            "SC.Grade.Anchor.Unit.Judges",
-            "SC.Grade.Anchor.Unit.TensionLabel",
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Grade.Anchor.Unit.Title",
+            "SC.Grade.Anchor.Unit.TensionLabel"
         ]
     },
     "SC.Nav.GradeUnit.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Grade.Anchor.Unit.Title",
-            "SC.Grade.Anchor.Unit.Judges",
-            "SC.Grade.Anchor.Unit.TensionLabel",
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Grade.Anchor.Unit.Title",
+            "SC.Grade.Anchor.Unit.TensionLabel"
         ],
         "action": "Click",
         "target": [
@@ -728,18 +600,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Grade.Difficulty.Guard",
             "SC.Nav.FesMain.Guard"
         ],
@@ -749,20 +610,20 @@
     "SC.Nav.ProduceSelect.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ProduceSetup.SelectTitle",
             "SC.Common.Anchor.ProduceSetup.TabUnit",
-            "SC.Common.Anchor.ProduceSetup.TabItem",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ProduceSetup.TabItem"
         ]
     },
     "SC.Nav.ProduceSelect.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ProduceSetup.SelectTitle",
             "SC.Common.Anchor.ProduceSetup.TabUnit",
-            "SC.Common.Anchor.ProduceSetup.TabItem",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ProduceSetup.TabItem"
         ],
         "action": "Click",
         "target": [
@@ -790,19 +651,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -810,20 +659,20 @@
     "SC.Nav.ProduceUnit.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
             "SC.Common.Anchor.ProduceSetup.TabUnit",
-            "SC.Common.Anchor.ProduceSetup.TabItem",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ProduceSetup.TabItem"
         ]
     },
     "SC.Nav.ProduceUnit.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ProduceSetup.UnitTitle",
             "SC.Common.Anchor.ProduceSetup.TabUnit",
-            "SC.Common.Anchor.ProduceSetup.TabItem",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ProduceSetup.TabItem"
         ],
         "action": "Click",
         "target": [
@@ -851,18 +700,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.ProduceSelect.Guard"
         ],
         "pre_delay": 0,
@@ -871,20 +709,20 @@
     "SC.Nav.ProduceItem.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ProduceSetup.ItemTitle",
             "SC.Common.Anchor.ProduceSetup.TabUnit",
-            "SC.Common.Anchor.ProduceSetup.TabItem",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ProduceSetup.TabItem"
         ]
     },
     "SC.Nav.ProduceItem.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ProduceSetup.ItemTitle",
             "SC.Common.Anchor.ProduceSetup.TabUnit",
-            "SC.Common.Anchor.ProduceSetup.TabItem",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ProduceSetup.TabItem"
         ],
         "action": "Click",
         "target": [
@@ -912,18 +750,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.ProduceUnit.Guard"
         ],
         "pre_delay": 0,
@@ -932,18 +759,18 @@
     "SC.Nav.ItemList.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ItemList.Title",
-            "SC.Common.Anchor.ItemList.ConsumeTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ItemList.ConsumeTab"
         ]
     },
     "SC.Nav.ItemList.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ItemList.Title",
-            "SC.Common.Anchor.ItemList.ConsumeTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ItemList.ConsumeTab"
         ],
         "action": "Click",
         "target": [
@@ -971,19 +798,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -991,18 +806,18 @@
     "SC.Nav.Gacha.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.Gacha.Title",
-            "SC.Common.Anchor.Gacha.Rates",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.Gacha.Rates"
         ]
     },
     "SC.Nav.Gacha.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.Gacha.Title",
-            "SC.Common.Anchor.Gacha.Rates",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.Gacha.Rates"
         ],
         "action": "Click",
         "target": [
@@ -1030,19 +845,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -1050,24 +853,20 @@
     "SC.Nav.ShopPremium.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Shop.Anchor.Premium.Title",
-            "SC.Shop.Anchor.Premium.PremiumSelected",
-            "SC.Shop.Anchor.Premium.MoneyIdle",
-            "SC.Shop.Anchor.Premium.LegalNotice",
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ShopList.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ShopList.Title",
+            "SC.Shop.Anchor.Premium.PremiumSelected"
         ]
     },
     "SC.Nav.ShopPremium.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Shop.Anchor.Premium.Title",
-            "SC.Shop.Anchor.Premium.PremiumSelected",
-            "SC.Shop.Anchor.Premium.MoneyIdle",
-            "SC.Shop.Anchor.Premium.LegalNotice",
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.ShopList.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.ShopList.Title",
+            "SC.Shop.Anchor.Premium.PremiumSelected"
         ],
         "action": "Click",
         "target": [
@@ -1095,19 +894,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -1115,20 +902,20 @@
     "SC.Nav.AutoSchedule.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.WeeklyProduce.Anchor.ScheduleTitle",
             "SC.WeeklyProduce.Anchor.ScheduleCount",
-            "SC.WeeklyProduce.Anchor.ScheduleDecide",
-            "SC.Common.Color.BackUndimmed"
+            "SC.WeeklyProduce.Anchor.ScheduleDecide"
         ]
     },
     "SC.Nav.AutoSchedule.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.WeeklyProduce.Anchor.ScheduleTitle",
             "SC.WeeklyProduce.Anchor.ScheduleCount",
-            "SC.WeeklyProduce.Anchor.ScheduleDecide",
-            "SC.Common.Color.BackUndimmed"
+            "SC.WeeklyProduce.Anchor.ScheduleDecide"
         ],
         "action": "Click",
         "target": [
@@ -1156,18 +943,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.ProduceSelect.Guard"
         ],
         "pre_delay": 0,
@@ -1176,20 +952,20 @@
     "SC.Nav.TrainingEvent.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.TrainingEvent.Kind",
             "SC.Common.Anchor.TrainingEvent.Help",
-            "SC.Common.Anchor.TrainingEvent.RewardIdol",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.TrainingEvent.RewardIdol"
         ]
     },
     "SC.Nav.TrainingEvent.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.TrainingEvent.Kind",
             "SC.Common.Anchor.TrainingEvent.Help",
-            "SC.Common.Anchor.TrainingEvent.RewardIdol",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.TrainingEvent.RewardIdol"
         ],
         "action": "Click",
         "target": [
@@ -1217,19 +993,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -1237,20 +1001,20 @@
     "SC.Nav.CollaboEvent.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Collabo.Anchor.EventPass",
             "SC.Collabo.Anchor.Deadline",
-            "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.FesMain.Back"
         ]
     },
     "SC.Nav.CollaboEvent.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Collabo.Anchor.EventPass",
             "SC.Collabo.Anchor.Deadline",
-            "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.FesMain.Back"
         ],
         "action": "Click",
         "target": [
@@ -1278,19 +1042,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
-            "SC.Common.Home.Guard"
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0
@@ -1298,18 +1050,18 @@
     "SC.Nav.CollaboDifficulty.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Collabo.Anchor.Difficulty",
-            "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.FesMain.Back"
         ]
     },
     "SC.Nav.CollaboDifficulty.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Collabo.Anchor.Difficulty",
-            "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.FesMain.Back"
         ],
         "action": "Click",
         "target": [
@@ -1337,18 +1089,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.CollaboEvent.Guard"
         ],
         "pre_delay": 0,
@@ -1357,18 +1098,18 @@
     "SC.Nav.CollaboUnit.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Collabo.Anchor.Unit",
-            "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.FesMain.Back"
         ]
     },
     "SC.Nav.CollaboUnit.Back": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Common.Color.BackUndimmed",
             "SC.Collabo.Anchor.Unit",
-            "SC.Common.Anchor.FesMain.Back",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.FesMain.Back"
         ],
         "action": "Click",
         "target": [
@@ -1396,18 +1137,7 @@
         "any_of": [
             "SC.Common.Home.Guard",
             "SC.Loading.Present",
-            "SC.Popup.LoginBoard",
-            "SC.Popup.Announcement.Guard",
-            "SC.Popup.Reward.Guard",
-            "SC.Popup.MissionCompleted.Guard",
-            "SC.Popup.MissionHelp.Guard",
-            "SC.Popup.MatchHelp.Guard",
-            "SC.Popup.TrainingHelp.Guard",
-            "SC.Popup.FesHelp.Guard",
-            "SC.Popup.Pickup.Guard",
-            "SC.Popup.Story.Guard",
-            "SC.Popup.NewGacha.Guard",
-            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Common.Settled.Popups",
             "SC.Nav.CollaboDifficulty.Guard",
             "SC.Nav.CollaboEvent.Guard"
         ],

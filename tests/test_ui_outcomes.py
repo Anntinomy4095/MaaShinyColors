@@ -13,6 +13,7 @@ from agent.core import business_task as bt
 from agent.core import grade_task as gt
 from agent.core import match_task as mt
 from agent.core import shop_task as st
+from agent.core import training_task as tt
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTCOMES_JS = ROOT / "ui" / "components" / "outcomes.js"
@@ -276,9 +277,17 @@ class OutcomeTextTests(unittest.TestCase):
         self.assertIn('reason += "_partial"', source)
 
     def test_every_mapped_code_is_a_real_outcome_or_note(self):
+        weekly_collabo = {
+            "started", "done", "no_event", "auto_team", "auto_team_not_prepared", "auto_team_p_card_unread",
+            "auto_team_p_card_mismatch", "target_books_not_set", "target_books_mismatch", "row1_empty",
+            "row1_setup_off", "auto_produce_running", "soda_cap_over_policy", "auto_tutorial_shown",
+            "collect_not_opened", "collect_home_not_reached", "collabo_banner_not_found",
+            "collabo_navigation_exhausted", "collabo_page_unread", "collabo_level_not_set",
+            "collabo_unexpected_start", "collabo_unexpected_tension", "collabo_log_failed", "collabo_tap_failed",
+        }
         known = (st.SUCCESS_OUTCOMES | st.FAILURE_OUTCOMES | gt.SUCCESS_OUTCOMES | gt.FAILURE_OUTCOMES | gt.HALT_OUTCOMES
                  | bt.SUCCESS_OUTCOMES | bt.HALT_OUTCOMES | bt.RETURN_FAILURE_OUTCOMES | mt.SUCCESS_OUTCOMES | mt.FAILURE_OUTCOMES
-                 | {"config_invalid", "event_absent"} | WING_STOPS | resource_read_reasons()
+                 | tt.SUCCESS_OUTCOMES | {"config_invalid", "event_absent"} | WING_STOPS | weekly_collabo | resource_read_reasons()
                  | common_stop_reasons() | pipeline_stop_reasons())
         codes = mapped_codes()
         self.assertEqual(len(codes), len(set(codes)))
@@ -310,8 +319,8 @@ class OutcomeTextTests(unittest.TestCase):
     def test_panels_use_the_map(self):
         for rel in ("components/task-panel.js", "components/daily-panel.js"):
             text = (ROOT / "ui" / rel).read_text(encoding="utf-8")
-            self.assertIn('import { outcomeText } from "./outcomes.js";', text, rel)
-            self.assertIn("outcomeText(", text.split("import { outcomeText }", 1)[1], rel)
+            self.assertRegex(text, r'import\s*\{[^}]*\boutcomeText\b[^}]*\}\s*from\s*"\.\/outcomes\.js";', rel)
+            self.assertIn("outcomeText(", text.split('from "./outcomes.js";', 1)[1], rel)
         panel = (ROOT / "ui/components/task-panel.js").read_text(encoding="utf-8")
         self.assertIn("停止中…", panel)
         self.assertIn("stopping: true", (ROOT / "ui/app.js").read_text(encoding="utf-8"))

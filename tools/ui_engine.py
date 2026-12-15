@@ -395,6 +395,17 @@ def daily_team_main(args, config, prep, *, run=None, sleep=None, clock=None):
     clock = clock or time.monotonic
     before, weekly, after = split_sequence(config)
     control = DailyControl(events_path=args.events, stop_file=args.stop_file)
+    try:
+        from agent.core import live_status as ls
+        shared_live = ls.LiveStatus(ls.DEFAULT_PATH)
+        cap = config.get("max_clicks", run_tasks.DEFAULT_MAX_CLICKS) if isinstance(config, dict) else None
+        shared_live.start(control.run_id, [t["name"] for t in config["tasks"] if isinstance(t, dict) and t.get("name")],
+                          cap if type(cap) is int else None)
+        shared_live._owned_by_run_tasks = False
+        control.live = shared_live
+        ls.activate(shared_live)
+    except Exception:
+        pass
     folder = Path(args.summary).parent
     parts, tail = [], []
     report = {"kind": "auto_team", "unit": prep["unit"], "team": prep["team"]} if prep is not None else {}
@@ -483,7 +494,7 @@ def merge_daily(parts, tail, report, order=()):
     return {**base, "order": [t["name"] for t in tasks], "tasks": tasks, **({"auto_team": dict(report)} if report else {}),
             "parts": [{"order": s.get("order"), "summary": s.get("summary_path")} for s in parts],
             "succeeded": sum(t.get("status") == "succeeded" for t in tasks),
-            "failed": sum(t.get("status") != "succeeded" for t in tasks)}
+            "failed": sum(t.get("status") != "succeeded" and not t.get("event_absent") and not t.get("skip_reason") for t in tasks)}
 
 
 END_SUMMARY_MODULE = ROOT / "ui" / "game-assets" / "produce-end-last.js"
@@ -1035,6 +1046,18 @@ class DailyControl(SegmentControl):
         self._final = True
         status = "stopped" if self.poll() else ("succeeded" if summary["failed"] == 0 else "failed")
         RunControl.emit(self, "run.finished", status=status, succeeded=summary["succeeded"], failed=summary["failed"])
+        live = self.live
+        if live is not None:
+            from agent.core import live_status as ls
+            try:
+                if live.snapshot.get("state") != "finished":
+                    live.finish(status)
+                live.close()
+            except Exception:
+                pass
+            finally:
+                ls.deactivate(live)
+                self.live = None
         RunControl.close(self)
         return status
 

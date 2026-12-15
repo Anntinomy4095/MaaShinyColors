@@ -44,7 +44,8 @@ TOTAL_SECONDS = 600.0
 # A Maa timeout belongs to the node whose `next` list is being waited on.
 # GoHome 12 s (2026-10-23 8 s, 2026-10-27 12 s, as tools/run_tasks.py): one BackOne round can take 1-3 s; 3 s expired before a
 # 3-capture frame advanced.
-OFFLINE_TIMEOUTS = {"SC.Common.GoHome": 12000, "SC.Common.HomeReached": 1500, "SC.Loading.Wait": 3000}
+OFFLINE_TIMEOUTS = {"SC.Common.GoHome": 12000, "SC.Common.HomeReached": 1500, "SC.Common.HomeLeft": 1500,
+                    "SC.Loading.Wait": 3000}
 OFFLINE_CLICK_TIMEOUT = 3000
 
 NAV = "in_app_browser/20261001-daily-research/nav-native-v27/"
@@ -468,8 +469,12 @@ def replay(cases=None, bundle=PRIVATE_BUNDLE, proposal=None):
         require(resource.post_ocr_model(model).wait().succeeded, "OCR 模型载入失败")
     if proposal_nodes:  # new nodes must exist in the resource before the frame binder snapshots the click guards
         require(resource.override_pipeline(proposal_nodes), "提案节点载入失败")
+    from agent.core.page_header import PageHeaderRecognition
     fail_action = RecordFail()
+    header_rec = PageHeaderRecognition()
     require(resource.register_custom_action("SC.FailTask", fail_action), "SC.FailTask 注册失败")
+    require(resource.register_custom_recognition("SC.Common.PageHeader", header_rec),
+            "SC.Common.PageHeader 注册失败")
     binder = install(resource, scenario)
     tasker = Tasker()
     require(tasker.bind(resource, controller) and tasker.inited, "离线 Tasker 绑定失败")

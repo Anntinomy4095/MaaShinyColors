@@ -395,6 +395,8 @@ internal static partial class UiSelfTest
             && rowOf("Startup", "failed", new JsonObject { ["status"] = "failed", ["fail_reasons"] = new JsonArray(7, null, true) }, noReadings) == ("failed", null));
         checks.Add(P, "stop_reason_only_failed", rowOf("Startup", "succeeded", withReasons("succeeded", "maintenance"), noReadings) == ("succeeded", null)
             && rowOf("Startup", "skipped", withReasons("skipped", "maintenance"), noReadings) == ("skipped", "未开始")
+            && rowOf("MatchSkip", "skipped", new JsonObject { ["status"] = "skipped", ["skip_reason"] = "rights_used_up" }, noReadings) == ("skipped", "rights_used_up")
+            && rowOf("Shop", "skipped", withReasons("skipped", "cascade_stop:startup_failed"), noReadings) == ("skipped", "cascade_stop:startup_failed")
             && rowOf("Startup", "takeover", withReasons("takeover", "maintenance"), noReadings) == ("takeover", "需要人工接管")
             && rowOf("Startup", "timeout", withReasons("timeout", "maintenance"), noReadings) == ("uncertain", "任务超时，结果不确定")
             && rowOf("Startup", "uncertain", withReasons("uncertain", "maintenance"), noReadings) == ("uncertain", "结果不确定，需人工核对")
@@ -405,9 +407,25 @@ internal static partial class UiSelfTest
         var wingStop = withReasons("failed", "maintenance");
         wingStop["reports"] = new JsonArray(new JsonObject { ["kind"] = "wing", ["outcome"] = "screen_unstable", ["stop_text"] = null });
         checks.Add(P, "stop_reason_specific_wins", rowOf("Shop", "failed", hintedStop, noReadings).Reason!.Contains("（Shop.Premium）")
+            && rowOf("Shop", "failed", hinted("timeout", "Shop.Premium"), new JsonObject { ["task"] = "Shop", ["kind"] = "shop", ["readings"] = new JsonObject { ["outcome"] = "timeout" } }).Reason!.Contains("（Shop.Premium）")
             && rowOf("Shop", "failed", withReasons("failed", "maintenance"), shopOutcome).Reason == "card_not_purchasable"
             && rowOf(UiEngineSupervisor.WingTask, "failed", wingStop, noReadings).Reason == "screen_unstable"
             && rowOf(UiEngineSupervisor.WingTask, "failed", withReasons("failed", "maintenance"), noReadings).Reason == "maintenance");
+        var uncertainShop = new JsonObject { ["task"] = "Shop", ["kind"] = "shop", ["readings"] = new JsonObject { ["outcome"] = "spend_uncertain" } };
+        var weeklyRow = rowOf("WeeklyProduce", "failed", new JsonObject { ["status"] = "failed" },
+            new JsonObject { ["task"] = "WeeklyProduce", ["kind"] = "weeklyauto", ["readings"] = new JsonObject { ["outcome"] = "stopped", ["notes"] = new JsonArray("row1_empty") } });
+        var collaboRow = rowOf("CollaboFes", "failed", new JsonObject { ["status"] = "failed" },
+            new JsonObject { ["task"] = "CollaboFes", ["kind"] = "collabo", ["readings"] = new JsonObject { ["outcome"] = "spend_uncertain" } });
+        var screenPage = new JsonObject { ["status"] = "failed", ["screen_hint"] = new JsonObject { ["kind"] = "page", ["page"] = "Business.Select" } };
+        var screenTitle = new JsonObject { ["status"] = "failed", ["screen_hint"] = new JsonObject { ["kind"] = "title", ["text"] = "イベント\n<test>" } };
+        checks.Add(P, "uncertain_spend_and_new_outcomes_and_screen_hint",
+            rowOf("Shop", "failed", new JsonObject { ["status"] = "failed" }, uncertainShop) == ("uncertain", "spend_uncertain")
+            && weeklyRow == ("failed", "row1_empty")
+            && collaboRow == ("uncertain", "spend_uncertain")
+            && rowOf("Startup", "failed", screenPage, noReadings) == ("failed", "unknown_or_unhandled_state：Business.Select")
+            && rowOf("Startup", "failed", screenTitle, noReadings) == ("failed", "unknown_or_unhandled_state：イベント<test>")
+            && rowOf("CollaboFes", "skipped", new JsonObject { ["status"] = "skipped", ["event_absent"] = true }, noReadings) == ("skipped", "event_absent")
+            && rowOf("WeeklyProduce", "failed", withReasons("failed", "auto_team:no_p"), noReadings) == ("failed", "auto_team:no_p"));
 
         // Router with an engine but no game host: read-only refused, offline replay needs a known frames id, bad options refused.
         var schema = UiTaskSchema.LoadFromUiFolder(UiPaths.OutputUiFolder());

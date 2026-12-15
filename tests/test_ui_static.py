@@ -33,7 +33,7 @@ WHITELIST = {"ui.ready", "schema.get", "profile.get", "profile.save", "run.start
              # 资源 → 扫描持有卡 (host-launched supervised CardScan): start needs confirmed:true.
              "cards.scan.start", "cards.scan.stop", "cards.scan.status", "cards.scan.reset",
              # 资源 → 更新卡资料 (2026-10-18~): host runs the fixed incremental public-data tool; no game connection, no owned-card writes.
-             "cards.library.update", "cards.library.stop",
+             "cards.library.update", "cards.library.stop", "cards.library.pause", "cards.library.resume",
              # ノウハウ → 扫描ノウハウ (host-launched supervised KnowhowScan): confirmed:true + mode enum only.
              "knowhow.scan.start", "knowhow.scan.stop", "knowhow.scan.status", "knowhow.scan.reset",
              # 任务 → W.I.N.G. 编队「按当前 P 重新生成」 (U05, 2026-10-12): offline recommender over local files only.

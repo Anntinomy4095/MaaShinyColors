@@ -2914,23 +2914,7 @@
     "SC.KnowhowScan.HomeClean": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Presence.Announcement.Title",
-            "SC.Common.Presence.Announcement.ListHeading",
-            "SC.Common.Presence.Announcement.TopicsSelected",
-            "SC.Common.Presence.Reward.Title",
-            "SC.Common.Presence.Reward.Body",
-            "SC.Common.Presence.Loading.Text",
-            "SC.Common.Presence.Loading.Feather",
-            "SC.Common.Presence.Mission.Title",
-            "SC.Common.Presence.Mission.DailyTab",
-            "SC.Common.Presence.MissionCompleted.Title",
-            "SC.Common.Presence.MissionCompleted.Body",
-            "SC.Common.Presence.MissionHelp.Title",
-            "SC.Common.Presence.Pickup.Title",
-            "SC.Common.Presence.Pickup.Details",
-            "SC.Common.Presence.Story.Skip",
-            "SC.Common.Presence.Story.Log",
-            "SC.Common.Presence.Story.Hide"
+            "SC.Common.HomeOverlay"
         ],
         "inverse": true,
         "pre_delay": 0,

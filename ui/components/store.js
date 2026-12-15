@@ -165,17 +165,17 @@ export function sanitizeProfile(schema, stored, fallbackPreset) {
 }
 
 /**
- * 2026-10-26 (user: 勾选即同意): a task whose tick is its spend consent (display.consentOptions) keeps that switch equal to
- * the tick. `load`: a saved profile ticked without the consent is unticked (it never spent), never switched on.
+ * 2026-10-26 (user: 勾选即同意): a task whose tick is its spend consent (display.consentOptions) carries that switch as "Yes".
+ * 2026-12-15 (over-defensive audit, issue #2): the switch is fixed on (single case "Yes"), so it is never written "No" and a
+ * loaded profile is never unticked: a stored "No" (old panel, untick → 添加任务 / 撤销 / 导入) used to reach run.start
+ * ticked but without its grant.
  */
-export function applyConsent(profile, consent = {}, { load = false } = {}) {
+export function applyConsent(profile, consent = {}) {
   if (!profile || !Array.isArray(profile.tasks) || !Object.keys(consent).length) return profile;
   const tasks = profile.tasks.map((t) => {
     const key = consent[t.name];
-    if (!key) return t;
-    const enabled = t.enabled && (!load || t.option?.[key] === "Yes");
-    const value = enabled ? "Yes" : "No";
-    return enabled === t.enabled && t.option?.[key] === value ? t : { ...t, enabled, option: { ...t.option, [key]: value } };
+    if (!key || t.option?.[key] === "Yes") return t;
+    return { ...t, option: { ...t.option, [key]: "Yes" } };
   });
   return { ...profile, tasks };
 }
@@ -265,7 +265,11 @@ export function profileSpendFlags(schema, profile) {
     const spend = task?.ui?.spend_option;
     const flag = task?.ui?.spend_flag;
     if (item.enabled !== true || removed.has(item.name) || !spend || !flag || !(flag in (schema.run_config?.spend_flags || {}))) continue;
-    if ((item.option?.[spend.key] ?? schema.options[spend.key]?.default_case) === spend.when) flags.add(flag);
+    // a stored case the option no longer has (a fixed-on consent saved "No" by an older panel) is its default, as on load
+    const spec = schema.options[spend.key];
+    const stored = item.option?.[spend.key];
+    const value = spec?.cases?.some((c) => c.name === stored) ? stored : spec?.default_case;
+    if (value === spend.when) flags.add(flag);
   }
   return [...flags].sort();
 }

@@ -149,18 +149,22 @@ def decide(daily: DailyList, *, page_guard: bool, overlay: bool, bulk_enabled, l
         return pc.Decision("stop", ("no_claimable_rows_unproven",), frame=frame)
     # 2026-10-11: no longer required that a 詳細/CLEAR row shows below the last claimable one. The daily tab holds only the
     # five known missions, the game's 一括受取 takes all of them, and the result dialog must list only free kinds.
-    unknown = [t for t in daily.claimable if t not in titles]
-    if unknown:
-        reasons.append("unknown_daily_mission")
+    # 2026-12-15 over-defensive audit: an unknown or unreadable title next to 受け取る no longer blocks the claim. Receiving
+    # spends nothing, and the result dialog must still list only free kinds (classify_result); the rows are noted.
+    # A title of the OTHER tab still stops: that is the wrong tab, not an unknown mission.
+    other = {t for tab in TAB_TITLES.values() for t in tab} - set(titles)
+    if any(t in other for t in daily.claimable):
+        reasons.append("other_tab_mission")
+    notes = [f"unknown_daily_mission:{t}" for t in daily.claimable if t not in titles and t not in other]
     if any(r["status"] == "unknown" and r["button"] == ms.CLAIM_TEXT for r in daily.rows):
-        reasons.append("claim_row_unreadable")
+        notes.append("claim_row_unreadable")
     if daily.bulk_buttons != 1:
         reasons.append(f"bulk_button_count_{daily.bulk_buttons}")
     if bulk_enabled is not True:
         reasons.append("bulk_button_not_enabled")
     if reasons:
         return pc.Decision("stop", tuple(dict.fromkeys(reasons)), frame=frame, rows=len(daily.claimable))
-    return pc.Decision("claim", ("free_daily_bulk_receive",), target="mission-bulk-receive", frame=frame,
+    return pc.Decision("claim", ("free_daily_bulk_receive", *notes), target="mission-bulk-receive", frame=frame,
                        rows=len(daily.claimable))
 
 

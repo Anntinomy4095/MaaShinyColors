@@ -9,9 +9,8 @@ const MESSAGES = {
   recovery_policy_disabled: "回复券未开放：关闭「参加权不足时用回复券」",
   recovery_cap_exceeds_policy: "回复券上限超出允许范围",
   recovery_not_implemented: "参加权不足，回复券的使用画面还没采样：已停止，未消耗",
-  match_all_before_grade: "Match「全部」会用掉 Grade 的参加权：把 Grade 排在 Match 前面，或给 Match 指定次数。",
-  over_allocated: "计划消耗超过当前参加权：减少 Match 次数或 Grade 局数。",
-  over_allocated_capacity: "计划消耗超过上限 20 个参加权：减少 Match 次数或 Grade 局数。",
+  over_allocated: "参加权不足，按任务顺序优先",
+  over_allocated_capacity: "参加权不足，按任务顺序优先",
 };
 
 function value(state, entry, key) {
@@ -60,8 +59,8 @@ export function fesAllocation(state, now = new Date()) {
         reserve: int(state, entry, "Match参加权保留"), recovery: value(state, entry, "Match回复券") === "Yes", cap: int(state, entry, "Match回复券上限", 1) };
       order.push("MatchSkip");
     }
-    if (entry.name === "GradeFes" && state.schema.options["Grade每日次数"] && value(state, entry, "Grade使用参加权") === "Yes") {
-      // 2026-10-09: one 模式 (グレードフェス / フェスリハーサル) + one count; 五倍消耗 = 5 rights per play (Grade五倍消耗).
+    if (entry.name === "GradeFes" && state.schema.options["Grade每日次数"]) {   // ticking Grade is its consent (fixed on)
+      // one 模式 (グレードフェス / フェスリハーサル) + one count; 五倍消耗 = 5 rights per play (Grade五倍消耗).
       const daily = gradeDailyPlan(state, entry, now);
       const lives = daily.planned_runs;
       const rehearsalMode = value(state, entry, "Grade模式") === "フェスリハーサル";
@@ -70,6 +69,7 @@ export function fesAllocation(state, now = new Date()) {
       order.push("GradeFes");
     }
   }
+  // 2026-12-15 (user): tasks run in list order; an all-in Match listed first holds Grade's share (run_tasks.fes_hold_for_grade)
   return { order, ...alloc };
 }
 
@@ -86,7 +86,6 @@ export function fesPlan(state, observed = null, now = new Date()) {
   }
   const gradePart = a.grade ? (a.grade.runs + a.grade.rehearsal) * a.grade.bulk : 0;
   const matchAll = a.match && a.match.mode === "all";
-  if (matchAll && gradePart && a.order.indexOf("MatchSkip") < a.order.indexOf("GradeFes")) errors.push("match_all_before_grade");
   const available = Number.isInteger(observed) ? observed : null;
   const bound = available ?? CAPACITY;
   const reserve = Math.max(0, ...[a.match, a.grade].filter(Boolean).map((p) => p.reserve));
@@ -96,7 +95,9 @@ export function fesPlan(state, observed = null, now = new Date()) {
   if (matchAll && available !== null) match = Math.max(0, Math.min(a.match.count, available - gradePart - a.match.reserve));
   const shortfall = need + (need ? reserve : 0) - bound;
   const recoveryCap = [a.match, a.grade].filter((p) => p && p.recovery).reduce((sum, p) => sum + p.cap, 0);
-  if (shortfall > 0 && recoveryCap < shortfall) errors.push(available !== null ? "over_allocated" : "over_allocated_capacity");
+  // warning, not a refusal (fes_allocation.shortfall_message): the earlier task in the list gets its full share first
+  const shortfallWarning = shortfall > 0 && recoveryCap < shortfall;
+  const shortfallText = `参加权不足：需要 ${need + (need ? reserve : 0)}，${available !== null ? `剩余 ${available}` : `上限 ${CAPACITY}`}，按任务顺序优先`;
   const parts = [];
   const times = a.grade && a.grade.bulk > 1 ? `×${a.grade.bulk}` : "";
   if (a.grade) parts.push(...(a.grade.runs ? [`Grade ${a.grade.runs}${times}`] : []), ...(a.grade.rehearsal ? [`彩排 ${a.grade.rehearsal}${times}`] : []));
@@ -104,7 +105,7 @@ export function fesPlan(state, observed = null, now = new Date()) {
   const total = match === null ? null : need + (matchAll ? match : 0);
   const daily = a.grade?.daily;
   const dailyText = daily ? `；本轮 ${daily.planned_runs} 局${daily.completed ? `（今日已完成 ${daily.completed} 局）` : ""}${daily.takeover ? "；开演后转为手动，后续任务停止" : ""}` : "";
-  const summary = `参加权分配：${parts.join(" + ")}${total !== null && !matchAll ? `（合计 ${total}${available === null ? " / 上限 20" : ` / 当前 ${available}`}）` : ""}${dailyText}`;
+  const summary = `参加权分配：${parts.join(" + ")}${total !== null && !matchAll ? `（合计 ${total}${available === null ? " / 上限 20" : ` / 当前 ${available}`}）` : ""}${dailyText}${shortfallWarning ? `；${shortfallText}` : ""}`;
   return { status: errors.length ? "refused" : available === null ? "rights_unknown" : "ok", available, match,
     grade: a.grade ? a.grade.runs : 0, rehearsal: a.grade ? a.grade.rehearsal : 0, total, errors,
     daily_progress: daily || null, messages: errors.map((code) => MESSAGES[code] || code), summary };

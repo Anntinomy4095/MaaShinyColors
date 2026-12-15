@@ -208,7 +208,7 @@ internal static partial class UiSelfTest
         var dirty = "{\"profile\":{\"schema_version\":1,\"preset\":\"C:\\\\evil\",\"tasks\":[" +
             "{\"name\":\"Evil\",\"enabled\":true}," +
             "{\"name\":\"Training\",\"enabled\":true,\"option\":{\"训练使用铜券\":\"Yes\",\"Grade难度\":\"Hard\"}}," +
-            "{\"name\":\"GradeFes\",\"enabled\":true,\"option\":{\"Grade使用参加权\":\"No\",\"Grade难度\":\"C:\\\\Windows\\\\x\"}}," +
+            "{\"name\":\"GradeFes\",\"enabled\":true,\"option\":{\"Grade使用参加权\":\"Yes\",\"Grade难度\":\"C:\\\\Windows\\\\x\"}}," +
             "{\"name\":\"Training\",\"enabled\":false}]," +
             "\"prefs\":{\"theme\":\"dark\",\"developer\":true,\"hide_chibi_visitor\":true,\"reduce_chibi_motion\":true,\"notify\":{\"Bad-Key\":true,\"all_done\":false}}," +
             "\"daily_manual\":{\"../../etc\":{\"x\":true},\"2026-10-04\":{\"free_draw\":true,\"../x\":true}}}}";
@@ -219,7 +219,8 @@ internal static partial class UiSelfTest
         checks.Add(P, "profile_unknown_task_dropped", tasks.All(item => (string?)item!["name"] != "Evil") && tasks.Count == 2);
         checks.Add(P, "profile_duplicate_task_dropped", tasks.Count(item => (string?)item!["name"] == "Training") == 1);
         checks.Add(P, "profile_foreign_option_dropped", tasks[0]!["option"]!.AsObject().Count == 1);
-        checks.Add(P, "profile_invalid_case_dropped", tasks[1]!["option"]!["Grade难度"] is null);
+        // 2026-12-15: 「Grade使用参加权」 only has case Yes; null-conditional keeps this check safe if option is empty.
+        checks.Add(P, "profile_invalid_case_dropped", tasks[1]!["option"]?["Grade难度"] is null);
         checks.Add(P, "profile_no_path_strings", !savedText.Contains('\\') && !savedText.Contains("evil", StringComparison.OrdinalIgnoreCase) && !savedText.Contains("..", StringComparison.Ordinal));
         checks.Add(P, "profile_unknown_preset_null", saved.ContainsKey("preset") && saved["preset"] is null);
         checks.Add(P, "profile_prefs_sanitised", (string?)saved["prefs"]!["theme"] == "dark" 
@@ -268,8 +269,8 @@ internal static partial class UiSelfTest
             "{\"mode\":\"read_only\",\"config\":{\"tasks\":[{\"name\":\"Training\",\"enabled\":true},{\"name\":\"GradeFes\",\"enabled\":true}]},\"spend_flags\":[\"allow_grade_spend\",\"allow_match_spend\"]}"));
         checks.Add(P, "run_start_refused_in_preview", Refused(run) && ErrorOf(run).Contains("预览", StringComparison.Ordinal));
         checks.Add(P, "spend_flags_host_derived", router.LastRun is { } audit
-            && audit.DerivedFlags.SequenceEqual(new[] { "allow_training_spend" })
-            && audit.IgnoredPageFlags.SequenceEqual(new[] { "allow_grade_spend", "allow_match_spend" }),
+            && audit.DerivedFlags.SequenceEqual(new[] { "allow_grade_spend", "allow_training_spend" })
+            && audit.IgnoredPageFlags.SequenceEqual(new[] { "allow_match_spend" }),
             router.LastRun);
         router.Handle(Home, Req("run.start", "{\"mode\":\"read_only\",\"config\":{\"tasks\":[{\"name\":\"Training\",\"enabled\":false}]},\"spend_flags\":[]}"));
         checks.Add(P, "spend_flags_need_request_enabled", router.LastRun is { DerivedFlags.Count: 0 });
@@ -294,8 +295,8 @@ internal static partial class UiSelfTest
         store.Save(originalProfile);
         var defaults = schema.DeriveSpendFlags(store.Sanitize(JsonNode.Parse(
             "{\"schema_version\":1,\"tasks\":[{\"name\":\"Training\",\"enabled\":true},{\"name\":\"GradeFes\",\"enabled\":true},{\"name\":\"MatchSkip\",\"enabled\":true}]}")));
-        // MatchSkip defaults to using all remaining participation rights (daily scope), so it derives its flag.
-        checks.Add(P, "spend_defaults_match_schema", defaults.SequenceEqual(new[] { "allow_match_spend", "allow_training_spend" }), defaults);
+        // GradeFes and MatchSkip default to consuming participation rights, so both derive flags.
+        checks.Add(P, "spend_defaults_match_schema", defaults.SequenceEqual(new[] { "allow_grade_spend", "allow_match_spend", "allow_training_spend" }), defaults);
         var disabled = schema.DeriveSpendFlags(store.Sanitize(JsonNode.Parse(
             "{\"schema_version\":1,\"tasks\":[{\"name\":\"Training\"},{\"name\":\"GradeFes\",\"enabled\":false,\"option\":{\"Grade使用参加权\":\"Yes\"}}]}")));
         checks.Add(P, "spend_requires_explicit_enabled", disabled.Count == 0, disabled);
@@ -440,8 +441,8 @@ internal static partial class UiSelfTest
             var onDisk = File.Exists(profile) ? File.ReadAllText(profile) : "";
             checks.Add(P, "profile_file_matches", onDisk.Length > 0 && JsonNode.DeepEquals(JsonNode.Parse(onDisk), results["get"]?["result"]?["profile"]));
             checks.Add(P, "run_start_refused_in_preview", Refused("run_start"));
-            checks.Add(P, "spend_flags_host_derived", form.Router.LastRun is { } audit && audit.DerivedFlags.SequenceEqual(new[] { "allow_training_spend" })
-                && audit.IgnoredPageFlags.SequenceEqual(new[] { "allow_grade_spend" }), form.Router.LastRun);
+            checks.Add(P, "spend_flags_host_derived", form.Router.LastRun is { } audit && audit.DerivedFlags.SequenceEqual(new[] { "allow_grade_spend", "allow_training_spend" })
+                && audit.IgnoredPageFlags.SequenceEqual(new[] { "allow_match_spend" }), form.Router.LastRun);
             checks.Add(P, "run_stop_not_accepted", Ok("run_stop") && (bool?)results["run_stop"]!["result"]!["accepted"] == false);
             checks.Add(P, "status_event_received", results["events"]?.AsArray().Any(item => (string?)item == "status.update") == true);
             checks.Add(P, "rate_limited", (int?)results["burst_rate_limited"] > 0, new { limited = (int?)results["burst_rate_limited"], ok = (int?)results["burst_ok"] });
@@ -572,14 +573,14 @@ internal static partial class UiSelfTest
             tasks: [
               { name: "Evil", enabled: true },
               { name: "Training", enabled: true, option: { "训练使用铜券": "Yes" } },
-              { name: "GradeFes", enabled: true, option: { "Grade使用参加权": "No", "Grade难度": "C:\\Windows\\x" } },
+              { name: "GradeFes", enabled: true, option: { "Grade使用参加权": "Yes", "Grade难度": "C:\\Windows\\x" } },
               { name: "Training", enabled: false },
             ],
             prefs: { theme: "light", developer: false, notify: { "Bad-Key": true, all_done: true } },
             daily_manual: { "../../etc": { x: true }, "2026-10-04": { free_draw: true, "../x": true } },
           } }));
           results.get = await send(req("profile.get", {}));
-          results.run_start = await send(req("run.start", { mode: "read_only", config: { tasks: [{ name: "Training", enabled: true }, { name: "GradeFes", enabled: true }] }, spend_flags: ["allow_grade_spend"] }));
+          results.run_start = await send(req("run.start", { mode: "read_only", config: { tasks: [{ name: "Training", enabled: true }, { name: "GradeFes", enabled: true }] }, spend_flags: ["allow_grade_spend", "allow_match_spend"] }));
           results.run_stop = await send(req("run.stop", { kind: "cooperative" }));
           results.status = await send(req("status.subscribe", { enabled: true }));
           await sleep(1300);

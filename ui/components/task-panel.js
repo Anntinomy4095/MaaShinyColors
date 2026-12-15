@@ -194,7 +194,7 @@ function attentionView(state, actions) {
           : { label: "去修改", focusKey: `fix-${item.name}`, title: "打开这个任务的设置", onclick: () => actions.openTask(item.name) })
         : ["uncertain", "takeover"].includes(item.status)
           ? { label: "已核对", focusKey: `ack-${item.name}`, title: "已在游戏里核对：隐藏这条提醒", onclick: () => actions.ackStatus(item.name) }
-          : state.wide ? null : { label: "看日志", focusKey: `log-${item.name}`, onclick: () => actions.openLogs() },
+          : state.wide === "aside" ? null : { label: "看日志", focusKey: `log-${item.name}`, onclick: () => actions.openLogs() },
     })),
   });
 }
@@ -432,12 +432,16 @@ function taskDetail(state, actions, entry, conflictNames) {
   const task = state.schema.tasks.find((t) => t.name === entry.name);
   const summary = rowSummary(state, task, entry);
   const status = state.taskStatus[task.name];
+  const reasonLine = status && ["failed", "uncertain", "takeover", "guard_refused"].includes(status.status)
+    ? (outcomeText(status.reason, task.name) || STATUS_HINT[status.status] || null)
+    : null;
   const notices = taskNotices(state, task, entry, entry.enabled && conflictNames.has(task.name));
   return h("section", { class: "task-detail", id: "task-detail", role: "region", "aria-label": `${taskName(state, task.name)}设置` },
     h("div", { class: "task-detail-head" }, taskIcon(state, task.name, { size: 24 }),
       h("div", { class: "task-name-col" }, h("span", { class: "task-detail-title" }, jaText(taskName(state, task.name))),
         h("span", { class: `task-sub${summary.changed ? " is-changed" : ""}`, title: summary.title || null }, jaText(summary.text))),
       status?.status ? statusPill(status.status) : null),
+    reasonLine ? h("p", { class: "task-detail-reason muted small" }, jaText(reasonLine)) : null,
     notices.length ? h("div", { class: "task-detail-notices" }, notices) : null,
     taskBody(state, actions, task, entry));
 }

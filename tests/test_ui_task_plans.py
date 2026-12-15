@@ -55,6 +55,20 @@ class DayTickTests(unittest.TestCase):
         self.assertTrue(out["changed"])
         self.assertTrue(out["ticked"] and not out["bChanged"])                   # ticked again by the user: the same run does not untick it again
 
+    def test_reasoned_skip_counts_as_done_other_skips_do_not(self):
+        out = run_node(self.SETUP +
+            "const D = await import('./ui/components/daily-panel.js');"
+            "const r = { id: 'r1', started_at: '2026-12-03T09:00:00+09:00', mode: 'supervised_daily', tasks: ["
+            "  { name: 'MatchSkip', status: 'skipped', reason: 'rights_used_up' }, { name: 'Shop', status: 'skipped', reason: 'nothing_to_do' },"
+            "  { name: 'Training', status: 'skipped', reason: '未开始' }] };"
+            "const a = T.untickDone(base, [r], '2026-12-03', T.emptyTicks(), null);"
+            "const today = D.liveTodayStatuses([r], '2026-12-03');"
+            "console.log(JSON.stringify({ match: on(a.profile, 'MatchSkip'), shop: on(a.profile, 'Shop'), training: on(a.profile, 'Training'),"
+            "  marks: ['MatchSkip', 'Shop', 'Training'].map((n) => D.todayMark(today[n])) }));")
+        self.assertFalse(out["match"] or out["shop"])
+        self.assertTrue(out["training"])                                         # a skip without a reason is not a result
+        self.assertEqual(out["marks"], ["done", "done", None])
+
     def test_next_day_reticks_only_what_the_auto_untick_took(self):
         out = run_node(self.SETUP +
             "const runs = [run('r1', '2026-12-03T09:00:00+09:00', [['Shop', 'succeeded'], ['Training', 'succeeded']])];"

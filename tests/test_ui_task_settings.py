@@ -202,7 +202,7 @@ class FesAllocationTests(unittest.TestCase):
         self.assertFalse(plan.refused)
         self.assertEqual(plan.total, 15)
         self.assertIn("over_allocated", fa.plan(fa.Allocation.from_configs(None, gt.GradeConfig(runs_per_day=5, bulk=True),
-                                                                           order=("GradeFes",)), observed=(20, 20), policy=self.POLICY).errors)
+                                                                           order=("GradeFes",)), observed=(20, 20), policy=self.POLICY).warnings)  # 12-15: warning
         ok = fa.plan(fa.Allocation.from_configs(None, gt.GradeConfig(runs_per_day=3), order=("GradeFes",)),
                      observed=(20, 20), policy=self.POLICY)
         self.assertFalse(ok.refused)

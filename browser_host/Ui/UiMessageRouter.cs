@@ -248,6 +248,7 @@ internal sealed class UiMessageRouter
                     ? Reply(source, id, command, new JsonObject { ["accepted"] = true }, null)
                     : Reply(source, id, command, null, clearRefusal);
             case "cards.library.update":
+            case "cards.library.resume":   // 2026-12-15: 继续 = a normal start that continues from the saved cards
                 if (CardLibrary is null) { return Reply(source, id, command, null, "请在新版应用中更新卡资料。"); }
                 var libraryRefusal = CardLibrary.Start();
                 EmitStatus();
@@ -263,6 +264,10 @@ internal sealed class UiMessageRouter
                 var libraryStopped = CardLibrary?.RequestStop() ?? false;
                 EmitStatus();
                 return Reply(source, id, command, new JsonObject { ["stopped"] = libraryStopped }, null);
+            case "cards.library.pause":
+                var libraryPaused = CardLibrary?.RequestPause() ?? false;
+                EmitStatus();
+                return Reply(source, id, command, new JsonObject { ["paused"] = libraryPaused }, null);
             case "team.propose":
                 if (_teamPropose is null) { return Reply(source, id, command, null, "需要更新程序后才能重新生成推荐。"); }
                 var proposeP = parameters.GetProperty("p_card").GetString()!;

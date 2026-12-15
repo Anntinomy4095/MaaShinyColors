@@ -5,7 +5,7 @@
 import { teamDisplayText } from "./display.js";
 
 export const TRAINING_OUTCOME_TEXT = {
-  trained: "已用 1 张铜训练券完成训练",
+  trained: "已完成训练",
   card_not_selected: "未选择训练用 S 卡；未消耗",
   list_sort_unknown: "读不清训练列表的排序，已停止；未消耗；列表加载完成后再运行",
   list_filter_active: "训练列表开着筛选，已停止；未消耗；在游戏里取消筛选后再运行",
@@ -24,6 +24,12 @@ export const TRAINING_OUTCOME_TEXT = {
   result_unverified: "训练结果待核对，可能已消耗训练券；请在游戏中核对等级和券数量",
   unexpected_confirm: "出现无法识别的训练确认窗口，已停止；请在游戏中核对",
   unexpected_result_dialog: "出现无法识别的训练结果窗口，可能已消耗训练券；请在游戏中核对等级和券数量",
+};
+
+const CASCADE_STOP_TEXT = {
+  startup_failed: "启动未进入首页，后续任务已跳过",
+  maintenance: "游戏维护中，后续任务已跳过",
+  communication_error: "通信异常，后续任务已跳过",
 };
 
 const SHOP_SKIP_TEXT = {
@@ -78,7 +84,10 @@ export const OUTCOME_TEXT = {
   spend_not_enabled: "本次未允许消耗，只读取；未消耗",
   spend_uncertain: "可能已消耗资源，结果待核对；已停止",
   spend_refused: "点击被拦下，未执行；可重新运行",
-  nothing_to_do: "今天没有要做的；未消耗",
+  nothing_to_do: "无需执行，已跳过",
+  rights_used_up: "参加权已用完，已跳过",
+  rights_reserved: "剩余参加权已保留，已跳过",
+  card_at_max_level: "所选卡已满级，已跳过",
   log_write_failed: "运行记录写入失败，已完成的操作不受影响；请先在游戏中核对再运行，避免重复",
   recovery_policy_disabled: "回复券未开放，已停止；未消耗",
   recovery_cap_exceeds_policy: "回复券上限超过允许范围，请调低",
@@ -96,6 +105,31 @@ export const OUTCOME_TEXT = {
   story_overlay_unverified: "出现未核实的剧情画面，未点 SKIP：请在游戏里处理后再开始",
   unknown_or_unhandled_state: "停在不认识的画面：请在游戏里回到首页后再开始",
   weekly_count_unknown: "读不清周常「3 人誕生」的完成数，未开局：请在周常页面核对后再开始",
+  // WeeklyProduce (agent/core/weekly_auto.py) & CollaboFes (agent/core/collabo_task.py)
+  started: "已开始 Auto Produce（周常）",
+  done: "已完成 Collabo Fes",
+  no_event: "当前无 Collabo Fes 活动，已跳过",
+  auto_team: "自动编队未完成，请核对编队后重试",
+  auto_team_not_prepared: "自动编队尚未完成，已停止；未开局",
+  auto_team_p_card_unread: "读不清推荐编队的 P 卡，已停止；未开局",
+  auto_team_p_card_mismatch: "推荐编队 P 卡与当前队伍不符，已停止；未开局",
+  target_books_not_set: "未在ノウハウ页保存 3 本推荐书，已停止；未开局",
+  target_books_mismatch: "所选推荐书与目标不一致，已停止；未开局",
+  row1_empty: "「オート1」未设置编队，已停止；未开局",
+  row1_setup_off: "「オート1」未勾选设置，已停止；未开局",
+  auto_produce_running: "游戏里已有 Auto Produce 运行中，已停止",
+  soda_cap_over_policy: "恢复苏打上限超过安全策略，已停止；未消耗",
+  auto_tutorial_shown: "出现 Auto 说明弹窗，已停止；未开局",
+  collect_not_opened: "未打开 Auto 结果页，已停止；请在游戏里核对",
+  collect_home_not_reached: "收完 Auto 结果后未回到首页，请在游戏里核对",
+  collabo_banner_not_found: "未找到 Collabo Fes 活动入口；请在游戏里确认活动状态",
+  collabo_navigation_exhausted: "Collabo Fes 页面切换超过上限，已停止",
+  collabo_page_unread: "读不清 Collabo Fes 页面，已停止；请核对当前画面",
+  collabo_level_not_set: "未能调到目标等级，已停止；未消耗",
+  collabo_unexpected_start: "出现非预期开局确认，已停止；未消耗",
+  collabo_unexpected_tension: "无预算时出现テンション画面，已停止",
+  collabo_log_failed: "Collabo Fes 日志写入失败，已停止；未消耗",
+  collabo_tap_failed: "Collabo Fes 点击未生效，已停止；请核对画面",
   // W.I.N.G. setup (wing_nav stop reasons)
   team_not_found_in_units: "编队 1–20 里没找到要用的编队，已停止；未消耗；请先在游戏里编好这套编队，或更换 P 偶像",
   team_fingerprint_mismatch: "所选编队与要用的编队不符，已停止；未消耗；在游戏里改过编队就点「改过编队？只核对 P」",
@@ -512,6 +546,10 @@ export function outcomeText(reason, task = null) {
   if (typeof reason !== "string" || !reason) return reason;
   const match = /^([a-z][a-z0-9_]*)(?:[:：]\s*(.*))?$/.exec(reason.trim());
   if (!match) return teamDisplayText(reason);
+  if (match[1] === "cascade_stop") {
+    const key = (match[2] || "").trim();
+    return CASCADE_STOP_TEXT[key] || "前序任务结果不确定，后续任务已跳过";
+  }
   if (task === "Shop" && match[1] === "skipped_rules" && match[2]) {
     const reasons = match[2].split(",").map((code) => code.trim());
     if (reasons.every((code) => Object.prototype.hasOwnProperty.call(SHOP_SKIP_TEXT, code))) {
@@ -526,4 +564,11 @@ export function outcomeText(reason, task = null) {
   const detail = teamDisplayText(match[2]);
   if (!text) return task === "AutoProduce" ? WING_FALLBACK(match[1], detail) : teamDisplayText(reason);
   return detail ? `${text}（${detail}）` : text;
+}
+
+/** Skips with a known reason (run_tasks SKIP_OUTCOMES) count as done today (user 2026-12-15): ✓, auto-untick, re-tick next day. */
+export const DONE_SKIPS = ["nothing_to_do", "rights_used_up", "rights_reserved", "card_at_max_level"];
+/** A task result's day status: a reasoned skip reads as "succeeded"; anything else is unchanged. */
+export function dayStatus(task) {
+  return task?.status === "skipped" && DONE_SKIPS.includes(task.reason) ? "succeeded" : task?.status;
 }

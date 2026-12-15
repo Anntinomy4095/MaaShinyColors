@@ -1,6 +1,6 @@
 """CLI/UI share the same Fes allocation check before a controller can be built."""
 import unittest
-from agent.core import grade_task as gt
+from agent.core import grade_task as gt, match_task as mt
 from unittest.mock import patch
 
 import numpy as np
@@ -45,13 +45,33 @@ class FesLauncherTests(unittest.TestCase):
         config["preset"] = "daily"
         result = self.preflight(config, (9, 20))
         self.assertEqual((result.match, result.grade, result.total, result.errors), (7, 2, 9, ()))
-        self.assertEqual(self.preflight(config, (8, 20)).errors, ("over_allocated",))
+        short = self.preflight(config, (8, 20))   # 2026-12-15: a warning; Grade first, Match clamped on its page
+        self.assertEqual((short.errors, short.warnings), ((), ("over_allocated",)))
 
-    def test_all_match_before_grade_and_fixed_over_capacity_are_refused(self):
-        result = self.preflight(self.config(order=("MatchSkip", "GradeFes")))
-        self.assertEqual(result.errors, ("match_all_before_grade",))
+    def test_all_match_before_grade_keeps_list_order_and_holds_grade_share(self):
+        # 2026-12-15 (user): list order = run order; Match first holds Grade's share as extra reserve
+        config = self.config(order=("MatchSkip", "GradeFes"))
+        plans = launcher.plan_tasks(self.interface, config)
+        self.assertEqual([p.name for p in plans], ["MatchSkip", "GradeFes"])
+        match = launcher.task_config(plans[0], "match.json", mt.MatchConfig)
+        self.assertEqual((match.held_rights, match.rights_reserve), (1, 1))
+        self.assertEqual(match.resolved((20, 20)).count, 19)   # 1 right left for Grade
+        self.assertIsNone(match.resolved((1, 20)))             # only Grade's share left -> skip
+        result = self.preflight(config, (20, 20))
+        self.assertEqual((result.errors, result.grade, result.match), ((), 1, 19))
+        five = self.config(order=("MatchSkip", "GradeFes"), grade={"Grade每日次数": "2", "Grade五倍消耗": "Yes"})
+        held = launcher.task_config(launcher.plan_tasks(self.interface, five)[0], "match.json", mt.MatchConfig)
+        self.assertEqual(held.held_rights, 10)
+        # Grade first: Match is not held (Grade has already spent its share)
+        first = launcher.plan_tasks(self.interface, self.config())
+        self.assertEqual(launcher.task_config(next(p for p in first if p.name == "MatchSkip"), "match.json",
+                                              mt.MatchConfig).held_rights, 0)
+        # fixed Match first keeps list-order priority (no hold)
+        fixed = self.config(order=("MatchSkip", "GradeFes"), match={"Match次数": "7"})
+        self.assertEqual(launcher.task_config(launcher.plan_tasks(self.interface, fixed)[0], "match.json",
+                                              mt.MatchConfig).held_rights, 0)
         result = self.preflight(self.config(match={"Match次数": "19"}, grade={"Grade每日次数": "3"}))
-        self.assertEqual(result.errors, ("over_allocated_capacity",))
+        self.assertEqual((result.errors, result.warnings[-1]), ((), "over_allocated_capacity"))
 
     def test_disabled_task_and_unconsented_grade_do_not_take_rights(self):
         config = self.config(order=("MatchSkip", "GradeFes"))
@@ -85,10 +105,10 @@ class FesLauncherTests(unittest.TestCase):
         self.assertEqual((result.grade, result.match, result.total, result.errors), (1, 7, 8, ()))
 
     def test_recovery_refusal_and_verified_rehearsal_are_shared_with_ui(self):
-        for options, error in (({"Match回复券": "Yes"}, "recovery_policy_disabled"),
-                               ({"Match次数": "19"}, "over_allocated_capacity")):
-            config = self.config(match=options, grade={"Grade每日次数": "3"})
-            self.assertIn(error, self.preflight(config).errors)
+        config = self.config(match={"Match回复券": "Yes"}, grade={"Grade每日次数": "3"})
+        self.assertIn("recovery_policy_disabled", self.preflight(config).errors)
+        config = self.config(match={"Match次数": "19"}, grade={"Grade每日次数": "3"})
+        self.assertIn("over_allocated_capacity", self.preflight(config).warnings)   # 2026-12-15: warning only
         config = self.config(grade={"Grade模式": "フェスリハーサル"})
         config["allow_spend"] = ["match-skip-confirm", "grade-rehearsal-normal"]
         result = self.preflight(config, (20, 20))
@@ -109,11 +129,13 @@ class FesLauncherTests(unittest.TestCase):
     def test_refused_plan_never_constructs_a_controller(self):
         from maa.tasker import Tasker  # project regression environment includes Maa
 
-        config = self.config(order=("MatchSkip", "GradeFes"))
+        config = self.config()
+        refused = fa.Plan("refused", errors=("recovery_policy_disabled",))
         with patch.object(launcher, "create_replay_controller") as controller, \
                 patch.object(launcher, "build_tasker") as tasker, \
+                patch.object(launcher, "fes_preflight", return_value=refused), \
                 patch.object(Tasker, "set_stdout_level") as logging:
-            with self.assertRaisesRegex(ValueError, "把 Grade 排在 Match 前面"):
+            with self.assertRaisesRegex(ValueError, "回复券未开放"):
                 launcher.run(config, offline_images=([np.zeros((720, 1280, 3), np.uint8)], ["click"]),
                              simulate_input=True, summary_path=False, save_diagnostics=False)
             controller.assert_not_called()

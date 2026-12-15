@@ -341,8 +341,9 @@ class BusinessRuleTests(unittest.TestCase):
             self.assertEqual((node["enabled"], node["max_hit"], node["target"]), (False, 1, list(action.rect)))
             self.assertEqual(node["all_of"], ["SC.Business.Top.Guard", f"SC.Business.Plan.Claim{k}"])
             self.assertEqual(nodes[f"SC.Business.Plan.Claim{k}"]["custom_recognition_param"], {"step": "claim", "slot": k})
-        self.assertEqual(nodes["SC.Business.Top.Guard"]["all_of"], ["SC.Business.Anchor.Top.Title",
-                                                                    "SC.Business.Anchor.Top.Talk", "SC.Business.BackKey.Ready"])
+        self.assertEqual(nodes["SC.Business.Top.Guard"]["all_of"], ["SC.Business.BackKey.Ready",
+                                                                    "SC.Business.Anchor.Top.Title",
+                                                                    "SC.Business.Anchor.Top.Talk"])
         self.assertFalse({"business-claim-all", "business-dispatch-all", "business-gift"} & set(TABLE.ids))
         self.assertEqual(nodes["SC.Business.Observe.Popup"]["next"],
                          ["SC.Popup.Reward.Close", "SC.Popup.MissionCompleted.Close", "SC.Business.Abort"])
@@ -730,7 +731,7 @@ class BusinessBulkReplayTests(unittest.TestCase):
 
     def test_nothing_to_do_returns_home(self):
         task, report = self.bulk([HOME, TOP_DONE, HOME])
-        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "nothing_to_do"), task)
+        self.assertEqual((task["status"], report["outcome"]), ("skipped", "nothing_to_do"), task)
         self.assertEqual(task["simulated_actions"], ["home-business", "nav-back"])
         self.assertEqual(self.full_events(), [])
 
@@ -781,7 +782,7 @@ class BusinessBulkReplayTests(unittest.TestCase):
         self.assertEqual(self.kinds(), [("bulk_intent", "dispatch"), ("bulk_uncertain", "dispatch")])
         # Later the top shows nothing left -> nothing pressed; the earlier press only warned.
         task, report = self.bulk([HOME, TOP_DONE, HOME])
-        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "nothing_to_do"), task)
+        self.assertEqual((task["status"], report["outcome"]), ("skipped", "nothing_to_do"), task)
         self.assertEqual(task["simulated_actions"], ["home-business", "nav-back"])
         self.assertEqual(self.kinds()[-1], ("recheck", None))
         self.assertEqual(bt.bulk_pending(self.full_events()), {})

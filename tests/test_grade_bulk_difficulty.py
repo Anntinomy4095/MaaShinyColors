@@ -108,9 +108,9 @@ class ConfigTests(unittest.TestCase):
             return fa.plan(fa.Allocation.from_configs(None, grade, order=("GradeFes",)), (rights, 20), policy)
 
         self.assertEqual((plan(4, 20).status, plan(4, 20).total), ("ok", 20))
-        self.assertIn("over_allocated", plan(5, 20).errors)
-        self.assertIn("over_allocated", plan(3, 14).errors)
-        self.assertIn("over_allocated", plan(3, 20, reserve=6).errors)
+        self.assertIn("over_allocated", plan(5, 20).warnings)
+        self.assertIn("over_allocated", plan(3, 14).warnings)
+        self.assertIn("over_allocated", plan(3, 20, reserve=6).warnings)
         self.assertEqual(plan(3, 20, reserve=5).status, "ok")
         self.assertEqual(plan(2, 10, mode="rehearsal").total, 10)
         self.assertEqual(plan(2, 10, mode="rehearsal").rehearsal, 2)

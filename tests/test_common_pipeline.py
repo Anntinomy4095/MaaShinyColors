@@ -240,11 +240,14 @@ class CommonPipelineContractTests(unittest.TestCase):
 
     def test_home_mission_anchor_avoids_the_badge_and_background(self):
         # Dynamic-element rule: the ミッション count badge (x 69..102, y 382..416) comes and goes, and the room
-        # background around the white key changes; the Home guard keeps two static anchors plus the undimmed check.
+        # background around the white key changes; the Home guard keeps fast templates + OCR fallback plus the undimmed check.
         guard = self.nodes["SC.Common.Home.Guard"]["all_of"]
-        self.assertEqual(guard, ["SC.Common.Anchor.Home.FesText", "SC.Common.Variant.HomeMission",
+        self.assertEqual(guard, ["SC.Common.Variant.HomeFes", "SC.Common.Variant.HomeMission",
                                  "SC.Common.Color.HomeUndimmed"])
-        self.assertEqual(self.nodes["SC.Common.Variant.HomeMission"]["any_of"], ["SC.Common.Anchor.Home.MissionLabel"])
+        self.assertEqual(self.nodes["SC.Common.Variant.HomeFes"]["any_of"],
+                         ["SC.Common.Anchor.Home.FesText", "SC.Common.Anchor.Home.FesOCR"])
+        self.assertEqual(self.nodes["SC.Common.Variant.HomeMission"]["any_of"],
+                         ["SC.Common.Anchor.Home.MissionLabel", "SC.Common.Anchor.Home.MissionOCR"])
         x, y, w, h = self.nodes["SC.Common.Anchor.Home.MissionLabel"]["roi"]
         self.assertTrue(y >= 417 and x >= 28 and x + w <= 96 and y + h <= 460, (x, y, w, h))
         self.assertNotIn("SC.Common.Anchor.Home.MissionNative", self.nodes)
@@ -259,11 +262,17 @@ class CommonPipelineContractTests(unittest.TestCase):
         self.assertTrue(0 < go_home["timeout"] <= 60000)
         # 2026-10-12 live: 「ミッション達成」 can pop up just after home matched (after training); close it via the
         # whitelist and re-check, instead of failing the task.
+        # HomeLeft ensures HomeClean never terminates GoHome after a popup redirects to another page.
         self.assertEqual(self.nodes["SC.Common.HomeReached"]["next"],
-                         ["SC.Common.HomeClean", "[JumpBack]SC.Popup.CloseKnown", "[JumpBack]SC.Loading.Wait"])
+                         ["[JumpBack]SC.Common.HomeLeft", "SC.Common.HomeClean",
+                          "[JumpBack]SC.Popup.CloseKnown", "[JumpBack]SC.Loading.Wait"])
+        home_left = self.nodes["SC.Common.HomeLeft"]
+        self.assertIs(home_left["inverse"], True)
+        self.assertEqual(home_left["all_of"], ["SC.Common.Home.Guard"])
         clean = self.nodes["SC.Common.HomeClean"]
         self.assertIs(clean["inverse"], True)
-        self.assertIn("SC.Common.Presence.FesMenu.MatchLabel", clean["any_of"])
+        self.assertEqual(clean["any_of"], ["SC.Common.HomeOverlay"])
+        self.assertIn("SC.Common.Presence.FesMenu.MatchLabel", self.nodes["SC.Common.HomeOverlay"]["any_of"])
         for dispatcher, prefix in (("SC.Popup.CloseKnown", "SC.Popup."), ("SC.Nav.BackOne", "SC.Nav.")):
             node = self.nodes[dispatcher]
             self.assertEqual(node["next"][-1], prefix + "NotHandled")
@@ -316,10 +325,28 @@ class CommonPipelineContractTests(unittest.TestCase):
         self.assertNotIn("SC.Training.ResultAny.Guard", training["SC.Training.Result.Closed"]["any_of"])
 
     def test_template_thresholds(self):
+        strict_safety = {
+            "SC.Common.Anchor.ShopList.MoneyIcon",
+            "SC.Common.Anchor.MatchSkip.Title",
+            "SC.Common.Anchor.MatchSkip.Recovery",
+            "SC.Common.Anchor.MatchSkip.Filter",
+            "SC.Common.Anchor.MatchSkip.Cancel",
+            "SC.Common.Anchor.MatchSkip.CostLabel",
+            "SC.Common.Anchor.FesResume.Title",
+            "SC.Common.Anchor.FesResume.Text",
+            "SC.Common.Anchor.FesResume.EndLabel",
+            "SC.Common.Anchor.FesResume.ResumeLabel",
+            "SC.Common.Anchor.Story.Hide",
+            "SC.Common.Anchor.Story.Log",
+            "SC.Common.Anchor.Story.Skip",
+            "SC.Common.Anchor.NewGacha.SkipAll",
+            "SC.Common.Anchor.NewGacha.Skip",
+        }
         for name, node in self.nodes.items():
             if node.get("recognition") == "TemplateMatch":
-                expected = 0.80 if name.startswith("SC.Common.Presence.") else 0.95
-                if name == "SC.Common.Anchor.Loading.TextBusy":
+                if name.startswith("SC.Common.Presence."):
+                    expected = 0.80
+                elif name == "SC.Common.Anchor.Loading.TextBusy":
                     # Documented exception: the semi-transparent 「Now Loading」 overlay scores ~0.70; the template is
                     # only valid inside the And with the white-pixel colour check.
                     expected = 0.7
@@ -329,6 +356,10 @@ class CommonPipelineContractTests(unittest.TestCase):
                     busy = self.nodes[users[0]]
                     self.assertEqual(busy["recognition"], "And")
                     self.assertIn("SC.Common.Color.LoadingWhite", busy["all_of"])
+                elif name in strict_safety:
+                    expected = 0.95
+                else:
+                    expected = 0.85
                 self.assertEqual(node["threshold"], expected, name)
                 self.assertTrue(node["template"].startswith(bundle_tool.TEMPLATE_PREFIX), name)
 

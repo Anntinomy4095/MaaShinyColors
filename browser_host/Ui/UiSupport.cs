@@ -330,10 +330,12 @@ internal sealed partial class UiSupport
         runFiles = runFiles.Concat(ScanRuns("card-scan-ui")).Concat(ScanRuns("knowhow-scan-ui"));
         var singles = new[] { Path.Combine("ui", "profile.json"), Path.Combine("ui", "host-window.json"), Path.Combine("live-status", "current.json"),
             Path.Combine("shinycolorsdb", "last-update.json"), "launcher-check.json", "decision-live.jsonl" }.Select(p => Path.Combine(_private, p)).Where(File.Exists);
-        return runFiles.Concat(Newest("run_logs", "*.jsonl", 4)).Concat(Newest(Path.Combine("wing-ui", "decision-log"), "*.jsonl", 3)).Concat(singles)
+        return runFiles.Concat(Newest("run_logs", "*.jsonl", 12)).Concat(Newest(Path.Combine("wing-ui", "decision-log"), "*.jsonl", 3)).Concat(singles)
             .Where(path => TextSuffixes.Contains(Path.GetExtension(path).ToLowerInvariant()))
             .Distinct(StringComparer.OrdinalIgnoreCase);
     }
+
+    private static readonly Regex CommonShortWord = new(@"\A[a-z]{3,5}\z", RegexOptions.Compiled);
 
     /// <summary>Replaces the data root, the user profile folder and the Windows user name in a text file.</summary>
     internal string Scrub(string text)
@@ -347,24 +349,65 @@ internal sealed partial class UiSupport
                 .Replace(value.Replace('\\', '/'), mark, StringComparison.OrdinalIgnoreCase);
         }
         var user = Environment.UserName;
-        if (user.Length >= 3) { text = Regex.Replace(text, Regex.Escape(user), "<USER>", RegexOptions.IgnoreCase); }
+        if (user.Length >= 3)
+        {
+            var escaped = Regex.Escape(user);
+            if (user.Length >= 6 && !CommonShortWord.IsMatch(user))
+            {
+                text = Regex.Replace(text, escaped, "<USER>", RegexOptions.IgnoreCase);
+            }
+            else
+            {
+                text = Regex.Replace(text, @"(?<=Users[\\/])" + escaped + @"(?=[\\/""']|$)", "<USER>", RegexOptions.IgnoreCase);
+                text = Regex.Replace(text, @"(?<=Users\\\\)" + escaped + @"(?=\\\\|[""']|$)", "<USER>", RegexOptions.IgnoreCase);
+            }
+        }
         return text;
     }
 
-    /// <summary>Newest failure screenshots (the frame each failed task stopped on), copied unchanged.</summary>
-    internal IEnumerable<string> FailureShots()
+    private static byte[] ReadSharedTail(string source, long maxBytes)
     {
-        var path = Path.Combine(_private, "run_logs", "diagnostics", "failures");
-        if (!Directory.Exists(path)) { return Array.Empty<string>(); }
-        return new DirectoryInfo(path).EnumerateFiles("*.png").Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0 && f.Length <= MaxFileBytes)
-            .OrderByDescending(f => f.LastWriteTimeUtc).Take(MaxFailureShots).Select(f => f.FullName);
+        using var stream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (stream.Length > maxBytes) { stream.Seek(-maxBytes, SeekOrigin.End); }
+        using var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        return ms.ToArray();
     }
+
+    private static string UniqueReportPath(string folder, DateTime now)
+    {
+        var stamp = $"issue-{now:yyyyMMdd-HHmmss}";
+        var path = Path.Combine(folder, stamp + ".zip");
+        for (var i = 2; File.Exists(path); i++) { path = Path.Combine(folder, $"{stamp}-{i}.zip"); }
+        return path;
+    }
+
+    /// <summary>Newest diagnostic screenshots (failures/, wing_unknown/, samples/), bounded and copied unchanged.</summary>
+    internal IEnumerable<(string EntryName, string SourcePath)> DiagnosticShots()
+    {
+        var diagnostics = Path.Combine(_private, "run_logs", "diagnostics");
+        foreach (var (folder, limit) in new[] { ("failures", MaxFailureShots), ("wing_unknown", 4), ("samples", 4) })
+        {
+            var path = Path.Combine(diagnostics, folder);
+            if (!Directory.Exists(path)) { continue; }
+            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*.png")
+                .Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0 && f.Length <= MaxFileBytes)
+                .OrderByDescending(f => f.LastWriteTimeUtc).Take(limit))
+            {
+                yield return ($"{folder}/{file.Name}", file.FullName);
+            }
+        }
+    }
+
+    /// <summary>Newest failure screenshots (the frame each failed task stopped on), copied unchanged.</summary>
+    internal IEnumerable<string> FailureShots() =>
+        DiagnosticShots().Where(s => s.EntryName.StartsWith("failures/", StringComparison.Ordinal)).Select(s => s.SourcePath);
 
     internal (string Path, int Files, long Bytes) WriteIssueReport()
     {
         var folder = Path.Combine(_private, "issue-reports");
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, $"issue-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        var path = UniqueReportPath(folder, DateTime.Now);
         var files = 0;
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
         {
@@ -386,8 +429,7 @@ internal sealed partial class UiSupport
             {
                 try
                 {
-                    var bytes = File.ReadAllBytes(source);
-                    if (bytes.LongLength > MaxFileBytes) { bytes = bytes[^(int)MaxFileBytes..]; }
+                    var bytes = ReadSharedTail(source, MaxFileBytes);
                     var entry = Path.GetRelativePath(_private, source).Replace('\\', '/');
                     using var writer = new StreamWriter(zip.CreateEntry(entry, CompressionLevel.Optimal).Open(), new UTF8Encoding(false));
                     writer.Write(Scrub(Encoding.UTF8.GetString(bytes)));
@@ -395,11 +437,11 @@ internal sealed partial class UiSupport
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
             }
-            foreach (var shot in FailureShots())
+            foreach (var (entryName, shot) in DiagnosticShots())
             {
                 try
                 {
-                    zip.CreateEntryFromFile(shot, "failures/" + Path.GetFileName(shot), CompressionLevel.NoCompression);
+                    zip.CreateEntryFromFile(shot, entryName, CompressionLevel.NoCompression);
                     files++;
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }

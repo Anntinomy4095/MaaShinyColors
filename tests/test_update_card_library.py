@@ -97,8 +97,8 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertEqual(result["remaining_cards"], 1)
         self.assertEqual(update.update_plan(index, update.cached_cards(self.root))["pending"], ["2040060220"])
 
-    def catalog_client(self, count, *, fail_after=None):
-        cards = [{**CARD, "enzaId": str(2040060000 + i),
+    def catalog_client(self, count, *, fail_after=None, cards=None, on_detail=None):
+        cards = cards if cards is not None else [{**CARD, "enzaId": str(2040060000 + i),
                   "cardUuid": f"66666666-7777-8888-9999-{i:012x}"} for i in range(count)]
         by_uuid = {card["cardUuid"]: card for card in cards}
         calls = []
@@ -116,6 +116,8 @@ class CardLibraryUpdateTest(unittest.TestCase):
                     raise OSError("offline fixture: detail unavailable")
                 payload = by_uuid[url.split("=")[-1]]
                 details.append(payload["enzaId"])
+                if on_detail is not None:
+                    on_detail(details)
             return 200, {"Content-Type": "application/json"}, json.dumps(payload).encode()
         client = imp.Importer(self.root, transport=transport, sleep=lambda _: None, clock=lambda: 0)
         return client, calls, details
@@ -142,10 +144,13 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertEqual(len(set(details)), 205)
         self.assertEqual(sum(url.endswith("/idolList") for url in calls), 1)
         self.assertEqual(sum("/idolInfo?" in url for url in calls), 1)
-        self.assertEqual([row["phase"] for row in progress], ["catalog", "cards", "cards", "cards", "cards"])
-        self.assertEqual([row["updated_cards"] for row in progress], [0, 0, 100, 200, 205])
+        self.assertEqual(progress[0]["phase"], "catalog")
         self.assertIsNone(progress[0]["total_cards"])
-        self.assertEqual([row["total_cards"] for row in progress[1:]], [205] * 4)
+        details = [row for row in progress if row["phase"] == "rest"]   # no owned list: every card is "rest"
+        self.assertEqual(details[-1]["updated_cards"], 205)
+        self.assertEqual((details[-1]["rest_done"], details[-1]["rest_total"], details[-1]["eta_s"]), (205, 205, 0))
+        self.assertEqual([row["published"] for row in progress if "published" in row], [100, 100, 5])
+        self.assertFalse(details[-1]["owned_known"])
         self.assertTrue(all(row["event"] == "card_library_progress" for row in progress))
 
     def test_all_unchanged_library_does_not_fetch_details_or_rebuild(self):
@@ -171,16 +176,18 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertEqual(result["status"], "stopped")
         self.assertFalse(result["complete"])
         self.assertFalse(result["cards_complete"])
-        self.assertEqual(result["local_cards"], 100)
-        self.assertEqual(result["updated_cards"], 100)
-        self.assertEqual(result["remaining_cards"], 105)
-        self.assertEqual(len(result["pending"]), 105)
+        # 2026-12-15: the 3 cards of the interrupted batch are published too (partial data stays usable)
+        self.assertEqual(result["local_cards"], 103)
+        self.assertEqual(result["updated_cards"], 103)
+        self.assertEqual(result["remaining_cards"], 102)
+        self.assertEqual(len(result["pending"]), 102)
         self.assertEqual(result["completed_batches"], 1)
-        self.assertEqual(len(update.cached_cards(self.root)), 100)
+        self.assertEqual(len(update.cached_cards(self.root)), 103)
         self.assertEqual(len(details), 103)
         self.assertIn("detail unavailable", result["error"])
+        self.assertTrue(result["resumable"])
         icons.assert_called_once()           # 2026-11-23: images come first, before any card detail
-        self.assertEqual(len(list(self.root.glob("pending-*"))), 1)
+        self.assertEqual(list(self.root.glob("pending-*")), [])
 
     def test_default_still_only_fetches_one_batch(self):
         client, _, details = self.catalog_client(3)
@@ -195,6 +202,7 @@ class CardLibraryUpdateTest(unittest.TestCase):
     def test_cli_all_failure_prints_and_saves_partial_summary(self):
         client, _, _ = self.catalog_client(3, fail_after=1)
         with mock.patch.object(update, "DEFAULT_ROOT", self.root), \
+             mock.patch.object(update, "DEFAULT_PROFILE", self.root / "no-profile.json"), \
              mock.patch.object(update.imp, "Importer", return_value=client), \
              mock.patch.object(update, "cached_wiki_cards", return_value=[]), \
              mock.patch.object(update, "print_json") as output:
@@ -210,6 +218,7 @@ class CardLibraryUpdateTest(unittest.TestCase):
         client, _, _ = self.catalog_client(2)
         stdout, stderr = io.BytesIO(), io.BytesIO()
         with mock.patch.object(update, "DEFAULT_ROOT", self.root), \
+             mock.patch.object(update, "DEFAULT_PROFILE", self.root / "no-profile.json"), \
              mock.patch.object(update.imp, "Importer", return_value=client), \
              mock.patch.object(update, "cached_wiki_cards", return_value=[]), \
              mock.patch.object(update.sys, "stdout", mock.Mock(buffer=stdout)), \
@@ -218,7 +227,8 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(stdout.getvalue())["updated_cards"], 2)
         events = [json.loads(line) for line in stderr.getvalue().splitlines()]
-        self.assertEqual([row["updated_cards"] for row in events], [0, 0, 1, 2])
+        counts = [row["updated_cards"] for row in events]
+        self.assertEqual((counts[0], counts[-1], sorted(counts)), (0, 2, counts))
         self.assertTrue(all(row["event"] == "card_library_progress" for row in events))
 
     def test_all_summary_preserves_added_and_changed_across_batches(self):
@@ -337,8 +347,9 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertFalse(result["complete"])
         self.assertTrue(result["cards_complete"])
         self.assertEqual(result["local_cards"], 1)
-        self.assertEqual(progress[0]["phase"], "icons")       # images first
-        self.assertEqual(progress[-1]["phase"], "cards")
+        phases = [row["phase"] for row in progress]
+        self.assertEqual(phases[0], "catalog")                 # 2026-12-15: the catalogue lists the icons
+        self.assertLess(phases.index("icons"), phases.index("rest"))   # images before any card detail
         self.assertEqual(progress[-1]["updated_cards"], 1)
 
     def test_portable_host_receives_generated_assets_without_personal_files(self):
@@ -427,8 +438,8 @@ class CardLibraryUpdateTest(unittest.TestCase):
         client = imp.Importer(self.root, transport=transport, sleep=sleeps.append, clock=lambda: 0)
         status, _, body = client._get(f"{imp.API_BASE}/info/idolList")
         self.assertEqual((status, body, client.requests), (200, b"{}", 3))
-        self.assertEqual(sleeps[:1], [0.5])
-        self.assertIn(1.0, sleeps)
+        self.assertEqual(sleeps[:1], [1.0])    # 2026-12-15: 1 s, 2 s, 4 s backoff
+        self.assertIn(2.0, sleeps)
 
         sleeps.clear()
         client_404 = imp.Importer(self.root, transport=lambda *_: (404, {}, b""), sleep=sleeps.append, clock=lambda: 0)
@@ -464,6 +475,142 @@ class CardLibraryUpdateTest(unittest.TestCase):
             {"event": "card_library_progress", "phase": "icons", "updated_icons": 3, "total_icons": 3,
              "updated_cards": 0, "total_cards": None},
         ])
+
+
+def dated_cards(count):
+    """Cards with release dates and rarities: id i released on day i, every third an SR."""
+    return [{**CARD, "enzaId": str(2040060000 + i), "cardUuid": f"66666666-7777-8888-9999-{i:012x}",
+             "cardType": "S_SR" if i % 3 == 0 else "S_SSR", "releaseDate": f"2026-01-{1 + i // 2:02d}"}
+            for i in range(count)]
+
+
+class CardLibraryOrderTest(unittest.TestCase):
+    """2026-12-15 (user-approved): catalogue -> art -> owned details -> the rest; pause/resume; re-prioritise."""
+    setUp = CardLibraryUpdateTest.setUp
+    catalog_client = CardLibraryUpdateTest.catalog_client
+
+    def write_owned(self, ids):
+        path = self.root / "profile.json"
+        update.write_json(path, {"schema_version": 1, "prefs": {"owned_cards": {
+            "p": [], "s": sorted(ids)}}})
+        return path
+
+    def run_lib(self, client, **kwargs):
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]):
+            return update.run_update(self.root, client=client, all_cards=True, **kwargs)
+
+    def test_fresh_install_orders_newest_then_higher_rarity(self):
+        cards = dated_cards(6)   # days: 0,1 -> 01; 2,3 -> 02; 4,5 -> 03
+        client, _, details = self.catalog_client(0, cards=cards)
+        progress = []
+        result = self.run_lib(client, owned_profile=self.root / "missing.json", progress=progress.append)
+        self.assertEqual(details, ["2040060005", "2040060004", "2040060002", "2040060003", "2040060001", "2040060000"])
+        self.assertFalse(result["owned_known"])
+        self.assertTrue(all(row["phase"] != "owned" for row in progress))
+        self.assertTrue(result["complete"])
+
+    def test_owned_cards_first_in_their_own_batch_and_marked_ready(self):
+        cards = dated_cards(6)
+        client, _, details = self.catalog_client(0, cards=cards)
+        profile = self.write_owned(["2040060000", "2040060003"])
+        progress = []
+        result = self.run_lib(client, owned_profile=profile, progress=progress.append)
+        self.assertEqual(details[:2], ["2040060003", "2040060000"])
+        first = json.loads((self.root / result["snapshots"][0] / "manifest.json").read_text())["entries"]
+        self.assertEqual(sorted(e["enza_id"] for e in first), ["2040060000", "2040060003"])
+        ready = next(i for i, row in enumerate(progress) if row["owned_ready"])
+        self.assertEqual(progress[ready]["owned_done"], 2)
+        self.assertEqual(progress[ready]["rest_done"], 0)       # owned data usable before any other card
+        self.assertTrue((result["owned_ready"], result["owned_total"]) == (True, 2))
+        self.assertIn("owned_ready", result["timings"])
+
+    def test_scan_finishing_mid_download_reprioritises_the_queue(self):
+        cards = dated_cards(8)
+        profile = self.root / "profile.json"
+        def scan_done(details):
+            if len(details) == 2:   # the owned-card scan saves the profile while details download
+                self.write_owned(["2040060000", "2040060001"])
+        client, _, details = self.catalog_client(0, cards=cards, on_detail=scan_done)
+        result = self.run_lib(client, owned_profile=profile)
+        self.assertEqual(details[:2], ["2040060007", "2040060006"])        # default order before the scan
+        self.assertEqual(details[2:4], ["2040060001", "2040060000"])       # owned cards jump the queue
+        self.assertEqual(result["reprioritised"], 1)
+        self.assertEqual(len(set(details)), 8)
+        self.assertTrue(result["complete"] and result["owned_ready"])
+
+    def test_pause_keeps_fetched_cards_and_resume_fetches_only_the_rest(self):
+        stop = self.root / update.STOP_FILE_NAME
+        client, _, details = self.catalog_client(5, on_detail=lambda d: len(d) == 2 and stop.write_text("1"))
+        result = self.run_lib(client, stop_file=stop)
+        self.assertEqual((result["status"], result["resumable"], result["error_kind"]), ("paused", True, "paused"))
+        self.assertEqual(result["local_cards"], 2)
+        self.assertEqual(len(details), 2)
+        stop.unlink()
+        client, _, details = self.catalog_client(5)
+        result = self.run_lib(client, stop_file=stop)
+        self.assertEqual(len(details), 3)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["local_cards"], 5)
+
+    def test_killed_run_is_salvaged_without_refetching(self):
+        # a kill leaves pending-* with per-card files; the next run enables them and fetches only the others
+        client, _, _ = self.catalog_client(4, fail_after=2)
+        with mock.patch.object(update, "publish_stage", side_effect=OSError("killed before publishing")):
+            self.run_lib(client)
+        self.assertEqual(len(list(self.root.glob("pending-*"))), 1)
+        self.assertEqual(update.cached_cards(self.root), {})
+        client, _, details = self.catalog_client(4)
+        result = self.run_lib(client)
+        self.assertEqual(len(details), 2)
+        self.assertTrue(any(name.endswith("-resumed") for name in result["snapshots"]))
+        self.assertEqual(result["local_cards"], 4)
+        self.assertEqual(list(self.root.glob("pending-*")), [])
+
+    def test_network_stop_is_resumable_with_kind(self):
+        from urllib.error import URLError
+        client, _, details = self.catalog_client(3)
+        transport = client.transport
+        def offline(url, headers):
+            if "CardInfo" in url and details:
+                raise URLError("offline")
+            return transport(url, headers)
+        client.transport = offline
+        result = self.run_lib(client)
+        self.assertEqual((result["status"], result["error_kind"], result["resumable"]), ("stopped", "network", True))
+        self.assertEqual(result["local_cards"], 1)
+
+    def test_incremental_run_fetches_only_new_and_changed(self):
+        client, calls, details = self.catalog_client(0, cards=dated_cards(5))
+        self.run_lib(client)
+        cards = dated_cards(6)
+        cards[1] = {**cards[1], "cardHash": "h9"}
+        client, calls, details = self.catalog_client(0, cards=cards)
+        transport = client.transport
+        client.transport = lambda url, headers: (lambda r: (r[0], r[1], r[2].replace(b'"h1"', b'"h9"')
+                                                            if b"2040060001" in r[2] and "CardInfo" in url else r[2]))(
+            transport(url, headers))
+        result = self.run_lib(client)
+        self.assertEqual(sorted(details), ["2040060001", "2040060005"])
+        self.assertEqual((result["added"], result["changed"]), (["2040060005"], ["2040060001"]))
+        self.assertEqual(sum("idolInfo" in url for url in calls), 1)
+
+    def test_catalog_lists_are_reused_by_the_icon_step(self):
+        from tools import ui_game_assets_fetch as fetch
+        client, calls, _ = self.catalog_client(2)
+        seen = {}
+        def fake_refresh(lists=None, on_icons=None, should_stop=None, **_):
+            seen["lists"] = sorted(map(str, lists))
+            on_icons(1, 2)
+            on_icons(2, 2)
+            return {"present": 0, "downloaded": 2, "cards": 2, "failed": [], "stopped": None}
+        progress = []
+        with mock.patch.object(update, "refresh_icons", side_effect=fake_refresh):
+            result = self.run_lib(client, with_icons=True, progress=progress.append)
+        self.assertEqual(seen["lists"], ["1", "idolList"])
+        icons = [row for row in progress if row["phase"] == "icons"]
+        self.assertEqual((icons[-1]["updated_icons"], icons[-1]["total_icons"]), (2, 2))
+        self.assertTrue(all(row["icons_ready"] for row in progress if row["phase"] == "rest"))
+        self.assertTrue(result["icons_ready"])
 
 
 if __name__ == "__main__":

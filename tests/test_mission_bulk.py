@@ -72,7 +72,8 @@ class BulkRuleTests(unittest.TestCase):
         banner = [ocr("購入可能！", 392, 150)] + row("フェスをプレイしよう", 252)
         self.assertEqual(mb.read_list(banner, BULK).claimable, ("フェスをプレイしよう",))
         odd = row("謎のミッション", 252) + row("フェスをプレイしよう", 390, "0/1", "詳細")
-        self.assertIn("unknown_daily_mission", decide(odd).reasons)
+        # 2026-12-15 over-defensive audit: an unknown title is received with the rest (free) and only noted
+        self.assertEqual((decide(odd).kind, decide(odd).reasons), ("claim", ("free_daily_bulk_receive", "unknown_daily_mission:謎のミッション")))
         self.assertIn("bulk_button_not_enabled", decide(self.LIVE_ROWS, bulk_enabled=False).reasons)
         self.assertIn("bulk_button_count_0", decide(self.LIVE_ROWS, page=[]).reasons)
         self.assertEqual(decide(self.LIVE_ROWS, ledger_block="pending_today").reasons, ("ledger:pending_today",))
@@ -507,7 +508,7 @@ class WeeklyTabTests(unittest.TestCase):
                                "status": "claimable", "title_y": 150},), ("フェスアイドルを3人誕生させよう",), True, 1)
         args = dict(page_guard=True, overlay=False, bulk_enabled=True, ledger_block=None,
                     frame=mb.pc.FrameRef("a" * 64, 1, 0.0))
-        self.assertIn("unknown_daily_mission", mb.decide(daily, **args).reasons)
+        self.assertEqual(mb.decide(daily, **args).reasons, ("other_tab_mission",))   # wrong tab still stops
         self.assertEqual(mb.decide(daily, titles=mb.WEEKLY_TITLES, **args).kind, "claim")
 
     @unittest.skipUnless((ROOT / WEEKLY_FRAME).is_file() and (ROOT / DAILY_FRAME).is_file(), "private mission frames absent")

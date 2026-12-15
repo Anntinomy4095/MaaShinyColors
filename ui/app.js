@@ -231,7 +231,7 @@ async function main() {
   // 我的方案 that still list them are adjusted on load (options kept, nothing fails).
   const placement = taskPlacement(annotations, schema);
   const consent = consentOptions(annotations);  // 2026-10-26: ticking Grade Fes is its spend consent
-  const place = (profile) => applyConsent(applyTaskPlacement(profile, placement), consent, { load: true });
+  const place = (profile) => applyConsent(applyTaskPlacement(profile, placement), consent);
 
   const planStore = loadPlanStore();  // U17: 我的方案 (panel storage; the host profile keeps only the current settings)
   const store = new Store({
@@ -563,7 +563,7 @@ async function main() {
       const s = store.get();
       if (s.run.active) return;
       const day = dayNow();
-      const back = retickForDay(s.plans, s.profile, s.activePlan, ticks, day);
+      const back = retickForDay(s.plans, s.profile, s.activePlan, ticks, day, consent);
       ticks = back.ticks;
       saveTicks(ticks);
       if (!back.changed) return;
@@ -732,7 +732,7 @@ async function main() {
         if (!await persist()) return;
         const { run_id: runId } = await bridge.request("run.start", request);
         const names = config.tasks.filter((t) => t.enabled).map((t) => t.name);
-        const statuses = {};
+        const statuses = { ...s.taskStatus };
         names.forEach((n) => { statuses[n] = { status: "pending", reason: null }; });
         const acks = { ...s.acks, tasks: (s.acks?.tasks || []).filter((n) => !names.includes(n)) };  // a new result needs a new 已核对
         saveAcks(acks);
@@ -915,6 +915,14 @@ async function main() {
       try { await bridge.request("cards.library.update", {}); }
       catch (error) { toast(`更新卡牌数据：${error.message}`, "danger"); }
     },
+    cardLibraryPause: async () => {
+      try { await bridge.request("cards.library.pause", {}); }
+      catch (error) { toast(`暂停：${error.message}`, "danger"); }
+    },
+    cardLibraryResume: async () => {
+      try { await bridge.request("cards.library.resume", {}); }
+      catch (error) { toast(`继续下载：${error.message}`, "danger"); }
+    },
     cardLibraryStop: async () => {
       try { await bridge.request("cards.library.stop", {}); }
       catch (error) { toast(`停止更新：${error.message}`, "danger"); }
@@ -971,6 +979,8 @@ async function main() {
   const notify = (key, message, tone) => {
     if (store.get().prefs.notify?.[key] !== false) toast(message, tone);
   };
+  let notifiedRunId = null;
+  const notifiedRunTasks = new Set();
 
   bridge.addEventListener("log.append", (event) => store.set({ logs: [...store.get().logs, event.detail].slice(-5000) }, "log"));
   // U3: engine readings and recent run records (host mode). Tiles are derived only from observed readings.
@@ -1052,7 +1062,8 @@ async function main() {
         if (cardDetailsStatus(host).ready) actions.startRun(WING_TASK);
         else notify("failed", "卡牌数据没有下载完，Produce 未开始", "warning");
       }
-    } else if (prev?.card_library?.phase === "icons" && host.card_library?.phase !== "icons") {
+    } else if ((prev?.card_library?.phase === "icons" && host.card_library?.phase !== "icons")
+      || (prev?.card_library?.icons_ready === false && host.card_library?.icons_ready === true)) {
       // 2026-11-23: images come first and are published before the card details; show them right away
       loadGameAssets({ force: true }).then(() => store.set({}, "card-library")).catch(() => {});
     }
@@ -1077,10 +1088,19 @@ async function main() {
     const statuses = { ...s.taskStatus };
     if (data.task && data.status) {
       statuses[data.task] = { status: data.status, reason: data.reason || null };
-      if (data.status === "uncertain") notify("uncertain", "结果不确定，请在游戏中核对", "uncertain");
-      if (data.status === "takeover") notify("takeover", "需在游戏里接手", "accent");
-      if (data.status === "failed") notify("failed", "有任务失败，详情见「日志」", "danger");
-      if (data.status === "guard_refused") notify("guard_refused", "未执行：画面与任务不符，未点击", "warning");
+      if (data.run_id !== notifiedRunId) {
+        notifiedRunId = data.run_id;
+        notifiedRunTasks.clear();
+      }
+      const onceKey = `${data.task}:${data.status}`;
+      if (!notifiedRunTasks.has(onceKey)) {
+        notifiedRunTasks.add(onceKey);
+        const label = taskName(s, data.task);
+        if (data.status === "uncertain") notify("uncertain", `${label}：结果不确定，请在游戏中核对`, "uncertain");
+        if (data.status === "takeover") notify("takeover", `${label}：需在游戏里接手`, "accent");
+        if (data.status === "failed") notify("failed", `${label}失败，详情见「日志」`, "danger");
+        if (data.status === "guard_refused") notify("guard_refused", `${label}未执行：画面与任务不符，未点击`, "warning");
+      }
     }
     if (data.state === "stopping") {
       if (s.run.active && !s.run.stopping) store.set({ run: { ...s.run, stopping: true } });
@@ -1214,7 +1234,15 @@ async function main() {
   }
   if (bridge.kind !== "mock") refreshPassive();
   // 2026-12-03: today's weekday plan when the panel opens and at each game-day reset (JST 05:00) while it stays open
-  const dayStep = () => { actions.retickNewDay(); actions.applyWeekdayPlan(); actions.untickDoneToday(); };
+  let lastDay = dayNow();
+  const dayStep = () => {
+    const curDay = dayNow();
+    if (curDay !== lastDay) {
+      lastDay = curDay;
+      if (!store.get().run.active) store.set({ taskStatus: {} });
+    }
+    actions.retickNewDay(); actions.applyWeekdayPlan(); actions.untickDoneToday();
+  };
   dayStep();
   setInterval(dayStep, 60_000);
   bridge.request("status.subscribe", { enabled: true }).catch(() => {});

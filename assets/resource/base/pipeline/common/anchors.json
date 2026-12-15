@@ -8,7 +8,7 @@
             280,
             43
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Announcement.Return": {
@@ -20,20 +20,17 @@
             84,
             83
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Announcement.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/announcement/title.png",
-        "roi": [
-            45,
-            18,
-            125,
-            45
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^お知らせ$"
+            ]
+        }
     },
     "SC.Common.Anchor.Announcement.TopicsSelected": {
         "recognition": "TemplateMatch",
@@ -44,7 +41,7 @@
             176,
             86
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesHelp.Close": {
@@ -56,7 +53,7 @@
             167,
             78
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesHelp.Icon": {
@@ -68,7 +65,7 @@
             100,
             74
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesHelp.Page": {
@@ -80,7 +77,7 @@
             107,
             43
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesHelp.Title": {
@@ -92,7 +89,7 @@
             225,
             40
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesMain.Back": {
@@ -104,7 +101,7 @@
             74,
             66
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesMain.JoinLabel": {
@@ -116,20 +113,17 @@
             105,
             50
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesMain.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/fes_main/title.png",
-        "roi": [
-            6,
-            16,
-            150,
-            40
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^フェス$"
+            ]
+        }
     },
     "SC.Common.Anchor.FesMain.UnitButton": {
         "recognition": "TemplateMatch",
@@ -140,7 +134,7 @@
             160,
             62
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesMenu.GradeLabel": {
@@ -152,7 +146,7 @@
             126,
             26
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.FesMenu.MatchLabel": {
@@ -164,7 +158,7 @@
             120,
             32
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Home.FesText": {
@@ -176,7 +170,7 @@
             80,
             25
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Home.MissionLabel": {
@@ -188,7 +182,7 @@
             62,
             36
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.IdolPortal.Return": {
@@ -200,20 +194,17 @@
             84,
             83
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.IdolPortal.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/idol_portal/title.png",
-        "roi": [
-            40,
-            18,
-            141,
-            44
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^アイドル$"
+            ]
+        }
     },
     "SC.Common.Anchor.IdolPortal.TrainingEntry": {
         "recognition": "TemplateMatch",
@@ -224,7 +215,7 @@
             218,
             50
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.IdolPortal.TrainingEntryNative": {
@@ -236,7 +227,7 @@
             218,
             50
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Loading.Feather": {
@@ -248,7 +239,7 @@
             67,
             62
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Loading.TextBusy": {
@@ -262,6 +253,28 @@
         ],
         "threshold": 0.7,
         "method": 5
+    },
+    "SC.Common.Color.LoadingDark": {
+        "recognition": "ColorMatch",
+        "roi": [
+            826,
+            660,
+            306,
+            47
+        ],
+        "lower": [
+            0,
+            0,
+            0
+        ],
+        "upper": [
+            180,
+            180,
+            180
+        ],
+        "count": 3000,
+        "method": 4,
+        "connected": false
     },
     "SC.Common.Color.LoadingWhite": {
         "recognition": "ColorMatch",
@@ -288,8 +301,8 @@
     "SC.Common.Anchor.Loading.Busy": {
         "recognition": "And",
         "all_of": [
-            "SC.Common.Anchor.Loading.TextBusy",
-            "SC.Common.Color.LoadingWhite"
+            "SC.Common.Color.LoadingWhite",
+            "SC.Common.Anchor.Loading.TextBusy"
         ]
     },
     "SC.Common.Anchor.Loading.TextOCR": {
@@ -309,6 +322,7 @@
         "recognition": "And",
         "all_of": [
             "SC.Common.Color.LoadingWhite",
+            "SC.Common.Color.LoadingDark",
             "SC.Common.Anchor.Loading.TextOCR"
         ]
     },
@@ -321,7 +335,7 @@
             306,
             47
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchHelp.Close": {
@@ -333,7 +347,7 @@
             167,
             78
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchSeason.Title": {
@@ -384,7 +398,7 @@
             107,
             43
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchHelp.Title": {
@@ -396,7 +410,7 @@
             339,
             42
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchMain.AreaPrompt": {
@@ -408,7 +422,7 @@
             236,
             37
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchMain.SkipTarget": {
@@ -420,20 +434,17 @@
             130,
             33
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchMain.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/match_main/title.png",
-        "roi": [
-            49,
-            23,
-            170,
-            34
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^マッチライブ$"
+            ]
+        }
     },
     "SC.Common.Anchor.Mission.DailyTab": {
         "recognition": "TemplateMatch",
@@ -444,7 +455,7 @@
             115,
             33
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Mission.Return": {
@@ -456,20 +467,17 @@
             84,
             83
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Mission.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/mission/title.png",
-        "roi": [
-            38,
-            18,
-            161,
-            42
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^ミッション$"
+            ]
+        }
     },
     "SC.Common.Anchor.MissionCompleted.Body": {
         "recognition": "TemplateMatch",
@@ -480,19 +488,7 @@
             533,
             61
         ],
-        "threshold": 0.95,
-        "method": 5
-    },
-    "SC.Common.Anchor.MissionCompleted.MissionTarget": {
-        "recognition": "TemplateMatch",
-        "template": "native/mission_completed/mission_target.png",
-        "roi": [
-            658,
-            540,
-            171,
-            81
-        ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MissionCompleted.Ok": {
@@ -504,7 +500,7 @@
             171,
             81
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MissionCompleted.Title": {
@@ -516,7 +512,7 @@
             253,
             40
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MissionHelp.Close": {
@@ -528,7 +524,7 @@
             167,
             78
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MissionHelp.Page": {
@@ -540,7 +536,7 @@
             86,
             41
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MissionHelp.Title": {
@@ -552,7 +548,7 @@
             438,
             39
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Pickup.Close": {
@@ -564,7 +560,7 @@
             42,
             38
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Pickup.Details": {
@@ -576,7 +572,7 @@
             101,
             33
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Pickup.Title": {
@@ -588,7 +584,7 @@
             343,
             39
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Reward.Body": {
@@ -600,7 +596,7 @@
             301,
             31
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Reward.Ok": {
@@ -612,7 +608,7 @@
             169,
             81
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.Reward.Title": {
@@ -624,7 +620,7 @@
             184,
             37
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.ShopList.AllSelected": {
@@ -636,7 +632,7 @@
             172,
             44
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.ShopList.Back": {
@@ -648,7 +644,7 @@
             74,
             66
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.ShopList.MoneyIcon": {
@@ -672,20 +668,17 @@
             112,
             42
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.ShopList.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/shop_list/title.png",
-        "roi": [
-            6,
-            16,
-            150,
-            40
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^ショップ$"
+            ]
+        }
     },
     "SC.Common.Anchor.Story.Hide": {
         "recognition": "TemplateMatch",
@@ -723,18 +716,6 @@
         "threshold": 0.95,
         "method": 5
     },
-    "SC.Common.Anchor.NewGacha.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/new_gacha/title.png",
-        "roi": [
-            420,
-            312,
-            452,
-            72
-        ],
-        "threshold": 0.95,
-        "method": 5
-    },
     "SC.Common.Anchor.NewGacha.SkipAll": {
         "recognition": "TemplateMatch",
         "template": "native/new_gacha/skip_all.png",
@@ -768,7 +749,7 @@
             167,
             78
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingHelp.Page": {
@@ -780,7 +761,7 @@
             86,
             41
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingHelp.Title": {
@@ -792,7 +773,7 @@
             342,
             37
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingList.AsahiPortrait": {
@@ -804,7 +785,7 @@
             101,
             87
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingList.SupportTab": {
@@ -816,7 +797,7 @@
             121,
             38
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingList.SupportTabNative": {
@@ -828,20 +809,17 @@
             121,
             38
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingList.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/training_list/title.png",
-        "roi": [
-            43,
-            17,
-            328,
-            48
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "トレーニング"
+            ]
+        }
     },
     "SC.Common.Anchor.TrainingSelected.CardName": {
         "recognition": "TemplateMatch",
@@ -852,7 +830,7 @@
             451,
             31
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingSelected.Portrait": {
@@ -864,20 +842,17 @@
             99,
             75
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingSelected.Title": {
-        "recognition": "TemplateMatch",
-        "template": "native/training_selected/title.png",
-        "roi": [
-            48,
-            24,
-            177,
-            31
-        ],
-        "threshold": 0.95,
-        "method": 5
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^トレーニング$"
+            ]
+        }
     },
     "SC.Common.Anchor.TrainingSelected.BronzeLabel": {
         "recognition": "TemplateMatch",
@@ -888,7 +863,7 @@
             325,
             34
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingSelected.BronzeLabelOne": {
@@ -900,7 +875,7 @@
             325,
             34
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.TrainingSelected.BronzeLabelTop": {
@@ -912,7 +887,7 @@
             325,
             34
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Color.HomeUndimmed": {
@@ -1003,10 +978,44 @@
         "method": 4,
         "connected": false
     },
+    "SC.Common.Anchor.Home.FesOCR": {
+        "recognition": "OCR",
+        "roi": [
+            1140,
+            638,
+            100,
+            38
+        ],
+        "expected": [
+            "フェス"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Common.Anchor.Home.MissionOCR": {
+        "recognition": "OCR",
+        "roi": [
+            22,
+            412,
+            82,
+            46
+        ],
+        "expected": [
+            "ミッション"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Common.Variant.HomeFes": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Anchor.Home.FesText",
+            "SC.Common.Anchor.Home.FesOCR"
+        ]
+    },
     "SC.Common.Variant.HomeMission": {
         "recognition": "Or",
         "any_of": [
-            "SC.Common.Anchor.Home.MissionLabel"
+            "SC.Common.Anchor.Home.MissionLabel",
+            "SC.Common.Anchor.Home.MissionOCR"
         ]
     },
     "SC.Common.Variant.MissionTab": {
@@ -1555,7 +1564,7 @@
             442,
             60
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.MatchSkip.Title": {
@@ -1687,7 +1696,7 @@
             112,
             86
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     },
     "SC.Common.Anchor.AnyHelp.Close": {
@@ -1699,7 +1708,7 @@
             179,
             90
         ],
-        "threshold": 0.95,
+        "threshold": 0.85,
         "method": 5
     }
 }
