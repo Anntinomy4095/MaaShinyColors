@@ -521,60 +521,25 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
     }
 
     /// <summary>Reads appended complete lines of the private events file: the selected tab and the wheel steps.</summary>
-    private void TailEvents(Run run)
-    {
-        try
-        {
-            var info = new FileInfo(run.Launch.EventsPath);
-            if (!info.Exists || info.Length <= run.EventsOffset || info.Length > _limits.MaxEventBytes) { return; }
-            using var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            stream.Seek(run.EventsOffset, SeekOrigin.Begin);
-            var buffer = new byte[Math.Min(info.Length - run.EventsOffset, 256 * 1024)];
-            var read = stream.Read(buffer, 0, buffer.Length);
-            var end = -1;
-            for (var index = read - 1; index >= 0; index--) { if (buffer[index] == (byte)'\n') { end = index; break; } }
-            if (end < 0)
-            {
-                // No complete line yet; a buffer-sized run without a newline is garbage and is skipped, never re-read forever.
-                if (read == buffer.Length) { run.EventsOffset += read; }
-                return;
-            }
-            run.EventsOffset += end + 1;
-            foreach (var line in Encoding.UTF8.GetString(buffer, 0, end).Split('\n'))
-            {
-                if (line.Length == 0 || line.Length > _limits.MaxLineBytes) { continue; }
-                ApplyEvent(run, line);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
-    }
+    private void TailEvents(Run run) => run.Events.Read(run.Launch.EventsPath, _limits, line => ApplyEvent(run, line));
 
     internal static void ApplyEvent(Run run, string line)
     {
-        try
+        if (UiScanEvents.SucceededNode(line) is not string name) { return; }
+        switch (name)
         {
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("event", out var kind) || kind.GetString() != "node"
-                || !root.TryGetProperty("status", out var status) || status.GetString() != "succeeded"
-                || !root.TryGetProperty("node", out var node) || node.GetString() is not string name) { return; }
-            switch (name)
-            {
-                case "SC.CardScan.List.TapSupport": run.Tab = "support"; run.Phase = "scan"; break;
-                case "SC.CardScan.List.TapProduce": run.Tab = "produce"; run.Phase = "scan"; break;
-                case "SC.CardScan.List.ScrollDown":
-                case "SC.CardScan.List.ScrollDownFast":
-                case "SC.CardScan.List.ScrollUp": run.Scrolls++; run.Phase = "scan"; break;
-                default:
-                    if (name.StartsWith("SC.CardScan.Filter.", StringComparison.Ordinal)) { run.Phase = "filter"; }
-                    else if (name.StartsWith("SC.CardScan.Detail.", StringComparison.Ordinal)
-                             || name.StartsWith("SC.CardScan.List.TapTile", StringComparison.Ordinal))
-                    { run.Phase = "detail"; }
-                    break;
-            }
+            case "SC.CardScan.List.TapSupport": run.Tab = "support"; run.Phase = "scan"; break;
+            case "SC.CardScan.List.TapProduce": run.Tab = "produce"; run.Phase = "scan"; break;
+            case "SC.CardScan.List.ScrollDown":
+            case "SC.CardScan.List.ScrollDownFast":
+            case "SC.CardScan.List.ScrollUp": run.Scrolls++; run.Phase = "scan"; break;
+            default:
+                if (name.StartsWith("SC.CardScan.Filter.", StringComparison.Ordinal)) { run.Phase = "filter"; }
+                else if (name.StartsWith("SC.CardScan.Detail.", StringComparison.Ordinal)
+                         || name.StartsWith("SC.CardScan.List.TapTile", StringComparison.Ordinal))
+                { run.Phase = "detail"; }
+                break;
         }
-        catch (JsonException) { }
     }
 
     /// <summary>Frames the scanner saved for this run: the newest card-scan-&lt;UTC&gt; folder created after the launch.</summary>
@@ -764,7 +729,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         internal Process? Process { get; set; }
         internal System.Collections.Concurrent.ConcurrentQueue<string> Stdout { get; } = new();
         internal System.Collections.Concurrent.ConcurrentQueue<string> Stderr { get; } = new();
-        internal long EventsOffset { get; set; }
+        internal UiScanEvents Events { get; } = new();
         internal int Ticks { get; set; }
         internal string? Tab { get; set; }
         internal string Phase { get; set; } = "nav";

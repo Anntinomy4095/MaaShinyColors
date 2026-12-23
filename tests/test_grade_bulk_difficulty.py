@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIR = "dev_assets/private/grade-unit-20261129/"
 REH_OFF, REH_ON = DIR + "rehearsal-4btn-unticked.png", DIR + "rehearsal-4btn-bulk5.png"
 GRADE_OFF, GRADE_ON = DIR + "grade-3btn-unticked.png", DIR + "grade-3btn-bulk5.png"
+REH_THREE_ON = "dev_assets/private/issue2dec18/frame.png"
 FRAMES = (REH_OFF, REH_ON, GRADE_OFF, GRADE_ON)
 
 
@@ -70,6 +71,13 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(vh.spend_actions, {"grade-rehearsal-hard", "grade-rehearsal4-very-hard"})
         self.assertEqual(config(difficulty="Easy", mode="rehearsal").spend_actions, {"grade-rehearsal-easy", "grade-rehearsal4-easy"})
         self.assertEqual(config().spend_actions, {gt.SPEND_ACTION})
+
+    def test_three_button_hard_excludes_background_text(self):
+        # Issue #2: fixed-box OCR also read "TTO" at x=805..818 (score 0.963).
+        x, y, w, h = gt.REHEARSAL_BUTTON_BOXES["Hard"]
+        self.assertGreaterEqual(x, 818)
+        self.assertTrue(x <= 843 and x + w >= 1035 and y <= 254 and y + h >= 343)
+        self.assertIsNone(gt.parse_rehearsal_button("TTOHard"))
 
     def test_parsers(self):
         self.assertEqual(gt.parse_rehearsal_button(" Very Hard "), "Very Hard")
@@ -162,6 +170,21 @@ class FrameReplayTests(unittest.TestCase):
         runtime.rights = lambda *args: (f"{rights[0]}/{rights[1]}", rights)
         runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
         return runtime
+
+    @unittest.skipUnless(maa_ready(REH_THREE_ON), "需要 issue #2 三档彩排失败帧")
+    def test_three_button_bulk_hard_with_background_text(self):
+        # Full-frame detection misses the extra fragment. Run OCR on the actual crops.
+        def text(image, box, threshold=0.8):
+            rows = ocr_items(REH_THREE_ON, box)
+            return tc.normalize_text("".join(r["text"] for r in rows if r["score"] >= threshold))
+
+        image = bgr(REH_THREE_ON)
+        self.assertTrue(NodeProbe().hits(REH_THREE_ON, "SC.Grade.Rehearsal.Difficulty.Guard"))
+        runtime = self.spend_runtime(REH_THREE_ON, (20, 20), mode="rehearsal", difficulty="Hard", bulk=True)
+        runtime.vision = lambda context: Mock(text=text)
+        self.assertTrue(runtime.check_rehearsal(None, image, {"difficulty": "Hard", "layout": 3}))
+        runtime.authority.authorize.assert_called_once_with("grade-rehearsal-hard", image, "SC.Grade.Check.RehearsalHard")
+        self.assertEqual(runtime.run.intent["cost"], 5)
 
     def test_very_hard_is_tapped_on_the_four_button_page_and_only_there(self):
         image = bgr(REH_OFF)

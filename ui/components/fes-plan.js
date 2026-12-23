@@ -8,7 +8,6 @@ const MESSAGES = {
   mixed_mode_not_supported: "正式 Fes 与彩排分开运行，每次选一种。",
   recovery_policy_disabled: "回复券未开放：关闭「参加权不足时用回复券」",
   recovery_cap_exceeds_policy: "回复券上限超出允许范围",
-  recovery_not_implemented: "参加权不足，回复券的使用画面还没采样：已停止，未消耗",
   over_allocated: "参加权不足，按任务顺序优先",
   over_allocated_capacity: "参加权不足，按任务顺序优先",
 };
@@ -92,11 +91,45 @@ export function fesPlan(state, observed = null, now = new Date()) {
   const fixedMatch = a.match && !matchAll ? a.match.count : 0;
   const need = gradePart + fixedMatch;
   let match = a.match ? (matchAll ? null : fixedMatch) : 0;
-  if (matchAll && available !== null) match = Math.max(0, Math.min(a.match.count, available - gradePart - a.match.reserve));
-  const shortfall = need + (need ? reserve : 0) - bound;
-  const recoveryCap = [a.match, a.grade].filter((p) => p && p.recovery).reduce((sum, p) => sum + p.cap, 0);
+  if (matchAll && available !== null) {
+    const keep = gradePart && a.order[0] === "MatchSkip" ? reserve : a.match.reserve;
+    match = Math.max(0, Math.min(a.match.count, available - gradePart - keep));
+  }
+  let shortfall = need + (need ? reserve : 0) - bound;
+  let balance = bound, tickets = 0;
+  if (available !== null && (a.match?.recovery || a.grade?.recovery)) {
+    for (const name of a.order) {
+      if (name === "GradeFes") {
+        const g = a.grade;
+        let used = 0;
+        for (let i = 0; i < g.runs + g.rehearsal; i++) {
+          if (!balance && !g.reserve && g.recovery && tickets < 3 && used < g.cap) {
+            balance += g.bulk;
+            shortfall -= g.bulk;
+            used++;
+            tickets++;
+          }
+          if (balance < g.bulk + g.reserve) break;
+          balance -= g.bulk;
+        }
+      } else if (name === "MatchSkip") {
+        const keep = matchAll && gradePart && a.order[0] === name ? gradePart + reserve : a.match.reserve;
+        const target = Math.min(CAPACITY, keep + (matchAll ? 1 : fixedMatch));
+        let used = 0;
+        while (balance >= keep && balance < target && a.match.recovery && tickets < 3 && used < a.match.cap) {
+          const points = target - balance >= 5 ? 5 : 1;
+          balance += points;
+          shortfall -= points;
+          used++;
+          tickets++;
+        }
+        if (matchAll) match = Math.max(0, Math.min(a.match.count, balance - keep));
+        balance -= Math.min(match, Math.max(0, balance - keep));
+      }
+    }
+  }
   // warning, not a refusal (fes_allocation.shortfall_message): the earlier task in the list gets its full share first
-  const shortfallWarning = shortfall > 0 && recoveryCap < shortfall;
+  const shortfallWarning = shortfall > 0;
   const shortfallText = `参加权不足：需要 ${need + (need ? reserve : 0)}，${available !== null ? `剩余 ${available}` : `上限 ${CAPACITY}`}，按任务顺序优先`;
   const parts = [];
   const times = a.grade && a.grade.bulk > 1 ? `×${a.grade.bulk}` : "";
@@ -105,7 +138,8 @@ export function fesPlan(state, observed = null, now = new Date()) {
   const total = match === null ? null : need + (matchAll ? match : 0);
   const daily = a.grade?.daily;
   const dailyText = daily ? `；本轮 ${daily.planned_runs} 局${daily.completed ? `（今日已完成 ${daily.completed} 局）` : ""}${daily.takeover ? "；开演后转为手动，后续任务停止" : ""}` : "";
-  const summary = `参加权分配：${parts.join(" + ")}${total !== null && !matchAll ? `（合计 ${total}${available === null ? " / 上限 20" : ` / 当前 ${available}`}）` : ""}${dailyText}${shortfallWarning ? `；${shortfallText}` : ""}`;
+  const ticketText = tickets ? `，预计用回复券 ${tickets} 张` : "";
+  const summary = `参加权分配：${parts.join(" + ")}${total !== null && !matchAll ? `（合计 ${total}${available === null ? " / 上限 20" : ` / 当前 ${available}`}）` : ""}${dailyText}${ticketText}${shortfallWarning ? `；${shortfallText}` : ""}`;
   return { status: errors.length ? "refused" : available === null ? "rights_unknown" : "ok", available, match,
     grade: a.grade ? a.grade.runs : 0, rehearsal: a.grade ? a.grade.rehearsal : 0, total, errors,
     daily_progress: daily || null, messages: errors.map((code) => MESSAGES[code] || code), summary };

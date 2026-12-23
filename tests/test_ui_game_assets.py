@@ -201,7 +201,48 @@ class FetchAllowlistTests(unittest.TestCase):
                 fetcher._raw("https://cf-static.shinycolors.moe/images/content/idols/icon/1040010130.png")
         finally:
             fetch.time.sleep = sleep
-        self.assertEqual(len(calls), 1)  # one attempt, no retry loop
+        with self.assertRaises(fetch.RateLimited):
+            fetcher._raw(fetch.db_icon_url("2040010260"))
+        self.assertEqual(len(calls), 1)  # the queued worker must stop too
+
+    def test_waiting_worker_rechecks_new_backoff_and_pause(self):
+        fetcher = fetch.Fetcher()
+        url = fetch.db_icon_url("1040010130")
+        sleeps = []
+
+        def other_worker_limited(delay):
+            if not sleeps:
+                fetcher._defer(fetch.DB_CDN_HOST, 2, throttle=True)
+            sleeps.append(delay)
+
+        with mock.patch.object(fetch.time, "monotonic", lambda: sum(sleeps)), \
+             mock.patch.object(fetch.time, "sleep", other_worker_limited):
+            fetcher._wait(url)
+            fetcher._wait(url)
+            self.assertEqual(sum(sleeps), 2)
+            fetcher._defer(fetch.DB_CDN_HOST, 30)
+            fetcher.should_stop = lambda: sum(sleeps) > 2
+            with self.assertRaises(fetch.Paused):
+                fetcher._wait(url)
+            self.assertEqual(sum(sleeps), 2.5)
+            self.assertEqual(fetcher.requests, 2)
+
+    def test_item_progress_includes_cached_changed_and_downloaded_files(self):
+        fetcher = fetch.Fetcher()
+        fetcher.on_item = mock.Mock()
+        fetcher.get = mock.Mock(side_effect=[b"changed", b"tile"])
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            cached = {"id": "cached", "path": "cached", "url": "a", "sha256": fetch.sha256_bytes(b"saved")}
+            changed = {**cached, "id": "other", "path": "other", "url": "b"}
+            tile = {"key": "tile", "url": "c", "sha256": fetch.sha256_bytes(b"tile")}
+            (base / "cached").write_bytes(b"saved")
+            with mock.patch.multiple(fetch, SRC_DIR=base, TILE_DIR=base, ENZA_SOURCES=[cached, changed],
+                                     ENZA_TILES=[tile], is_gitignored=lambda _: True):
+                report = fetch.fetch_enza(fetcher) + fetch.fetch_tiles(fetcher)
+            self.assertEqual([row["status"] for row in report], ["present", "sha256_changed", "downloaded"])
+            self.assertEqual(fetcher.on_item.call_args_list, [mock.call()] * 3)
+            self.assertEqual(fetcher.get.call_count, 2)
 
     def test_cdn_429_waits_for_retry_after_slows_down_and_succeeds(self):
         # 2026-12-15: 429/503 honour Retry-After for every worker and halve the pace; then the download succeeds
@@ -226,11 +267,9 @@ class FetchAllowlistTests(unittest.TestCase):
 
         fetcher.opener.open = opener
         sleeps = []
-        fetch.time.sleep, sleep = sleeps.append, fetch.time.sleep
-        try:
+        with mock.patch.object(fetch.time, "sleep", sleeps.append), \
+             mock.patch.object(fetch.time, "monotonic", lambda: sum(sleeps)):
             data = fetcher._raw("https://cf-static.shinycolors.moe/images/content/idols/icon/1040010130.png")
-        finally:
-            fetch.time.sleep = sleep
         self.assertTrue(data.startswith(b"\x89PNG"))
         self.assertEqual(len(calls), 2)
         self.assertGreaterEqual(max(sleeps), 1.9)                 # waited for Retry-After
@@ -277,6 +316,40 @@ class FetchAllowlistTests(unittest.TestCase):
         self.assertEqual([row["card_id"] for row in report["missing_upstream"]], ["2040000007"])
         self.assertEqual((report["failed"], report["stopped"]), ([], None))
 
+    def test_valid_wiki_substitute_never_requests_cdn_even_after_catalog_change(self):
+        from PIL import Image
+        import urllib.error
+
+        card_id = "1040020080"
+        info = {"cardLists": [{"enzaId": card_id, "cardType": "P_SSR", "cardHash": "v1"}]}
+        fetcher = fetch.Fetcher()
+        fetcher.robots_ok = mock.Mock(return_value=True)
+        error = urllib.error.HTTPError(fetch.db_icon_url(card_id), 404, "Not Found", {}, None)
+        self.addCleanup(error.close)
+        fetcher.get = mock.Mock(side_effect=error)
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            wiki = base / f"CardIcon-{card_id}.png"
+            Image.new("RGB", (96, 96)).save(wiki)
+            with mock.patch.multiple(fetch, DB_CARDS_FILE=base / "cards.json", DB_ICON_DIR=base / "icons",
+                                     WIKI_P_ICON_DIR=base, is_gitignored=lambda _: True), \
+                 mock.patch.object(fetch, "_db_json", side_effect=lambda _, url, *_args: (
+                     [{"idolId": 1}] if url.endswith("idolList") else info, "present")):
+                fetch.fetch_db(fetcher)
+                info["cardLists"][0]["cardHash"] = "v2"
+                ticks = []
+                report = fetch.fetch_db(fetcher, progress=lambda done, total: ticks.append((done, total)))
+                fetcher.robots_ok.assert_not_called()
+                fetcher.get.assert_not_called()
+                self.assertEqual(ticks[-1], (1, 1))
+                self.assertEqual(report["present"], 1)
+                self.assertFalse(report["missing_upstream"])
+                wiki.write_bytes(wiki.read_bytes()[:16])
+                self.assertTrue(fetch.fetch_db(fetcher)["missing_upstream"])
+                wiki.unlink()
+                fetch.fetch_db(fetcher)
+                self.assertEqual(fetcher.get.call_count, 2)
+
     def test_only_the_icon_cdn_is_paced_faster(self):
         # 2026-11-23: card icons (static CDN) paced faster with parallel workers; API/wiki stay >= 1 s
         # 2026-12-15 (user approved): 4-6 workers, >= 0.15 s between request starts
@@ -284,14 +357,12 @@ class FetchAllowlistTests(unittest.TestCase):
         self.assertTrue(4 <= fetch.ICON_WORKERS <= 6)
         fetcher = fetch.Fetcher()
         sleeps = []
-        fetch.time.sleep, sleep = sleeps.append, fetch.time.sleep
-        try:
+        with mock.patch.object(fetch.time, "sleep", sleeps.append), \
+             mock.patch.object(fetch.time, "monotonic", lambda: sum(sleeps)):
             for _ in range(3):
                 fetcher._wait("https://cf-static.shinycolors.moe/x.png")
             fetcher._wait("https://api.shinycolors.moe/info/idolList")
             fetcher._wait("https://api.shinycolors.moe/info/idolList")
-        finally:
-            fetch.time.sleep = sleep
         self.assertTrue(all(s <= fetch.CDN_INTERVAL * 2 + 0.05 for s in sleeps[:2]))
         self.assertGreaterEqual(sleeps[-1], fetch.MIN_INTERVAL - 0.05)
 
@@ -561,6 +632,17 @@ class LocalOnlyStorageTests(unittest.TestCase):
                                      ("wiki", {"2040010010": "wiki", "2030020010": "wiki", "2040020270": "shinycolorsdb"})):
                     manifest = {"cards": [], "skipped": []}
                     self.assertEqual(build.build_cards(tmp / "out", manifest, "S", prefer=prefer), 3)
+                    (tmp / "out" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                    with mock.patch.object(build, "sha256", side_effect=AssertionError("unchanged thumbnail")):
+                        reused = {"cards": [], "skipped": []}
+                        build.build_cards(tmp / "out", reused, prefer=prefer, reuse_ids=set(want))
+                        self.assertEqual(reused["cards"], manifest["cards"])
+                    with mock.patch.object(build, "_thumb", wraps=build._thumb) as render:
+                        build.build_cards(tmp / "out", {"skipped": []}, prefer=prefer)
+                        render.assert_not_called()
+                        (tmp / "out/cards/2040010010.png").write_bytes(b"damaged")
+                        build.build_cards(tmp / "out", {"skipped": []}, prefer=prefer)
+                        render.assert_called_once()
                     got = {c["id"]: c["thumb_source"] for c in manifest["cards"]}
                     self.assertEqual(got, want, prefer)
                     pixel = Image.open(tmp / "out" / "cards" / "2040010010.png").convert("RGBA").getpixel((48, 48))

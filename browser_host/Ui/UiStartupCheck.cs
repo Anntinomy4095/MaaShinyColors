@@ -19,8 +19,15 @@ internal sealed class UiStartupCheck(string root, UiSupport support, UiCardLibra
         if (_cards is not null) { return; }
         _appCheckAccepted = support.StartUpdateCheck(channel).Item2 is null;
         _recognitionReady = templatesReady && OcrPresent(root);
+        // A real update reads the same index. Yield the read-only probe instead of polling twice.
+        library.Changed += OnLibraryChanged;
         var cancellation = _closed.Token;
         _cards = Task.Run(() => CheckCards(cancellation));
+    }
+
+    private void OnLibraryChanged()
+    {
+        if (library.Running && !_closed.IsCancellationRequested) { _closed.Cancel(); }
     }
 
     internal JsonObject Snapshot()
@@ -54,6 +61,7 @@ internal sealed class UiStartupCheck(string root, UiSupport support, UiCardLibra
 
     private async Task<string> CheckCards(CancellationToken closing)
     {
+        if (library.Running) { return "unavailable"; }
         if (library.AssetsMissing) { return "missing"; }
         if (library.DetailsPending) { return "update_available"; }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closing);
@@ -86,6 +94,7 @@ internal sealed class UiStartupCheck(string root, UiSupport support, UiCardLibra
 
     public void Dispose()
     {
+        library.Changed -= OnLibraryChanged;
         _closed.Cancel();
         _closed.Dispose();
     }

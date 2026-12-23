@@ -91,7 +91,7 @@ export const OUTCOME_TEXT = {
   log_write_failed: "运行记录写入失败，已完成的操作不受影响；请先在游戏中核对再运行，避免重复",
   recovery_policy_disabled: "回复券未开放，已停止；未消耗",
   recovery_cap_exceeds_policy: "回复券上限超过允许范围，请调低",
-  recovery_not_implemented: "参加权不足，回复券的使用画面还没采样，已停止；未消耗",
+  recovery_failed: "回复券使用流程中断，请核对参加权和库存",
   rights_unreadable: "读不清 Fes 参加权，已停止；请在 Fes 页面核对",
   gacha_announcement_unhandled: "卡池公告挡住首页：请在游戏里关闭后再开始",
   // Pipeline stops shared by every task (pipeline/common/stops.json, popups.json, go_home.json, weekly.json): the host forwards the code.
@@ -475,7 +475,8 @@ export const WING_OUTCOME_TEXT = {
   // 获得报酬
   reward_sell_mode: "报酬页处于「売却」模式，已停止；未售出；请在游戏里退出售出模式",
   reroll_dialog_unplanned: "出现再抽選确认窗口，不是 Maa 计划的，已停止；未点确认；请在游戏里自己决定",
-  reroll_cost_unread: "再抽選确认窗口里的体力消耗读不清或不是 30，已停止；未点确认；请在游戏里自己决定",
+  reroll_already_attempted: "本局已尝试再抽选，请核对报酬和体力",
+  reroll_cost_unread: "再抽选体力消耗不明或与预览不符，已停止，未确认",
   // 开局前后的页面
   produce_tab_unread: "没读到「育成プロデュース」标签，已停止；未开局；请在游戏里切到该标签后再开始",
   mission_popup_no_effect: "首页的任务达成窗口点 OK 后没有关闭，已停止；请在游戏里关闭后点开始续跑",

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -25,6 +27,7 @@ internal sealed class UiCardLibrary : IDisposable
     private readonly object _gate = new();
     internal event Action? Changed;
     private Process? _process;
+    private SafeFileHandle? _workerJob;
     private Task? _pending;
     private bool _disposed;
     private bool _stopRequested;
@@ -47,6 +50,10 @@ internal sealed class UiCardLibrary : IDisposable
     private string? _errorDetail;
     private int _updatedCards;
     private int _totalCards;
+    private int _catalogDone;
+    private int _catalogTotal;
+    private int _itemsDone;
+    private int _itemsTotal;
     private int _updatedIcons;
     private int _totalIcons;
     private int _finishedSeq;
@@ -76,7 +83,7 @@ internal sealed class UiCardLibrary : IDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         // 2026-11-23: icons unpacked into the install folder (the private resource pack) or left by an earlier update
         // reach the served UI copy once, at start, instead of waiting for the next card-library update.
-        if (!AssetsMissing && !File.Exists(Path.Combine(_outputGameAssets, "manifest.json"))) { PublishAssets(); }
+        if (!AssetsMissing && !PublishedManifestMatches()) { PublishAssets(); }
     }
 
     /// <summary>The fixed file the updater polls between requests; created only by <see cref="RequestPause"/>.</summary>
@@ -105,6 +112,7 @@ internal sealed class UiCardLibrary : IDisposable
             _phase = "catalog"; _updatedCards = 0; _totalCards = 0; _updatedIcons = 0; _totalIcons = 0;
             _error = null; _errorDetail = null; _stopRequested = false; _pauseRequested = false; _auto = false;
             _iconsReady = false; _ownedKnown = false; _ownedReady = false; _ownedDone = 0; _ownedTotal = 0;
+            _catalogDone = 0; _catalogTotal = 0; _itemsDone = 0; _itemsTotal = 0;
             _restDone = 0; _restTotal = 0; _etaSeconds = 0; _retryIn = 0;
             Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
             try { File.Delete(StopFile); }   // a pause request belongs to one run only
@@ -119,6 +127,7 @@ internal sealed class UiCardLibrary : IDisposable
                 try
                 {
                     if (!process.Start()) { throw new InvalidOperationException("not started"); }
+                    _workerJob = TrackWorker(process);
                     _process = process; _state = "running"; notify = true;
                     _pending = Task.Run(() => Supervise(process));
                 }
@@ -137,6 +146,42 @@ internal sealed class UiCardLibrary : IDisposable
     /// <summary>2026-11-22 (new install): the local card icons that the owned-card scan and the 资源 page need. A fresh
     /// folder, or one whose dev_assets were copied from another PC (last-update.json says "checked"), has none.</summary>
     internal bool AssetsMissing => !File.Exists(Path.Combine(_repoRoot, "ui", "game-assets", "manifest.json"));
+
+    private bool PublishedManifestMatches()
+    {
+        try
+        {
+            var published = Path.Combine(_outputGameAssets, "manifest.json");
+            return File.Exists(published) && File.Exists(Path.Combine(_outputGameAssets, "manifest.js"))
+                && File.ReadAllBytes(published).AsSpan().SequenceEqual(
+                    File.ReadAllBytes(Path.Combine(_repoRoot, "ui", "game-assets", "manifest.json")));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private bool HasCardImage(string? id) => id is { Length: 10 } && id.All(char.IsAsciiDigit)
+        && File.Exists(Path.Combine(_repoRoot, "ui", "game-assets", "cards", id + ".png"));
+
+    // A scan reads the local thumbnails. The last online catalogue check can be much older than an installed pack.
+    internal bool HasScanImages()
+    {
+        try
+        {
+            var path = Path.Combine(_repoRoot, "ui", "game-assets", "manifest.json");
+            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject manifest) { return false; }
+            foreach (var key in new[] { "cards", "p_cards" })
+            {
+                if (manifest[key] is not JsonArray { Count: > 0 } rows) { return false; }
+                foreach (var row in rows)
+                {
+                    if (row is not JsonObject card || !HasCardImage(Text(card["id"]))) { return false; }
+                }
+            }
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { return false; }
+    }
 
     internal bool DetailsPending { get { lock (_gate) { return Number(_last?["remaining_cards"]) > 0; } } }
 
@@ -218,8 +263,33 @@ internal sealed class UiCardLibrary : IDisposable
         return true;
     }
 
-    private static void Kill(Process process)
+    // The Windows venv launcher can exit with its direct child while a grandchild is
+    // still running. Keep an unnamed job for this update only. Some enclosing jobs
+    // refuse nested assignment, in which case keep the existing process-tree fallback.
+    [DllImport("kernel32.dll", EntryPoint = "CreateJobObjectW")]
+    private static extern SafeFileHandle CreateJobObject(nint attributes, nint name);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
+
+    private static SafeFileHandle? TrackWorker(Process process)
     {
+        var job = CreateJobObject(0, 0);
+        if (!job.IsInvalid && AssignProcessToJobObject(job, process.SafeHandle)) { return job; }
+        job.Dispose();
+        return null;
+    }
+
+    private void Kill(Process process)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(process, _process) && _workerJob is not null)
+            { TerminateJobObject(_workerJob, 1); }
+        }
         try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
@@ -294,7 +364,9 @@ internal sealed class UiCardLibrary : IDisposable
                 var partial = stopped || !CardsComplete(report) || Boolean(report["complete"]) == false
                     || Number(report["remaining_cards"]) > 0 || Count(report["icons"]?["failed"]) > 0
                     || IsStopped(report["icons"]?["stopped"]);
-                var published = PublishAssets();
+                var reuseImages = Boolean(report["icons"]?["reused"]) == true && PublishedManifestMatches();
+                _last["images_reused"] = reuseImages;
+                var published = PublishAssets(reuseImages || Text(report["catalog_check"]) == "targeted");
                 var partialResult = partial || !published;
                 // Older updaters use status=stopped even when only optional icons failed.
                 var usableResult = CardsComplete(report) || Number(report["updated_cards"]) > 0;
@@ -337,10 +409,14 @@ internal sealed class UiCardLibrary : IDisposable
                 continue;
             }
             var phase = Text(progress["phase"]);
-            if (phase is not ("catalog" or "cards" or "icons" or "owned" or "rest")) { continue; }
+            if (phase is not ("catalog" or "cards" or "icons" or "owned" or "rest" or "items")) { continue; }
             lock (_gate)
             {
                 _phase = phase;
+                if (progress["catalog_done"] is not null) { _catalogDone = Number(progress["catalog_done"]); }
+                if (progress["catalog_total"] is not null) { _catalogTotal = Number(progress["catalog_total"]); }
+                if (progress["items_done"] is not null) { _itemsDone = Number(progress["items_done"]); }
+                if (progress["items_total"] is not null) { _itemsTotal = Number(progress["items_total"]); }
                 if (progress["updated_cards"] is not null) { _updatedCards = Number(progress["updated_cards"]); }
                 if (progress["total_cards"] is not null) { _totalCards = Number(progress["total_cards"]); }
                 if (progress["updated_icons"] is not null) { _updatedIcons = Number(progress["updated_icons"]); }
@@ -361,7 +437,7 @@ internal sealed class UiCardLibrary : IDisposable
     }
 
     /// <summary>Publish only public generated data. Never overwrite owned/book/team/personal modules.</summary>
-    private bool PublishAssets()
+    private bool PublishAssets(bool reuseImages = false)
     {
         try
         {
@@ -376,28 +452,34 @@ internal sealed class UiCardLibrary : IDisposable
             foreach (var name in new[] { "cards", "items", "icons" })
             {
                 var folder = Path.Combine(source, name);
-                if (Directory.Exists(folder)) { CopyPublicFolder(folder, Path.Combine(_outputGameAssets, name)); }
+                if (Directory.Exists(folder)) { CopyPublicFolder(folder, Path.Combine(_outputGameAssets, name), reuseImages); }
             }
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static void CopyPublicFolder(string source, string target)
+    private static void CopyPublicFolder(string source, string target, bool reuseImages)
     {
         if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) { throw new IOException("linked_asset_folder"); }
         Directory.CreateDirectory(target);
-        foreach (var path in Directory.EnumerateFiles(source))
+        // Directory enumeration returns file metadata on Windows. Still restore missing served images.
+        var existing = reuseImages ? new DirectoryInfo(target).EnumerateFiles().ToDictionary(file => file.Name) : null;
+        foreach (var file in new DirectoryInfo(source).EnumerateFiles())
         {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) { throw new IOException("linked_asset_file"); }
-            File.Copy(path, Path.Combine(target, Path.GetFileName(path)), overwrite: true);
+            if ((file.Attributes & FileAttributes.ReparsePoint) != 0) { throw new IOException("linked_asset_file"); }
+            if (existing is not null && existing.TryGetValue(file.Name, out var copy)
+                && copy.Length == file.Length && copy.LastWriteTimeUtc == file.LastWriteTimeUtc) { continue; }
+            file.CopyTo(Path.Combine(target, file.Name), overwrite: true);
         }
         foreach (var path in Directory.EnumerateDirectories(source))
-        { CopyPublicFolder(path, Path.Combine(target, Path.GetFileName(path))); }
+        { CopyPublicFolder(path, Path.Combine(target, Path.GetFileName(path)), reuseImages); }
     }
 
     private void Finish(string state, string? error, string? errorDetail = null)
     {
+        _workerJob?.Dispose();
+        _workerJob = null;
         _process = null; _state = state; _error = error; _errorDetail = errorDetail; _phase = null; _finishedSeq++;
     }
 
@@ -445,13 +527,19 @@ internal sealed class UiCardLibrary : IDisposable
         return Number(report["previous_cards"]) + enabledAdded;
     }
 
-    private static JsonObject Summary(JsonObject report) => new()
+    private JsonObject Summary(JsonObject report) => new()
     {
         ["checked_at"] = Text(report["checked_at"]), ["status"] = Text(report["status"]),
         ["cards_complete"] = CardsComplete(report), ["local_cards"] = LocalCards(report),
+        ["failed_phase"] = Text(report["failed_phase"]),
+        ["catalog_check"] = Text(report["catalog_check"]),
+        ["images_reused"] = Boolean(report["icons"]?["reused"]) == true,
         ["catalog_cards"] = Number(report["catalog_cards"]), ["added_cards"] = Count(report["added"]),
         ["changed_cards"] = Count(report["changed"]), ["updated_cards"] = Number(report["updated_cards"]),
-        ["remaining_cards"] = Number(report["remaining_cards"]), ["icons_failed"] = Count(report["icons"]?["failed"]),
+        ["remaining_cards"] = Number(report["remaining_cards"]),
+        ["icons_failed"] = report["icons"]?["failed"] is JsonArray failed
+            ? failed.Count(item => item is not JsonObject card || !HasCardImage(Text(card["card_id"]))) : 0,
+        ["items_failed"] = Number(report["icons"]?["items_failed"]),
         ["icons_stopped"] = IsStopped(report["icons"]?["stopped"]) && Text(report["icons"]?["stopped"]) != "paused",
         // 2026-12-15: readiness by step, the catalogue date and a resumable flag for 「继续」
         ["icons_present"] = Number(report["icons"]?["present"]) + Number(report["icons"]?["downloaded"]),
@@ -470,6 +558,8 @@ internal sealed class UiCardLibrary : IDisposable
             {
                 ["supported"] = true, ["state"] = _state, ["phase"] = _phase, ["auto"] = _auto,
                 ["updated_cards"] = _updatedCards, ["total_cards"] = _totalCards,
+                ["catalog_done"] = _catalogDone, ["catalog_total"] = _catalogTotal,
+                ["items_done"] = _itemsDone, ["items_total"] = _itemsTotal,
                 ["updated_icons"] = _updatedIcons, ["total_icons"] = _totalIcons,
                 ["icons_ready"] = _process is not null ? _iconsReady : !AssetsMissing,
                 ["owned_known"] = _ownedKnown, ["owned_ready"] = _ownedReady,

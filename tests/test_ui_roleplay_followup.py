@@ -319,7 +319,7 @@ class SettingsAndCssFollowupTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class ResourceFollowupTests(unittest.TestCase):
-    def test_recovery_items_carry_the_never_used_mark(self):
+    def test_only_unavailable_items_carry_the_never_used_mark(self):
         out = run_node(
             "const m = await import('./ui/components/resource-panel.js');"
             "const state = { annotations: {}, runReadings: [], readings: [] };"
@@ -332,17 +332,17 @@ class ResourceFollowupTests(unittest.TestCase):
             " drink: tile.textContent, drinkClass: tile.attributes.class, ticket: ticket.textContent,"
             " bronze: m.holdingTile(by.bronze_ticket).attributes.class, detail: m.holdingDetail(by.fes_ticket) }));")
         flags = out["flags"]
-        for item in ("stamina_drink", "fes_ticket", "jewel"):
+        for item in ("stamina_drink", "jewel"):
             self.assertTrue(flags[item], item)
-        for item in ("bronze_ticket", "skip_ticket", "money", "fes", "stamina"):
+        for item in ("bronze_ticket", "skip_ticket", "money", "fes", "stamina", "fes_ticket"):
             self.assertFalse(flags[item], item)                       # the counters and spendable tickets are not marked
-        self.assertTrue({"stamina_drink", "fes_ticket"} <= set(out["order"][-3:]))   # never-used items sort last
+        self.assertTrue({"stamina_drink", "jewel"} <= set(out["order"][-3:]))   # never-used items sort last
         self.assertIn("不使用", out["drink"])
         self.assertNotIn("）（不使用）", out["drink"])                 # merged into the existing parenthetical
-        self.assertIn("フェスエントリーチケット（不使用）", out["ticket"])
+        self.assertNotIn("（不使用）", out["ticket"])
         self.assertIn("is-indicator", out["drinkClass"])
         self.assertNotIn("is-indicator", out["bronze"])
-        self.assertIn("（不使用）", out["detail"])
+        self.assertNotIn("（不使用）", out["detail"])
         # the policy list and the counters' icons stay as the user asked on 2026-10-08b (体力 → リカバリーソーダ, 参加权 → エントリーチケット)
         self.assertIn('stamina: "stamina_drink", fes: "fes_ticket"', read("components/resource-panel.js"))
 

@@ -346,7 +346,8 @@ internal static class PipelineInputSelfTest
                 "collabo-difficulty-hard", "collabo-level-plus", "collabo-level-minus", "collabo-level-ok" })
             .Concat(Enumerable.Range(1, 10).Select(n => $"collabo-unit-tab-{n}"))
             .Concat(new[] { "collabo-unit-live", "collabo-tension-decide", "collabo-live-start", "collabo-skill-first",
-                "collabo-panel-second", "collabo-report-ok", "collabo-panel-drag", "collabo-unit-back", "collabo-full-close" })));
+                "collabo-panel-second", "collabo-report-ok", "collabo-panel-drag", "collabo-unit-back", "collabo-full-close" })
+            .Concat(new[] { "fes-recovery-entry", "fes-recovery-plus1", "fes-recovery-plus5", "fes-recovery-review", "fes-recovery-use", "fes-recovery-close" })));
         var weeklyActions = new[] {
             (Id: "weekly-auto-home-produce", Rect: new Rectangle(1005, 615, 105, 70), Node: "SC.WeeklyProduce.Home.OpenProduce", Consuming: false),
             // 2026-11-01: collect a finished Auto (オートプロデュース終了 / オートリザルト OK), leave a running one (キャンセル).
@@ -437,8 +438,8 @@ internal static class PipelineInputSelfTest
         // W.I.N.G. catalog matches tools/wing_nav_build.py action_catalog(enabled=True): only verified targets enabled.
         var wing = table.Actions.Where(action => action.Family.StartsWith("wing-", StringComparison.Ordinal)).ToArray();
         // 2026-11-07 H2d: every say "Halo" in-run tap is enabled (目標ライブ cards 1/2 too).
-        var wingDisabled = new[] { "wing-reward-item-2", "wing-reward-item-3", "wing-reward-item-4",
-            "wing-reward-book-protect", "wing-reward-reroll", "wing-reward-reroll-confirm", "wing-item-use-cancel",
+        var wingDisabled = new[] { "wing-reward-item-4",
+            "wing-reward-book-protect", "wing-item-use-cancel",
             "wing-replace-dialog-cancel", "wing-replace-ok" }
             .Concat(from row in Enumerable.Range(1, 3) from column in Enumerable.Range(1, 7)
                 select $"wing-picker-tile-b-r{row}c{column}")
@@ -469,7 +470,7 @@ internal static class PipelineInputSelfTest
         check(wing.Where(action => action.Consuming).Select(action => action.Id)
             .SequenceEqual(new[] { "wing-reward-reroll-confirm", "wing-produce-start" }) &&
             wing.Where(action => action.Enabled && action.Consuming).Select(action => action.Id)
-                .SequenceEqual(new[] { "wing-produce-start" }) &&
+                .SequenceEqual(new[] { "wing-reward-reroll-confirm", "wing-produce-start" }) &&
             table.Get("wing-produce-start").Family == "wing-start" &&
             table.Get("wing-produce-start").Rect == new Rectangle(668, 468, 144, 62));
         check(table.NodeRefusal("wing-commu-skip", "SC.Wing.Click.CommuSkip.commu_skip") is null);
@@ -506,7 +507,7 @@ internal static class PipelineInputSelfTest
         check(table.ConsumingIds.SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
             "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm",
             "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
-            "wing-reward-reroll-confirm", "wing-produce-start" }) &&
+            "wing-reward-reroll-confirm", "wing-produce-start", "fes-recovery-use" }) &&
             table.MarginPercent >= 20 && table.MinInnerPx == 4);
         check(table.Actions.All(a => a.Family is "startup" or "popup" or "nav" or "mission" or "shop-money" or "training-bronze"
             or "fes-menu" or "grade-fes" or "match-fes" or "grade-live" or "business" or "card-scan" or "card-scan-detail" or "knowhow-scan" or "present" or "mission-claim"
@@ -1097,7 +1098,7 @@ internal static class PipelineInputSelfTest
             check(data.GetProperty("consuming_actions").EnumerateArray().Select(item => item.GetString())
                 .SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
                     "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm", "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
-                    "collabo-tension-decide", "wing-reward-reroll-confirm", "wing-produce-start" }) &&
+                    "collabo-tension-decide", "wing-reward-reroll-confirm", "wing-produce-start", "fes-recovery-use" }) &&
                 data.GetProperty("action_table_sha256").GetString() == table.Sha256);
             var limits = data.GetProperty("limits");
             check(limits.GetProperty("min_interval_ms").GetInt32() == 800 && limits.GetProperty("interval_jitter_max_ms").GetInt32() == 200 &&

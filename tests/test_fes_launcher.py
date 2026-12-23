@@ -73,6 +73,18 @@ class FesLauncherTests(unittest.TestCase):
         result = self.preflight(self.config(match={"Match次数": "19"}, grade={"Grade每日次数": "3"}))
         self.assertEqual((result.errors, result.warnings[-1]), ((), "over_allocated_capacity"))
 
+    def test_all_match_first_leaves_grade_cost_and_reserve_without_double_counting(self):
+        for match_reserve, grade_reserve in ((0, 5), (2, 5), (5, 2)):
+            with self.subTest(match_reserve=match_reserve, grade_reserve=grade_reserve):
+                cfg = self.config(order=("MatchSkip", "GradeFes"), match={"Match参加权保留": str(match_reserve)},
+                                  grade={"Grade参加权保留": str(grade_reserve), "Grade五倍消耗": "Yes"})
+                plans = launcher.plan_tasks(self.interface, cfg)
+                match = launcher.task_config(plans[0], "match.json", mt.MatchConfig)
+                grade = launcher.task_config(plans[1], "grade.json", gt.GradeConfig)
+                count = match.resolved((20, 20)).count
+                self.assertEqual(gt.rights_reasons(grade, gt.LogState(), (20 - count, 20)), [])
+                self.assertEqual((count, self.preflight(cfg, (20, 20)).match), (10, 10))
+
     def test_disabled_task_and_unconsented_grade_do_not_take_rights(self):
         config = self.config(order=("MatchSkip", "GradeFes"))
         config["tasks"][1]["enabled"] = False

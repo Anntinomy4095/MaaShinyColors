@@ -121,6 +121,36 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertIn("检查卡牌列表…", out["text"])
         self.assertEqual(out["bars"], {})
 
+    def test_catalog_icons_and_items_show_current_progress_even_after_a_completed_run(self):
+        host = {"supported": True, "state": "running",
+                "last": {"cards_complete": True, "local_cards": 1538, "catalog_cards": 1538}}
+        catalog = self.card({**host, "phase": "catalog", "catalog_done": 7, "catalog_total": 33})
+        self.assertIn("卡牌目录 7/33", catalog["text"])
+        self.assertEqual(catalog["summary"], "卡牌目录 7/33")
+        icons = self.card({**host, "phase": "icons", "total_icons": 1546, "updated_icons": 1539,
+                           "rest_total": 1546, "rest_done": 1546, "total_cards": 0})
+        self.assertIn("1539/1546", icons["bars"]["icons"]["text"])
+        self.assertNotIn("100%", icons["summary"])
+        self.assertNotIn("data", icons["bars"])
+        items = self.card({**host, "phase": "items", "items_done": 5, "items_total": 11, "icons_ready": True})
+        self.assertIn("道具图标 5/11", items["text"])
+        self.assertEqual(items["summary"], "道具图标 5/11")
+        self.assertTrue(items["scan"])
+        self.assertTrue(items["pause"])
+
+    def test_local_pack_has_images_without_online_report(self):
+        out = self.card({"supported": True, "state": "idle", "icons_ready": True})
+        self.assertIn("卡图已安装", out["text"])
+        self.assertEqual(out["summary"], "卡图已安装")
+        self.assertEqual(out["update"], "更新")
+        self.assertNotIn("已是最新", out["text"])
+
+    def test_item_failures_identified_separately_from_card_images(self):
+        out = self.card({"state": "done", "last": {"status": "unchanged", "cards_complete": True,
+                         "local_cards": 1546, "items_failed": 2}})
+        self.assertIn("2 个道具图标未下载", out["text"])
+        self.assertNotIn("已是最新", out["text"])
+
     def test_state_busy_source_keeps_its_line(self):
         out = self.card({"supported": True, "state": "running", "phase": "cards", "retry_in": 30, "updated_cards": 10, "total_cards": 100})
         self.assertIn("数据源繁忙，稍后自动继续", out["text"])
@@ -138,7 +168,7 @@ class CardLibraryUiTests(unittest.TestCase):
 
     def test_state_network_error_offers_resume_with_progress_kept(self):
         host = {"card_library": {"supported": True, "state": "failed", "error": "network", "resumable": True,
-                                 "last": {"cards_complete": False, "local_cards": 500, "catalog_cards": 1538,
+                                 "last": {"cards_complete": False, "failed_phase": "catalog", "local_cards": 500, "catalog_cards": 1538,
                                           "icons_present": 1538, "icons_total": 1538, "owned_known": True,
                                           "owned_ready": True, "owned_total": 300, "resumable": True}}}
         out = self.run_node(
@@ -147,7 +177,25 @@ class CardLibraryUiTests(unittest.TestCase):
             "console.log(JSON.stringify({resumes,text:view.textContent}));", {"host": host})
         self.assertEqual(out["resumes"], 1)
         self.assertIn("网络中断 · 进度已保存", out["text"])
+        self.assertIn("卡牌目录", out["text"])
         self.assertIn("卡图", out["text"])
+
+    def test_interrupted_check_keeps_a_complete_library(self):
+        last = {"cards_complete": True, "status": "stopped", "failed_phase": "catalog", "local_cards": 1546,
+                "catalog_cards": 1546, "latest_release": "2026-12-20", "resumable": True}
+        for state, error, head, button in (("failed", "network", "网络中断", "重试"), ("failed", "stalled", "下载停滞", "重试"),
+                                           ("paused", None, "已暂停", "更新"), ("stopped", None, "已停止", "更新")):
+            with self.subTest(state=state, error=error):
+                out = self.card({"supported": True, "state": state, "error": error, "resumable": True, "last": last})
+                self.assertIn(head, out["text"])
+                self.assertIn("1546 张 · 截至 12-20", out["text"])
+                self.assertNotIn("等待中", out["text"])
+                self.assertEqual((out["bars"], out["update"]), ({}, button))
+        icons = self.card({"supported": True, "state": "failed", "error": "network", "resumable": True,
+                           "last": {**last, "failed_phase": "icons", "icons_total": 1546, "icons_present": 1540}})
+        self.assertIn("1540/1546", icons["bars"]["icons"]["text"])
+        self.assertNotIn("data", icons["bars"])
+        self.assertTrue(icons["resume"])
 
     def test_state_update_checking_then_new_cards(self):
         last = {"cards_complete": True, "local_cards": 1538, "catalog_cards": 1538, "latest_release": "2026-12-08"}
@@ -156,8 +204,9 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertEqual(checking["kind"], "checking")
         self.assertEqual(checking["summary"], "检查更新…")
         new = self.card({"supported": True, "state": "running", "phase": "cards", "updated_cards": 3, "total_cards": 12,
+                         "rest_done": 1541, "rest_total": 1550,
                          "icons_ready": True, "last": last})
-        self.assertIn("新增 12 张 · 3/12", new["bars"]["data"]["text"])
+        self.assertIn("3/12", new["bars"]["data"]["text"])
         self.assertNotIn("icons", new["bars"])       # an update counts only the new cards
         self.assertFalse(new["scan"])
         self.assertTrue(new["pause"])
@@ -202,6 +251,19 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertEqual((out["busy"]["ready"], out["busy"]["updated"], out["busy"]["total"], out["busy"]["minutes"]), (False, 50, 300, 5))
         self.assertEqual(out["busy"]["phase"], "cards")
         self.assertTrue(out["ready"]["ready"])
+
+    def test_recent_result_has_one_update_action(self):
+        out = self.run_node(
+            "let calls=0;const view=m.cardLibraryView({host:data},{cardLibraryUpdate:()=>calls++});"
+            "find(view,'card-library-update').listeners.click[0]();"
+            "console.log(JSON.stringify({calls,text:view.textContent}));",
+            {"card_library": {"supported": True, "state": "done",
+                              "last": {"status": "unchanged", "cards_complete": True,
+                                       "local_cards": 1546, "catalog_check": "recent"}}})
+        self.assertEqual(out["calls"], 1)
+        self.assertNotIn("完整核对", out["text"])
+        self.assertIn("未发现新卡", out["text"])
+        self.assertNotIn("已是最新", out["text"])
 
     def test_protocol_uses_empty_params_and_refreshes_the_active_list(self):
         protocol = json.loads((ROOT / "ui/protocol.json").read_text(encoding="utf-8"))

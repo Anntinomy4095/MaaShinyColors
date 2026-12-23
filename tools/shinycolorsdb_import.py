@@ -60,6 +60,10 @@ class ImportRefused(ValueError):
     """Input or policy violation; nothing was fetched for the refused request."""
 
 
+class InvalidIndex(ImportRefused):
+    """An optional index was returned but cannot be trusted."""
+
+
 class SourceBusy(ImportRefused):
     """The source asked for a longer wait than one bounded session allows; resume later."""
 
@@ -127,7 +131,7 @@ def index_cards(sources: Iterable[tuple[Any, str]]) -> dict[str, dict[str, Any]]
                        release_date=str(entry.get("releaseDate") or "")[:10])
             old = index.get(enza)
             if old and (old["card_uuid"] != uuid or old["kind"] != row["kind"]):
-                raise ImportRefused(f"index conflict for {enza}: {old['card_uuid']} vs {uuid}")
+                raise InvalidIndex(f"index conflict for {enza}: {old['card_uuid']} vs {uuid}")
             if not old or (row["card_hash"] and not old.get("card_hash")):
                 index[enza] = row
     return index
@@ -152,11 +156,11 @@ def check_url(url: str) -> str:
     if (parts.scheme != "https" or parts.hostname != API_HOST or parts.port or parts.username
             or parts.password or parts.fragment):
         raise ImportRefused("only https://api.shinycolors.moe is allowed")
-    if parts.path not in (*ENDPOINT.values(), "/robots.txt", "/info/idolList", "/info/idolInfo"):
+    if parts.path not in (*ENDPOINT.values(), "/robots.txt", "/info/idolList", "/info/recentUpdate", "/info/idolInfo"):
         raise ImportRefused(f"endpoint not allowlisted: {parts.path}")
     if parts.path == "/info/idolInfo" and not re.fullmatch(r"idolId=[1-9]\d{0,3}", parts.query):
         raise ImportRefused("idolInfo requires one bounded numeric idolId")
-    if parts.path in ("/robots.txt", "/info/idolList") and parts.query:
+    if parts.path in ("/robots.txt", "/info/idolList", "/info/recentUpdate") and parts.query:
         raise ImportRefused("unexpected query for index endpoint")
     return url
 
@@ -316,11 +320,11 @@ class Importer:
                                           if valid and old.get("etag") else None)
         if status == 304:
             if not valid:
-                raise ImportRefused("304 without verified index cache")
+                raise InvalidIndex("304 without verified index cache")
             return json.loads(target.read_text(encoding="utf-8"))
         headers = {k.lower(): v for k, v in headers.items()}
         if "json" not in headers.get("content-type", ""):
-            raise ImportRefused(f"non-JSON index response: {url}")
+            raise InvalidIndex(f"non-JSON index response: {url}")
         payload = json.loads(body.decode("utf-8"))
         if save:
             cache_dir.mkdir(parents=True, exist_ok=True)

@@ -232,7 +232,7 @@ export function openProduceEnd({ payload, notify = {}, onNotify = null, onChoice
       noteList(visibleNotifications(clean, notify)),
       h("div", { class: `pe-suggest pe-suggest-${suggestion}` },
         h("strong", { text: SUGGESTION_LABEL[suggestion] }),
-        h("p", { class: "muted small" }, jaText("移籍、卖书/保護、再抽選请在游戏内操作")))),
+        h("p", { class: "muted small" }, jaText("移籍、卖书和手动保護请在游戏内操作")))),
     h("div", { class: "dialog-actions" },
       h("button", { class: "btn", type: "button", onclick: () => finish("later_in_game") }, CHOICES.later_in_game),
       keep));

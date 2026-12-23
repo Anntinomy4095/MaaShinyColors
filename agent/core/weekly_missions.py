@@ -176,15 +176,21 @@ class WeeklyProduceStatus:
         fields = {f.name for f in dataclasses.fields(cls)}
         if not isinstance(data, Mapping) or set(data) != fields:
             raise ValueError("周常记录字段无效")
+        if not isinstance(data["reasons"], (list, tuple)) or not all(isinstance(r, str) for r in data["reasons"]):
+            raise ValueError("周常记录原因无效")
         status = cls(**{**data, "reasons": tuple(data["reasons"])})
         if status.status not in ("remaining", "complete", "unknown"):
             raise ValueError("周常记录状态无效")
         if status.status != "unknown":
-            if not (isinstance(status.completed, int) and isinstance(status.target, int)
-                    and isinstance(status.remaining, int) and status.cycle_id and status.observed_at):
-                raise ValueError("可信周常记录缺字段")
-            if status.remaining != status.target - status.completed or status.remaining < 0:
-                raise ValueError("周常剩余次数与计数不一致")
+            if not (type(status.completed) is int and type(status.target) is int and type(status.remaining) is int
+                    and status.target == PRODUCE_TARGET and 0 <= status.completed <= PRODUCE_TARGET
+                    and status.remaining == PRODUCE_TARGET - status.completed
+                    and (status.status == "complete") == (status.remaining == 0)
+                    and type(status.claimable) is bool and not (status.claimable and status.remaining)):
+                raise ValueError("周常目标、状态与计数不一致")
+            observed = _dt.datetime.fromisoformat(status.observed_at)
+            if observed.tzinfo is None or cycle_id(observed) != status.cycle_id:
+                raise ValueError("周常记录与观测时间不在同一周期")
         elif status.remaining is not None:
             raise ValueError("未知状态不能带剩余次数")
         return status
@@ -281,6 +287,8 @@ def weekly_remaining(status: WeeklyProduceStatus | None = None, *, now: _dt.date
     try:
         observed = _dt.datetime.fromisoformat(status.observed_at)
     except (TypeError, ValueError):
+        return WeeklyRemaining(None, "observed_at_invalid", status)
+    if observed.tzinfo is None:
         return WeeklyRemaining(None, "observed_at_invalid", status)
     age = (now - observed).total_seconds()
     if age < -CLOCK_TOLERANCE_S:

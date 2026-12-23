@@ -332,24 +332,36 @@ class Fetcher:
         self._lock = threading.Lock()
         self.cdn_interval = CDN_INTERVAL
         self.backoffs = 0
+        self._blocked = {}
+        self.timeout = TIMEOUT
+        self.on_item = None
         self.should_stop = None    # callable -> True once the user paused; checked before every request
 
-    def _defer(self, host, seconds):
+    def _defer(self, host, seconds, *, throttle=False):
         """Every worker on ``host`` waits at least ``seconds`` before its next request."""
         with self._lock:
             self._last[host] = max(self._last.get(host, 0.0), time.monotonic() + seconds)
+            if throttle and host == DB_CDN_HOST:
+                self.cdn_interval = min(CDN_MAX_INTERVAL, self.cdn_interval * 2)
             self.backoffs += 1
 
     def _wait(self, url=""):
         host = urllib.parse.urlsplit(url).hostname or ""
-        interval = self.cdn_interval if host == DB_CDN_HOST else MIN_INTERVAL
-        with self._lock:
-            now = time.monotonic()
-            start = max(now, self._last.get(host, 0.0))
-            self._last[host] = start + interval
-            self.requests += 1
-        if start > now:
-            time.sleep(start - now)
+        # Reserve only at dispatch: another worker may extend Retry-After while this one sleeps.
+        while True:
+            if self.should_stop is not None and self.should_stop():
+                raise Paused("pause requested")
+            with self._lock:
+                if host in self._blocked:
+                    raise RateLimited(self._blocked[host])
+                now = time.monotonic()
+                wait = self._last.get(host, 0.0) - now
+                if wait <= 0:
+                    interval = self.cdn_interval if host == DB_CDN_HOST else MIN_INTERVAL
+                    self._last[host] = now + interval
+                    self.requests += 1
+                    return
+            time.sleep(min(wait, 0.5) if self.should_stop is not None else wait)
 
     def _raw(self, url):
         if not is_allowed_url(url):
@@ -358,26 +370,23 @@ class Fetcher:
         robots = url.endswith("/robots.txt")
         for attempt in range(RETRY_ATTEMPTS):
             last = attempt == RETRY_ATTEMPTS - 1
-            if self.should_stop is not None and self.should_stop():
-                raise Paused("pause requested")
             self._wait(url)
             try:
-                with self.opener.open(urllib.request.Request(url, headers={"Accept": "*/*"}), timeout=TIMEOUT) as response:
+                with self.opener.open(urllib.request.Request(url, headers={"Accept": "*/*"}), timeout=self.timeout) as response:
                     data = response.read(MAX_FILE_BYTES + 1)
                 break
             except urllib.error.HTTPError as error:
                 if robots:
                     raise
-                if error.code in (429, 503):
+                if error.code in (403, 429, 503):
                     wait = _retry_after(error.headers, 2.0 ** (attempt + 1))
-                    if last or wait > CDN_MAX_RETRY_AFTER:
-                        raise RateLimited(f"HTTP {error.code}（{error.headers.get('Retry-After') or '无 Retry-After'}）: {url}") from error
-                    with self._lock:   # be gentler for the rest of this run
-                        self.cdn_interval = min(CDN_MAX_INTERVAL, self.cdn_interval * 2)
-                    self._defer(host, wait)
+                    if error.code == 403 or last or wait > CDN_MAX_RETRY_AFTER:
+                        reason = f"HTTP {error.code}（{error.headers.get('Retry-After') or '无 Retry-After'}）: {url}"
+                        with self._lock:
+                            self._blocked[host] = reason
+                        raise RateLimited(reason) from error
+                    self._defer(host, wait, throttle=True)
                     continue
-                if error.code == 403:
-                    raise RateLimited(f"HTTP 403: {url}") from error
                 if error.code in (500, 502, 504) and not last:
                     self._defer(host, 2.0 ** attempt)
                     continue
@@ -424,42 +433,37 @@ def _write(path, data):
     tmp.replace(path)
 
 
-def fetch_enza(fetcher, force=False):
+def _fetch_pinned(fetcher, source, target, force):
+    if not force and target.is_file() and sha256_bytes(target.read_bytes()) == source["sha256"]:
+        return {"status": "present"}
+    data = fetcher.get(source["url"])
+    digest = sha256_bytes(data)
+    status = "downloaded"
+    if digest != source["sha256"]:
+        # Keep changed bytes aside for review; never use them in place of the pinned file.
+        target = target.with_name(target.stem + ".changed" + target.suffix)
+        status = "sha256_changed"
+    _write(target, data)
+    return {"status": status, "sha256": digest, "bytes": len(data)}
+
+
+def _fetch_items(fetcher, sources, key, target, force):
     report = []
-    for source in ENZA_SOURCES:
-        target = SRC_DIR / source["path"]
-        if target.is_file() and sha256_bytes(target.read_bytes()) == source["sha256"] and not force:
-            report.append({"id": source["id"], "status": "present"})
-            continue
-        data = fetcher.get(source["url"])
-        digest = sha256_bytes(data)
-        if digest != source["sha256"]:
-            # The asset changed upstream: keep the new bytes aside for review, never overwrite the pinned file silently.
-            _write(target.with_name(target.stem + ".changed" + target.suffix), data)
-            report.append({"id": source["id"], "status": "sha256_changed", "sha256": digest, "bytes": len(data)})
-            continue
-        _write(target, data)
-        report.append({"id": source["id"], "status": "downloaded", "bytes": len(data)})
+    on_item = getattr(fetcher, "on_item", None)
+    for source in sources:
+        row = _fetch_pinned(fetcher, source, target(source), force)
+        report.append({key: source[key], **row})
+        if on_item is not None:
+            on_item()
     return report
+
+
+def fetch_enza(fetcher, force=False):
+    return _fetch_items(fetcher, ENZA_SOURCES, "id", lambda source: SRC_DIR / source["path"], force)
 
 
 def fetch_tiles(fetcher, force=False):
-    """The pinned single item tiles; same rules as fetch_enza (a changed upstream file is kept aside, never used)."""
-    report = []
-    for tile in ENZA_TILES:
-        target = tile_file(tile["key"])
-        if target.is_file() and sha256_bytes(target.read_bytes()) == tile["sha256"] and not force:
-            report.append({"key": tile["key"], "status": "present"})
-            continue
-        data = fetcher.get(tile["url"])
-        digest = sha256_bytes(data)
-        if digest != tile["sha256"]:
-            _write(target.with_name(target.stem + ".changed" + target.suffix), data)
-            report.append({"key": tile["key"], "status": "sha256_changed", "sha256": digest, "bytes": len(data)})
-            continue
-        _write(target, data)
-        report.append({"key": tile["key"], "status": "downloaded", "bytes": len(data)})
-    return report
+    return _fetch_items(fetcher, ENZA_TILES, "key", lambda tile: tile_file(tile["key"]), force)
 
 
 def _text(fragment):
@@ -622,7 +626,21 @@ def _db_json(fetcher, url, target, refresh):
     return parsed, "downloaded"
 
 
-def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=None, progress=None):
+def _wiki_fallback_present(card):
+    folder = WIKI_P_ICON_DIR if card["kind"] == "P" else WIKI_ICON_DIR
+    path = folder / f"CardIcon-{card['card_id']}.png"
+    if not path.is_file():
+        return False
+    from PIL import Image
+    try:
+        with Image.open(path, formats=["PNG"]) as image:
+            image.load()
+            return True
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
+def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=None, progress=None, *, lists=None, reuse_ids=None):
     """ShinyColorsDB card enumeration + P/S card icons (resumable). Stops on 429/403 or the byte cap."""
     report = {"lists": {"downloaded": 0, "present": 0}, "cards": 0, "downloaded": 0, "present": 0, "bytes": 0,
               "failed": [], "skipped_ids": 0, "stopped": None, "catalog_complete": False,
@@ -631,7 +649,10 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
     start = fetcher.total
     cards, seen = [], set()
     try:
-        idols, status = _db_json(fetcher, DB_IDOL_LIST_URL, DB_DIR / "idolList.json", refresh_list)
+        if lists:
+            idols, status = lists["idolList"], "present"
+        else:
+            idols, status = _db_json(fetcher, DB_IDOL_LIST_URL, DB_DIR / "idolList.json", refresh_list)
         report["lists"][status] += 1
         if (not isinstance(idols, list) or not idols or len(idols) > DB_MAX_IDOLS
                 or any(not isinstance(i, dict) or type(i.get("idolId")) is not int
@@ -639,7 +660,10 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
             raise ValueError("偶像目录不完整或格式无效")
         idol_ids = list(dict.fromkeys(i["idolId"] for i in idols))
         for idol_id in idol_ids:
-            info, status = _db_json(fetcher, db_idol_url(idol_id), DB_IDOLS_DIR / f"idolInfo-{idol_id}.json", refresh_list)
+            if lists:
+                info, status = lists[idol_id], "present"
+            else:
+                info, status = _db_json(fetcher, db_idol_url(idol_id), DB_IDOLS_DIR / f"idolInfo-{idol_id}.json", refresh_list)
             report["lists"][status] += 1
             if not isinstance(info, dict) or not isinstance(info.get("cardLists"), list):
                 raise ValueError(f"偶像 {idol_id} 的卡目录格式无效")
@@ -664,31 +688,45 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
     previous = {}
     if DB_CARDS_FILE.is_file():
         try:
-            previous = {c["card_id"]: c for c in json.loads(DB_CARDS_FILE.read_text(encoding="utf-8")).get("cards", [])}
+            cached = json.loads(DB_CARDS_FILE.read_text(encoding="utf-8"))
+            if isinstance(cached, dict):
+                previous = {c["card_id"]: c for c in cached.get("cards", [])}
         except (OSError, ValueError, KeyError, TypeError):
             previous = {}
     jobs = []
     for card in cards:
-        target = db_icon_file(card["card_id"])
+        card_id = card["card_id"]
+        old = previous.get(card_id, {})
+        if reuse_ids and card_id in reuse_ids and old.get("card_hash") == card["card_hash"]:
+            # The published thumbnail exists and this card was not among the changes.
+            for key in ("file", "format", "bytes", "sha256", "retrieved_at", "thumb_source"):
+                if key in old:
+                    card[key] = old[key]
+            report["present"] += 1
+            continue
+        target = db_icon_file(card_id)
         if target is not None:
             card["file"] = target.relative_to(SRC_DIR).as_posix()
             card["format"] = target.suffix[1:]
-            old = previous.get(card["card_id"], {})
             data = target.read_bytes()
             card["sha256"], card["bytes"] = sha256_bytes(data), len(data)
             card["retrieved_at"] = old.get("retrieved_at", "")
+            report["present"] += 1
+        elif _wiki_fallback_present(card):
+            card["thumb_source"] = "wiki"
             report["present"] += 1
         elif not report["stopped"] and (limit is None or len(jobs) < limit):
             jobs.append(card)
     stop = threading.Event()
     lock = threading.Lock()
     processed = 0
+    initial = report["present"]
     total_cards = len(cards)
     streak = [0]   # consecutive connection failures (not HTTP answers): 5 in a row = network down, stop
 
     def report_progress(force=False):
         if progress is not None and (force or processed % 5 == 0 or processed == len(jobs)):
-            progress(report["present"] + processed, total_cards)
+            progress(initial + processed, total_cards)
 
     def download(card):
         nonlocal processed

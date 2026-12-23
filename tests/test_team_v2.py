@@ -1,6 +1,7 @@
 """Contracts for the isolated recommender. Fixtures are invented, never account data."""
 from dataclasses import replace
 from functools import lru_cache
+import os
 import unittest
 from unittest.mock import patch
 
@@ -64,7 +65,7 @@ class TeamV2Tests(unittest.TestCase):
 
     def test_fixed_p_can_build_when_no_indexed_core_fits(self):
         invalid = {"active": ["missing-1", "missing-2", "missing-3", S[0]], "guest": HAZUKI}
-        with patch.dict("os.environ", {"MAA_TEAM_EXHAUSTIVE": ""}):
+        with patch("os.environ", {**os.environ, "MAA_TEAM_EXHAUSTIVE": ""}):
             result = search(self.cards, self.owned, (P[0],), growth=self.growth, config=self.cfg,
                             exact_limit=4, cores={"Vo": [invalid], "Da": [invalid]})
         self.assertEqual(result["recommendation"]["p_card"], P[0])

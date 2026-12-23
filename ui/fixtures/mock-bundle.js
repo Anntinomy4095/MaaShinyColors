@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.14",
-    "version": "0.1.14",
+    "title": "MaaShinyColors v0.1.15",
+    "version": "0.1.15",
     "interface_version": 2
   },
   "run_config": {
@@ -1230,7 +1230,7 @@ export const schema = {
       "key": "Match回复券",
       "type": "switch",
       "label": "参加权不足时使用回复券",
-      "description": "参加权回复券（参加権回復）与参加权分开计算，只用回复券，永不使用ジュエル。回复券画面还没实机采样：参加权不足时在点击前停止。",
+      "description": "固定次数按缺口补充。用完剩余时，仅在无可用参加权时补 1 点。缺口至少 5 点用 5 点券，否则用 1 点券。Match 和 Grade 每轮合计最多 3 张。",
       "default_case": "No",
       "cases": [
         {
@@ -1725,7 +1725,7 @@ export const schema = {
       "key": "Grade回复券",
       "type": "switch",
       "label": "参加权不足时使用回复券",
-      "description": "参加权回复券（参加権回復）与参加权分开计算，只用回复券，永不使用ジュエル。回复券画面还没实机采样：参加权不足时在点击前停止。",
+      "description": "参加权为 0 时可用券。缺口至少 5 点用 5 点券，否则用 1 点券。Match 和 Grade 每轮合计最多 3 张。",
       "default_case": "No",
       "cases": [
         {
@@ -2647,8 +2647,8 @@ export const schema = {
     "Produce再抽选": {
       "key": "Produce再抽选",
       "type": "switch",
-      "label": "重新抽选（每次体力 30）",
-      "description": "「獲得報酬」的「再抽選」。消耗：体力 30/次。默认关；按钮尚未实机验证、动作表中禁用，开启也不会点击。有 Lv5 书、已保护或未读全时不用。",
+      "label": "重新抽选全部书",
+      "description": "消耗：体力 30 或 90，每局最多 1 次。替换全部书。已保护、读到 Lv5 或未读全时跳过。",
       "default_case": "No",
       "cases": [
         {
@@ -4420,7 +4420,8 @@ export const annotations = {
         "budget_options": [
           "Grade五倍消耗",
           "Grade每日次数",
-          "Grade参加权保留"
+          "Grade参加权保留",
+          "Grade回复券上限"
         ]
       }
     },
@@ -4942,7 +4943,7 @@ export const annotations = {
     },
     "Match回复券": {
       "label": "参加权不足时用回复券",
-      "note": "回复券画面还没实机采样：参加权不足时在点击前停止。消耗：回复券，不用ジュエル"
+      "note": "固定次数按缺口补充。用完剩余时，仅在无可用参加权时补 1 点。缺口至少 5 点用 5 点券，否则用 1 点券。Match 和 Grade 每轮合计最多 3 张。"
     },
     "Match回复券上限": {
       "label": "回复券每次最多",
@@ -5047,7 +5048,7 @@ export const annotations = {
     },
     "Grade五倍消耗": {
       "label": "五倍消耗",
-      "note": "每局消耗 5 个参加权（まとめて消費）；不足 5 个时不打"
+      "note": "每局消耗 5 个参加权（まとめて消費）"
     },
     "Grade编队": {
       "label": "编队",
@@ -5072,7 +5073,7 @@ export const annotations = {
     },
     "Grade回复券": {
       "label": "参加权不足时用回复券",
-      "note": "回复券画面还没实机采样：参加权不足时在点击前停止。消耗：回复券，不用ジュエル"
+      "note": "参加权和保留数均为 0 时，五倍用 5 点券，普通用 1 点券。Match 和 Grade 每轮合计最多 3 张。"
     },
     "Grade回复券上限": {
       "label": "回复券每次最多",
@@ -5453,8 +5454,12 @@ export const annotations = {
       "note": "由「自动锁定新书」取代。暂不可用：Maa 不会点击。"
     },
     "Produce再抽选": {
-      "label": "重新抽选（体力30）",
-      "dev": true
+      "label": "重新抽选全部书",
+      "show_when": {
+        "Produce剧本": "W.I.N.G.",
+        "Produce报酬读取": "Yes"
+      },
+      "note": "消耗：体力 30 或 90，每局最多 1 次。替换全部书。已保护、读到 Lv5 或未读全时跳过。"
     },
     "Produce报酬后OK": {
       "label": "读取后自动确认",

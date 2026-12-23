@@ -22,8 +22,7 @@ not counted (whether the skip dialog's M includes it is unverified).
 Recovery tickets (参加権回復) are a separate resource with their own per-task switch and per-run cap (default off).
 ``project_policy.json`` ``resource_usage.fes_tickets`` is the machine-enforced baseline: while it is disabled any
 enabled recovery switch is refused (``recovery_policy_disabled``). 2026-12-02 (user): the policy allows up to 3 tickets
-per run (a free item, never jewels). The recovery dialog has no live sample yet, so when a task finds its rights short
-with the switch on it stops before any click (``recovery_not_implemented``, see ``recovery_stop``); this module only plans.
+per run (a free item, never jewels). Runtime checks are in fes_ticket_flow; this module only plans.
 
 Rehearsal (フェスリハーサル): supervised Normal sample 2026-10-11 confirms that selecting the difficulty consumes
 one right and directly starts a ten-turn live, without the formal Grade unit/tension page. Its single LIVE REPORT OK
@@ -54,7 +53,6 @@ MESSAGES = {
     "bulk_not_sampled": "每局只能消耗 1 个参加权：把「每局消耗参加权」设为 1。",   # legacy code (2026-12-02: bulk is sampled)
     "recovery_policy_disabled": "回复券未开放：关闭「参加权不足时用回复券」",
     "recovery_cap_exceeds_policy": "回复券上限超出允许范围",
-    "recovery_not_implemented": "参加权不足，回复券的使用画面还没采样：已停止，未消耗",
     "over_allocated": "参加权不足，按任务顺序优先",
     "over_allocated_capacity": "参加权不足，按任务顺序优先",
     "rights_unknown": "当前参加权尚未读取：各任务在 Fes 页面读到后再核对，不足时停止。",
@@ -85,7 +83,10 @@ class TicketPolicy:
 
     @classmethod
     def from_document(cls, document):
-        tickets = ((document or {}).get("resource_usage") or {}).get("fes_tickets") or {}
+        usage = document.get("resource_usage") if isinstance(document, dict) else None
+        tickets = usage.get("fes_tickets") if isinstance(usage, dict) else None
+        if not isinstance(tickets, dict):
+            return cls()
         enabled = tickets.get("enabled") is True
         cap = tickets.get("max_per_run", 0)
         return cls(enabled, cap if type(cap) is int and cap >= 0 else 0)
@@ -107,12 +108,6 @@ def recovery_refusal(use_recovery, cap, policy):
     if cap > policy.max_per_run:
         return "recovery_cap_exceeds_policy"
     return None
-
-
-def recovery_stop(use_recovery):
-    """Outcome code when a task finds its rights short while the recovery switch is on: the 参加権回復 dialog and its
-    ticket-only (never ジュエル) button are not sampled, so no tap exists yet. Stops before any click, nothing spent."""
-    return "recovery_not_implemented" if use_recovery else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -205,7 +200,7 @@ class Plan:
     grade: int = 0
     rehearsal: int = 0
     total: int = None                  # planned consumption (None when Match "all" is still open)
-    recovery: dict = dataclasses.field(default_factory=dict)  # task -> tickets that WOULD be needed (never used now)
+    recovery: dict = dataclasses.field(default_factory=dict)  # task -> projected ticket count, subject to inventory
     errors: tuple = ()
     warnings: tuple = ()
     required: int = None               # rights the whole plan needs (set with an over_allocated warning)
@@ -254,7 +249,9 @@ def plan(allocation, observed=None, policy=None):
     need = grade_part + fixed_match
     match = fixed_match if allocation.match and not match_all else None
     if match_all and available is not None:
-        match = max(0, min(allocation.match_count, available - grade_part - allocation.match_reserve))
+        # When Match runs first, later Grade still needs its minimum balance after the last live.
+        keep = reserve if grade_part and allocation.order[0] == "MatchSkip" else allocation.match_reserve
+        match = match_all_count(available, grade_part + keep, allocation.match_count)
         if match == 0:
             warnings.append("match_all_nothing_left")
     if not allocation.match:
@@ -262,21 +259,42 @@ def plan(allocation, observed=None, policy=None):
     shortfall = need + (reserve if need else 0) - bound
     recovery = {}
     required = None
+    if available is not None and (allocation.grade_recovery or allocation.match_recovery):
+        # Project the same order and ticket denominations as the runtime. Stock is only read at use.
+        balance, budget = available, max(RECOVERY_CAPS)
+        for name in allocation.order:
+            if name == "GradeFes":
+                cost = allocation.grade_bulk
+                for _ in range(allocation.grade_runs + allocation.rehearsal_runs):
+                    if (balance == 0 and allocation.grade_reserve == 0 and allocation.grade_recovery
+                            and budget and recovery.get(name, 0) < allocation.grade_recovery_cap):
+                        recovery[name] = recovery.get(name, 0) + 1
+                        budget -= 1
+                        balance += cost
+                        shortfall -= cost
+                    if balance < cost + allocation.grade_reserve:
+                        break
+                    balance -= cost
+            elif name == "MatchSkip":
+                keep = allocation.match_reserve
+                if match_all and grade_part and allocation.order[0] == name:
+                    keep = grade_part + reserve
+                target = min(RIGHTS_CAPACITY, keep + (1 if match_all else fixed_match))
+                while (keep <= balance < target and allocation.match_recovery and budget
+                       and recovery.get(name, 0) < allocation.match_recovery_cap):
+                    ticket = 5 if target - balance >= 5 else 1
+                    recovery[name] = recovery.get(name, 0) + 1
+                    budget -= 1
+                    balance += ticket
+                    shortfall -= ticket
+                if match_all:
+                    match = match_all_count(balance, keep, allocation.match_count)
+                    if match and "match_all_nothing_left" in warnings:
+                        warnings.remove("match_all_nothing_left")
+                balance -= min(match, max(0, balance - keep))
     if shortfall > 0:
-        caps = [(n, c) for n, on, c in (("MatchSkip", allocation.match and allocation.match_recovery,
-                                         allocation.match_recovery_cap),
-                                        ("GradeFes", allocation.grade and allocation.grade_recovery,
-                                         allocation.grade_recovery_cap)) if on]
-        if caps and sum(c for _, c in caps) >= shortfall:
-            left = shortfall
-            for name, cap in reversed(caps):    # the later task meets the shortfall first
-                take = min(cap, left)
-                if take:
-                    recovery[name] = take
-                    left -= take
-        else:   # warning, not a refusal: tasks are satisfied in list order (the earlier task gets its full share)
-            required = need + (reserve if need else 0)
-            warnings.append("over_allocated" if available is not None else "over_allocated_capacity")
+        required = need + (reserve if need else 0)
+        warnings.append("over_allocated" if available is not None else "over_allocated_capacity")
     total = None if match is None else need + (match if match_all else 0)
     if errors:
         status = "refused"

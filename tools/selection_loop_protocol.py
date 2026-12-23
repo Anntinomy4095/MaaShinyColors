@@ -7,6 +7,7 @@ import re
 import secrets
 
 from agent.core.browser_bridge import validate_status
+from agent.core.legacy_paths import rebase_legacy
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / "dev_assets/private"
@@ -38,18 +39,10 @@ def private_path(value):
     return path
 
 
-# The repository moved from this root; legacy reports keep their original absolute paths.
-LEGACY_ROOTS = (r"D:\Machine Learning\maa",)
-
-
 def legacy_private_path(value):
     """Rebase a recorded path from a known former workspace; callers must still verify its SHA."""
     require(isinstance(value, str), "私有路径必须为字符串")
-    for old in LEGACY_ROOTS:
-        prefix = old + "\\"
-        if value[:len(prefix)].lower() == prefix.lower():
-            return private_path(str(ROOT / value[len(prefix):]))
-    return private_path(value)
+    return private_path(rebase_legacy(value, ROOT))
 
 
 def validate_session(data, pid, resolution_sha256):

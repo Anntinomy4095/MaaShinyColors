@@ -38,7 +38,7 @@ ENTRY = "SC.Common.GoHome"
 HOME_END = "SC.Common.HomeClean"
 FAIL_NODE = "SC.Common.FailTask"
 STOP_PREFIX = "SC.Common.Stop."  # reasoned stops (also end the task through SC.FailTask, no input)
-CASE_SECONDS = 40.0  # 2026-10-27: GoHome rounds of ~2.4 s on a busy machine; 25 s cut off a 9-round case
+CASE_SECONDS = 40.0
 TOTAL_SECONDS = 600.0
 # Static frames never change by themselves, so the live timeouts only add waiting time.
 # A Maa timeout belongs to the node whose `next` list is being waited on.
@@ -488,9 +488,12 @@ def replay(cases=None, bundle=PRIVATE_BUNDLE, proposal=None):
         RecordFail.calls = 0
         RecordFail.reasons = []
         case_started = time.monotonic()
+        # Offline replay can require several OCR rounds per transition. The four-frame
+        # Collabo return path exceeds 40 s under load even with exactly three Back taps.
+        case_budget = min(120.0, max(CASE_SECONDS, 25.0 * len(case.steps)))
         job = tasker.post_task(ENTRY, build_override(input_nodes, case.enable_input))
         while not job.done:
-            if time.monotonic() - case_started > CASE_SECONDS:
+            if time.monotonic() - case_started > case_budget:
                 tasker.post_stop().wait()
                 raise RuntimeError(f"用例 {case.id} 超时；已停止且不重试")
             time.sleep(0.01)

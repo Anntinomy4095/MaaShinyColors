@@ -53,19 +53,20 @@ class HostConfigContractTests(unittest.TestCase):
 
     def test_budget_is_the_documented_full_library_run(self):
         config = self.config()
+        # max_holds 10 -> 20 in 0.1.12 (f0289f3, CardScan scope/filter/resume).
         self.assertEqual((self.const("MaxScrollsPerTab"), self.const("MaxFrames"), self.const("MaxHolds"), self.const("SessionMinutes")),
-                         (120, 600, 10, 50))
+                         (120, 600, 20, 50))
         # Same shape as the private config the CLI run used (dev_assets/private/cardscan-sample-20261009/resume-config.json).
         scoped = run_tasks.supervised_task_config(config, live=True, offline=False, simulate_input=False)
         self.assertEqual(scoped["allow_spend"], [])
         options = run_tasks.card_scan_options(config["tasks"][0]["option"])
         self.assertEqual((options.tabs, options.max_scrolls_per_tab, options.max_frames, options.max_holds),
-                         (("support", "produce"), 120, 600, 10))
+                         (("support", "produce"), 120, 600, 20))
 
     def test_source_builds_exactly_these_keys_and_no_spend(self):
         for needle in ('["preset"] = null', '["name"] = "CardScan"', '["allow_spend"] = new JsonArray()', '["session_max_minutes"]',
-                       'new JsonArray("support", "produce")'):
-            self.assertIn(needle, self.source)
+                       'ValidTabs = { "support", "produce" }', 'req.Tabs is { Count: > 0 } ? req.Tabs : ValidTabs'):
+            self.assertIn(needle, self.source)   # 0.1.12: the user picks the tabs; none picked = both
         self.assertNotIn("max_clicks", self.source)   # no click caps
 
     def test_command_line_is_the_supervised_live_task_and_nothing_else(self):
@@ -88,7 +89,7 @@ class HostConfigContractTests(unittest.TestCase):
         for command in ("cards.scan.start", "cards.scan.stop", "cards.scan.status"):
             self.assertIn(f'case "{command}":', router)
         self.assertIn("_cardScan?.Active == true", router)                       # run.start refuses while scanning
-        self.assertIn("UiCardScanSupervisor(root, CardScanBlocker, sessionPath)", dock)
+        self.assertIn("UiCardScanSupervisor(root, CardScanBlocker, sessionPath, hostStatus: hostStatus)", dock)
         self.assertIn("UiCardScanGate.Blocker(", dock)
         self.assertIn("CardScan.Dispose();", dock)
 
@@ -137,14 +138,15 @@ class PageLogicTests(unittest.TestCase):
             "m.updateCardScanProgress(holder, { tab: 'support', scrolls: 3, frames: 4, elapsed_s: 9 });"
             "console.log(JSON.stringify({ lines, text: m.progressText(scan), clicks, stoppingDisabled: sbtn.getAttribute('disabled') !== null,"
             "  stoppingText: sbtn.textContent, updated: line.textContent, initial: m.progressText({}), block: block.textContent }));")
-        for needle in ("约 10–20 分钟", "勿触碰", "停止", "待确认"):
+        for needle in ("勿触碰", "停止", "待确认"):       # 0.1.12: the duration line went (scope and resume vary the time)
             self.assertIn(needle, out["lines"])
+        self.assertNotIn("分钟", out["lines"])
         self.assertEqual(out["text"], "P 卡标签 · 已滚动 12 次 · 已读 14 帧 · 用时 02:05")
         self.assertEqual(out["clicks"], ["stop"])
         self.assertTrue(out["stoppingDisabled"])
         self.assertEqual(out["stoppingText"], "停止中…")
         self.assertEqual(out["updated"], "S 卡标签 · 已滚动 3 次 · 已读 4 帧 · 用时 00:09")
-        self.assertEqual(out["initial"], "正在进入列表 · 已滚动 0 次 · 已读 0 帧 · 用时 —")
+        self.assertEqual(out["initial"], "准备中 · 已滚动 0 次 · 用时 —")     # 0.1.12: no frame count before the first read
 
     def test_result_notes_are_plain_and_never_claim_unproven_success(self):
         out = node(
@@ -167,7 +169,8 @@ class PageLogicTests(unittest.TestCase):
         self.assertIn("未导入", out["noimport"])
         self.assertIn("滚动次数用完", out["partial"])
         self.assertIn("S 卡读到 212 格", out["partial"])
-        self.assertIn("未导入", out["partial"])
+        self.assertIn("已读进度已保存", out["partial"])       # 0.1.12: an unfinished scan keeps its progress for 续扫
+        self.assertNotIn("完成", out["partial"])
         self.assertIn("你停止了扫描", out["stopped"])
         self.assertIn("结果不确定", out["uncertain"])
         self.assertIn("异常退出（3）", out["failed"])

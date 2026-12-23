@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from agent.core import fes_allocation as fa
+from agent.core.fes_ticket_flow import TicketFlow
 from agent.core import grade_task as gt
 from agent.core.grade_live import LiveMixin
 from agent.core import task_common as tc
@@ -38,7 +39,7 @@ TENSION_GUARD = "SC.Grade.Tension.Guard"
 BACK_UNDIMMED = "SC.Common.Color.BackUndimmed"
 
 
-class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
+class GradeRuntime(TicketFlow, LiveMixin, task_custom.TaskRuntime):
     KIND = "grade"
     RUN = gt.GradeRun
     CONFIG = gt.GradeConfig
@@ -76,6 +77,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         return super()._log({**record, "mode": mode})
 
     def started(self, run):
+        self.recovery = None
         if run.config.mode == "grade" and run.config.rehearsal_runs > 0:
             run.finish("config_invalid", fa.MESSAGES["mixed_mode_not_supported"])
             return
@@ -263,6 +265,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         return super().state(context, image, p)
 
     def extra_state(self, want, context, image, p):
+        if want == "recovery":
+            return self.ticket_step(context, image, p["step"])
         run = self.run
         if want == "observed":  # concluded after ライブ開始: end here, never navigate (no click after a spend)
             return run.finished and run.outcome == "played"
@@ -333,11 +337,12 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             run.note({"stage": stage, "rights": text, "reasons": reasons})
             if reasons == ["rights_unreadable"]:
                 return self._unreadable(run, "mode_select" if step == "joined" else "fes_main")
+            if reasons == ["rights_below_reserve"] and self.prepare_ticket(rights):
+                reasons = []
             if reasons:
                 outcome = {"runs_done_today": "nothing_to_do", "samples_cap_reached": "nothing_to_do",
                            "attempt_unresolved": "attempt_unresolved"}
-                short = reasons == ["rights_below_reserve"] and fa.recovery_stop(run.config.use_recovery_tickets)
-                run.finish(short or outcome.get(reasons[0], "skipped_rights"), *reasons, f"rights {text}")
+                run.finish(outcome.get(reasons[0], "skipped_rights"), *reasons, f"rights {text}")
                 return False
             if not self.can_spend():
                 run.finish("spend_not_enabled", f"rights {text}")
@@ -398,8 +403,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         if reasons == ["rights_unreadable"]:
             return self._unreadable(run, "bulk_toggle")
         if reasons:   # e.g. fewer than 5 rights with the box to tick: never tick (that cost is unsampled)
-            short = reasons == ["rights_below_reserve"] and fa.recovery_stop(run.config.use_recovery_tickets)
-            run.finish(short or "skipped_rights", *reasons, f"rights {text}")
+            run.finish("skipped_rights", *reasons, f"rights {text}")
             return False
         if not self.bulk_toggle_enabled():
             run.finish("bulk_toggle_not_enabled", "grade_bulk_toggle_disabled")
@@ -926,6 +930,9 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
                                   "difficulty": run.config.difficulty, "rights_after": list(rights), **extra})
         reasons = gt.rights_reasons(run.config, state, rights)
         # Read-only/manual takeover mode must never start another live automatically.
+        if (run.daily_start is not None and run.config.live_play and reasons == ["rights_below_reserve"]
+                and rights[0] == 0 and not run.config.rights_reserve and self.ticket_available()):
+            reasons = []
         if run.daily_start is None or not run.config.live_play or reasons:
             if reasons:
                 run.note({"batch_stop": reasons, "daily_progress": run.daily_progress.to_dict()})
@@ -943,6 +950,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
 
     def abort(self, context, p):
         run = self.run
+        if self.recovery is not None:
+            self.ticket_failure("ticket_timeout")
         self._remember_cached(context)
         if run is not None and not run.finished:
             if self.awaiting_spend():

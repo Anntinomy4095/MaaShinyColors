@@ -2,6 +2,7 @@
 owned-level observer and the pipeline contract. Offline; native-frame tests skip when the private frames/Maa are absent."""
 import datetime as dt
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,29 @@ class StoreTests(unittest.TestCase):
         self.assertEqual((broken.readings, broken.cards), ({}, {}))
         self.assertEqual(broken.errors, 1)
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")   # never replaced by load
+
+    def test_partial_cache_keeps_valid_siblings_and_allows_new_observations(self):
+        self.store.record("resource.money", {"count": 4}, source="p")
+        self.store.record_card("2050070010", limit_break=2, confidence=0.8, source="p")
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data["readings"]["resource.stamina"] = {"value": {}, "observed_at": stamp()}
+        data["cards"]["2050070020"] = {"limit_break": 2}
+        data["cards"]["2050070030"] = dict(data["cards"]["2050070010"], limit_break=9)
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        store = rs.ReadingStore(self.path, now=lambda: T0)
+        snapshot = store.snapshot()
+        self.assertEqual(set(snapshot["readings"]), {"resource.money"})
+        self.assertEqual(set(snapshot["owned_levels"]["details"]), {"2050070010"})
+        self.assertTrue(store.record_card("2050070020", limit_break=2, confidence=0.9, source="p"))
+
+    def test_snapshot_does_not_mutate_the_cache(self):
+        self.store.record("resource.money", {"nested": [{"count": 4}]}, source="p")
+        self.store.snapshot()["readings"]["resource.money"]["value"]["nested"][0]["count"] = 99
+        self.assertEqual(self.store.latest("resource.money")["value"]["nested"][0]["count"], 4)
+
+    def test_subthreshold_confidence_stays_pending_across_restart(self):
+        self.store.record_card("2050070010", limit_break=2, confidence=0.6999, source="p")
+        self.assertNotIn("2050070010", rs.ReadingStore(self.path).snapshot()["owned_levels"]["details"])
 
     def test_stale_flag_by_age_and_per_key_window(self):
         self.store.record("resource.stamina", {"count": 1}, source="p", observed_at=stamp())
@@ -275,12 +299,13 @@ class InstallWiringTests(unittest.TestCase):
                 return True
 
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"SC_READINGS_DIR": tmp}
-            with mock.patch.dict("os.environ", env, clear=False):
-                __import__("os").environ.pop("SC_READINGS_PERSIST", None)
+            # Restoring os.environ in place loses empty variables in Windows child processes.
+            env = {**os.environ, "SC_READINGS_DIR": tmp}
+            env.pop("SC_READINGS_PERSIST", None)
+            with mock.patch("os.environ", env):
                 self.assertIsNone(ro.install(Resource(), ReportSink()).store)                 # tests/imports: no persistence
                 self.assertIsNone(ro.install(Resource(), ReportSink(), store=None).store)
-            with mock.patch.dict("os.environ", {**env, "SC_READINGS_PERSIST": "1"}):
+            with mock.patch("os.environ", {**env, "SC_READINGS_PERSIST": "1"}):
                 sink = ReportSink()
                 observer = ro.install(Resource(), sink)
                 self.assertEqual(observer.store.path, Path(tmp) / "readings.json")
@@ -292,7 +317,7 @@ class InstallWiringTests(unittest.TestCase):
         self.assertNotIn("SC_READINGS_PERSIST", source.split('if __name__ == "__main__":')[0])
 
     def test_default_store_honours_the_redirect_directory(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict("os.environ", {"SC_READINGS_DIR": tmp}):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("os.environ", {**os.environ, "SC_READINGS_DIR": tmp}):
             store = rs.ReadingStore.default()
             self.assertEqual(store.path, Path(tmp) / "readings.json")
             self.assertEqual(store.export_path, Path(tmp) / "passive-readings.js")

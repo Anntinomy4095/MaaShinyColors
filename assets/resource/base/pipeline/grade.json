@@ -1681,6 +1681,7 @@
         "max_hit": 2,
         "timeout": 10000,
         "next": [
+            "SC.Grade.Recovery.Begin",
             "SC.Grade.Mode.Grade.Opened",
             "[JumpBack]SC.Loading.Wait"
         ],
@@ -3263,6 +3264,7 @@
         "max_hit": 2,
         "timeout": 10000,
         "next": [
+            "SC.Grade.Recovery.Begin",
             "SC.Grade.Mode.Rehearsal.Opened",
             "[JumpBack]SC.Loading.Wait"
         ],
@@ -3667,5 +3669,237 @@
         ],
         "pre_delay": 0,
         "post_delay": 0
+    },
+    "SC.Grade.Recovery.Begin": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "begin"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 12000,
+        "next": [
+            "SC.Grade.Recovery.Plus1",
+            "SC.Grade.Recovery.Plus5"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ]
+    },
+    "SC.Grade.Recovery.Plus1": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            541,
+            425,
+            18,
+            18
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Grade.Recovery.Review"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Recovery.Select.Title",
+            "SC.Grade.Recovery.Plus1.Check"
+        ]
+    },
+    "SC.Grade.Recovery.Plus5": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            913,
+            425,
+            18,
+            18
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Grade.Recovery.Review"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Recovery.Select.Title",
+            "SC.Grade.Recovery.Plus5.Check"
+        ]
+    },
+    "SC.Grade.Recovery.Review": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            688,
+            608,
+            104,
+            43
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Grade.Recovery.Use"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Recovery.Select.Title",
+            "SC.Grade.Recovery.Review.Check"
+        ]
+    },
+    "SC.Grade.Recovery.Use": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            690,
+            505,
+            100,
+            40
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Grade.Recovery.Close"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Recovery.Use.Title",
+            "SC.Grade.Recovery.Use.Check"
+        ]
+    },
+    "SC.Grade.Recovery.Close": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            585,
+            488,
+            110,
+            40
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Grade.Recovery.Done"
+        ],
+        "on_error": [
+            "SC.Grade.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Grade.Recovery.Close.Title",
+            "SC.Grade.Recovery.Close.Check"
+        ]
+    },
+    "SC.Grade.Recovery.Done": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "done"
+        },
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Grade.Recovery.Select.Title": {
+        "recognition": "OCR",
+        "roi": [
+            299,
+            33,
+            260,
+            48
+        ],
+        "expected": [
+            "フェス参加権回復"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Grade.Recovery.Plus1.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "plus1"
+        }
+    },
+    "SC.Grade.Recovery.Plus5.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "plus5"
+        }
+    },
+    "SC.Grade.Recovery.Review.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "review"
+        }
+    },
+    "SC.Grade.Recovery.Use.Title": {
+        "recognition": "OCR",
+        "roi": [
+            402,
+            137,
+            137,
+            54
+        ],
+        "expected": [
+            "使用確認"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Grade.Recovery.Use.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "use"
+        }
+    },
+    "SC.Grade.Recovery.Close.Title": {
+        "recognition": "OCR",
+        "roi": [
+            353,
+            151,
+            135,
+            50
+        ],
+        "expected": [
+            "使用結果"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Grade.Recovery.Close.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Grade.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "close"
+        }
     }
 }

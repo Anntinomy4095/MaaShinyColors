@@ -34,12 +34,13 @@ SPENDING_NODES = {"SC.Shop.Confirm.Exchange", "SC.Training.Confirm.Start", "SC.G
                   "SC.Grade.Rehearsal4.Easy", "SC.Grade.Rehearsal4.Normal",
                   "SC.Grade.Rehearsal4.Hard", "SC.Grade.Rehearsal4.VeryHard",
                   "SC.Match.Skip.Start", "SC.WeeklyProduce.Dialog.Start", "SC.WeeklyProduce.Recovery.Start",
-                  "SC.Match.Play.LiveStart", "SC.Collabo.Do.Tension"}
+                  "SC.Match.Play.LiveStart", "SC.Collabo.Do.Tension",
+                  "SC.Match.Recovery.Use", "SC.Grade.Recovery.Use"}   # 2026-12-23 one Fes ticket
 ALL_SPEND = ("shop-exchange-confirm", "training-start", "grade-tension-confirm", "match-skip-confirm",
              "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard",
              "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard",
              "grade-rehearsal4-very-hard", "weekly-auto-start", "weekly-auto-soda-start",
-             "match-play-live-start", "collabo-tension-decide")
+             "match-play-live-start", "collabo-tension-decide", "fes-recovery-use")
 
 V24 = "dev_assets/private/nav-v24-game-start-rep-20261002-frames/"
 V25 = "dev_assets/private/nav-v25-reward-ack-20261002-frames/"

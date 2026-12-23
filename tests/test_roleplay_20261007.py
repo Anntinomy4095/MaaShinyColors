@@ -46,10 +46,12 @@ class RoleplayJsHelperTests(unittest.TestCase):
             "  yesterday: attentionItems({ ...base, taskStatus: {}, acks: { day: '2026-10-06', tasks: ['MatchSkip'] } }, day).map((i) => i.key),"
             "  fresh: attentionItems({ ...base, taskStatus: { MatchSkip: { status: 'uncertain' } }, acks: { day, tasks: ['MatchSkip'] } }, day)"
             "    .map((i) => [i.key, i.ack]) }));")
-        self.assertEqual(out["before"], ["run:MatchSkip"])
+        # 0.1.13 (8749c3d): an uncertain item also brings the 「导出问题包」 feedback hint; it goes with the item.
+        self.assertEqual(out["before"], ["run:MatchSkip", "feedback"])
         self.assertEqual(out["acked"], [])
-        self.assertEqual(out["yesterday"], ["run:MatchSkip"])   # a check counts for its own game day only
-        self.assertEqual(out["fresh"], [["task:MatchSkip", "MatchSkip"]])   # a fresh result has its own 已核对
+        self.assertEqual(out["yesterday"], ["run:MatchSkip", "feedback"])   # a check counts for its own game day only
+        self.assertEqual(out["fresh"][0], ["task:MatchSkip", "MatchSkip"])   # a fresh result has its own 已核对
+        self.assertEqual([k for k, _ in out["fresh"]], ["task:MatchSkip", "feedback"])
 
     def test_acks_survive_a_restart_for_the_same_game_day(self):
         # 2026-10-26 (user: 已核对统一并记住): one 已核对 on 主页 / 任务 / 资源, kept in localStorage.

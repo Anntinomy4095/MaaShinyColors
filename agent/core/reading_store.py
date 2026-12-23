@@ -11,6 +11,7 @@ Files (private, gitignored): ``dev_assets/private/readings/readings.json`` (stor
 from __future__ import annotations
 
 import atexit
+import copy
 import datetime as _dt
 import json
 import logging
@@ -66,6 +67,21 @@ def _safe_value(value):
     return json.loads(text) if len(text.encode("utf-8")) <= MAX_VALUE_BYTES else None
 
 
+def _valid_card(limit_break, level, confidence):
+    return (type(limit_break) is int and 0 <= limit_break <= 4
+            and (level is None or type(level) is int and 1 <= level <= 999)
+            and type(confidence) in (int, float) and 0.0 <= confidence <= 1.0)
+
+
+def _stored_items(data, section):
+    items = data.get(section)
+    if isinstance(items, dict):
+        for key, item in items.items():
+            if (isinstance(item, dict) and isinstance(item.get("source"), str) and item["source"]
+                    and _parse(item.get("observed_at")) is not None):
+                yield key, item
+
+
 def stale_after(key):
     return STALE_AFTER_S.get(key, DEFAULT_STALE_S)
 
@@ -102,12 +118,13 @@ class ReadingStore:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if data.get("version") != VERSION:
                 return
-            for key, item in (data.get("readings") or {}).items():
-                if KEY_RE.match(key) and isinstance(item, dict) and _safe_value(item.get("value")) is not None \
-                        and _parse(item.get("observed_at")) is not None:
+            for key, item in _stored_items(data, "readings"):
+                if KEY_RE.fullmatch(key) and _safe_value(item.get("value")) is not None:
+                    if not isinstance(item.get("history"), list):
+                        item["history"] = []
                     self.readings[key] = item
-            for cid, item in (data.get("cards") or {}).items():
-                if CARD_ID_RE.match(cid) and isinstance(item, dict) and type(item.get("limit_break")) is int:
+            for cid, item in _stored_items(data, "cards"):
+                if CARD_ID_RE.fullmatch(cid) and _valid_card(item.get("limit_break"), item.get("level"), item.get("confidence")):
                     self.cards[cid] = item
         except (OSError, ValueError, AttributeError):
             LOGGER.exception("reading store unreadable; starting empty (file kept)")
@@ -144,7 +161,7 @@ class ReadingStore:
         """Newest reading per key wins; an older ``observed_at`` than the stored one is ignored. Never raises."""
         try:
             stamp = observed_at or self.now().isoformat()
-            if not (isinstance(key, str) and KEY_RE.match(key) and isinstance(source, str) and source
+            if not (isinstance(key, str) and KEY_RE.fullmatch(key) and isinstance(source, str) and source
                     and _parse(stamp) is not None):
                 self.refused += 1
                 return False
@@ -181,10 +198,8 @@ class ReadingStore:
         automatic one; otherwise a newer reading replaces an older one unless it is a clearly worse reading."""
         try:
             stamp = observed_at or self.now().isoformat()
-            if not (isinstance(card_id, str) and CARD_ID_RE.match(card_id) and type(limit_break) is int
-                    and 0 <= limit_break <= 4 and (level is None or type(level) is int and 1 <= level <= 999)
-                    and isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
-                    and 0.0 <= confidence <= 1.0 and isinstance(source, str) and source
+            if not (isinstance(card_id, str) and CARD_ID_RE.fullmatch(card_id)
+                    and _valid_card(limit_break, level, confidence) and isinstance(source, str) and source
                     and _parse(stamp) is not None):
                 self.refused += 1
                 return False
@@ -202,7 +217,7 @@ class ReadingStore:
                     if not newer or (confidence < AUTO_ACCEPT_CONFIDENCE <= old["confidence"]):
                         self.refused += 1
                         return False
-                item = {"limit_break": limit_break, "confidence": round(float(confidence), 3), "source": source[:60],
+                item = {"limit_break": limit_break, "confidence": float(confidence), "source": source[:60],
                         "observed_at": stamp}
                 if level is not None:
                     item["level"] = level
@@ -230,7 +245,7 @@ class ReadingStore:
             for key, item in sorted(self.readings.items()):
                 seen = _parse(item["observed_at"])
                 age = max(0.0, (now - seen).total_seconds())
-                entry = {"value": item["value"], "observed_at": item["observed_at"], "source": item["source"],
+                entry = {"value": copy.deepcopy(item["value"]), "observed_at": item["observed_at"], "source": item["source"],
                          "age_s": int(age), "stale": age > stale_after(key), "stale_after_s": int(stale_after(key))}
                 if "confidence_pm" in item:
                     entry["confidence_pm"] = item["confidence_pm"]

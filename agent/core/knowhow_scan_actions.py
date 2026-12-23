@@ -391,6 +391,13 @@ class KnowhowScanRuntime:
         if want == "idol_list_loaded":
             from agent.core import card_list_scan as cls
 
+            # The 「Now Loading」 overlay is checked here, not with SC.Loading.Gone in the node's all_of: Maa evaluates a
+            # node-name sub-recognition without its own `inverse`, so Gone inside an And never hit and OpenKnowhow
+            # never matched (d101d01). run_recognition returns the raw (positive) SC.Loading.Present result.
+            if context is not None:
+                loading = context.run_recognition("SC.Loading.Present", image)
+                if loading is not None and getattr(loading, "hit", True) is True:
+                    return False
             rgb = image[:, :, ::-1].copy()
             return cls.read_scrollbar(rgb).status != "loading" and not cls.card_thumbnails_loading(rgb)
         decision = self.peek(image) if p.get("peek") else self.decision(context, image)

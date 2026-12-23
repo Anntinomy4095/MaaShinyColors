@@ -1946,32 +1946,129 @@
         "threshold": 0.5,
         "enabled": false
     },
+    "SC.Wing.Anchor.Reward.BrightOK": {
+        "recognition": "ColorMatch",
+        "roi": [
+            1105,
+            635,
+            140,
+            57
+        ],
+        "lower": [
+            230,
+            20,
+            110
+        ],
+        "upper": [
+            255,
+            155,
+            240
+        ],
+        "count": 3000,
+        "method": 4,
+        "connected": false,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.Reward.RerollEnabled": {
+        "recognition": "ColorMatch",
+        "roi": [
+            918,
+            632,
+            150,
+            35
+        ],
+        "lower": [
+            0,
+            140,
+            220
+        ],
+        "upper": [
+            80,
+            255,
+            255
+        ],
+        "count": 1000,
+        "method": 4,
+        "connected": false,
+        "enabled": false
+    },
     "SC.Wing.Anchor.RewardReroll.Title": {
         "recognition": "OCR",
         "roi": [
-            380,
-            90,
-            520,
-            200
+            295,
+            143,
+            185,
+            54
         ],
         "expected": [
-            "再抽.?選"
+            "^再抽選確認$"
         ],
         "threshold": 0.5,
         "enabled": false
     },
-    "SC.Wing.Anchor.RewardReroll.Cost": {
+    "SC.Wing.Anchor.RewardReroll.Body": {
         "recognition": "OCR",
         "roi": [
-            380,
-            200,
-            520,
-            300
+            335,
+            222,
+            600,
+            66
         ],
         "expected": [
-            "スタミナ.*30|30.*スタミナ"
+            "^スタミナを消費してノウハウブックを再抽選しますか[？?]?$"
         ],
         "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardReroll.Stamina": {
+        "recognition": "OCR",
+        "roi": [
+            385,
+            319,
+            101,
+            58
+        ],
+        "expected": [
+            "^スタミナ$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardReroll.OK": {
+        "recognition": "OCR",
+        "roi": [
+            660,
+            490,
+            160,
+            57
+        ],
+        "expected": [
+            "^OK$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardReroll.BrightOK": {
+        "recognition": "ColorMatch",
+        "roi": [
+            665,
+            490,
+            150,
+            60
+        ],
+        "lower": [
+            230,
+            20,
+            110
+        ],
+        "upper": [
+            255,
+            155,
+            240
+        ],
+        "count": 3500,
+        "method": 4,
+        "connected": false,
         "enabled": false
     },
     "SC.Wing.Anchor.HomePopup.Minigame": {
@@ -2642,6 +2739,28 @@
             625,
             165,
             75
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.RewardReroll.Before": {
+        "recognition": "OCR",
+        "roi": [
+            500,
+            317,
+            135,
+            52
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.RewardReroll.After": {
+        "recognition": "OCR",
+        "roi": [
+            708,
+            317,
+            142,
+            52
         ],
         "threshold": 0.3,
         "enabled": false
@@ -3650,8 +3769,10 @@
         "recognition": "And",
         "all_of": [
             "SC.Wing.Anchor.RewardReroll.Title",
-            "SC.Wing.Anchor.RewardReroll.Cost",
-            "SC.Wing.Anchor.EndDialog.Button"
+            "SC.Wing.Anchor.RewardReroll.Body",
+            "SC.Wing.Anchor.RewardReroll.Stamina",
+            "SC.Wing.Anchor.RewardReroll.OK",
+            "SC.Wing.Anchor.RewardReroll.BrightOK"
         ],
         "enabled": false
     },
@@ -3661,7 +3782,8 @@
             "SC.Wing.Anchor.Reward.Title",
             "SC.Wing.Anchor.Reward.StaminaLabel",
             "SC.Wing.Anchor.Reward.BookSelected",
-            "SC.Wing.Anchor.Reward.OK"
+            "SC.Wing.Anchor.Reward.OK",
+            "SC.Wing.Anchor.Reward.BrightOK"
         ],
         "enabled": false
     },
@@ -3670,7 +3792,8 @@
         "all_of": [
             "SC.Wing.Anchor.Reward.Title",
             "SC.Wing.Anchor.Reward.ExTab",
-            "SC.Wing.Anchor.Reward.OK"
+            "SC.Wing.Anchor.Reward.OK",
+            "SC.Wing.Anchor.Reward.BrightOK"
         ],
         "enabled": false
     },
@@ -13610,9 +13733,9 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            655,
-            465,
-            160,
+            670,
+            490,
+            140,
             55
         ],
         "action": "Click",
@@ -14477,7 +14600,7 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            868,
+            888,
             209,
             82,
             82
@@ -14512,7 +14635,7 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            986,
+            1026,
             209,
             82,
             82
@@ -14547,7 +14670,7 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            1104,
+            1164,
             209,
             82,
             82
@@ -14906,7 +15029,7 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            868,
+            888,
             209,
             82,
             82
@@ -14941,7 +15064,7 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            986,
+            1026,
             209,
             82,
             82
@@ -14976,7 +15099,7 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            1104,
+            1164,
             209,
             82,
             82

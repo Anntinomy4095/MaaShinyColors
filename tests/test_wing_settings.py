@@ -388,7 +388,7 @@ class UiVisibilityTests(unittest.TestCase):
         for key in WING_OPTIONS:
             # 2026-10-11: 重新抽选 (stamina 30, launcher authority not wired) is developer-only until it is wired;
             # 2026-10-25: the Lv5 lock gave way to 自动锁定新书.
-            self.assertEqual(bool(notes[key].get("dev")), key in ("Produce再抽选", "Produce保护Lv5书"), key)
+            self.assertEqual(bool(notes[key].get("dev")), key == "Produce保护Lv5书", key)
         self.assertEqual(notes["Produce卖书策略"]["under"], "Produce自动卖书")
         for key in ADVANCED:
             self.assertTrue(notes[key].get("dev"), key)
@@ -436,7 +436,7 @@ class UiVisibilityTests(unittest.TestCase):
                 self.assertNotIn(key, out["user"])
                 self.assertIn(key, out["selling"])
                 continue
-            self.assertIn(key, out["dev"] if key in ("Produce再抽选", "Produce保护Lv5书") else out["user"])
+            self.assertIn(key, out["dev"] if key == "Produce保护Lv5书" else out["user"])
         self.assertTrue(out["text"].startswith("行动与 SP"))
         self.assertIn("has-heading", out["cls"])
         self.assertNotIn("has-heading", out["plainCls"])

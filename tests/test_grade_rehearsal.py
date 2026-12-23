@@ -194,8 +194,8 @@ class GradeRehearsalTests(unittest.TestCase):
         self.assertIsNone(reader.parse_turn("11/10", max_turns=10))
         self.assertIsNone(reader.parse_turn("1/7", max_turns=10))
         runtime.run.config = gt.GradeConfig()
-        # 2026-10-22: official Grade reads its total from the screen (new season x/6, earlier x/7) and keeps it.
-        self.assertEqual(runtime.turn_limit(), (6, 7))
+        # 2026-10-22: official Grade reads its total from the screen (x/5 since 2026-12-24, x/6, x/7) and keeps it.
+        self.assertEqual(runtime.turn_limit(), (5, 6, 7))
 
     def test_observed_rehearsal_title_ocr_tail_is_accepted_only_in_rehearsal(self):
         config = gt.GradeConfig.from_params({"mode": "rehearsal"})

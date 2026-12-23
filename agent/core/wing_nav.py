@@ -259,17 +259,16 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     # 獲得報酬 review (2026-10-10, read-only taps + the protective 保護): rects derived from the live frame
     # wing_samples/2026-10-10/20261010T073201859397Z-capture.png (tabs Exスキル x 20–185 / y 90–165, ノウハウブック
     # y 177–252; first book tile (738,197,106,106)) and third demo #658 (detail pane 保護 button x 271–436 / y 645–690,
-    # 売却 starts at x 452; 再抽選 button x 912–1077 / y 625–697). Never tapped by Maa yet -> all UNVERIFIED (the
-    # Agent gate refuses them until a supervised live frame proves each one). Tiles 2–4 use an estimated 118 px pitch.
-    # 再抽選 confirmation: no sample of the dialog at all; its OK rect is a placeholder (consuming: stamina 30).
+    # 売却 starts at x 452; 再抽選 button x 912–1077 / y 625–697). Frames 156/161/166
+    # show three tiles at pitch 138 and the confirmation OK. Tile 4 and manual protection stay disabled.
     # Verified 2026-10-10 on the live 獲得報酬 frame 20261010T073201 (W.I.N.G. approval): Exスキル button x 20–185 /
-    # y 90–165, ノウハウブック y 177–252, first book tile 738–844 / 197–303. Tiles 2–4 (118 px pitch) unseen.
+    # y 90–165, ノウハウブック y 177–252, first book tile 738–844 / 197–303.
     "reward_tab_ex": ((35, 100, 135, 55), True),
     "reward_tab_knowhow": ((35, 187, 135, 55), True),
-    **{f"reward_item_{i + 1}": ((750 + 118 * i, 209, 82, 82), i == 0) for i in range(4)},
+    **{f"reward_item_{i + 1}": ((750 + 138 * i, 209, 82, 82), i < 3) for i in range(4)},
     "reward_book_protect": ((285, 650, 135, 36), False),
-    "reward_reroll": ((930, 632, 130, 45), False),
-    "reward_reroll_ok": ((655, 465, 160, 55), False),
+    "reward_reroll": ((930, 632, 130, 45), True),
+    "reward_reroll_ok": ((670, 490, 140, 55), True),
     "fes_detail_ok": ((1100, 630, 150, 65), True),   # OK button x 1095–1255; (1118,669) #743 -> #744 (third demo)
     # 所持スキル (skill list + stats/caps) is left with the page's ← (second demo (50,669) #759->#768 clean, also
     # #2080->#2084/#2086): it returns to the page 振り返り was opened from. The old guess (1150,640) was never tapped.
@@ -714,9 +713,9 @@ SCREENS: tuple[ScreenRule, ...] = (
     # -- end of produce (third demo: ranked before the commu family; their OK buttons sit where a commu OK sits)
     # The destructive dialog leads the section: after the named help popups (アイドルの応援とは mentions ジュエル),
     # before every end page / commu whose OK sits at the same place.
-    # 再抽選 confirmation (no sample): only Maa's own planned re-roll is answered; anything else stops.
+    # Only an explicitly planned re-roll with matching balances may be confirmed.
     _r("RewardRerollConfirm", "decide", point="reward_reroll_confirm", expect=END_FLOW,
-       note="再抽選 确认（消耗体力 30）：只有设置开启、Maa 本次计划的再抽選、读到 30 时才点 OK；无样本，目标未验证"),
+       note="再抽选前核对体力变化与标价（30 或 90）"),
     _r("EndDestructiveDialog", "stop", reason="produce_end_destructive_dialog",
        note="结束流程的 売却/移籍/削除/再抽選/所持上限/ジュエル 模态框：停止，不取消、不重试"),
     _r("Evaluation", "fixed", intent="eval_next", expect=END_FLOW),
@@ -2254,10 +2253,14 @@ class WingNavRuntime:
             if kind == "reroll":
                 # After the confirmation: a fresh grid (no book selected) and the re-roll count down by one.
                 left = (r.get("reroll") or {}).get("left")
-                ok = isinstance(left, int) and left == pending["left"] - 1
+                ok = (rv["rerolls"] == 1 and type(left) is int and left == 0
+                      and tab == "knowhow" and sel is None and items == rv["items"]
+                      and r.get("stamina_now") == pending.get("after")
+                      and r["reroll"].get("stamina") == pending.get("cost"))
                 if ok:
-                    rv["books"], rv["items"] = {}, None
-                    self.log.append({"event": "reward_rerolled", "left": left})
+                    rv["books"], rv["items"], rv["complete"] = {}, None, False
+                    rv["reroll_cost"] = pending["cost"]
+                    self.log.append({"event": "reward_rerolled", "left": left, "stamina": pending["cost"]})
             if ok:
                 rv["pending"], rv["unsettled"] = None, 0
             else:
@@ -2316,19 +2319,24 @@ class WingNavRuntime:
                 rv["notes"].append("reroll_skipped:not_authorized")
         elif end.get("reroll"):
             info = r.get("reroll") if isinstance(r.get("reroll"), Mapping) else {}
-            if rv["reroll_cap"] is None and isinstance(info.get("left"), int):
-                rv["reroll_cap"] = info["left"]                 # bounded by the count shown at the first read
-            lv5 = any((b.get("max_level") or 0) >= 5 or b.get("protected") for b in rv["books"].values())
+            left, total = info.get("left"), info.get("total")
+            valid = type(left) is int and type(total) is int and total == 1 and 0 <= left <= total
+            if rv["reroll_cap"] is None and valid:
+                rv["reroll_cap"] = left
+            now, cost = r.get("stamina_now"), info.get("stamina")
+            books = rv["books"].values()
+            incomplete = any(type(b.get("max_level")) is not int or b["max_level"] < 1
+                             or type(b.get("protected")) is not bool for b in books)
+            lv5 = any(b.get("protected") or (type(b.get("max_level")) is int and b["max_level"] >= 5) for b in books)
             reasons = [k for k, bad in (("lv5_book", lv5), ("books_unread", not rv["complete"]),
-                                        ("rows_partial", any(b.get("rows_partial") for b in rv["books"].values())),
-                                        ("count_unread", not isinstance(info.get("left"), int)),
-                                        ("none_left", isinstance(info.get("left"), int) and info["left"] <= 0),
+                                        ("rows_partial", incomplete or any(b.get("rows_partial") is not False for b in books)),
+                                        ("count_unread", not valid),
+                                        ("none_left", valid and left == 0),
                                         ("cap_reached", rv["rerolls"] >= (rv["reroll_cap"] or 0)),
-                                        ("stamina", not (isinstance(r.get("stamina_now"), int)
-                                                         and isinstance(info.get("stamina"), int)
-                                                         and r["stamina_now"] >= info["stamina"]))) if bad]
+                                        ("stamina", not (type(now) is int and type(cost) is int
+                                                         and cost in (30, 90) and now >= cost))) if bad]
             if not reasons:
-                return tap("reward_reroll", "reroll", left=info["left"]) or finish()
+                return tap("reward_reroll", "reroll", left=left, cost=cost, before=now, after=now-cost) or finish()
             note = "reroll_skipped:" + ",".join(reasons)
             if note not in rv["notes"]:
                 rv["notes"].append(note)
@@ -2362,12 +2370,17 @@ class WingNavRuntime:
         return missing
 
     def _decide_reward_reroll_confirm(self, screen: str, r: dict) -> NavDecision:
-        """再抽選 confirmation: OK only for Maa's own planned re-roll with the stamina cost read as 30."""
+        """Bind the confirmation's stamina transition to the price and balance on the preceding reward page."""
         rv = self.memory.reward_review or {}
         dialog = r.get("reroll_dialog") if isinstance(r.get("reroll_dialog"), Mapping) else {}
         if (rv.get("pending") or {}).get("kind") != "reroll" or not self.params["end"].get("reroll"):
             return _stop("reroll_dialog_unplanned")
-        if dialog.get("stamina") != 30:
+        pending = rv["pending"]
+        if rv["rerolls"]:
+            return _stop("reroll_already_attempted")
+        if (pending.get("cost") not in (30, 90) or
+                any(type(dialog.get(key)) is not int or dialog[key] != pending.get(field)
+                    for key, field in (("stamina", "cost"), ("stamina_before", "before"), ("stamina_after", "after")))):
             return _stop("reroll_cost_unread", dialog=dict(dialog))
         return _click("reward_reroll_ok", "reward_reroll_confirm")
 

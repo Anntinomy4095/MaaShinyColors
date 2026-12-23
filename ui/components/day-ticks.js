@@ -37,7 +37,8 @@ export function untickDone(profile, runs, day, ticks, activePlan = null) {
   for (const run of runs || []) {
     const key = runKey(run);
     if (!key || seen.includes(key) || (run.mode && run.mode !== "supervised_daily")) continue;
-    if (gameDay(new Date(run.started_at)) !== day) continue;
+    const at = Date.parse(run.started_at || "");
+    if (!Number.isFinite(at) || gameDay(new Date(at)) !== day) continue;
     seen.push(key);
     for (const t of run.tasks || []) if (dayStatus(t) === "succeeded") done.add(t.name);
   }
@@ -49,9 +50,9 @@ export function untickDone(profile, runs, day, ticks, activePlan = null) {
 }
 
 /** A manual (un)tick takes the task out of the memory, so the next day does not tick it again. */
-export function forgetTicks(ticks, names) {
+export function forgetTicks(ticks, names, activePlan = undefined) {
   const drop = new Set(names);
-  const entries = ticks.entries.filter((e) => !drop.has(e.name));
+  const entries = ticks.entries.filter((e) => !drop.has(e.name) || (activePlan !== undefined && e.plan !== activePlan));
   return entries.length === ticks.entries.length ? ticks : { ...ticks, entries };
 }
 
@@ -67,7 +68,7 @@ export function retickForDay(plans, profile, activePlan, ticks, day, consent = {
   let nextProfile = profile;
   let changed = false;
   for (const { plan, name } of ticks.entries) {
-    const stored = plan === null ? null : plans.find((p) => p.name === plan);
+    const stored = plan === null ? null : nextPlans.find((p) => p.name === plan);
     if (stored && !(stored.removed_tasks || []).includes(name)) {
       nextPlans = nextPlans.map((p) => (p === stored ? { ...p, tasks: p.tasks.map((t) => (t.name === name && t.enabled !== true ? tick(t) : t)) } : p));
       changed = true;

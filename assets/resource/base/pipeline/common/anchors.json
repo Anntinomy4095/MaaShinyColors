@@ -1696,7 +1696,7 @@
             112,
             86
         ],
-        "threshold": 0.85,
+        "threshold": 0.95,
         "method": 5
     },
     "SC.Common.Anchor.AnyHelp.Close": {
@@ -1708,7 +1708,7 @@
             179,
             90
         ],
-        "threshold": 0.85,
+        "threshold": 0.95,
         "method": 5
     }
 }

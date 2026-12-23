@@ -95,6 +95,26 @@ class CacheTests(unittest.TestCase):
             current = json.loads((Path(tmp) / "current.json").read_text(encoding="utf-8"))
             self.assertEqual((current["state"], current["done"], current["total"]), ("running", 1, 3))
 
+    def test_cached_alternatives_must_respect_current_locks_and_exclusions(self):
+        from types import SimpleNamespace
+        from tools.auto_team_propose import read_cache
+
+        main = {"p_card": "1040010010", "s_cards": ["2040020010", "2040030010", "2040040010", "2040050010"],
+                "guest": "2040060010"}
+        other = {**main, "guest": "2040070010"}
+        args = SimpleNamespace(p_card=main["p_card"], requested_p_card=None, primary="Vo", quick=False,
+                               exhaustive=False, lock=[], exclude=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = TeamCache("box", Path(tmp))
+            cache.write(args.p_card, args.primary, {"proposal": main, "alternatives": [{"proposal": other}], "optimal": True})
+            self.assertIsNotNone(read_cache(cache, args))
+            args.lock = [main["s_cards"][0]]
+            self.assertIsNotNone(read_cache(cache, args))
+            for lock, exclude in (([main["guest"]], []), ([], [other["guest"]])):
+                with self.subTest(lock=lock, exclude=exclude):
+                    args.lock, args.exclude = lock, exclude
+                    self.assertIsNone(read_cache(cache, args))
+
     def test_best_entry_and_constraint_check(self):
         rows = [{"proposal": {"p_card": "1", "s_cards": ["a"], "guest": "g"}, "reason": "team_needs_confirmation",
                  "summary": {"ProxyTERating": 90}},

@@ -451,7 +451,7 @@ def _thumb(path):
     return thumb
 
 
-def build_cards(out_dir, manifest, kind="S", prefer=DEFAULT_PREFER):
+def build_cards(out_dir, manifest, kind="S", prefer=DEFAULT_PREFER, *, reuse_ids=None):
     """S cards (``kind`` S -> manifest ``cards``) or P cards (``kind`` P -> manifest ``p_cards``).
 
     Card ids are the union of the wiki list and the ShinyColorsDB list (exact 10-digit ids only, no name matching).
@@ -473,34 +473,56 @@ def build_cards(out_dir, manifest, kind="S", prefer=DEFAULT_PREFER):
         if (DB_CARD_ID.match(card_id) and card_id.startswith(prefix) and card.get("kind") == {"1": "P", "2": "S"}[prefix]
                 and card.get("rarity") in RARITIES):
             db_cards.setdefault(card_id, card)
+    prior = _load_json(out_dir / "manifest.json")
+    if not isinstance(prior, dict):
+        prior = {}
+    cached = {row["id"]: row for row in prior.get(field, []) if isinstance(row, dict) and "id" in row}
     manifest.setdefault(field, [])
     counts = {"shinycolorsdb": 0, "wiki": 0}
     order = [*wiki_cards, *sorted(i for i in db_cards if i not in wiki_cards)]
     for card_id in order:
+        previous = cached.get(card_id, {})
+        if reuse_ids and card_id in reuse_ids and previous.get("thumb_source") in counts:
+            manifest[field].append(previous)
+            counts[previous["thumb_source"]] += 1
+            continue
         sources = {"shinycolorsdb": db_icon_file(card_id) if card_id in db_cards else None,
                    "wiki": SRC_DIR / folder / "icons" / f"CardIcon-{card_id}.png"}
         if sources["wiki"] is not None and not sources["wiki"].is_file():
             sources["wiki"] = None
         ranked = ["shinycolorsdb", "wiki"] if prefer == "db" else ["wiki", "shinycolorsdb"]
-        thumb, used, errors = None, None, []
+        target = out_dir / "cards" / f"{card_id}.png"
+        used, errors = None, []
         for name in ranked:
-            if sources[name] is None:
+            source = sources[name]
+            if source is None:
                 continue
             try:
-                thumb, used = _thumb(sources[name]), name
+                digest = sha256(source)
+                if (previous.get("thumb_source") == name and previous.get("source_sha256") == digest
+                        and target.is_file() and sha256(target) == previous.get("thumb_sha256")):
+                    rendered = previous["thumb_sha256"]
+                else:
+                    image = _thumb(source)
+                    temp = target.with_suffix(".png.tmp")
+                    image.save(temp, format="PNG")
+                    rendered = sha256(temp)
+                    temp.replace(target)
+                used = name
                 break
             except OSError as error:
                 errors.append(f"{name}: {error}")
-        if thumb is None:
+        if used is None:
             manifest["skipped"].append({"card": card_id, "reason": "; ".join(errors) or "缩略图未下载"})
         else:
-            thumb.save(out_dir / "cards" / f"{card_id}.png")
             counts[used] += 1
         base = wiki_cards.get(card_id) or db_cards[card_id]
         entry = {"id": card_id, "idol": str(base.get("idol", ""))[:40], "title": str(base.get("title", ""))[:80],
                  "idol_en": base.get("idol_en", ""), "title_en": base.get("title_en", ""), "rarity": base["rarity"],
-                 "src": f"game-assets/cards/{card_id}.png" if thumb is not None else None, "thumb_source": used,
-                 "thumbnail_missing": thumb is None}
+                 "src": f"game-assets/cards/{card_id}.png" if used else None, "thumb_source": used,
+                 "thumbnail_missing": used is None}
+        if used:
+            entry.update(source_sha256=digest, thumb_sha256=rendered)
         if card_id in db_cards and card_id in wiki_cards and db_cards[card_id]["rarity"] != wiki_cards[card_id]["rarity"]:
             entry["rarity_conflict"] = {"wiki": wiki_cards[card_id]["rarity"], "shinycolorsdb": db_cards[card_id]["rarity"]}
         specialty = base.get("specialty", "")
@@ -558,7 +580,7 @@ def build_capture_cards(out_dir, manifest):
     manifest["card_source"] = {"kind": "capture", "source": rel(chosen), "source_sha256": sha256(chosen), "guard_mad": round(mad, 2)}
 
 
-def build(out_dir=OUT_DIR, prefer=DEFAULT_PREFER):
+def build(out_dir=OUT_DIR, prefer=DEFAULT_PREFER, *, reuse_ids=None):
     if prefer not in PREFER:
         raise ValueError(f"prefer 只能是 {PREFER}")
     out_dir = Path(out_dir).resolve()
@@ -568,25 +590,76 @@ def build(out_dir=OUT_DIR, prefer=DEFAULT_PREFER):
         raise ValueError("ui/game-assets/ 未被 .gitignore 忽略，拒绝写入游戏图像")
     for sub in ("items", "cards", "icons"):
         (out_dir / sub).mkdir(parents=True, exist_ok=True)
-        for stale in (out_dir / sub).glob("*.png"):
-            stale.unlink()
     manifest = {"version": 2, "generated_by": "tools/ui_game_assets.py", "private": True,
                 "note": "本机私有：来自用户授权的 enza 静态资源、ShinyColorsDB（游戏提取、无许可）与 Shinycolors Wiki 缩略图及用户自己的截图；已被 .gitignore 忽略，不得提交。",
                 "items": {}, "icons": {}, "cards": [], "p_cards": [], "skipped": []}
     build_items(out_dir, manifest)
     build_icons(out_dir, manifest)
     have_lists = WIKI_CARDS_FILE.is_file() or DB_CARDS_FILE.is_file()
-    if not (have_lists and build_cards(out_dir, manifest, prefer=prefer)):
+    if not (have_lists and build_cards(out_dir, manifest, prefer=prefer, reuse_ids=reuse_ids)):
         build_capture_cards(out_dir, manifest)
     if WIKI_P_CARDS_FILE.is_file() or DB_CARDS_FILE.is_file():
-        build_cards(out_dir, manifest, kind="P", prefer=prefer)
+        build_cards(out_dir, manifest, kind="P", prefer=prefer, reuse_ids=reuse_ids)
 
-    text = json.dumps(manifest, ensure_ascii=False, indent=1) + "\n"
-    (out_dir / "manifest.json").write_text(text, encoding="utf-8", newline="\n")
-    (out_dir / "manifest.js").write_text(
-        "// Generated by tools/ui_game_assets.py; private local assets (gitignored). Do not commit.\n"
-        f"export default {text.rstrip()};\n", encoding="utf-8", newline="\n")
+    _publish_manifest(out_dir, manifest)
     return manifest
+
+
+def card_images_pending():
+    current = _load_json(OUT_DIR / "manifest.json")
+    if not isinstance(current, dict) or not (OUT_DIR / "manifest.js").is_file():
+        return True
+    listed = {row["id"] for field in ("cards", "p_cards") for row in current.get(field, [])
+              if isinstance(row, dict) and row.get("src") and "id" in row}
+    for row in _load_json(DB_CARDS_FILE).get("cards", []):
+        key = row.get("card_id", "")
+        if DB_CARD_ID.fullmatch(key) and (row.get("file") or row.get("thumb_source") == "wiki") and (
+                key not in listed or not (OUT_DIR / "cards" / f"{key}.png").is_file()):
+            return True
+    return False
+
+
+def items_pending(manifest=None):
+    # A pause may leave verified item sources downloaded but not yet rendered.
+    if manifest is None:
+        manifest = _load_json(OUT_DIR / "manifest.json")
+    if any("item" in row or "icon" in row for row in manifest.get("skipped", [])):
+        return True
+    for name in ("items", "icons"):
+        entries = manifest.get(name, {})
+        if not isinstance(entries, dict):
+            return True
+        for entry in entries.values():
+            for key in ("src", "src2x"):
+                if not isinstance(entry, dict) or not isinstance(entry.get(key), str):
+                    return True
+                if not (OUT_DIR / name / Path(entry[key]).name).is_file():
+                    return True
+    return False
+
+
+def refresh_item_images():
+    """Publish late Enza assets without touching the card thumbnails being scanned."""
+    if not is_gitignored(OUT_DIR / "manifest.json"):
+        raise ValueError("拒绝写入非本地资源目录")
+    manifest = json.loads((OUT_DIR / "manifest.json").read_text(encoding="utf-8"))
+    manifest["skipped"] = [row for row in manifest.get("skipped", []) if "item" not in row and "icon" not in row]
+    for name in ("items", "icons"):
+        (OUT_DIR / name).mkdir(parents=True, exist_ok=True)
+        manifest[name] = {}
+    build_items(OUT_DIR, manifest)
+    build_icons(OUT_DIR, manifest)
+    _publish_manifest(OUT_DIR, manifest)
+
+
+def _publish_manifest(out_dir, manifest):
+    text = json.dumps(manifest, ensure_ascii=False, indent=1) + "\n"
+    script = ("// Generated by tools/ui_game_assets.py; private local assets (gitignored). Do not commit.\n"
+              f"export default {text.rstrip()};\n")
+    for name, content in (("manifest.js", script), ("manifest.json", text)):
+        temp = out_dir / (name + ".tmp")
+        temp.write_text(content, encoding="utf-8", newline="\n")
+        temp.replace(out_dir / name)
 
 
 def main(argv=None):

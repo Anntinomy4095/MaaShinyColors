@@ -471,23 +471,16 @@ class PipelineReplayTests(unittest.TestCase):
         self._full_chain(refuse_wheel=2)
 
     def _full_chain(self, refuse_wheel):
-        from maa.resource import Resource
         from maa.tasker import Tasker
         from PIL import Image
 
         from agent.core import card_scan_actions as csa
-        from agent.core.resource_bundles import bundle_paths, ocr_model_dir
         from tools import run_tasks as launcher
 
         with tempfile.TemporaryDirectory() as tmp:
             runtime = csa.CardScanRuntime(sink=_Sink(), run_dir=Path(tmp), write_import=False)
             recognitions, actions = csa.card_scan_registrations(runtime)
-            resource = Resource()
-            for bundle in bundle_paths():
-                self.assertTrue(resource.post_bundle(bundle).wait().succeeded)
-            model = ocr_model_dir()
-            if model is not None:
-                self.assertTrue(resource.post_ocr_model(model).wait().succeeded)
+            resource = NodeProbe.fresh_resource()   # bundles, OCR and SC.Common.PageHeader (0.1.14 page anchors)
             for name, obj in recognitions.items():
                 self.assertTrue(resource.register_custom_recognition(name, obj))
             for name, obj in actions.items():

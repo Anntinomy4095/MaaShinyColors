@@ -330,16 +330,15 @@ class ResourcePanelUiTests(unittest.TestCase):
         self.assertIsNone(rows["skip_ticket"][1])                  # invalid scan entry -> unobserved, not 0
         self.assertIsNone(rows["gold_ticket"][1])
         self.assertIn("尚未读取", out["text"])
-        self.assertIn("秘密のメモ帳", out["text"])
+        self.assertNotIn("秘密のメモ帳", out["text"])         # 2026-12-03 user: 道具 / プロデュースアイテム lists removed
         self.assertIn("frame-000001.png", out["moneyTitle"])        # source frame + time on the tile (and its detail line)
         self.assertIn("17,693,906", out["moneyTitle"])            # exact value in the title, compact on the tile
         self.assertIn("1769万", out["moneyText"])
         self.assertNotIn("—0", out["text"])
         self.assertNotIn("null", out["text"])
-        # Engine readings fill fes and bronze_ticket. Unobserved: マニー / 体力 / ジュエル in the summary strip, 8 of the 9
-        # other account tiles (铜训练券 observed) — 11 × 尚未读取, never 0. The empty card list now reads
-        # 「暂无卡牌」「扫描持有卡或导入识别结果」 (copy pass), so it no longer repeats 尚未读取.
-        self.assertEqual(out["emptyText"].count("尚未读取"), 11)
+        # Unobserved マニー / 体力 / ジュエル in the summary strip read 尚未读取, never 0. The account item tiles went with the
+        # 道具 lists (2026-12-03 user). The empty card list reads 「暂无卡牌」 (copy pass), so it does not repeat 尚未读取.
+        self.assertEqual(out["emptyText"].count("尚未读取"), 3)
         self.assertIn("暂无卡牌", out["emptyText"])
 
     def test_produce_items_get_wiki_names_and_crops_are_marked(self):

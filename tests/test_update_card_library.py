@@ -97,7 +97,7 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertEqual(result["remaining_cards"], 1)
         self.assertEqual(update.update_plan(index, update.cached_cards(self.root))["pending"], ["2040060220"])
 
-    def catalog_client(self, count, *, fail_after=None, cards=None, on_detail=None):
+    def catalog_client(self, count, *, fail_after=None, cards=None, on_detail=None, recent=None):
         cards = cards if cards is not None else [{**CARD, "enzaId": str(2040060000 + i),
                   "cardUuid": f"66666666-7777-8888-9999-{i:012x}"} for i in range(count)]
         by_uuid = {card["cardUuid"]: card for card in cards}
@@ -107,10 +107,13 @@ class CardLibraryUpdateTest(unittest.TestCase):
             calls.append(url)
             if url.endswith("/robots.txt"):
                 return 200, {}, b""
-            if url.endswith("/idolList"):
+            if url.endswith("/recentUpdate"):
+                payload = cards[-12:] if recent is None else recent
+            elif url.endswith("/idolList"):
                 payload = [{"idolId": 1}]
             elif "/idolInfo?" in url:
-                payload = {"cardLists": cards}
+                idol_id = int(url.split("=")[-1])
+                payload = {"cardLists": [row for row in cards if row.get("idolId", 1) == idol_id]}
             else:
                 if fail_after is not None and len(details) >= fail_after:
                     raise OSError("offline fixture: detail unavailable")
@@ -121,6 +124,153 @@ class CardLibraryUpdateTest(unittest.TestCase):
             return 200, {"Content-Type": "application/json"}, json.dumps(payload).encode()
         client = imp.Importer(self.root, transport=transport, sleep=lambda _: None, clock=lambda: 0)
         return client, calls, details
+
+    def seed_catalog(self):
+        cards = [{**CARD, "enzaId": str(2040060000 + i), "idolId": 1, "releaseDate": "2026-12-20",
+                  "cardUuid": f"66666666-7777-8888-9999-{i:012x}"} for i in range(13)]
+        client, _, _ = self.catalog_client(13, cards=cards)
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]):
+            result = update.run_update(self.root, client=client, all_cards=True)
+        self.assertTrue(result["complete"])
+        update.write_json(self.root / "last-update.json", result)
+        return cards, result
+
+    def test_recent_check_reuses_old_library_without_periodic_refresh_and_repairs_missing_detail(self):
+        cards, first = self.seed_catalog()
+        first["checked_at"] = first["full_checked_at"] = "2020-01-01T00:00:00+00:00"
+        update.write_json(self.root / "last-update.json", first)
+        client, calls, details = self.catalog_client(13, cards=cards)
+        with mock.patch.object(update, "installed_images", return_value=({row["enzaId"] for row in cards}, True)), \
+             mock.patch.object(update, "refresh_icons", side_effect=AssertionError("image request")):
+            result = update.run_update(self.root, client=client, with_icons=True)
+        self.assertEqual(result["catalog_check"], "recent")
+        self.assertNotIn("full_checked_at", result)
+        self.assertTrue(result["icons"]["reused"])
+        self.assertEqual(result["status"], "unchanged")
+        self.assertEqual([url.split("/")[-1] for url in calls], ["robots.txt", "recentUpdate"])
+        self.assertFalse(details)
+        entry = update.cached_cards(self.root)[cards[0]["enzaId"]]
+        (self.root / first["snapshots"][0] / entry["file"]).write_bytes(b"broken")
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]):
+            repaired = update.run_update(self.root, client=client)
+        self.assertEqual(repaired["updated_cards"], 1)
+        self.assertEqual(details, [cards[0]["enzaId"]])
+
+    def test_clean_pack_repairs_wiki_image_from_local_catalog_without_network_or_rewriting_sources(self):
+        from PIL import Image
+        from tools import ui_game_assets as assets, ui_game_assets_fetch as fetch
+        cards, _ = self.seed_catalog()
+        (self.root / "last-update.json").unlink()
+        client, calls, _ = self.catalog_client(13, cards=cards)
+        card_dir = assets.OUT_DIR / "cards"
+        card_dir.mkdir()
+        source = self.root / "wiki"
+        source.mkdir()
+        thumbs = []
+        for row in cards:
+            key = row["enzaId"]
+            Image.new("RGB", (96, 96)).save(source / f"CardIcon-{key}.png")
+            thumbs.append({"id": key, "src": f"game-assets/cards/{key}.png"})
+        (assets.OUT_DIR / "manifest.js").write_text("export default {}")
+        update.write_json(assets.OUT_DIR / "manifest.json", {"cards": thumbs, "p_cards": []})
+        db = self.root / "db-cards.json"
+        with mock.patch.multiple(fetch, DB_CARDS_FILE=db, WIKI_ICON_DIR=source, DB_ICON_DIR=self.root / "db",
+                                 is_gitignored=lambda _: True), \
+             mock.patch.object(assets, "DB_CARDS_FILE", db), mock.patch.object(assets, "build") as build, \
+             mock.patch.object(update, "sync_host_assets", return_value=True), \
+             mock.patch.object(fetch.Fetcher, "get", side_effect=AssertionError("network")), \
+             mock.patch.object(update, "mirror_lists", side_effect=AssertionError("overwriting idol lists")):
+            result = update.run_update(self.root, client=client, with_icons=True)
+            self.assertEqual(result["catalog_check"], "recent")
+            self.assertEqual(result["icons"]["present"], 13)
+            self.assertTrue(assets.card_images_pending())
+            build.assert_called_once()
+        self.assertEqual(len(calls), 2)
+
+    def test_recent_check_honours_server_backoff_without_trying_full_directory(self):
+        cards, _ = self.seed_catalog()
+        client, calls, _ = self.catalog_client(13, cards=cards)
+        with mock.patch.object(client, "fetch_index", side_effect=imp.SourceBusy("retry later")) as fetch:
+            result = update.run_update(self.root, client=client)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(result["error_kind"], "network")
+        self.assertEqual(fetch.call_count, 1)
+        self.assertTrue(fetch.call_args.args[0].endswith("/recentUpdate"))
+
+    def test_recent_change_and_new_card_for_same_idol_need_one_directory(self):
+        cards, _ = self.seed_catalog()
+        cards[-1]["cardHash"] = "h2"
+        cards.append({**cards[-1], "enzaId": "2040060020", "cardUuid": CARD["cardUuid"]})
+        client, calls, details = self.catalog_client(14, cards=cards)
+        self.assertEqual(update.check_catalog(self.root, client), "update_available")
+        self.assertEqual(len(calls), 2)
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]):
+            result = update.run_update(self.root, client=client, all_cards=True)
+        self.assertEqual(result["catalog_check"], "targeted")
+        self.assertEqual(sum("/idolInfo?" in url for url in calls), 1)
+        self.assertFalse(any(url.endswith("/idolList") for url in calls))
+        self.assertEqual(set(details), {cards[-1]["enzaId"], cards[-2]["enzaId"]})
+        self.assertEqual(len(details), 2)
+
+    def test_targeted_merge_preserves_others_and_reuses_all_icon_lists(self):
+        cards, _ = self.seed_catalog()
+        extra = [{**cards[0], "enzaId": str(2040060100 + i), "idolId": owner,
+                  "cardUuid": f"66666666-7777-8888-9999-{100+i:012x}"} for i, owner in enumerate((2, 2, 3))]
+        client, calls, details = self.catalog_client(16, cards=cards + extra)
+        progress = []
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]), \
+             mock.patch.object(update, "installed_images", return_value=({row["enzaId"] for row in cards}, True)), \
+             mock.patch.object(update, "refresh_icons", return_value={"cards": 16, "present": 13, "downloaded": 3,
+                                                                    "failed": []}) as refresh:
+            result = update.run_update(self.root, client=client, all_cards=True, with_icons=True, progress=progress.append)
+        self.assertEqual(result["catalog_check"], "targeted")
+        self.assertEqual(result["updated_cards"], 3)
+        self.assertEqual(set(details), {row["enzaId"] for row in extra})
+        self.assertEqual([url.split("=")[-1] for url in calls if "/idolInfo?" in url], ["2", "3"])
+        self.assertFalse(any(url.endswith("/idolList") for url in calls))
+        self.assertEqual([(p["catalog_done"], p["catalog_total"]) for p in progress if "catalog_done" in p],
+                         [(1, 2), (2, 2)])
+        self.assertTrue(refresh.call_args.kwargs["local_lists"])
+        self.assertEqual(refresh.call_args.kwargs["reuse_ids"], {row["enzaId"] for row in cards})
+        groups = refresh.call_args.kwargs["lists"]
+        self.assertEqual([len(groups[i]["cardLists"]) for i in (1, 2, 3)], [13, 2, 1])
+        self.assertEqual(json.loads((self.root / "catalog.json").read_text(encoding="utf-8")), cards + extra)
+
+    def test_partial_idol_directory_cannot_replace_catalog(self):
+        cards, _ = self.seed_catalog()
+        path = self.root / "catalog.json"
+        before = path.read_bytes()
+        cards[-1]["cardHash"] = "h2"
+        client, calls, details = self.catalog_client(12, cards=cards[1:])
+        result = update.run_update(self.root, client=client)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(details)
+        self.assertEqual(len(calls), 3)
+
+    def test_recent_window_with_no_overlap_recovers_more_than_twelve_new_cards(self):
+        cards, _ = self.seed_catalog()
+        extra = [{**cards[0], "enzaId": str(2040060100 + i), "releaseDate": "2026-12-21",
+                  "cardUuid": f"66666666-7777-8888-9999-{100+i:012x}"} for i in range(13)]
+        client, calls, details = self.catalog_client(26, cards=cards + extra)
+        self.assertEqual(update.check_catalog(self.root, client), "update_available")
+        self.assertEqual(len(calls), 2)
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]):
+            result = update.run_update(self.root, client=client, all_cards=True)
+        self.assertTrue(any(url.endswith("/idolList") for url in calls))
+        self.assertEqual(result["catalog_check"], "full")
+        self.assertEqual(set(details), {row["enzaId"] for row in extra})
+        self.assertEqual(result["local_cards"], 26)
+
+    def test_invalid_recent_feed_uses_directory(self):
+        cards, _ = self.seed_catalog()
+        cards[0]["cardHash"] = "h2"
+        client, calls, _ = self.catalog_client(13, cards=cards, recent=cards[-1:])
+        with mock.patch.object(update, "cached_wiki_cards", return_value=[]):
+            result = update.run_update(self.root, client=client, all_cards=True)
+        self.assertTrue(any(url.endswith("/idolList") for url in calls))
+        self.assertEqual(result["catalog_check"], "full")
+        self.assertEqual(result["changed"], [cards[0]["enzaId"]])
 
     def test_all_initializes_empty_library_in_bounded_atomic_batches(self):
         client, calls, details = self.catalog_client(205)
@@ -538,6 +688,70 @@ class CardLibraryOrderTest(unittest.TestCase):
         self.assertEqual(len(set(details)), 8)
         self.assertTrue(result["complete"] and result["owned_ready"])
 
+    def test_invalid_owned_group_does_not_abort_update_or_hide_valid_group(self):
+        client, _, details = self.catalog_client(3)
+        profile = self.root / "profile.json"
+        update.write_json(profile, {"prefs": {"owned_cards": {"p": 3, "s": ["2040060000"]}}})
+        result = self.run_lib(client, owned_profile=profile)
+        self.assertTrue(result["complete"])
+        self.assertEqual((result["owned_total"], details[0]), (1, "2040060000"))
+
+    def test_unlisted_owned_card_is_not_ready(self):
+        client, _, _ = self.catalog_client(3)
+        result = self.run_lib(client, owned_profile=self.write_owned(["2040069999"]))
+        self.assertFalse(result["owned_ready"])
+
+    def test_cache_read_error_before_planning_does_not_imply_ready(self):
+        client, _, _ = self.catalog_client(3)
+        profile = self.write_owned(["2040060002"])
+        with mock.patch.object(update, "cached_cards", side_effect=OSError("unreadable")):
+            result = self.run_lib(client, owned_profile=profile)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual((result["owned_ready"], result["owned_done"], result["remaining_cards"]), (False, 0, None))
+
+    def test_failed_publish_does_not_mark_owned_cards_as_usable(self):
+        client, _, _ = self.catalog_client(3)
+        profile = self.write_owned(["2040060002"])
+        events = []
+        with mock.patch.object(update, "publish_stage", side_effect=OSError("disk full")):
+            result = self.run_lib(client, owned_profile=profile, progress=events.append)
+        self.assertEqual(result["status"], "stopped")
+        self.assertFalse(any(e["owned_ready"] for e in events))
+        self.assertFalse(result["owned_ready"])
+        self.assertEqual((result["local_cards"], result["owned_done"], result["remaining_cards"]), (0, 0, 3))
+
+    def test_failed_reprioritisation_publish_stops_and_resumes(self):
+        def scan_done(details):
+            if len(details) == 1:
+                self.write_owned(["2040060000"])
+
+        client, _, _ = self.catalog_client(3, on_detail=scan_done)
+        with mock.patch.object(update, "publish_stage", side_effect=OSError("disk full")):
+            result = self.run_lib(client, owned_profile=self.root / "profile.json")
+        self.assertEqual((result["status"], result["remaining_cards"]), ("stopped", 3))
+        self.assertFalse(result["complete"])
+        client, _, details = self.catalog_client(3)
+        resumed = self.run_lib(client, owned_profile=self.root / "profile.json")
+        self.assertEqual((resumed["local_cards"], len(details)), (3, 2))
+
+    def test_network_stop_does_not_publish_drifted_card(self):
+        client, _, _ = self.catalog_client(3, fail_after=1)
+        transport = client.transport
+
+        def drift(url, headers):
+            status, response, body = transport(url, headers)
+            if "CardInfo" in url:
+                body = body.replace(b'"h1"', b'"drift"')
+            return status, response, body
+
+        client.transport = drift
+        result = self.run_lib(client)
+        self.assertEqual((result["status"], result["remaining_cards"]), ("stopped", 3))
+        self.assertEqual(update.cached_cards(self.root), {})
+        client, _, details = self.catalog_client(3)
+        self.assertTrue(self.run_lib(client)["complete"])
+        self.assertEqual(len(details), 3)
+
     def test_pause_keeps_fetched_cards_and_resume_fetches_only_the_rest(self):
         stop = self.root / update.STOP_FILE_NAME
         client, _, details = self.catalog_client(5, on_detail=lambda d: len(d) == 2 and stop.write_text("1"))
@@ -579,6 +793,24 @@ class CardLibraryOrderTest(unittest.TestCase):
         self.assertEqual((result["status"], result["error_kind"], result["resumable"]), ("stopped", "network", True))
         self.assertEqual(result["local_cards"], 1)
 
+    def test_offline_check_keeps_a_complete_library_complete(self):
+        from urllib.error import URLError
+        client, _, _ = self.catalog_client(0, cards=dated_cards(12))
+        self.assertTrue(self.run_lib(client)["cards_complete"])
+        def offline(url, headers):
+            raise URLError("offline")
+        client, _, _ = self.catalog_client(0, cards=dated_cards(12))
+        client.transport = offline
+        result = self.run_lib(client)
+        self.assertEqual((result["status"], result["error_kind"], result["failed_phase"]), ("stopped", "network", "catalog"))
+        self.assertEqual((result["cards_complete"], result["local_cards"], result["catalog_cards"]), (True, 12, 12))
+        # one missing detail file: the same interruption must stay incomplete
+        manifest = next(self.root.glob("snapshot-*/manifest.json"))
+        (manifest.parent / json.loads(manifest.read_text(encoding="utf-8"))["entries"][0]["file"]).unlink()
+        client, _, _ = self.catalog_client(0, cards=dated_cards(12))
+        client.transport = offline
+        self.assertFalse(self.run_lib(client)["cards_complete"])
+
     def test_incremental_run_fetches_only_new_and_changed(self):
         client, calls, details = self.catalog_client(0, cards=dated_cards(5))
         self.run_lib(client)
@@ -593,6 +825,48 @@ class CardLibraryOrderTest(unittest.TestCase):
         self.assertEqual(sorted(details), ["2040060001", "2040060005"])
         self.assertEqual((result["added"], result["changed"]), (["2040060005"], ["2040060001"]))
         self.assertEqual(sum("idolInfo" in url for url in calls), 1)
+
+    def test_slow_items_do_not_block_images_or_details(self):
+        import threading
+        from tools import ui_game_assets_fetch as fetch
+        from tools import ui_game_assets as assets
+        client, _, details = self.catalog_client(1)
+        release = threading.Event()
+        events = []
+
+        def slow_items(worker):
+            worker.on_item()
+            if not release.wait(5):
+                raise AssertionError("card downloads waited for optional items")
+            return [{"status": "downloaded"}]
+
+        def progress(event):
+            events.append(event)
+            if event["phase"] == "items":
+                release.set()
+
+        with mock.patch.object(fetch, "fetch_enza", slow_items), \
+                mock.patch.object(update, "refresh_icons", return_value={"downloaded": 1}), \
+                mock.patch.object(assets, "refresh_item_images") as publish_items, \
+                mock.patch.object(update, "sync_host_assets") as sync:
+            result = self.run_lib(client, with_icons=True, progress=progress)
+        self.assertTrue(result["complete"])
+        self.assertEqual(len(details), 1)
+        items = next(e for e in events if e["phase"] == "items")
+        self.assertTrue(items["icons_ready"])
+        self.assertEqual(items["updated_cards"], 1)
+        publish_items.assert_called_once()
+        sync.assert_called_once_with(assets.OUT_DIR, include_cards=False)
+
+    def test_item_timeout_leaves_the_card_library_usable(self):
+        from tools import ui_game_assets_fetch as fetch
+        client, _, details = self.catalog_client(1)
+        with mock.patch.object(fetch, "fetch_enza", side_effect=TimeoutError("Enza timed out")), \
+                mock.patch.object(update, "refresh_icons", return_value={"downloaded": 1}):
+            result = self.run_lib(client, with_icons=True)
+        self.assertTrue(result["cards_complete"] and result["icons_ready"])
+        self.assertEqual(len(details), 1)
+        self.assertEqual(result["icons"]["items_failed"], 1)
 
     def test_catalog_lists_are_reused_by_the_icon_step(self):
         from tools import ui_game_assets_fetch as fetch

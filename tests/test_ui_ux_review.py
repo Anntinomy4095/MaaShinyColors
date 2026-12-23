@@ -20,6 +20,68 @@ def run_node(body):
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class UxReviewJsTests(unittest.TestCase):
+    def test_paste_applies_latest_backup(self):
+        out = run_node("""
+import './tests/fixtures/ui/fake_dom.mjs';
+import {readFileSync} from 'node:fs';
+const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));
+const B = await import('./ui/components/settings-backup.js');
+const create = document.createElement;
+document.createElement = tag => Object.assign(create(tag), {showModal(){}, close(){}, remove(){}});
+const seen = [];
+const dialog = B.openSettingsBackupDialog({schema}, {importSettings: p => seen.push(p.prefs.theme)});
+const tree = node => [node, ...node.childNodes.flatMap(tree)];
+const get = pred => tree(dialog).find(pred);
+get(n => n.tagName === 'BUTTON' && n.textContent === '导入').listeners.click[0]();
+const paste = theme => get(n => n.tagName === 'TEXTAREA').listeners.input[0]({target: {value: JSON.stringify({
+  schema_version: 1, tasks: [], prefs: {theme}})}});
+paste('light');
+paste('dark');
+await get(n => n.dataset?.focusKey === 'backup-apply').listeners.click[0]();
+console.log(JSON.stringify(seen));
+""")
+        self.assertEqual(out, ['dark'])
+
+    def test_backup_keeps_only_requested_cards_and_reports_save_failure(self):
+        out = run_node("""
+import {readFileSync} from 'node:fs';
+const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));
+const B = await import('./ui/components/settings-backup.js');
+const app = readFileSync('ui/app.js', 'utf8');
+const block = app.slice(app.indexOf('importSettings: async'), app.indexOf('    retrySave:'));
+const original = {p:['1010010010'], s:[]};
+const owned_cards = {p:[], s:['2050170010'], details:{'2050170010':{level:30}}};
+const run = async (includeOwned, ok) => {
+  const data = B.buildExportPayload({profile:{tasks:[]}, prefs:{owned_cards}}, {includeOwned});
+  const parsed = B.parseImportPayload(JSON.stringify(data), schema);
+  const state = {run:{}, profile:{}, prefs:{owned_cards: original}, plans:[{name:"old"}], activePlan:"old"};
+  let saved = state.plans;
+  const savePlanStore = plans => { saved = plans; return true; };
+  parsed.plans = [{name:"new"}];
+  const store = {get:()=>state, set:patch=>Object.assign(state,patch)};
+  const notices = [];
+  const document = {documentElement:{}}, place = p=>p, applyAppearance = ()=>{}, persist = async()=>ok;
+  const toast = (message, kind) => notices.push(kind), flushPlan = ()=>true;
+  await eval('({' + block + '})').importSettings(parsed);
+  return [state.prefs.owned_cards, notices.includes('success'), saved[0].name, state.activePlan];
+};
+console.log(JSON.stringify([await run(true,true), await run(false,true), await run(true,false)]));
+""")
+        self.assertEqual(out, [[{'p': [], 's': ['2050170010'], 'details': {'2050170010': {'level': 30}}}, True, 'new', None],
+                               [{'p': ['1010010010'], 's': []}, True, 'new', None],
+                               [{'p': ['1010010010'], 's': []}, False, 'old', 'old']])
+
+    def test_damaged_backup_cannot_clear_local_plans_or_owned_cards(self):
+        out = run_node("""
+import {readFileSync} from 'node:fs';
+import {parseImportPayload} from './ui/components/settings-backup.js';
+const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));
+const base = {schema_version:1, tasks:[], removed_tasks:[]};
+const corrupt = [{plans:'bad'}, {plans:[{name:'broken'}]}, {prefs:{owned_cards:{}}}, {prefs:{owned_cards:{details:[]}}}];
+console.log(JSON.stringify(corrupt.map(fields=>parseImportPayload(JSON.stringify({...base,...fields}), schema).ok)));
+""")
+        self.assertEqual(out, [False] * 4)
+
     def test_wing_stop_codes_have_player_text(self):
         out = run_node(
             "const O = await import('./ui/components/outcomes.js');"
@@ -147,6 +209,12 @@ console.log(JSON.stringify({
   plans: parsed.plans?.map((p) => p.name),
   ok: parsed.ok,
   badOk: bad.ok,
+  unknown: B.parseImportPayload(JSON.stringify({schema_version:1, removed_tasks:[], tasks:[
+    {name:'constructor', option:{}}, {name:'Shop', enabled:true, option:{constructor:'abc'}}
+  ]}), schema).profile.tasks.filter(t => t.enabled).map(t => [t.name, Object.hasOwn(t.option,'constructor')]),
+  invalidCards: ['bad', {p:['2010010010']}, {s:['2010010010'], details:{'2010010010':{level:101}}}].map(owned_cards =>
+    B.parseImportPayload(JSON.stringify({schema_version:1, tasks:[], prefs:{owned_cards}}), schema).ok),
+  empty: B.parseImportPayload(JSON.stringify({version:1, profile:{}}), schema).ok,
 }));
 """)
         self.assertTrue(out["hasOwned"])
@@ -154,6 +222,9 @@ console.log(JSON.stringify({
         self.assertTrue(out["ok"])
         self.assertEqual(out["plans"], ["测试方案"])
         self.assertFalse(out["badOk"])
+        self.assertFalse(out["empty"])
+        self.assertEqual(out["unknown"], [["Shop", False]])
+        self.assertEqual(out["invalidCards"], [False, False, False])
 
 
 if __name__ == "__main__":

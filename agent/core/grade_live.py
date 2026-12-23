@@ -94,7 +94,7 @@ class LivePlay:
     stage: str = "wait"           # wait | card_tapped | judge_tapped | [film_tapped] | timing_tapped | memory_go_tapped | report_tapped | ranking_tapped
     stage_since: float = 0.0
     turn: int = 0                 # turn of the last committed card/memory choice
-    max_turns: int = None         # TURN total read from the screen (official Grade: 6 or 7), kept for the whole live
+    max_turns: int = None         # TURN total read from the screen (official Grade: 5, 6 or 7), kept for the whole live
     seen: bool = False            # a live turn screen was recognised (the live certainly started)
     plan: object = None           # fes_live_policy.Decision of the current turn
     plan_state: object = None     # fes_live_policy.TurnState the plan was made on

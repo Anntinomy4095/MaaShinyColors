@@ -341,6 +341,11 @@ class CommonPipelineContractTests(unittest.TestCase):
             "SC.Common.Anchor.Story.Skip",
             "SC.Common.Anchor.NewGacha.SkipAll",
             "SC.Common.Anchor.NewGacha.Skip",
+            # The help avatar is what rejects a help dialog that is still fading in (replay case fes-help-fading-in:
+            # FesHelp-032 icon 0.88, settled help pages >= 0.998). 34c5c5f lowered it to 0.85 and the fading frame
+            # was clicked; keep 0.95.
+            "SC.Common.Anchor.AnyHelp.Icon",
+            "SC.Common.Anchor.AnyHelp.Close",
         }
         for name, node in self.nodes.items():
             if node.get("recognition") == "TemplateMatch":

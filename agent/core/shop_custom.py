@@ -97,18 +97,22 @@ class Vision:
         return None
 
     def text(self, image, roi, threshold=THRESHOLD):
-        """Japanese det+rec OCR inside one fixed box; keeps clean rows >= threshold inside box (+4 px margin)."""
+        """Japanese det+rec OCR inside one fixed box; every row must score >= threshold and lie inside the box (+4 px
+        margin), otherwise None. A low-score or clipped row is never dropped: the rest would be a truncated name that
+        could equal a different catalog entry (34c5c5f dropped such rows; restored 2026-12-16)."""
         from maa.pipeline import JOCR, JRecognitionType
         param = JOCR(expected=[".+"], roi=tuple(roi), threshold=threshold)
         detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, image)
         raw_rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
                     for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
         x, y, w, h = roi
-        rows = [r for r in raw_rows
-                if isinstance(r["text"], str) and r["text"].strip() and r["score"] >= threshold
-                and r["box"][0] >= x - 4 and r["box"][1] >= y - 4
-                and r["box"][0] + r["box"][2] <= x + w + 4 and r["box"][1] + r["box"][3] <= y + h + 4]
-        if not rows:
+        rows = raw_rows
+        if not rows or not all(
+            isinstance(r["text"], str) and r["text"].strip() and r["score"] >= threshold
+            and r["box"][0] >= x - 4 and r["box"][1] >= y - 4
+            and r["box"][0] + r["box"][2] <= x + w + 4 and r["box"][1] + r["box"][3] <= y + h + 4
+            for r in rows
+        ):
             return None
         lines = []
         for row in sorted(rows, key=lambda r: r["box"][1] + r["box"][3] / 2):

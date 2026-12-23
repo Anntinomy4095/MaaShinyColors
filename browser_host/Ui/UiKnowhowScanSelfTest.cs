@@ -174,9 +174,7 @@ internal static partial class UiSelfTest
                     ["review"] = new JsonObject { ["needs_review"] = 2, ["auto_accepted"] = 13 } };
             if (scenario == "scan") { File.WriteAllText(Path.Combine(sourceAssets, "knowhow.js"), "export default {};\n"); }
             File.WriteAllText(launch.SummaryPath, new JsonObject { ["tasks"] = new JsonArray(new JsonObject { ["name"] = "KnowhowScan", ["reports"] = new JsonArray(report) }) }.ToJsonString());
-            var info = UiEngineSupervisor.NewStartInfo(fakeRepo, "powershell.exe");
-            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", "exit 0" }) { info.ArgumentList.Add(argument); }
-            return info;
+            return UiSelfTest.FakeWorker(fakeRepo, "success");
         }
 
         JsonObject RunOnce(string mode)

@@ -394,7 +394,7 @@
       }
     },
     "cards.library.update": {
-      "description": "用户点击后更新公开卡资料及缺失卡图。宿主固定运行增量工具，首次空库自动分批完成；不连接游戏，不修改持有卡、Lv、凸数或编队。进度见 status.update.card_library。",
+      "description": "用户点击后更新公开卡资料及缺失卡图。优先更新涉及的偶像，首次空库自动分批完成。不连接游戏，不修改持有卡、Lv、凸数或编队。进度见 status.update.card_library。",
       "params": {
         "type": "object",
         "additionalProperties": false,
@@ -1156,7 +1156,7 @@
               "object",
               "null"
             ],
-            "description": "公开卡资料更新：supported/state（idle/running/done/partial/paused/failed/stopped）/phase（catalog/icons/owned/rest）/updated_cards/total_cards/updated_icons/total_icons/icons_ready/owned_known/owned_done/owned_total/owned_ready/rest_done/rest_total/eta_s/retry_in/pausing/resumable/finished_seq/error/last。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
+            "description": "公开卡资料更新：supported/state（idle/running/done/partial/paused/failed/stopped）/phase（catalog/icons/owned/rest/items）/catalog_done/catalog_total/items_done/items_total/updated_cards/total_cards/updated_icons/total_icons/icons_ready/owned_known/owned_done/owned_total/owned_ready/rest_done/rest_total/eta_s/retry_in/pausing/resumable/finished_seq/error/last。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
           },
           "game_assets": {
             "type": [

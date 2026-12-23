@@ -15,6 +15,8 @@ export function cardLibraryModel(host) {
   const busy = state === "running";
   return {
     supported: raw.supported === true, state, busy, phase: raw.phase, auto: raw.auto === true,
+    catalogDone: count(raw.catalog_done), catalogTotal: count(raw.catalog_total),
+    itemsDone: count(raw.items_done), itemsTotal: count(raw.items_total),
     updated: count(raw.updated_cards), total: count(raw.total_cards),
     updatedIcons: count(raw.updated_icons), totalIcons: count(raw.total_icons),
     iconsReady: raw.icons_ready === true,
@@ -48,15 +50,14 @@ export function cardLibraryParts(model) {
   const running = model.busy;
   const iconsTotal = running ? model.totalIcons : count(last.icons_total);
   // an icon the CDN does not have (404, e.g. 1040020080) counts as handled: it never blocks the step
-  const iconsDone = running ? (model.iconsReady ? Math.max(model.updatedIcons, iconsTotal) : model.updatedIcons)
+  const iconsDone = running ? model.updatedIcons
     : Math.min(iconsTotal, count(last.icons_present) + count(last.icons_missing_upstream));
   const catalog = count(last.catalog_cards);
   const restTotal = running ? model.restTotal : Math.max(0, catalog - model.ownedTotal);
   const restDone = running ? model.restDone
     : last.cards_complete === true ? restTotal : Math.max(0, Math.min(restTotal, model.cards - (model.ownedReady ? model.ownedTotal : 0)));
   const ownedDone = running ? model.ownedDone : model.ownedReady ? model.ownedTotal : 0;
-  const detailPhase = ["owned", "rest", "cards"].includes(model.phase);
-  const iconsComplete = running ? model.iconsReady || detailPhase : iconsTotal > 0 && iconsDone >= iconsTotal;
+  const iconsComplete = running ? model.iconsReady : iconsTotal > 0 && iconsDone >= iconsTotal;
   return {
     icons: { done: iconsDone, total: iconsTotal, complete: iconsComplete },
     owned: { done: ownedDone, total: model.ownedTotal, known: model.ownedKnown },
@@ -107,58 +108,91 @@ export function cardLibraryCard(model) {
   const last = model.last;
   const complete = last?.cards_complete === true;
   const percent = cardLibraryPercent(parts);
-  const detailPhase = ["owned", "rest", "cards"].includes(model.phase);
-  const detailTotal = model.busy ? (model.ownedTotal + model.restTotal || model.total) : parts.owned.total + parts.rest.total;
-  const detailDone = model.busy ? (model.ownedTotal + model.restTotal ? model.ownedDone + model.restDone : model.updated)
-    : parts.owned.done + parts.rest.done;
   const update = complete && model.busy;
+  // On an incremental run the catalogue includes cached cards. Only the pending batch measures downloads.
+  const fullTotal = parts.owned.total + parts.rest.total;
+  const showFull = !update && fullTotal > 0;
+  const detailTotal = showFull ? fullTotal : model.total;
+  const detailDone = showFull ? parts.owned.done + parts.rest.done : model.updated;
   const barsFor = () => {
-    const bars = { data: { label: "卡牌资料", done: detailDone, total: detailTotal, text: `${detailDone}/${detailTotal}` } };
-    if (update) bars.data.text = `新增 ${detailTotal} 张 · ${detailDone}/${detailTotal}`;
-    else bars.icons = { label: "卡图", done: parts.icons.done, total: parts.icons.total, complete: parts.icons.complete };
+    const bars = {};
+    if (!update || model.phase === "icons") {
+      bars.icons = { label: "卡图", done: parts.icons.done, total: parts.icons.total, complete: parts.icons.complete };
+    }
+    if (!update || model.phase !== "icons") {
+      bars.data = { label: "卡牌资料", done: detailDone, total: detailTotal,
+        text: detailTotal ? `${detailDone}/${detailTotal}` : "等待中" };
+    }
     return bars;
   };
   const withHint = (card) => ({ ...card, hint: card.bars?.icons?.complete && !complete });
   if (model.busy) {
-    const checking = update && !detailPhase && model.phase !== "icons";
-    const eta = checking ? "" : etaText(model.eta);
-    const head = model.pausing ? "正在暂停…" : model.retryIn ? "数据源繁忙，稍后自动继续"
-      : checking || (!complete && !detailPhase && model.phase !== "icons") ? (update ? "检查更新…" : "检查卡牌列表…")
-      : `下载中${eta ? ` · ${eta}` : ""}`;
-    const shown = update && detailPhase && detailTotal ? Math.min(100, Math.floor((detailDone / detailTotal) * 100)) : percent;
-    const noBars = checking || (!update && !detailPhase && model.phase !== "icons") || (update && !detailTotal);
-    return withHint({ kind: checking ? "checking" : update ? "updating" : "downloading", head, line: "", percent: checking ? null : shown,
-      eta, action: "pause", bars: noBars ? null : barsFor() });
+    const notice = model.pausing ? "正在暂停…" : model.retryIn ? "数据源繁忙，稍后自动继续" : "";
+    if (model.phase === "catalog" || model.phase === "items") {
+      const items = model.phase === "items";
+      const label = items ? "道具图标" : "卡牌目录";
+      const done = items ? model.itemsDone : model.catalogDone;
+      const total = items ? model.itemsTotal : model.catalogTotal;
+      const head = items ? "更新道具图标…" : total && update ? "更新卡牌目录…" : update ? "检查更新…" : "检查卡牌列表…";
+      return { kind: items ? "updating" : "checking", head: notice || head, action: "pause",
+        line: total ? `${label} ${done}/${total}` : "", percent: null, bars: null, hint: items && model.iconsReady };
+    }
+    const eta = etaText(model.eta);
+    const head = notice || `下载中${eta ? ` · ${eta}` : ""}`;
+    const shown = model.phase === "icons" && update && model.totalIcons
+      ? Math.floor(100 * model.updatedIcons / model.totalIcons)
+      : !showFull && detailTotal ? Math.floor(100 * detailDone / detailTotal) : percent;
+    return withHint({ kind: update ? "updating" : "downloading", head, line: "", percent: Math.min(99, shown),
+      eta, action: "pause", bars: barsFor() });
+  }
+  const date = snapshotDate(last);
+  const base = `${model.cards} 张${date ? ` · 截至 ${date}` : ""}`;
+  // An interrupted check leaves a complete library usable: show its count, and only the pictures still missing.
+  const interrupted = model.state === "paused" ? "已暂停" : model.state === "stopped" ? "已停止"
+    : model.state === "failed" ? { network: "网络中断", stalled: "下载停滞" }[model.error] : "";
+  if (complete && interrupted) {
+    const missing = parts.icons.total > 0 && !parts.icons.complete;
+    return { kind: model.state, head: interrupted, line: base, percent: null, action: missing ? "resume" : model.state === "failed" ? "retry" : "update",
+      bars: missing ? { icons: { label: "卡图", ...parts.icons } } : null };
   }
   if (model.state === "paused") return withHint({ kind: "paused", head: "已暂停 · 进度已保存", line: "", percent, action: "resume", bars: barsFor() });
   if (model.state === "stopped") return withHint({ kind: "stopped", head: "已停止 · 已下载的保留", line: "", percent, action: last ? "resume" : "update", bars: barsFor() });
   if (model.error === "publish_failed") return { kind: "failed", head: "卡牌数据已保存，卡选择列表未更新", line: "", percent: null, action: "retry", bars: null };
   if (model.state === "failed") {
     const resumable = model.resumable && ERROR_HEAD[model.error];
-    if (resumable) return withHint({ kind: "failed", head: ERROR_HEAD[model.error], line: "", percent, action: "resume", bars: barsFor() });
+    if (resumable) {
+      // pictures and details already show where they stopped in their bars
+      const stage = { catalog: "卡牌目录", items: "道具图标" }[last?.failed_phase];
+      const line = model.error === "network" && stage ? `中断于${stage}` : "";
+      return withHint({ kind: "failed", head: ERROR_HEAD[model.error], line, percent, action: "resume", bars: barsFor() });
+    }
     const head = model.error === "python_env_missing" ? "找不到更新程序，请重新解压完整应用"
       : model.error === "timeout" ? "下载超时，进度已保存" : model.errorDetail ? `更新未完成：${model.errorDetail}` : "更新未完成";
     return { kind: "failed", head, line: "", percent: null, action: model.resumable ? "resume" : "retry", bars: null };
   }
+  if (!last && model.iconsReady) {
+    return { kind: "installed", head: "卡图已安装", line: "", percent: null, action: "update", bars: null };
+  }
   if (!last) return { kind: "fresh", head: "未下载", line: "", percent: null, action: "update", bars: null };
   if (!complete) return withHint({ kind: "paused", head: "进度已保存", line: "", percent, action: "resume", bars: barsFor() });
-  const date = snapshotDate(last);
-  const base = `${model.cards} 张${date ? ` · 截至 ${date}` : ""}`;
   const checked = model.state === "done" || model.state === "partial";
   const added = count(last.added_cards);
   const issue = count(last.icons_failed) || last.icons_stopped === true
     ? (last.icons_stopped ? "部分图片未下载，可再次更新补图" : `${count(last.icons_failed)} 张图片未下载，可再次更新补图`) : "";
-  const extra = issue || (checked && added ? `新增 ${added} 张 · 更新 ${count(last.changed_cards)} 张` : "");
-  const uptodate = checked && last.status === "unchanged";
-  return { kind: uptodate ? "uptodate" : "done", head: uptodate ? "已是最新" : "", line: extra ? `${base} · ${extra}` : base, percent: null, action: "update", bars: null };
+  const itemIssue = count(last.items_failed) ? `${last.items_failed} 个道具图标未下载` : "";
+  const extra = [issue, itemIssue].filter(Boolean).join(" · ") || (checked && (added || count(last.changed_cards)) ? `新增 ${added} 张 · 更新 ${count(last.changed_cards)} 张` : "");
+  const uptodate = checked && !issue && !itemIssue && last.status === "unchanged";
+  const status = last.catalog_check === "recent" ? "未发现新卡" : "已是最新";
+  return { kind: uptodate ? "uptodate" : "done", head: uptodate ? status : "", line: extra ? `${base} · ${extra}` : base, percent: null, action: "update", bars: null };
 }
 
 export function cardLibrarySummary(model) {
   const card = cardLibraryCard(model);
   if (model.busy) {
     const eta = card.eta;
-    return card.percent === null ? "检查更新…" : `${card.percent}%${eta ? ` · ${eta}` : ""}`;
+    return card.percent === null ? card.line || card.head : `${card.percent}%${eta ? ` · ${eta}` : ""}`;
   }
+  if (card.kind === "installed") return card.head;
   if (card.kind === "fresh") return "未下载";
   if (card.kind === "paused") return "已暂停";
   if (card.kind === "stopped") return "已停止";
@@ -201,7 +235,8 @@ export function cardLibraryView(state, actions) {
   } else {
     const first = card.kind === "fresh";
     button = h("button", { type: "button", class: `btn btn-small${first ? " btn-primary" : ""}`, disabled: !supported ? "" : null,
-      title: !supported ? "需要更新程序" : `下载公开卡牌数据与图片（不含持有卡、Lv、凸）${first ? "，约 35 分钟" : ""}；可暂停，之后继续。读取卡库时每 12 小时自动检查一次`,
+      title: !supported ? "需要更新程序" : first ? "下载公开卡牌数据与图片（不含持有卡、Lv、凸），约 35 分钟，可暂停"
+        : "检查新卡并补齐缺少的资料和图片",
       dataset: { focusKey: "card-library-update" }, onclick: () => actions.cardLibraryUpdate?.() },
     first ? "下载" : card.action === "retry" ? "重试" : "更新");
   }
@@ -212,9 +247,9 @@ export function cardLibraryView(state, actions) {
       card.head ? h("span", { class: "cl-status small muted", role: "status", text: card.head }) : null,
       h("span", { class: "grow" }),
       button),
-    icons ? barRow("icons", icons, `${icons.done}/${icons.total}`, icons.complete) : null,
+    icons ? barRow("icons", icons, icons.total ? `${icons.done}/${icons.total}` : "准备中", icons.complete) : null,
     data ? barRow("data", data, data.text, false) : null,
     card.hint ? h("p", { class: "cl-hint small muted" }, "卡图已就绪，可扫描持有卡 ", scanButton) : null,
     card.line ? h("p", { class: "cl-line small muted", text: card.line }) : null,
-    checkedAt && !model.busy && card.kind !== "fresh" ? h("p", { class: "small muted", text: `最近检查：${formatTime(checkedAt)}` }) : null);
+    checkedAt && !model.busy && card.kind !== "fresh" ? h("p", { class: "cl-line small muted", text: `最近检查：${formatTime(checkedAt)}` }) : null);
 }

@@ -68,6 +68,34 @@ class LedgerTests(unittest.TestCase):
             with self.assertRaises(wl.LedgerError):
                 wl.SpendLedger(path).pending()
 
+    def test_rollover_uses_creation_time_for_the_key(self):
+        ledger = wl.SpendLedger()
+        with mock.patch.object(wl, "_now", return_value="2026-10-03T04:59:59+09:00"):
+            key = ledger.record_intent("wing-produce-start", run_id="r1")
+        self.assertEqual(key, "2026-10-02:r1")
+
+    def test_pending_entries_survive_history_rotation(self):
+        with mock.patch.object(wl, "MAX_ENTRIES", 2):
+            ledger = wl.SpendLedger()
+            pending = ledger.record_intent("wing-produce-start", run_id="a")
+            old = ledger.record_intent("wing-produce-start", run_id="b")
+            ledger.mark(old, "confirmed")
+            new = ledger.record_intent("wing-produce-start", run_id="c")
+            self.assertEqual([e["key"] for e in ledger.pending()], [pending, new])
+            self.assertEqual(len(ledger.load()), 2)
+            with self.assertRaises(wl.LedgerError):
+                ledger.record_intent("wing-produce-start", run_id="d")
+
+    def test_invalid_history_or_duplicate_key_is_a_ledger_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ledger.json"
+            item = {"key": "k", "state": "intent", "history": []}
+            for entries in ([item, item], [dict(item, history=None)]):
+                with self.subTest(entries=entries):
+                    path.write_text(json.dumps({"version": 1, "entries": entries}), encoding="utf-8")
+                    with self.assertRaises(wl.LedgerError):
+                        wl.SpendLedger(path).mark("k", "confirmed")
+
     def test_only_the_user_resolves_an_uncertain_entry(self):
         from tools import wing_spend_ledger
         with tempfile.TemporaryDirectory() as tmp:
@@ -285,23 +313,32 @@ class SessionLedgerTests(unittest.TestCase):
 
 
 class RerollGateTests(unittest.TestCase):
+    def test_attach_preserves_only_separately_authorized_reroll(self):
+        from tools.wing_segments import attach_config
+        config = {"allow_spend": ["wing-produce-start", "wing-reward-reroll-confirm"],
+                  "tasks": [{"name": "Wing", "option": {"mode": "start", "allow_reward_reroll": True}}]}
+        attached = attach_config(config)
+        self.assertEqual(attached["allow_spend"], ["wing-reward-reroll-confirm"])
+        self.assertEqual(attached["tasks"][0]["option"]["mode"], "attach")
+        self.assertTrue(attached["tasks"][0]["option"]["allow_reward_reroll"])
+
     def runtime(self, authorized):
         params = {"end": {"read": True, "protect_lv5": False, "reroll": True, "press_ok": False}}
         rt = nav.WingNavRuntime(params=params, options=nav.RunOptions(input_enabled=True,
                                                                      allow_reward_reroll=authorized))
-        rt.memory.reward_review = {"ex": [], "ex_partial": False, "books": {0: {"max_level": 3}}, "items": 1,
+        rt.memory.reward_review = {"ex": [], "ex_partial": False,
+                                   "books": {0: {"max_level": 3, "protected": False, "rows_partial": False}}, "items": 1,
                                    "taps": 0, "protected": [], "rerolls": 0, "reroll_cap": None, "pending": None,
                                    "unsettled": 0, "notes": [], "complete": True, "done": False}
         return rt
 
     def test_reroll_is_planned_only_with_the_launcher_authority(self):
-        r = {"reward_tab": "knowhow", "reward_items": 1, "reroll": {"left": 2, "stamina": 30}, "stamina_now": 100}
+        r = {"reward_tab": "knowhow", "reward_items": 1, "reroll": {"left": 1, "total": 1, "stamina": 30}, "stamina_now": 100}
         rt = self.runtime(False)
         self.assertIsNone(rt._reward_review(r))
         self.assertIn("reroll_skipped:not_authorized", rt.memory.reward_review["notes"])
         rt = self.runtime(True)
-        self.assertIsNone(rt._reward_review(r))   # authorized, but the target is unverified -> recorded, no tap
-        self.assertIn("target_unverified:reward_reroll", rt.memory.reward_review["notes"])
+        self.assertEqual(rt._reward_review(r).intent, "reward_reroll")
 
     def test_launcher_wires_the_setting_default_off(self):
         option = {"produce_config": produce_config()}

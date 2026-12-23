@@ -73,6 +73,21 @@ class WingRunConfigTests(unittest.TestCase):
         # exactly the CLI's supervised validation
         run_tasks.supervised_task_config(config, live=True, offline=False, simulate_input=False)
 
+    def test_reroll_needs_visible_wing_setting_and_readable_ledger(self):
+        for options, ledger, allowed in [
+            ({}, wl.SpendLedger(None), False),
+            ({"Produce再抽选": "Yes"}, wl.SpendLedger(None), True),
+            ({"Produce再抽选": "Yes", "Produce报酬读取": "No"}, wl.SpendLedger(None), False),
+            ({"Produce再抽选": "Yes", "Produce剧本": 'say "Halo"'}, wl.SpendLedger(None), False),
+            ({"Produce再抽选": "Yes"}, unreadable_ledger(), False),
+        ]:
+            with self.subTest(options=options, ledger=type(ledger)):
+                config, _ = self.build(profile(**options), ledger=ledger, wanted=[])
+                option = config["tasks"][0]["option"]
+                self.assertEqual(option.get("allow_reward_reroll", False), allowed)
+                self.assertEqual("wing-reward-reroll-confirm" in config["allow_spend"], allowed)
+                self.assertEqual(option["produce_config"]["stamina_multiplier"], 1)
+
     def test_halo_scenario(self):
         # H2c batch 5: 剧本 say "Halo" adds the book and the goals from the wanted list (掘书线 only).
         from agent.core.knowhow_books import WantedItem as W

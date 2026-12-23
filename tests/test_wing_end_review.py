@@ -88,8 +88,9 @@ class ReobserveTests(unittest.TestCase):
         self.assertIn("SC.Wing.Screen.RewardRerollConfirm", nodes)
         self.assertIn("SC.Wing.Read.Reward.Reroll", nodes)
 
-    def test_reward_actions_are_new_unverified_wing_end_actions(self):
-        verified = {"reward_tab_ex", "reward_tab_knowhow", "reward_item_1"}   # live frame 2026-10-10
+    def test_admitted_reward_actions_match_sampled_controls(self):
+        verified = {"reward_tab_ex", "reward_tab_knowhow", "reward_item_1", "reward_item_2", "reward_item_3",
+                    "reward_reroll", "reward_reroll_ok"}
         for intent in REWARD_INTENTS:
             self.assertEqual(nav.TARGETS[intent][1], intent in verified, intent)
             self.assertEqual(nav.intent_family(intent), "wing-end")
@@ -165,6 +166,27 @@ class RewardReviewTests(unittest.TestCase):
         ])
         self.assertEqual([s[1] for s in steps], ["reward_tab_knowhow", "reward_item_1", "produce_end_review"])
 
+    def test_reroll_requires_unambiguous_count_and_price(self):
+        def read(text):
+            return wsc.parse_reward_reroll([(text, (920, 630, 150, 60))])
+
+        self.assertEqual(read("消費スタミナ：30再抽選0/1"), {"left": 0, "total": 1, "stamina": 30})
+        for text in ("再抽選9/1消費スタミナ：30", "再抽選0/0消費スタミナ：30",
+                     "再抽選1/1消費スタミナ：300", "再抽選1/1消費スタミナ：30消費スタミナ：20",
+                     "再抽選1/1再抽選0/1消費スタミナ：30"):
+            with self.subTest(text=text):
+                self.assertIsNone(read(text))
+
+    def test_reroll_refuses_unexpected_price_or_count_before_first_click(self):
+        for left, total, cost in ((1, 1, 20), (9, 1, 30), (True, 1, 30), (1, None, 30)):
+            with self.subTest(left=left, total=total, cost=cost):
+                steps = self.walk(self.runtime(reroll=True), [
+                    ("RewardDetail", reward("ex", ex_skills=[])),
+                    ("Reward", reward("knowhow", reward_items=1, reward_selected=None, reward_book=None)),
+                    ("RewardDetail", reward("knowhow", reward_items=1, reward_selected=0, reward_book=book(3),
+                                            reroll={"left": left, "total": total, "stamina": cost}, stamina_now=300))])
+                self.assertEqual(steps[-1], ("stop", "produce_end_review"))
+
     def test_opt_in_reroll_only_without_lv5_and_bounded(self):
         rt = self.runtime(reroll=True)
         frames = [("RewardDetail", reward("ex", ex_skills=[])),
@@ -174,7 +196,7 @@ class RewardReviewTests(unittest.TestCase):
         steps = self.walk(rt, frames)
         self.assertEqual(steps[-1], ("click", "reward_reroll"))
         # the confirmation: refused at the gate without the launcher's reroll authority
-        d = rt.decide("RewardRerollConfirm", {"reroll_dialog": {"stamina": 30}})
+        d = rt.decide("RewardRerollConfirm", {"reroll_dialog": {"stamina": 30, "stamina_before": 300, "stamina_after": 270}})
         self.assertEqual(d.intent, "reward_reroll_ok")
         authorized = rt.options
         rt.options = nav.RunOptions(input_enabled=True)          # the launcher authority withdrawn
@@ -190,6 +212,29 @@ class RewardReviewTests(unittest.TestCase):
         self.assertEqual(d.reason, "produce_end_review")
         self.assertTrue(any(n.startswith("reroll_skipped") for n in rt.memory.reward_review["notes"]))
 
+    def test_triple_reroll_checks_balance_and_reads_all_replacement_books(self):
+        rt = self.runtime(reroll=True)
+        info = {"left": 1, "total": 1, "stamina": 90}
+        frames = [("RewardDetail", reward("ex", ex_skills=[])),
+                  ("Reward", reward("knowhow", reward_items=3, reward_selected=None, reward_book=None))]
+        frames.extend(("RewardDetail", reward("knowhow", reward_items=3, reward_selected=i, reward_book=book(3),
+                                               reroll=info, stamina_now=210)) for i in range(3))
+        self.assertEqual([s[1] for s in self.walk(rt, frames)],
+                         ["reward_tab_knowhow", "reward_item_1", "reward_item_2", "reward_item_3", "reward_reroll"])
+        dialog = {"stamina_before": 210, "stamina_after": 120, "stamina": 90}
+        for key in dialog:
+            d = rt._decide_reward_reroll_confirm("RewardRerollConfirm", {"reroll_dialog": {**dialog, key: 30}})
+            self.assertEqual(d.reason, "reroll_cost_unread")
+        d = rt.decide("RewardRerollConfirm", {"reroll_dialog": dialog})
+        self.assertEqual(rt.act("RewardRerollConfirm", d), (True, "sent"))
+        self.assertFalse(rt.act("RewardRerollConfirm", d)[0])
+        after = reward("knowhow", reward_items=3, reward_selected=None, reward_book=None,
+                       reroll={**info, "left": 0}, stamina_now=120)
+        self.assertEqual(rt._reward_review({**after, "stamina_now": 210}).action, "wait")
+        self.assertEqual(rt._reward_review(after).intent, "reward_item_1")
+        self.assertFalse(rt.memory.reward_review["books"])
+        self.assertEqual(rt.memory.reward_review["reroll_cost"], 90)
+
     def test_reroll_never_with_a_lv5_book(self):
         rt = self.runtime(reroll=True, protect_lv5=False)
         steps = self.walk(rt, [
@@ -199,6 +244,17 @@ class RewardReviewTests(unittest.TestCase):
                                     reroll={"left": 1, "total": 1, "stamina": 30}, stamina_now=300))])
         self.assertEqual(steps[-1], ("stop", "produce_end_review"))
         self.assertIn("reroll_skipped:lv5_book", rt.memory.reward_review["notes"])
+
+    def test_incomplete_book_cannot_be_overwritten(self):
+        for missing in ("protected", "max_level", "rows_partial"):
+            with self.subTest(missing=missing):
+                partial = {**book(3), missing: None}
+                steps = self.walk(self.runtime(reroll=True), [
+                    ("RewardDetail", reward("ex", ex_skills=[])),
+                    ("Reward", reward("knowhow", reward_items=1, reward_selected=None, reward_book=None)),
+                    ("RewardDetail", reward("knowhow", reward_items=1, reward_selected=0, reward_book=partial,
+                                            reroll={"left": 1, "total": 1, "stamina": 30}, stamina_now=120))])
+                self.assertEqual(steps[-1], ("stop", "produce_end_review"))
 
     def test_unplanned_reroll_dialog_stops(self):
         rt = self.runtime(reroll=True)

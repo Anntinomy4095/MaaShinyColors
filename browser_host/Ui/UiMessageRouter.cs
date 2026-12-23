@@ -417,6 +417,8 @@ internal sealed class UiMessageRouter
         // 2026-10-13: W.I.N.G. runs from 「Produce」, so its saved row stays unticked (daily queue); the saved spend option
         // (Produce可开新局, fixed to Yes: pressing 开始 there is the consent) still decides, re-derived here from the saved profile.
         var savedProfile = _profiles.Load();
+        if (!ExtraSpendMatches(clean, savedProfile))
+        { return Reply(source, id, command, null, "再抽选设置与已保存的方案不一致，请确认后再开始。"); }
         var derivedSpend = _schema.DeriveSpendFlags(savedProfile, new HashSet<string>(StringComparer.Ordinal) { UiEngineSupervisor.WingTask },
             savedEnabledRequired: false).Contains(WingSpendFlag);
         if (pageSpend && !derivedSpend) { return Reply(source, id, command, null, "开新局（体力 30）未在已保存的设置中允许。"); }
@@ -443,7 +445,7 @@ internal sealed class UiMessageRouter
         if (_wingBlocker?.Invoke() is string blocker) { return Reply(source, id, command, null, "无法开始：" + CardScanRefusalText(blocker)); }
         var session = _sessionPath?.Invoke();
         if (session is null) { return Reply(source, id, command, null, "游戏画面尚未就绪，请稍后再试。"); }
-        if (LastRun!.IgnoredPageFlags.Count > 0)
+        if (LastRun!.IgnoredPageFlags.Count > 0 || !ExtraSpendMatches(clean, _profiles.Load()))
         { return Reply(source, id, command, null, "页面请求的消耗与已保存的设置不一致，请稍候再开始。"); }
         // Issue #1: the confirmed spend options (page ⊆ host-derived) go into the run's rows; UI-only options are not sent.
         _schema.ApplySpendConsent(clean, LastRun.PageFlags.Intersect(LastRun.DerivedFlags, StringComparer.Ordinal).ToList());
@@ -487,7 +489,7 @@ internal sealed class UiMessageRouter
                 if (!UiCardScanSupervisor.TryParseRequest(parameters, out var request))
                 { return Reply(source, id, command, null, "无法开始扫描：" + CardScanRefusalText("invalid_scan_options")); }
                 var scan = _cardScan;
-                if (AfterCardRefresh(() =>
+                if (CardLibrary?.HasScanImages() != true && AfterCardRefresh(() =>
                     {
                         if (CardLibrary?.AssetsMissing == true)
                         { EmitLog("warn", "run", "扫描未开始：" + CardScanRefusalText("card_library_missing")); return; }
@@ -565,6 +567,27 @@ internal sealed class UiMessageRouter
         _ when code.StartsWith("card_scan_", StringComparison.Ordinal) => "扫描动作或入口尚未开放（" + code + "）。",
         _ => code,
     };
+
+    // Broad start/participation permissions do not authorize a second resource.
+    internal static bool ExtraSpendMatches(JsonArray requested, JsonObject saved)
+    {
+        foreach (var task in requested.OfType<JsonObject>())
+        {
+            if ((bool?)task["enabled"] != true) { continue; }
+            var name = (string?)task["name"];
+            var key = name switch
+            {
+                "MatchSkip" => "Match回复券", "GradeFes" => "Grade回复券",
+                UiEngineSupervisor.WingTask => "Produce再抽选", _ => null
+            };
+            if (key is null || (string?)task["option"]?[key] != "Yes") { continue; }
+            var row = saved["tasks"]?.AsArray().FirstOrDefault(t => (string?)t?["name"] == name);
+            if ((string?)row?["option"]?[key] != "Yes") { return false; }
+            if (key != "Produce再抽选" && ((string?)task["option"]?[key + "上限"] ?? "1")
+                    != ((string?)row?["option"]?[key + "上限"] ?? "1")) { return false; }
+        }
+        return true;
+    }
 
     private static bool SameTasks(JsonArray requested, JsonArray clean)
     {

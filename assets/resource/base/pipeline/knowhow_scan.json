@@ -2517,10 +2517,9 @@
         "all_of": [
             "SC.KnowhowScan.State.Active",
             "SC.KnowhowScan.IdolList.Guard",
-            "SC.Loading.Gone",
             "SC.KnowhowScan.Anchor.IdolList.Loaded"
         ],
-        "doc": "须加载遮罩已退且非列表白条/灰度占位（Loaded）：不依赖具体排序角标文字（如思い出アピールLv順）；2026-10-12 实机在フェスアイドル数据加载前点了ノウハウブック标签，游戏未响应；未进入时 on_error 回到本节点再点一次（max_hit 2，只读标签）。",
+        "doc": "须加载遮罩已退且非列表白条/灰度占位（Loaded 内检查 SC.Loading.Present；And 内引用的节点不应用 inverse，不能写 SC.Loading.Gone）：不依赖具体排序角标文字（如思い出アピールLv順）；2026-10-12 实机在フェスアイドル数据加载前点了ノウハウブック标签，游戏未响应；未进入时 on_error 回到本节点再点一次（max_hit 2，只读标签）。",
         "pre_delay": 0,
         "post_delay": 300,
         "max_hit": 2,

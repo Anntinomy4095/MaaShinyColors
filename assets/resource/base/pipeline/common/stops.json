@@ -65,8 +65,9 @@
     },
     "SC.Common.Anchor.GachaAnnouncement.Title": {
         "recognition": "OCR",
-        "roi": [60, 500, 1160, 80],
-        "expected": ["ガ[シンソ][ャヤ]|開催[!！]"],
+        "doc": "2026-12-24 live: the 48 h step-up banner title spans x 9-1268 and its small ャ is dropped (ガシ開催！); the narrower box also cut off 開催！",
+        "roi": [0, 500, 1280, 80],
+        "expected": ["ガ[シンソ](?:[ャヤ]|開)|開催[!！]"],
         "threshold": 0.5
     },
     "SC.Common.Anchor.GachaAnnouncement.Period": {

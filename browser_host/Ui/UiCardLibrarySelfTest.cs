@@ -9,10 +9,10 @@ internal static class UiCardLibrarySelfTest
     internal static string Run(string output)
     {
         var checks = new JsonArray();
-        void Check(string name, bool pass)
+        void Check(string name, bool pass, string? detail = null)
         {
             checks.Add(new JsonObject { ["check"] = name, ["pass"] = pass });
-            if (!pass) { throw new InvalidOperationException("card-library self-test failed: " + name); }
+            if (!pass) { throw new InvalidOperationException("card-library self-test failed: " + name + " " + detail); }
         }
         var root = Path.Combine(output, "card-library-" + Guid.NewGuid().ToString("N"));
         var assets = Path.Combine(root, "ui", "game-assets");
@@ -35,46 +35,35 @@ internal static class UiCardLibrarySelfTest
             File.WriteAllText(Path.Combine(assets, name), "should-not-publish");
             File.WriteAllText(Path.Combine(destination, name), "personal-kept");
         }
-        string Quote(string value) => "'" + value.Replace("'", "''") + "'";
         string scenario = "success";
         ProcessStartInfo Child()
         {
-            var commands = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);";
-            if (scenario == "pause")   // a cooperative updater: stops after the current request once the stop file appears
-            {
-                commands += "while(-not [IO.File]::Exists(" + Quote(stopPath) + ")){Start-Sleep -Milliseconds 30};";
-            }
-            if (scenario is "wait" or "tree" or "stall" or "pause-ignored")
-            {
-                if (scenario == "tree")
-                {
-                    commands += "$p=Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru;"
-                        + "[IO.File]::WriteAllText(" + Quote(childPidPath) + ",$p.Id.ToString());";
-                }
-                commands += "while(-not [IO.File]::Exists(" + Quote(releasePath) + ")){Start-Sleep -Milliseconds 30};";
-            }
+            var events = new JsonArray();
             if (scenario == "batches")
             {
+                var catalog = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "catalog",
+                    ["catalog_done"] = 33, ["catalog_total"] = 33 };
+                events.Add(catalog);
                 var iconProgress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "icons", ["updated_icons"] = 25, ["total_icons"] = 50 };
-                commands += "[Console]::Error.WriteLine(" + Quote(iconProgress.ToJsonString()) + ");";
+                events.Add(iconProgress);
                 var owned = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "owned", ["icons_ready"] = true,
                     ["owned_known"] = true, ["owned_done"] = 5, ["owned_total"] = 10, ["rest_done"] = 0, ["rest_total"] = 230, ["eta_s"] = 240 };
-                commands += "[Console]::Error.WriteLine(" + Quote(owned.ToJsonString()) + ");";
+                events.Add(owned);
                 foreach (var count in new[] { 100, 200, 240 })
                 {
                     var progress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "cards", ["updated_cards"] = count, ["total_cards"] = 240 };
-                    commands += "[Console]::Error.WriteLine(" + Quote(progress.ToJsonString()) + ");";
-                    if (count == 100)
-                    { commands += "while(-not [IO.File]::Exists(" + Quote(releasePath) + ")){Start-Sleep -Milliseconds 30};"; }
+                    events.Add(progress);
                 }
             }
-            // Both pipes exceed their OS buffer, proving concurrent drain rather than waiting before reading.
-            if (scenario == "verbose") { commands += "1..1000|%{[Console]::Error.WriteLine(('log-'+('x'*100)))};"; }
-            commands += scenario == "bad" ? "[Console]::Out.Write('not-json');" : "[Console]::Out.Write([IO.File]::ReadAllText(" + Quote(reportPath) + "));";
-            commands += scenario is "nonzero" or "partial-exit" or "network" ? "exit 3" : "exit 0";
-            var info = UiEngineSupervisor.NewStartInfo(root, "powershell.exe");
+            if (scenario == "items")
+            {
+                var items = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "items",
+                    ["items_done"] = 7, ["items_total"] = 11, ["icons_ready"] = true };
+                events.Add(items);
+            }
+            var info = UiSelfTest.FakeWorker(root, scenario, stopPath, releasePath, childPidPath, reportPath,
+                                             events.ToJsonString());
             info.RedirectStandardInput = false;
-            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", commands }) { info.ArgumentList.Add(arg); }
             return info;
         }
         JsonObject Report(string status = "updated", bool complete = true, int updated = 4) => new()
@@ -130,8 +119,18 @@ internal static class UiCardLibrarySelfTest
             Check("personal_modules_preserved", new[] { "owned-levels.js", "book-library.js", "team-proposal.js", "inventory-scan.js" }
                 .All(name => File.ReadAllText(Path.Combine(destination, name)) == "personal-kept"));
 
-            WriteReport(Report("unchanged", updated: 0));
-            service.Start(); status = Wait(service);
+            var unchanged = Report("unchanged", updated: 0);
+            unchanged["catalog_check"] = "recent";
+            unchanged["icons"]!["reused"] = true;
+            WriteReport(unchanged);
+            File.Delete(Path.Combine(destination, "icons", "a.webp"));
+            using (File.OpenRead(Path.Combine(destination, "cards", "a.json")))
+            {
+                service.Start(); status = Wait(service);
+            }
+            Check("recent_check_keeps_open_thumbnail_and_repairs_missing_copy",
+                (bool?)status["last"]?["images_reused"] == true && (string?)status["last"]?["catalog_check"] == "recent"
+                && File.Exists(Path.Combine(destination, "icons", "a.webp")) && (string?)status["state"] == "done");
             Check("unchanged_is_done_and_sequence_advances", (string?)status["state"] == "done" && (int?)status["finished_seq"] == 2
                 && (string?)status["last"]?["status"] == "unchanged");
 
@@ -163,6 +162,7 @@ internal static class UiCardLibrarySelfTest
             service.Start();
             Check("first_install_progress_before_final_report", Until(() => (int?)service.Status()["updated_cards"] == 100)
                 && (string?)service.Status()["phase"] == "cards" && (int?)service.Status()["total_cards"] == 240
+                && (int?)service.Status()["catalog_done"] == 33 && (int?)service.Status()["catalog_total"] == 33
                 && (int?)service.Status()["updated_icons"] == 25 && (int?)service.Status()["total_icons"] == 50
                 && service.Status()["last"]?.ToJsonString() == lastBeforeProgress);
             // 2026-12-15: per-step progress (owned first) and icons-ready reach the panel while details download
@@ -173,6 +173,18 @@ internal static class UiCardLibrarySelfTest
             Check("duplicate_start_rejected", service.Start() == "already_running");
             File.WriteAllText(releasePath, "go"); status = Wait(service); File.Delete(releasePath);
             Check("first_install_multiple_batches_complete", (string?)status["state"] == "done" && (int?)status["last"]?["updated_cards"] == 240);
+
+            scenario = "items";
+            var missingItems = Report();
+            missingItems["icons"]!["items_failed"] = 2;
+            WriteReport(missingItems);
+            service.Start();
+            Check("item_progress_does_not_block_scan", Until(() => (string?)service.Status()["phase"] == "items")
+                && (int?)service.Status()["items_done"] == 7 && (int?)service.Status()["items_total"] == 11
+                && (int?)service.Status()["catalog_done"] == 0 && service.IconsReady);
+            File.WriteAllText(releasePath, "go"); status = Wait(service); File.Delete(releasePath);
+            Check("item_failures_counted_separately", (int?)status["last"]?["items_failed"] == 2
+                && (int?)status["last"]?["icons_failed"] == 0);
 
             scenario = "verbose";
             var verbose = Report(); verbose["fixture_padding"] = new string('x', 100_000); WriteReport(verbose);
@@ -245,8 +257,11 @@ internal static class UiCardLibrarySelfTest
             Check("disposal_fixture_child_started", Until(() => ChildPid() is not null));
             var childPid = ChildPid() ?? -1;
             disposed.Dispose();
-            Check("dispose_kills_descendant_and_prevents_restart", Until(() => !Alive(childPid))
-                && (string?)disposed.Status()["state"] == "stopped" && disposed.Start() == "disposed");
+            var exited = Until(() => !Alive(childPid));
+            var finalState = (string?)disposed.Status()["state"];
+            var refused = disposed.Start();
+            Check("dispose_kills_descendant_and_prevents_restart", exited && finalState == "stopped" && refused == "disposed",
+                  $"exited={exited}, state={finalState}, start={refused}");
         }
         finally { disposed.Dispose(); }
 
@@ -275,6 +290,27 @@ internal static class UiCardLibrarySelfTest
         File.WriteAllText(historicalPath, "corrupt");
         using (var service = new UiCardLibrary(root, Child, destination))
         { Check("invalid_historical_report_ignored", service.Status()["last"] is null); }
+
+        var installed = new JsonObject
+        {
+            ["cards"] = new JsonArray(new JsonObject { ["id"] = "2040100200" }),
+            ["p_cards"] = new JsonArray(new JsonObject { ["id"] = "1040020080", ["thumb_source"] = "wiki" }),
+        };
+        File.WriteAllText(Path.Combine(assets, "manifest.json"), installed.ToJsonString());
+        var oldReport = Report();
+        oldReport["icons"]!["failed"] = new JsonArray(new JsonObject { ["card_id"] = "1040020080" });
+        File.WriteAllText(historicalPath, oldReport.ToJsonString());
+        File.WriteAllText(Path.Combine(assets, "cards", "2040100200.png"), "support");
+        using (var missing = new UiCardLibrary(root, Child, destination))
+        {
+            Check("missing_image_still_reported", !missing.HasScanImages() && (int?)missing.Status()["last"]?["icons_failed"] == 1);
+            Check("installed_manifest_replaces_previous_version", File.ReadAllText(Path.Combine(destination, "manifest.json")) == installed.ToJsonString());
+        }
+        File.WriteAllText(Path.Combine(assets, "cards", "1040020080.png"), "wiki");
+        using (var local = new UiCardLibrary(root, Child, destination))
+        {
+            Check("installed_wiki_image_resolves_old_failure", local.HasScanImages() && (int?)local.Status()["last"]?["icons_failed"] == 0);
+        }
 
         var fakePython = Path.Combine(root, ".venv", "Scripts", "python.exe");
         Directory.CreateDirectory(Path.GetDirectoryName(fakePython)!); File.WriteAllText(fakePython, "never executed");

@@ -3,6 +3,7 @@
 // never reads cookies, login tokens, spend grants or host paths.
 import { h, icon, nextId, clear } from "./dom.js";
 import { sanitizeProfile, PROFILE_VERSION } from "./store.js";
+import { normalizeOwned } from "./team-store.js";
 import { cleanPlans } from "./plans.js";
 
 export const BACKUP_VERSION = 1;
@@ -45,15 +46,31 @@ export function parseImportPayload(rawText, schema) {
   } else {
     return { ok: false, error: "缺少有效的设置内容" };
   }
+  if (rawProfile.schema_version !== PROFILE_VERSION || !Array.isArray(rawProfile.tasks)) {
+    return { ok: false, error: "设置版本不支持或缺少任务列表" };
+  }
   const clean = sanitizeProfile(schema, rawProfile, rawProfile.preset || null);
   const rawPrefs = rawProfile.prefs && typeof rawProfile.prefs === "object" && !Array.isArray(rawProfile.prefs) ? rawProfile.prefs : {};
   const plans = "plans" in doc ? cleanPlans(doc.plans) : null;
+  if (plans && (!Array.isArray(doc.plans) || plans.length !== doc.plans.length)) {
+    return { ok: false, error: "方案列表无效或名称重复" };
+  }
   const enabledCount = (clean.tasks || []).filter((t) => t.enabled).length;
   const parts = [`${(clean.tasks || []).length} 个任务（启用 ${enabledCount} 个）`];
-  if (rawPrefs.owned_cards) {
-    const pN = Array.isArray(rawPrefs.owned_cards.p) ? rawPrefs.owned_cards.p.length : 0;
-    const sN = Array.isArray(rawPrefs.owned_cards.s) ? rawPrefs.owned_cards.s.length : 0;
-    parts.push(`持有卡 P ${pN} / S ${sN}`);
+  if ("owned_cards" in rawPrefs) {
+    const cards = rawPrefs.owned_cards;
+    const cleanCards = normalizeOwned(cards);
+    // A damaged list must not turn into a valid empty replacement for the user's cards.
+    if (!cards || typeof cards !== "object" || Array.isArray(cards)
+      || !("p" in cards || "s" in cards)
+      || ("details" in cards && (!cards.details || typeof cards.details !== "object" || Array.isArray(cards.details)))
+      || ["p", "s"].some(k => k in cards && (!Array.isArray(cards[k]) || cards[k].length !== cleanCards[k].length))
+      || Object.entries(cards.details || {}).some(([id, detail]) => !detail || !cleanCards.details?.[id]
+        || Object.keys(detail).some(k => detail[k] !== cleanCards.details?.[id]?.[k]))) {
+      return { ok: false, error: "持有卡牌或等级数据无效" };
+    }
+    rawPrefs.owned_cards = cleanCards;
+    parts.push(`持有卡 P ${cleanCards.p.length} / S ${cleanCards.s.length}`);
   }
   if (plans?.length) parts.push(`${plans.length} 个方案`);
   return { ok: true, profile: clean, prefs: rawPrefs, plans, summary: `可导入：${parts.join(" · ")}` };
@@ -97,24 +114,23 @@ export function openSettingsBackupDialog(state, actions) {
           h("button", { class: "btn btn-small btn-primary", type: "button", onclick: close }, "关闭")));
       return;
     }
-    const parsed = rawImport.trim() ? parseImportPayload(rawImport, state.schema) : null;
+    let parsed = rawImport.trim() ? parseImportPayload(rawImport, state.schema) : null;
     const status = h("p", { class: `small backup-msg${parsed && !parsed.ok ? " tone-text-danger" : " muted"}`, role: "status",
       text: parsed ? (parsed.ok ? parsed.summary : parsed.error) : "选择导出的 JSON 文件，或粘贴内容" });
     const applyBtn = h("button", { class: "btn btn-small btn-primary", type: "button", disabled: !parsed?.ok || Boolean(state.run?.active),
       dataset: { focusKey: "backup-apply" },
       onclick: async () => {
         if (!parsed?.ok) return;
-        await actions.importSettings?.(parsed);
-        close();
+        if (await actions.importSettings?.(parsed) !== false) close();
       } }, "导入并应用");
     const area = h("textarea", { class: "input backup-json num", rows: "8", placeholder: "在此粘贴设置 JSON…", "aria-label": "导入的设置 JSON",
       props: { value: rawImport },
       oninput: (e) => {
         rawImport = e.target.value;
-        const next = rawImport.trim() ? parseImportPayload(rawImport, state.schema) : null;
-        status.textContent = next ? (next.ok ? next.summary : next.error) : "选择导出的 JSON 文件，或粘贴内容";
-        status.className = `small backup-msg${next && !next.ok ? " tone-text-danger" : " muted"}`;
-        applyBtn.disabled = !next?.ok || Boolean(state.run?.active);
+        parsed = rawImport.trim() ? parseImportPayload(rawImport, state.schema) : null;
+        status.textContent = parsed ? (parsed.ok ? parsed.summary : parsed.error) : "选择导出的 JSON 文件，或粘贴内容";
+        status.className = `small backup-msg${parsed && !parsed.ok ? " tone-text-danger" : " muted"}`;
+        applyBtn.disabled = !parsed?.ok || Boolean(state.run?.active);
       } });
     const fileInput = h("input", { class: "backup-file", type: "file", accept: ".json,application/json", "aria-label": "选择设置文件",
       onchange: (e) => {

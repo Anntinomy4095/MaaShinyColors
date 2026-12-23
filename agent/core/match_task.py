@@ -20,7 +20,7 @@ M is the rights currently available (legacy sample: rights 13/20 -> "0 / 13").
 
 Any mismatch: クリア (when anything was added) then キャンセル, and the task fails. The result screen after
 スキップする has no native sample: the task only observes read-only and ends ``spend_uncertain`` unless a known page
-shows the rights reduced by ``count``. Recovery tickets are never used (jewels never).
+shows the rights reduced by ``count``. Optional ticket recovery is handled before planning the skip.
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ LATEST_FAILURE_OUTCOMES = frozenset({"latest_progress_unreadable", "latest_frame
     "latest_area_overlap_missing", "latest_area_order_unreadable", "latest_area_boundary_changed",
     "latest_area_start_not_observed", "latest_area_end_not_observed", "latest_navigation_failed"})
 FAILURE_OUTCOMES = frozenset({"config_invalid", "recovery_policy_disabled", "recovery_cap_exceeds_policy",
-                              "recovery_not_implemented", "skip_not_enabled", "rights_unreadable", "sample_dialog_unrecognised",
+                              "recovery_failed", "skip_not_enabled", "rights_unreadable", "sample_dialog_unrecognised",
                               "skip_open_no_effect", "dialog_unreadable", "counts_not_zero", "scroll_no_effect",
                               "list_end_not_reached", "stage_evidence_incomplete", "latest_not_skippable",
                               "stage_reward_unverified", "attribute_stage_unavailable", "latest_attribute_not_skippable",
@@ -83,7 +83,7 @@ FAILURE_OUTCOMES = frozenset({"config_invalid", "recovery_policy_disabled", "rec
 class MatchConfig:
     """``count_mode``: ``all`` (default 「全部用完」) skips ``min(count, rights - reserve)`` read on the
     Match page at run time (``count`` is then the batch cap 20); ``fixed`` skips exactly ``count`` or stops.
-    Recovery tickets have their own switch and per-run cap; the policy refuses them (``fes_allocation``).
+    Recovery tickets have their own switch and per-run cap (``fes_allocation``).
     ``play``: ``advance`` plays the frontier stage before the Skip (``match_play``) with ``unit`` (0 = the
     current unit, 1–10) and ``retries`` more lives after a LOSE of the same stage; ``off`` only skips."""
     # "latest_vo/da/vi" (2026-10-09 UI; the PI/Pipeline default is latest_vo), "latest" (legacy dataclass default kept

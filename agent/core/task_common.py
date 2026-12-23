@@ -87,9 +87,11 @@ class JsonlLog:
         return self.root / f"{self.prefix}-{day or game_day(self.now())}.jsonl"
 
     def append(self, record):
-        path = self.path()
+        now = self.now()
+        day = game_day(now)
+        path = self.path(day)
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = json.dumps({"time": self.now().isoformat(), "game_day": game_day(self.now()), **record},
+        line = json.dumps({"time": now.isoformat(), "game_day": day, **record},
                           ensure_ascii=False, sort_keys=True)
         with path.open("a", encoding="utf-8") as stream:
             stream.write(line + "\n")

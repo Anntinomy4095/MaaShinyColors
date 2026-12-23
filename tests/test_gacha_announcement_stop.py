@@ -34,7 +34,9 @@ FAIL = ["SC.Common.FailTask"]
 # Observed OCR text of the lower band (2026-10-27 banner, 2026-10-20 new-card promo) and of screens that must not match.
 TITLE_LINES = ("「限定入リHAPPYBIRTHDAY円香スクンプガシヤ」開催！", "「限定入りHAPPYBIRTHDAY円香スタンプガシヤ開催！",
                "色づく風で熾る灯は灯織・ルカスタンプガシヤ", "「限定入り HAPPY BIRTHDAY 円香スタンプガシャ」開催！",
-               "「キャスティングコレクション~色んな愛の形編~」開催！")   # 2026-10-30: a gacha series without 「ガシャ」
+               "「キャスティングコレクション~色んな愛の形編~」開催！",
+               "有償限定クリスマス48時間限定トワコレ&期間限定入りPSアイルステップアップガシ開催！",
+               "賞限定クリスマス48時間限定トワコレ&期間限定入りSアイルステップアップガシ開")   # 2026-10-30: a gacha series without 「ガシャ」
 PERIOD_LINES = ("開催期間 2026/10/27～2026/10/28 23:59", "開催期間", "開催期間 2026")
 OTHER_TEXT = ("Touch", "WUUGJU", "NEW!!", "引き終わっています", "すでに", "每日0:00更新", "ミッション", "ガシャ履歴", "ショップ",
               "ピックアップ", "メンテナンスを実施", "エラー")
@@ -47,6 +49,8 @@ CASTING_BANNER = "live-20261030/gacha-announcement-casting.png"
 # 2026-10-31 live: the 摩美々 stamp gacha banner after a new-gacha SKIP; a grey web haze in the top band failed the <=20
 # letterbox (NewGacha.Settled never matched, Startup and WeeklyProduce stopped on gacha_announcement_unhandled).
 MAMIMI_BANNER = "live-20261031/gacha-announcement-mamimi.png"
+# 2026-12-24 live: a title as wide as the screen, read without its ャ (Startup stopped after the new-gacha SKIP).
+STEP_UP_BANNER = "gacha-announcement-20261224/step-up.png"
 OCR_FILES = ("det.onnx", "rec.onnx", "keys.txt")
 
 
@@ -191,6 +195,8 @@ class GachaAnnouncementReplayTests(unittest.TestCase):
             harness.Case("promo-close", step((harness.PROMO, "click"), home), (ACTION,), "home"),
             harness.Case("casting-banner-close", step((CASTING_BANNER, "click"), home), (ACTION,), "home"),
             harness.Case("mamimi-banner-close", step((MAMIMI_BANNER, "click"), home), (ACTION,), "home"),
+            harness.Case("new-gacha-skip-then-step-up-close", step((harness.NEW_GACHA, "click"), (STEP_UP_BANNER, "click"),
+                                                                   home), ("popup-new-gacha-skip", ACTION), "home"),
             harness.Case("new-gacha-skip-then-mamimi-close", step((harness.NEW_GACHA, "click"), (MAMIMI_BANNER, "click"),
                                                                   home), ("popup-new-gacha-skip", ACTION), "home"),
             harness.Case("new-gacha-skip-then-banner-close", step((harness.NEW_GACHA, "click"),

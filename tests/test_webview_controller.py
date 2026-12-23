@@ -503,7 +503,8 @@ class WebViewControllerTest(unittest.TestCase):
                     if plus:
                         self.assertEqual(request["target"], list(point))
                     self.assertEqual(self.log()[-1]["endpoint"], "pipeline")
-        for point in ((0, 0), (0, 710), (140, 400), (1221, 30)):  # outside every rect, including business slots
+        # outside every rect, including business slots; (140, 400) moved to (10, 300): the 4-button Grade rehearsal covers it (cb2ad94)
+        for point in ((0, 0), (0, 710), (10, 300), (1221, 30)):
             with self.subTest(point=point):
                 self.assertFalse(self.capture_and_click(gate, point))
                 self.assertEqual(self.log()[-1]["reason"], "pipeline_frame_guard_missing")
@@ -546,7 +547,7 @@ class WebViewControllerTest(unittest.TestCase):
                                            "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm",
                                                "match-skip-confirm", "match-play-live-start", "weekly-auto-skip",
                                                "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
-                                               "wing-reward-reroll-confirm", "wing-produce-start"])   # W.I.N.G. start 2026-10-09; rehearsal/reroll consume
+                                               "wing-reward-reroll-confirm", "wing-produce-start", "fes-recovery-use"])   # W.I.N.G. start 2026-10-09; rehearsal/reroll consume
 
     def test_pipeline_consuming_action_needs_a_frame_bound_grant(self):
         import numpy as np

@@ -55,7 +55,8 @@ class MissionThenEventRewardReplayTests(unittest.TestCase):
         # 「ミッション達成累積報酬」 (already in the Present BOX, OK), 「シナリオ再生確認」 (キャンセル, never 再生する), then ←.
         scenario = [MISSION_THEN.with_name(f"scenario-event-{n}.png") for n in ("help", "mission-receipt", "play-confirm", "page")]
         result = run_tasks.run(
-            {"tasks": ["Startup"], "task_timeout_s": 20},
+            # Six guarded actions through seven frames took 48 s during concurrent offline OCR.
+            {"tasks": ["Startup"], "task_timeout_s": 100},
             offline_steps=[(p, "click") for p in (AFTER_MISSION, MISSION_THEN, *scenario, ROOT / HOME)],
             simulate_input=True, policy={"live_input_enabled": False},
             summary_path=False, save_diagnostics=False,

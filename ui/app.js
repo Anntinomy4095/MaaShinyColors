@@ -353,7 +353,7 @@ async function main() {
   // 2026-12-03 (user): a task done today is unticked by itself, and ticked again the next game day (components/day-ticks.js)
   let ticks = loadTicks();
   const dayNow = () => gameDay(store.get().now ? new Date(store.get().now) : new Date());
-  const forgetManual = (names) => { const next = forgetTicks(ticks, names); if (next !== ticks) { ticks = next; saveTicks(ticks); } };
+  const forgetManual = (names) => { const next = forgetTicks(ticks, names, store.get().activePlan); if (next !== ticks) { ticks = next; saveTicks(ticks); } };
   const updateProfile = (mutate) => {
     const s = store.get();
     const tasks = s.profile.tasks.map((t) => ({ ...t, option: { ...t.option } }));
@@ -533,20 +533,21 @@ async function main() {
     openPresetEditor: (name) => openPlanDialog(store.get(), { presetName: name, presetLabel: visiblePresets(schema.presets, store.get().presetNames).find((p) => p.name === name)?.shown,
       on: { day: (t, weekday, on) => actions.setPlanDay(t, weekday, on), renamePreset: (n, to) => actions.renamePreset(n, to), hidePreset: (n) => actions.hidePreset(n), restoreDefault: (n) => actions.restorePresetDefault(n) } }),
     importSettings: async ({ profile: imported, prefs: rawPrefs, plans: importedPlans }) => {
-      const s = store.get();
-      if (s.run.active || !imported) return;
+      if (store.get().run.active || !imported || !flushPlan()) return false;
+      const { profile, prefs, plans, activePlan } = store.get();
       const mergedProfile = place({
         ...imported,
-        daily_manual: s.profile.daily_manual,
+        daily_manual: profile.daily_manual,
       });
       const nextPrefs = {
-        ...s.prefs,
+        ...prefs,
         ...(rawPrefs && typeof rawPrefs === "object" ? rawPrefs : {}),
-        notify: { ...s.prefs.notify, ...(rawPrefs?.notify || {}) },
-        owned_cards: rawPrefs?.owned_cards ? imported.prefs?.owned_cards || s.prefs.owned_cards : s.prefs.owned_cards,
+        notify: { ...prefs.notify, ...(rawPrefs?.notify || {}) },
+        owned_cards: rawPrefs?.owned_cards ?? prefs.owned_cards,
       };
-      if (Array.isArray(importedPlans)) {
-        savePlanStore(importedPlans, null);
+      if (Array.isArray(importedPlans) && !savePlanStore(importedPlans, null)) {
+        toast("方案保存失败，请重试", "danger");
+        return false;
       }
       applyAppearance(document.documentElement, nextPrefs);
       store.set({
@@ -554,8 +555,19 @@ async function main() {
         prefs: nextPrefs,
         ...(Array.isArray(importedPlans) ? { plans: importedPlans, activePlan: null } : {}),
       });
-      persist();
+      if (!await persist()) {
+        // Restore only the import that failed, never a newer edit.
+        if (store.get().prefs === nextPrefs && store.get().profile.tasks === mergedProfile.tasks) {
+          if (Array.isArray(importedPlans) && !savePlanStore(plans, activePlan)) {
+            toast("原方案未能恢复，请检查本机存储", "danger");
+          }
+          applyAppearance(document.documentElement, prefs);
+          store.set({ profile, prefs, plans, activePlan });
+        }
+        return false;
+      }
       toast("设置已导入", "success");
+      return true;
     },
     retrySave: () => { persist(); },
     // a new game day ticks again what the auto-untick took (before the weekday plan is chosen)
@@ -1056,7 +1068,9 @@ async function main() {
     const libraryAfter = host.card_library?.finished_seq;
     if (Number.isInteger(libraryBefore) && Number.isInteger(libraryAfter) && libraryAfter > libraryBefore) {
       // Import the newly published public list once; keep all personal selections in the profile.
-      loadGameAssets({ force: true }).then(() => store.set({}, "card-library")).catch(() => {});
+      if (host.card_library.state !== "done" || !host.card_library.last?.images_reused) {
+        loadGameAssets({ force: true }).then(() => store.set({}, "card-library")).catch(() => {});
+      }
       if (store.get().wingAfterLibrary) {
         store.set({ wingAfterLibrary: false });
         if (cardDetailsStatus(host).ready) actions.startRun(WING_TASK);

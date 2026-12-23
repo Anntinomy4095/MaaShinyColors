@@ -38,10 +38,12 @@ export const OUTCOME_LABEL = { succeeded: "成功", uncertain: "不确定", take
 /** Latest status per task among runs that started on the given game day. */
 export function todayStatuses(runs, day) {
   const result = {};
-  const sorted = [...runs].sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
+  const sorted = runs.filter((run) => {
+    const at = Date.parse(run.started_at || "");
+    return Number.isFinite(at) && gameDay(new Date(at)) === day;
+  }).sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   for (const run of sorted) {
-    if (gameDay(new Date(run.started_at)) !== day) continue;
-    for (const t of run.tasks) result[t.name] = dayStatus(t);
+    for (const t of run.tasks || []) result[t.name] = dayStatus(t);
   }
   return result;
 }
@@ -112,8 +114,8 @@ export function dailyPlanProgress(state, now = new Date()) {
   const actual = (mode, name) => name === "AutoProduce" ? mode === "supervised_wing" : mode === "supervised_daily";
   const today = (at) => Number.isFinite(Date.parse(at || "")) && Date.parse(at) <= now.getTime()
     && gameDay(new Date(at)) === day;
-  for (const run of [...(state.runs || [])].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))) {
-    if (!today(run.started_at)) continue;
+  const runs = (state.runs || []).filter((run) => today(run.started_at));
+  for (const run of runs.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))) {
     for (const task of run.tasks || []) if (actual(run.mode, task.name)) latest[task.name] = task;
   }
   if (today(state.run?.startedAt)) {

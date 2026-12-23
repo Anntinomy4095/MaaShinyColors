@@ -170,6 +170,20 @@ class TaskCommonTests(unittest.TestCase):
         self.assertEqual(tc.game_day(dt.datetime(2026, 10, 2, 20, 0, tzinfo=dt.timezone.utc)), "2026-10-03")
         self.assertEqual(tc.normalize_text("参加ユニット（Normal）"), "参加ユニット(Normal)")
 
+    def test_one_timestamp_per_append_at_game_day_boundary(self):
+        from tempfile import TemporaryDirectory
+        from agent.core.shop_task import SpendLog
+
+        reset = NOW.replace(hour=20)
+        before = reset - dt.timedelta(microseconds=1)
+        for cls, args in ((SpendLog, ()), (tc.JsonlLog, ("grade",))):
+            with self.subTest(cls=cls), TemporaryDirectory(dir=PRIVATE) as root:
+                log = cls(*args, root=root, now=mock.Mock(side_effect=[before, reset, reset]))
+                path = log.append({"event": "intent"})
+                row = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(row["time"], before.isoformat())
+                self.assertTrue(path.name.endswith(row["game_day"] + ".jsonl"))
+
     def test_logs_and_samples_stay_private(self):
         with self.assertRaises(ValueError):
             tc.JsonlLog("training", ROOT / "docs")
@@ -665,7 +679,7 @@ class TaskFilesTests(unittest.TestCase):
                           # ループ start with recovery soda (2026-10-31, user 「允许」; own opt-in and cap)
                           "SC.WeeklyProduce.Recovery.Start",
                           # テンション決定 (2026-11-18, one コラボフェスパス; own opt-in, ≤6 grants)
-                          "SC.Collabo.Do.Tension"})
+                          "SC.Collabo.Do.Tension", "SC.Grade.Recovery.Use", "SC.Match.Recovery.Use"})
         from tools import run_tasks as rt
         self.assertEqual(rt.SPEND_FLAGS["allow_weekly_auto_spend"], "weekly-auto-start")
         self.assertIn("weekly-auto-start", rt.SPEND_ACTIONS_ALLOWED)
@@ -673,7 +687,7 @@ class TaskFilesTests(unittest.TestCase):
         self.assertNotIn("weekly-auto-skip", rt.SPEND_FLAGS.values())
         # 再抽選 never fires unless the user enables it: the Produce option defaults to No, the navigator's end params
         # default to reroll=False, RunOptions.allow_reward_reroll defaults to False (and needs live input), and the
-        # launcher offers no spend flag for its consuming action, so no run can hold a grant for it.
+        # launcher requires separate opt-in beyond the start flag.
         from agent.core import produce_config as pc, wing_nav
         from tools import run_tasks
         self.assertIs(wing_nav.DEFAULT_END_PARAMS["reroll"], False)
@@ -682,7 +696,7 @@ class TaskFilesTests(unittest.TestCase):
                       False)
         self.assertIs(pc.default_config("true_end")["manual"]["reward_reroll"], False)
         self.assertNotIn("wing-reward-reroll-confirm", run_tasks.SPEND_FLAGS.values())
-        self.assertNotIn("wing-reward-reroll-confirm", run_tasks.SPEND_ACTIONS_ALLOWED)
+        self.assertIn("wing-reward-reroll-confirm", run_tasks.SPEND_ACTIONS_ALLOWED)
         interface = run_tasks.load_interface()
         self.assertEqual(interface.options["Produce再抽选"]["default_case"], "No")
         cancel = nodes["SC.Match.Skip.Cancel"]

@@ -14,7 +14,9 @@ class LegacyPathTests(unittest.TestCase):
 
     def test_former_root_rebases_case_insensitively_into_private(self):
         for value in (r"D:\Machine Learning\maa\dev_assets\private\x\frame-001.png",
-                      r"d:\machine learning\MAA\dev_assets\private\x\frame-001.png"):
+                      r"d:\machine learning\MAA\dev_assets\private\x\frame-001.png",
+                      r"C:\Users\public\maa\dev_assets\private\x\frame-001.png",
+                      "C:/Users/public/maa/dev_assets/private/x/frame-001.png"):
             with self.subTest(value=value):
                 self.assertEqual(legacy_paths.legacy_private_path(value, self.private),
                                  (self.private / "x/frame-001.png").resolve())

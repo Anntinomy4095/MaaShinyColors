@@ -233,6 +233,35 @@ class PlayDecisionTests(unittest.TestCase):
         self.assertIn("play_refused", self.events())
         self.assertEqual(play.lives, [])
 
+    def test_unknown_result_does_not_turn_into_a_retry_or_skip(self):
+        play = self.play(count=1, count_mode="fixed", retries=1)
+        play.unit_ready = True
+        self.kinds(play, [info(3)] + [page("result")] * (mpl.MAX_RESULT_WAITS + 1)
+                   + [main(1, lock=1, rights=(20, 20)), stages(1, 3), info(3)])
+        self.assertEqual(len(self.authority.grants), 1)
+        self.assertEqual((play.phase, play.outcome, play.losses), ("ended", "spend_uncertain", {}))
+        self.assertEqual(play.summary()["losses"], 0)
+
+    def test_final_result_frame_can_still_prove_win(self):
+        play = self.play()
+        play.unit_ready = True
+        kinds = self.kinds(play, [info(3)] + [page("result")] * mpl.MAX_RESULT_WAITS + [page("result", word="win")])
+        self.assertEqual(kinds[-1], "next_stage")
+
+    def test_fixed_win_with_regeneration_still_counts_before_skip(self):
+        play = self.play(count=1, count_mode="fixed")
+        play.unit_ready = True
+        self.assertEqual(self.kinds(play, [info(3, rights=(9, 20)), page("result", word="win"),
+                                          main(1, lock=1, rights=(9, 20))]), ["live_start", "area_select", "none"])
+        self.assertEqual(play.consumed, 1)
+        self.assertTrue(play.lives[0]["consumed"])
+
+    def test_win_cannot_gain_a_right_from_one_regeneration(self):
+        play = self.play()
+        play.unit_ready = True
+        self.kinds(play, [info(4, rights=(10, 20)), page("result", word="win"), info(5, rights=(11, 20))])
+        self.assertEqual((play.outcome, len(self.authority.grants)), ("spend_uncertain", 1))
+
     def test_rights_jump_after_a_live_is_uncertain(self):
         play = self.play()
         play.unit_ready = True

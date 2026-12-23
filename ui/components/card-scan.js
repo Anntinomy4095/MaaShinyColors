@@ -366,7 +366,7 @@ export function cardScanResultNote(scan) {
   let tone = "warning";
   if (scan.outcome === "scanned" && scan.imported === true) {
     const unc = Number.isInteger(scan.unconfirmed) && scan.unconfirmed >= 0 ? scan.unconfirmed : 0;
-    text = Number.isInteger(scan.cards) ? `扫描完成，读取 ${scan.cards} 张，未确认 ${unc} 张` : "扫描完成";
+    text = Number.isInteger(scan.cards) ? `扫描完成，读取 ${scan.cards} 张，待确认 ${unc} 张` : "扫描完成";
     tone = "success";
   }
   else if (scan.outcome === "scanned") text = `上次扫描已读完，但未导入：${reason || "导入文件不可用"}。`;

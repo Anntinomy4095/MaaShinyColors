@@ -471,6 +471,37 @@ class UiControlTests(unittest.TestCase):
         self.assertEqual(out["ticket"], "训练券铜银金")
         self.assertIn("1", out["qty"])
 
+    def test_optional_spend_visibility_and_costs(self):
+        out = self.run_js("""
+            const check = (name, key, option) => {
+              const entry = {name, enabled: true, option};
+              const s = {...state, profile: { tasks: [entry] }};
+              return [d.visibleOptions(s, task(name), entry).includes(key), d.costLine(s, name),
+                      name === 'AutoProduce' ? d.wingRunBar(s).sub : null];
+            };
+            const wing = opt => check('AutoProduce', 'Produce再抽选', opt);
+            const tickets = ['Grade','Match'].map(k => {
+              const opt = k+'回复券', cap = opt+'上限', name = k === 'Match' ? 'MatchSkip' : 'GradeFes';
+              return [check(name, cap, {}), check(name, cap, {[opt]: 'Yes', [cap]: '2'})];
+            });
+            console.log(JSON.stringify({tickets, defaultWing: wing({}), on: wing({Produce再抽选:'Yes'}),
+              off: wing({Produce再抽选:'Yes', Produce报酬读取:'No'}),
+              halo: wing({Produce再抽选:'Yes', Produce剧本:'say "Halo"'})}));
+        """)
+        self.assertTrue(out["defaultWing"][0])
+        self.assertTrue(out["on"][0])
+        self.assertFalse(out["halo"][0])
+        self.assertFalse(out["off"][0])
+        for i in (1, 2):
+            self.assertIn("30 或 90", out["on"][i])
+            for mode in ("defaultWing", "halo", "off"):
+                self.assertNotIn("再抽", out[mode][i])
+        for off, on in out["tickets"]:
+            self.assertFalse(off[0])
+            self.assertNotIn("回复券", off[1])
+            self.assertTrue(on[0])
+            self.assertIn("回复券最多 2 张", on[1])
+
     def test_fes_plan_mirrors_bulk_and_mode(self):
         out = self.run_js(
             "const profile = profileFromPreset(schema, 'daily');"

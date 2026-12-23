@@ -121,7 +121,7 @@ class ActionTableTests(unittest.TestCase):
         self.assertEqual([i for i in collabo if self.table.get(i).drag_rect], ["collabo-panel-drag"])
         detail_tiles = [f"card-scan-tile-b{b}c{c}" for b in range(1, 10) for c in range(1, 8)]
         self.assertEqual([i for i in self.table.ids if not i.startswith("wing-")],
-                         ids + reserved + knowhow + present + mission + weekly + collabo + detail_tiles)
+                         ids + reserved + knowhow + present + mission + weekly + collabo + detail_tiles + ["fes-recovery-entry", "fes-recovery-plus1", "fes-recovery-plus5", "fes-recovery-review", "fes-recovery-use", "fes-recovery-close"])
         for action_id in weekly:
             action = self.table.get(action_id)
             self.assertEqual(action.enabled, action_id != "weekly-auto-skip", action_id)   # 2026-10-29: all but スキップ
@@ -149,17 +149,17 @@ class ActionTableTests(unittest.TestCase):
             self.assertEqual(entry.enabled, verified[action["id"]], action["id"])
         self.assertEqual([a for a in raw_actions.values() if a["id"].startswith("wing-")],
                          wing_nav_build.action_catalog(enabled=True))
-        for unverified in ("wing-reward-reroll", "wing-reward-reroll-confirm", "wing-reward-book-protect",
+        for unverified in ("wing-reward-book-protect",
                            ):   # wing-home-produce / wing-produce-tab-train verified on 2026-10-12 live frames
             self.assertFalse(self.table.get(unverified).enabled, unverified)
         # Consuming wing-* actions are gated: the start only by --allow-produce-spend (one grant per launcher run),
-        # the re-roll OK never (not a launcher spend action, and disabled).
+        # the re-roll OK only with its independent grant.
         from tools import run_tasks
         self.assertIn("wing-event-cutin-next", run_tasks.wing_task_actions())
         self.assertTrue(self.table.get("wing-produce-start").consuming)
         self.assertNotIn("wing-produce-start", run_tasks.wing_task_actions(()))
         self.assertIn("wing-produce-start", run_tasks.wing_task_actions(("wing-produce-start",)))
-        self.assertNotIn("wing-reward-reroll-confirm", run_tasks.SPEND_ACTIONS_ALLOWED)
+        self.assertIn("wing-reward-reroll-confirm", run_tasks.SPEND_ACTIONS_ALLOWED)
         self.assertNotIn("wing-reward-reroll-confirm", run_tasks.wing_task_actions(("wing-produce-start",)))
         self.assertEqual(self.table.version, 2)
         card_scan = ["idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support", "idol-list-scroll-down",
@@ -190,7 +190,7 @@ class ActionTableTests(unittest.TestCase):
                                                                  "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard",
                                                                    "grade-tension-confirm", "match-skip-confirm",
                                                                    "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
-                                                                   "wing-produce-start", "wing-reward-reroll-confirm", "collabo-tension-decide"]))
+                                                                   "wing-produce-start", "wing-reward-reroll-confirm", "collabo-tension-decide", "fes-recovery-use"]))
         self.assertEqual(self.table.get("match-skip-scroll-down").wheel, -60)
         self.assertIsNone(self.table.get("match-skip-plus-1").wheel)
         self.assertEqual(set(self.table.families), {"startup", "popup", "nav", "mission", "shop-money", "training-bronze",

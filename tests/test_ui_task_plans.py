@@ -69,6 +69,31 @@ class DayTickTests(unittest.TestCase):
         self.assertTrue(out["training"])                                         # a skip without a reason is not a result
         self.assertEqual(out["marks"], ["done", "done", None])
 
+    def test_restore_all_tasks_of_inactive_plan(self):
+        out = run_node(self.SETUP + """
+const runs = [run('r1', '2026-12-03T09:00:00+09:00', [['Shop', 'succeeded'], ['Training', 'succeeded']])];
+const a = T.untickDone(base, runs, '2026-12-03', T.emptyTicks(), 'A');
+const planned = P.upsertPlan([], a.profile, 'A').plans;
+const manual = T.forgetTicks(a.ticks, ['Training'], 'B');
+const back = (ticks) => T.retickForDay(planned, a.profile, 'B', ticks, '2026-12-04');
+const enabled = p => ['Shop','Training'].map(name => on(p, name));
+console.log(JSON.stringify([enabled(back(a.ticks).plans[0]), enabled(back(manual).plans[0]), enabled(back(manual).profile)]));
+""")
+        self.assertEqual(out, [[True, True], [True, True], [False, False]])
+
+    def test_bad_dates_do_not_break_day_changes_or_statuses(self):
+        out = run_node(self.SETUP + """
+const D = await import('./ui/components/daily-panel.js');
+const runs = [run('late', '2026-12-03T09:30:00Z', [['Training','failed']]),
+  run('bad', 'invalid', [['Shop','succeeded']]),
+  run('early', '2026-12-03T10:00:00+09:00', [['Training','succeeded']])];
+const day = '2026-12-03';
+const a = T.untickDone(base, runs, day, T.emptyTicks());
+const progress = D.dailyPlanProgress({runs}, new Date('2026-12-03T10:00:00Z'));
+console.log(JSON.stringify([on(a.profile, 'Shop'), D.liveTodayStatuses(runs, day), progress.statuses]));
+""")
+        self.assertEqual(out, [True, {'Training': 'failed'}, {'Training': 'failed'}])
+
     def test_next_day_reticks_only_what_the_auto_untick_took(self):
         out = run_node(self.SETUP +
             "const runs = [run('r1', '2026-12-03T09:00:00+09:00', [['Shop', 'succeeded'], ['Training', 'succeeded']])];"

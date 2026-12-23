@@ -129,11 +129,15 @@ class PresentGuardNodeTests(unittest.TestCase):
 R = "dev_assets/private/fes-match-reader-20261007/"
 OPENED_POSITIVE = (R + "present_unclaimed_initial.png", R + "present_received_tab.png", R + "present_empty_after_claim.png",
                    R + "present_received_after_claim.png")
-OPENED_NEGATIVE = (R + "home_after_present_settled.png", R + "home_before_claim.png", R + "present_bulk_confirm.png",
-                   R + "present_bulk_receipt.png")
+# "home_before_claim.png" is not a home frame: it is the MATCH LIVE page under the semi-transparent 「Now Loading」
+# overlay. Since 0e5799c (0.1.9, SC.Common.Anchor.Loading.Busy; d101d01 added BusyOCR) SC.Loading.Present treats that
+# overlay as loading, and SC.Present.Opened deliberately accepts loading (back to Route, no click). It is checked as
+# loading below instead of as a negative.
+OPENED_NEGATIVE = (R + "home_after_present_settled.png", R + "present_bulk_confirm.png", R + "present_bulk_receipt.png")
+NOW_LOADING_OVERLAY = R + "home_before_claim.png"
 
 
-@unittest.skipUnless(maa_ready(*OPENED_POSITIVE, *OPENED_NEGATIVE), "需要 MaaFramework、OCR 模型与 2026-10-07 礼物箱原生全过程帧")
+@unittest.skipUnless(maa_ready(*OPENED_POSITIVE, *OPENED_NEGATIVE, NOW_LOADING_OVERLAY), "需要 MaaFramework、OCR 模型与 2026-10-07 礼物箱原生全过程帧")
 class PresentOpenedGuardTests(unittest.TestCase):
     """the post-click guard of SC.Present.OpenIntent on the native box/home/dialog frames."""
 
@@ -150,6 +154,10 @@ class PresentOpenedGuardTests(unittest.TestCase):
         for frame in OPENED_NEGATIVE:
             with self.subTest(frame=frame):
                 self.assertFalse(self.probe.hits(frame, "SC.Present.Opened"))
+
+    def test_now_loading_overlay_counts_as_loading_not_as_the_box(self):
+        self.assertTrue(self.probe.hits(NOW_LOADING_OVERLAY, "SC.Loading.Present"))
+        self.assertFalse(self.probe.hits(NOW_LOADING_OVERLAY, "SC.Present.Guard.Title"))
 
 
 

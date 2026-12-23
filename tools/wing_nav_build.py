@@ -245,10 +245,23 @@ ANCHORS = {
     "Reward.BookSelected": ocr([380, 210, 120, 45], [r"^ノウハウ$"]),
     "Reward.SellButton": ocr([1095, 615, 165, 70], [r"売却する"]),
     "Reward.SellCount": ocr([705, 590, 200, 45], [r"ノウハウブック数"]),
-    # 再抽選 confirmation over 獲得報酬 (2026-10-10, NO native sample): a modal whose upper half names 再抽選 and whose
-    # body states the stamina cost. Guessed text areas; a miss falls through to EndDestructiveDialog (stop).
-    "RewardReroll.Title": ocr([380, 90, 520, 200], [r"再抽.?選"]),
-    "RewardReroll.Cost": ocr([380, 200, 520, 300], [r"スタミナ.*30|30.*スタミナ"]),
+    # 2026-12-23 #156/161/166: OCR still sees the reward page behind the modal, even its OK and 1/1.
+    "Reward.BrightOK": {
+        "recognition": "ColorMatch", "roi": [1105, 635, 140, 57], "lower": [230, 20, 110],
+        "upper": [255, 155, 240], "count": 3000, "method": 4, "connected": False, "enabled": False,
+    },
+    "Reward.RerollEnabled": {
+        "recognition": "ColorMatch", "roi": [918, 632, 150, 35], "lower": [0, 140, 220],
+        "upper": [80, 255, 255], "count": 1000, "method": 4, "connected": False, "enabled": False,
+    },
+    "RewardReroll.Title": ocr([295, 143, 185, 54], [r"^再抽選確認$"]),
+    "RewardReroll.Body": ocr([335, 222, 600, 66], [r"^スタミナを消費してノウハウブックを再抽選しますか[？?]?$"]),
+    "RewardReroll.Stamina": ocr([385, 319, 101, 58], [r"^スタミナ$"]),
+    "RewardReroll.OK": ocr([660, 490, 160, 57], [r"^OK$"]),
+    "RewardReroll.BrightOK": {
+        "recognition": "ColorMatch", "roi": [665, 490, 150, 60], "lower": [230, 20, 110],
+        "upper": [255, 155, 240], "count": 3500, "method": 4, "connected": False, "enabled": False,
+    },
     # Batch c (2026-10-09c): the home Pデスク/ミニゲーム popup (second demo #1: Pデスク
     # x 545–680 / ミニゲーム x 690–828, y 528–600).
     "HomePopup.Minigame": ocr([680, 525, 160, 70], [r"^ミニゲーム$"]),
@@ -329,6 +342,8 @@ READS = {
     "End.Full": reader([0, 0, 1280, 720]),
     # 獲得報酬 「再抽選 1/1」 + 「消費スタミナ：30」 (ROI OCR reads 「1/1」, whole-frame OCR does not; live 2026-10-10).
     "Reward.Reroll": reader([915, 625, 165, 75]),
+    "RewardReroll.Before": reader([500, 317, 135, 52]),
+    "RewardReroll.After": reader([708, 317, 142, 52]),
     "FesBirth.SP": reader([330, 85, 80, 40]),
     "Tutorial.Page": reader([1110, 65, 120, 65]),
     "UnitSelect.Counter": reader([55, 145, 85, 45]),
@@ -451,9 +466,10 @@ SCREENS = {
                                ["UnitCopyDone.Title"], ["AutoForm.Title", "AutoForm.Body"]]},
     "FesDetailPopup": {"any": [["FesMark.Title"], ["DeckDetail.Title"]]},
     "RewardSellMode": ["Reward.Title", "Reward.SellButton", "Reward.SellCount"],
-    "RewardRerollConfirm": ["RewardReroll.Title", "RewardReroll.Cost", "EndDialog.Button"],
-    "RewardDetail": {"any": [["Reward.Title", "Reward.StaminaLabel", "Reward.BookSelected", "Reward.OK"],
-                             ["Reward.Title", "Reward.ExTab", "Reward.OK"]]},
+    "RewardRerollConfirm": ["RewardReroll.Title", "RewardReroll.Body", "RewardReroll.Stamina",
+                            "RewardReroll.OK", "RewardReroll.BrightOK"],
+    "RewardDetail": {"any": [["Reward.Title", "Reward.StaminaLabel", "Reward.BookSelected", "Reward.OK", "Reward.BrightOK"],
+                             ["Reward.Title", "Reward.ExTab", "Reward.OK", "Reward.BrightOK"]]},
 }
 
 
@@ -701,6 +717,13 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
                       "lattice, a node tap under the info-bar area opened that node's info)")
         elif intent in OPTIONS_READ_SOURCES:
             source = f"wing_nav.TARGETS[{intent}] ({OPTIONS_READ_SOURCES[intent]})"
+        elif intent in ("reward_item_2", "reward_item_3"):
+            source = (f"wing_nav.TARGETS[{intent}] (captures-20261223-063826Z #156/#166: 3 books at 138 px pitch; "
+                      "offline geometry, read-only detail)")
+        elif intent in ("reward_reroll", "reward_reroll_ok"):
+            source = (f"wing_nav.TARGETS[{intent}] (captures-20261223-063826Z #156 -> #161 -> #166: "
+                      "1/1 -> 0/1, stamina 210 -> 120; offline replay; "
+                      + ("confirmation consumes 30 or 90 stamina)" if consuming else "opens confirmation only)"))
         elif intent == "trust_level_max_next":
             source = (f"wing_nav.TARGETS[{intent}] (full-screen trust Lv.10, advance arrow visible in all three "
                       "2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)")

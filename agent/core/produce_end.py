@@ -357,7 +357,7 @@ class EndCollector:
             self.values["knowhow_books"] = books
         skills = tuple(s for s in (ExSkill.from_reading(v) for v in review.get("ex") or ()) if s)
         self._put("ex_skills", skills)
-        self.values["reward_review"] = {k: review.get(k) for k in ("protected", "rerolls", "ex_partial", "notes",
+        self.values["reward_review"] = {k: review.get(k) for k in ("protected", "rerolls", "reroll_cost", "ex_partial", "notes",
                                                                    "items", "complete", "missing")}
 
     def observe(self, screen: str, readings: Mapping[str, Any] | None = None) -> None:
@@ -547,8 +547,8 @@ def notifications(summary: ProduceEndSummary, prefs: Mapping[str, Any] | None = 
         if book.protected and book.level is not None and book.level >= 5:
             out.append({"key": "knowhow_lv5_protected", "tone": "success",
                         "message": f"Lv{book.level} ノウハウブック 已保護：{book.name or '名称未读'}"})
-    if review.get("rerolls"):
-        out.append({"key": "reward_rerolled", "tone": "info", "message": f"已再抽選 {review['rerolls']} 次（体力各 30）"})
+    if review.get("reroll_cost") in (30, 90):
+        out.append({"key": "reward_rerolled", "tone": "info", "message": f"已重新抽选全部书，消耗体力 {review['reroll_cost']}"})
     if review.get("ex_partial"):
         out.append({"key": "ex_partial", "tone": "warning",
                     "message": "Exスキル 列表需滚动，只读到可见部分，请在游戏内查看其余"})

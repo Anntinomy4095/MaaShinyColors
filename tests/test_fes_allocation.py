@@ -111,6 +111,11 @@ class AllocationMathTests(unittest.TestCase):
 
 
 class RecoveryTicketTests(unittest.TestCase):
+    def test_malformed_policy_containers_are_disabled(self):
+        for data in ([1], {"resource_usage": "yes"}, {"resource_usage": {"fes_tickets": [1]}}):
+            with self.subTest(data=data):
+                self.assertEqual(fa.TicketPolicy.from_document(data), fa.TicketPolicy())
+
     def test_default_off_and_project_policy_disabled(self):
         self.assertFalse(mt.MatchConfig().use_recovery_tickets)
         self.assertFalse(gt.GradeConfig().use_recovery_tickets)
@@ -243,7 +248,7 @@ class ProfilePreflightTests(unittest.TestCase):
         self.assertEqual(json.loads((ROOT / "ui" / "annotations.json").read_text(encoding="utf-8"))["mutual_exclusion"], [])
         self.assertEqual(self.schema["run_config"]["fes_tickets"], {"enabled": True, "max_per_run": 3})   # 2026-12-02
 
-    def test_recovery_switch_follows_the_policy_and_the_live_stop(self):
+    def test_recovery_switch_follows_the_policy_and_task_grant(self):
         on, off = fa.TicketPolicy(True, 3), fa.TicketPolicy(False, 0)
         self.assertEqual(fa.recovery_refusal(True, 2, off), "recovery_policy_disabled")
         self.assertEqual(fa.recovery_refusal(True, 3, fa.TicketPolicy(True, 2)), "recovery_cap_exceeds_policy")
@@ -251,9 +256,10 @@ class ProfilePreflightTests(unittest.TestCase):
         self.assertIsNone(fa.recovery_refusal(False, 3, off))
         profile = self.profile(self.grade(), {"name": "MatchSkip", "option": {"Match回复券": "Yes", "Match回复券上限": "2"}})
         self.assertNotEqual(ui_schema.fes_preflight(self.schema, profile, observed=(20, 20)).status, "refused")
-        # no sampled ticket dialog: a short pool with the switch on stops before any click; switch off keeps the old outcome
-        self.assertEqual(fa.recovery_stop(True), "recovery_not_implemented")
-        self.assertIsNone(fa.recovery_stop(False))
+        from tools import run_tasks
+        item = profile["tasks"][1]
+        self.assertIn("fes-recovery-use", run_tasks.item_spend_actions(item))
+        self.assertNotIn("fes-recovery-use", run_tasks.item_spend_actions("MatchSkip"))
 
     def test_match_first_and_over_capacity_profiles_still_run(self):
         # 2026-12-15 (user): never refused and never reordered; list order = run order
@@ -299,6 +305,7 @@ class FesPlanJsParityTests(unittest.TestCase):
         grade = {"name": "GradeFes", "enabled": True, "option": {"Grade使用参加权": "Yes", "Grade每日次数": "2"}}
         match = {"name": "MatchSkip", "enabled": True, "option": {}}
         profiles = [
+            [match, {**grade, "option": {**grade["option"], "Grade参加权保留": "5"}}],
             [grade, match], [match, grade], [match],
             [grade, {**match, "option": {"Match次数": "19"}}],
             [{**grade, "option": {**grade["option"], "Grade模式": "フェスリハーサル", "Grade回复券": "Yes"}}],

@@ -46,6 +46,7 @@ class CardCatalogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp, ExitStack() as patches:
             root = Path(tmp)
             for name, value in (("SRC_DIR", root), ("DB_DIR", root), ("DB_IDOLS_DIR", root / "idols"),
+                                ("WIKI_ICON_DIR", root / "wiki-s"), ("WIKI_P_ICON_DIR", root / "wiki-p"),
                                 ("DB_ICON_DIR", root / "icons"), ("DB_CARDS_FILE", root / "cards.json")):
                 patches.enter_context(mock.patch.object(fetch, name, value))
             patches.enter_context(mock.patch.object(fetch, "is_gitignored", return_value=True))

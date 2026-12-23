@@ -55,9 +55,9 @@ MIN_ICON_PIXELS = 120
 DUAL_SHARE, DUAL_MIN_PIXELS = 0.2, 60
 
 
-# 2026-10-22: the official Grade live of the new season shows TURN x/6 (earlier seasons x/7; rehearsal x/10). The
+# The official Grade live shows TURN x/5 (seen 2026-12-24), x/6 or x/7; the rehearsal x/10. The
 # total is read from the screen among these candidates and then kept for the rest of the live.
-GRADE_TURN_TOTALS = (6, 7)
+GRADE_TURN_TOTALS = (5, 6, 7)
 
 
 def turn_pattern(max_turns, capture=True):

@@ -65,9 +65,9 @@ export function consentOptions(annotations) {
 // What never gets spent (project_policy.json); one list for 资源 and 设置 → 实机.
 export const NEVER_USE = [["jewel", "ジュエル"], ["paid", "付费道具"], ["gasha", "ガシャ"]];
 
-// Recovery items in the 资源 item grid that Maa never uses (stamina / Fes-ticket use needs its own setting, off by default):
+// Items in the 资源 item grid that Maa never uses:
 // they carry the same 「不使用」 mark as ジュエル so their game icon is not read as something that gets spent.
-export const NEVER_USE_ITEMS = new Set(["stamina_drink", "stamina_drink_60", "stamina_drink_100", "fes_ticket", "fes_ticket_5", "continue_ticket"]);
+export const NEVER_USE_ITEMS = new Set(["stamina_drink", "stamina_drink_60", "stamina_drink_100", "continue_ticket"]);
 
 // 「消耗：…」 of a task that spends (shown in the task's settings; 资源 → 预算 removed 2026-10-28). `v(key)` is
 // the shown value of an option; `on` the number of ticked goods (商店).
@@ -107,7 +107,10 @@ export function costLine(state, name, entry = state.profile?.tasks?.find((t) => 
   const v = (key) => caseLabel(state, key, entry.option?.[key] ?? state.schema.options[key]?.default_case);
   const on = (taskNote(state, name).require_any?.options || []).filter((k) => entry.option?.[k] === "Yes").length;
   const raw = (key) => entry.option?.[key] ?? state.schema.options[key]?.default_case;
-  return `消耗：${cost(v, on, raw)}`;
+  const prefix = name === "MatchSkip" ? "Match" : name === "GradeFes" ? "Grade" : null;
+  const tickets = prefix && raw(prefix + "回复券") === "Yes" ? " · 回复券最多 " + raw(prefix + "回复券上限") + " 张" : "";
+  const reroll = name === "AutoProduce" && wingRerollOn(state, entry) ? " · 每局可再抽 1 次（另耗体力 30 或 90）" : "";
+  return "消耗：" + cost(v, on, raw) + tickets + reroll;
 }
 
 /** {auto, own} task names from the annotations (store.applyTaskPlacement input). */
@@ -403,6 +406,10 @@ export function wingScenario(state, entry) {
   return value === SCENARIO_CASES.halo ? "halo" : "wing";
 }
 
+function wingRerollOn(state, entry) {
+  return entry?.option?.Produce再抽选 === "Yes" && showWhenOk(state, "Produce再抽选", entry);
+}
+
 export function wingBlockers(state) {
   const entry = state.profile?.tasks?.find((t) => t.name === WING_TASK);
   if (!entry) return [];
@@ -443,7 +450,8 @@ export function wingRunBar(state) {
     main: devRun ? `${scenarioName} · ${devRun === "offline_replay" ? "离线回放" : "只识别"}` : [scenarioName, goal].filter(Boolean).join(" · "),
     // 2026-10-13 (user): no 开局 choice — an in-progress Produce is checked (P 偶像/编队) and continued, otherwise a new one
     // starts. 2026-10-24: the cost stays visible, the resume rule is the button's tooltip.
-    sub: devRun || !task ? null : runs > 1 ? `新局消耗：体力 30/局；最多 ${runs} 局` : "新局消耗：体力 30",
+    sub: devRun || !task ? null : (runs > 1 ? `新局消耗：体力 30/局；最多 ${runs} 局` : "新局消耗：体力 30")
+      + (wingRerollOn(state, entry) ? "；每局再抽最多 1 次；另耗体力 30 或 90" : ""),
     tip: devRun || !task ? null : "有进行中的 Produce 时先核对 P 偶像与编队，一致才继续",
   };
 }

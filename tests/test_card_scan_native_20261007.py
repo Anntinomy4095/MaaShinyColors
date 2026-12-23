@@ -304,11 +304,10 @@ class NativeIdolListChainTests(unittest.TestCase):
         from tests.test_card_list_scan import EXISTING, PROPOSED, _Sink, _enabled_override, _test_table
         from tools import run_tasks as launcher
 
-        probe = NodeProbe()
         with tempfile.TemporaryDirectory() as tmp:
             runtime = csa.CardScanRuntime(sink=_Sink(), run_dir=Path(tmp), write_import=False)
             recognitions, actions = csa.card_scan_registrations(runtime)
-            resource = probe.resource()
+            resource = NodeProbe.fresh_resource()       # the frame guard below overrides the Pipeline: not the shared probe
             for name, obj in recognitions.items():
                 self.assertTrue(resource.register_custom_recognition(name, obj))
             for name, obj in actions.items():
@@ -318,11 +317,18 @@ class NativeIdolListChainTests(unittest.TestCase):
             images = [np.ascontiguousarray(rgb(f)[:, :, ::-1]) for f in frames]
             scenario = launcher.ReplayScenario(images, ["click"] * len(images), allow_input=True, table=_test_table(),
                                                actions=set(PROPOSED) | set(EXISTING))
+            # Since 0.1.12 the filter-popup tick rect overlaps the portal entry and the list wheel rects; like the live
+            # supervised run (frame guard on), overlapping rects resolve by the recognised node, not by the click point.
+            from agent.core.pipeline_frame_guard import install
+            self.assertTrue(scenario.node_binding_required)
+            frame_binding = install(resource, scenario)
             controller = launcher.create_replay_controller(scenario)
             self.assertTrue(controller.set_screenshot_use_raw_size(True) and controller.post_connection().wait().succeeded)
             tasker = Tasker()
             self.assertTrue(tasker.bind(resource, controller))
+            frame_binding.attach(tasker)
             job = tasker.post_task("SC.CardScan.Entry", _enabled_override({"tabs": ["support"]})).wait()
+            del frame_binding
             self.assertEqual(scenario.actions, ["home-idol", "idol-portal-list", "idol-list-tab-support"]
                              + ["idol-list-scroll-down"] * 3 + ["nav-back", "nav-back"])
             self.assertEqual(scenario.refused, [])

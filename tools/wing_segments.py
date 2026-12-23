@@ -262,9 +262,9 @@ def segment_verdict(task: dict, *, spend_authorized: bool) -> tuple[str, str]:
 
 
 def attach_config(config: dict) -> dict:
-    """The config of every segment after the first: attach, no spend authority, no start-only options."""
+    """Attach without another start. Keep only the independently authorized reward reroll."""
     out = copy.deepcopy(config)
-    out["allow_spend"] = []
+    out["allow_spend"] = [a for a in config.get("allow_spend", ()) if a == "wing-reward-reroll-confirm"]
     for item in out.get("tasks") or []:
         option = item.get("option") if isinstance(item, dict) else None
         if isinstance(option, dict):
@@ -312,11 +312,12 @@ def main(argv=None) -> int:
         if time.monotonic() > deadline:
             print(json.dumps({"ended": "time_cap"}))
             return 3
-        spend = index == 0 and config_spends(config)
-        if index == 1:   # every later segment: attach without spend authority (never a second start)
+        if index == 1:   # every later segment: never a second start
+            config = attach_config(config)
             out.mkdir(parents=True, exist_ok=True)
-            attach_path.write_text(json.dumps(attach_config(config), ensure_ascii=False, indent=2), encoding="utf-8")
+            attach_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
             config_path = attach_path
+        spend = config_spends(config)
         summary = out / f"seg{n}-summary.json"
         cmd = [sys.executable, str(ROOT / "tools/run_tasks.py"), "--live", "--supervised-task", "--config", str(config_path),
                "--session", args.session, "--summary", str(summary), "--events", str(out / f"seg{n}-events.jsonl"),

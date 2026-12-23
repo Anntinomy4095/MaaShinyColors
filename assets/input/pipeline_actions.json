@@ -5363,18 +5363,18 @@
             "id": "wing-reward-item-2",
             "family": "wing-end",
             "consuming": false,
-            "enabled": false,
-            "rect": [868, 209, 82, 82],
-            "source": "wing_nav.TARGETS[reward_item_2] (W.I.N.G. demo recordings, native 1280x720; UNVERIFIED: Agent gate refuses); disabled 2026-10-11 until verified live",
+            "enabled": true,
+            "rect": [888, 209, 82, 82],
+            "source": "wing_nav.TARGETS[reward_item_2] (captures-20261223-063826Z #156/#166: 3 books at 138 px pitch; offline geometry, read-only detail)",
             "nodes": ["SC.Wing.Click.Reward.reward_item_2", "SC.Wing.Click.RewardDetail.reward_item_2"]
         },
         {
             "id": "wing-reward-item-3",
             "family": "wing-end",
             "consuming": false,
-            "enabled": false,
-            "rect": [986, 209, 82, 82],
-            "source": "wing_nav.TARGETS[reward_item_3] (W.I.N.G. demo recordings, native 1280x720; UNVERIFIED: Agent gate refuses); disabled 2026-10-11 until verified live",
+            "enabled": true,
+            "rect": [1026, 209, 82, 82],
+            "source": "wing_nav.TARGETS[reward_item_3] (captures-20261223-063826Z #156/#166: 3 books at 138 px pitch; offline geometry, read-only detail)",
             "nodes": ["SC.Wing.Click.Reward.reward_item_3", "SC.Wing.Click.RewardDetail.reward_item_3"]
         },
         {
@@ -5382,7 +5382,7 @@
             "family": "wing-end",
             "consuming": false,
             "enabled": false,
-            "rect": [1104, 209, 82, 82],
+            "rect": [1164, 209, 82, 82],
             "source": "wing_nav.TARGETS[reward_item_4] (W.I.N.G. demo recordings, native 1280x720; UNVERIFIED: Agent gate refuses); disabled 2026-10-11 until verified live",
             "nodes": ["SC.Wing.Click.Reward.reward_item_4", "SC.Wing.Click.RewardDetail.reward_item_4"]
         },
@@ -5399,18 +5399,18 @@
             "id": "wing-reward-reroll",
             "family": "wing-end",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [930, 632, 130, 45],
-            "source": "wing_nav.TARGETS[reward_reroll] (W.I.N.G. demo recordings, native 1280x720; UNVERIFIED: Agent gate refuses); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[reward_reroll] (captures-20261223-063826Z #156 -> #161 -> #166: 1/1 -> 0/1, stamina 210 -> 120; offline replay; opens confirmation only)",
             "nodes": ["SC.Wing.Click.Reward.reward_reroll", "SC.Wing.Click.RewardDetail.reward_reroll"]
         },
         {
             "id": "wing-reward-reroll-confirm",
             "family": "wing-end",
             "consuming": true,
-            "enabled": false,
-            "rect": [655, 465, 160, 55],
-            "source": "wing_nav.TARGETS[reward_reroll_ok] (W.I.N.G. demo recordings, native 1280x720; UNVERIFIED: Agent gate refuses); consumes stamina 30 (Produce start); disabled 2026-10-11 until verified live",
+            "enabled": true,
+            "rect": [670, 490, 140, 55],
+            "source": "wing_nav.TARGETS[reward_reroll_ok] (captures-20261223-063826Z #156 -> #161 -> #166: 1/1 -> 0/1, stamina 210 -> 120; offline replay; confirmation consumes 30 or 90 stamina)",
             "nodes": ["SC.Wing.Click.RewardRerollConfirm.reward_reroll_ok"]
         },
         {
@@ -7629,6 +7629,60 @@
             "rect": [585, 418, 110, 45],
             "source": "wing_nav.TARGETS[options_saved_close] (閉じる of 「オプション / 設定を保存しました。」 (live frame 2026-10-25 20261025T035257995279Z: button x ~558-722 / y ~403-478); the user closed it by hand once and asked Maa to do it)",
             "nodes": ["SC.Wing.Click.Options.options_saved_close"]
+        },
+        {
+            "id": "fes-recovery-entry",
+            "enabled": true,
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [95, 140, 110, 25],
+            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
+            "nodes": ["SC.Match.Recovery.Entry"]
+        },
+        {
+            "id": "fes-recovery-plus1",
+            "enabled": true,
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [541, 425, 18, 18],
+            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
+            "nodes": ["SC.Match.Recovery.Plus1", "SC.Grade.Recovery.Plus1"]
+        },
+        {
+            "id": "fes-recovery-plus5",
+            "enabled": true,
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [913, 425, 18, 18],
+            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
+            "nodes": ["SC.Match.Recovery.Plus5", "SC.Grade.Recovery.Plus5"]
+        },
+        {
+            "id": "fes-recovery-review",
+            "enabled": true,
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [688, 608, 104, 43],
+            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
+            "nodes": ["SC.Match.Recovery.Review", "SC.Grade.Recovery.Review"]
+        },
+        {
+            "id": "fes-recovery-use",
+            "enabled": true,
+            "family": "fes-menu",
+            "consuming": true,
+            "rect": [690, 505, 100, 40],
+            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
+            "nodes": ["SC.Match.Recovery.Use", "SC.Grade.Recovery.Use"]
+        },
+        {
+            "id": "fes-recovery-close",
+            "enabled": true,
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [585, 488, 110, 40],
+            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
+            "nodes": ["SC.Match.Recovery.Close", "SC.Grade.Recovery.Close"]
         }
     ]
 }

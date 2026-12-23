@@ -123,6 +123,17 @@ internal static partial class UiSelfTest
         checks.Add(P, "halo_book_dropped_on_load", strayHalo["prefs"]?["halo_book"] is null, strayHalo.ToJsonString());
     }
 
+    internal static ProcessStartInfo FakeWorker(string directory, params string[] arguments)
+    {
+        var root = UiPaths.RepoRoot();
+        var info = UiEngineSupervisor.NewStartInfo(directory, Path.Combine(root, ".venv", "Scripts", "python.exe"));
+        info.ArgumentList.Add("-X");
+        info.ArgumentList.Add("utf8");
+        info.ArgumentList.Add(Path.Combine(root, "tests", "fixtures", "ui", "fake_worker.py"));
+        foreach (var argument in arguments) { info.ArgumentList.Add(argument); }
+        return info;
+    }
+
     private static void EnginePhase(Checks checks, string output)
     {
         const string P = "E";

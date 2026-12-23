@@ -65,8 +65,8 @@ SPEND_OPTIONS = {
 SPEND_OPTION_EXCEPTIONS: dict = {}
 # Options that pick a task's consuming action: Grade's mode/difficulty button; WeeklyProduce's ループ (the recovery
 # dialog's プロデュース開始, weekly-auto-soda-start, instead of weekly-auto-start).
-SPEND_ACTION_OPTIONS = {"GradeFes": ("Grade模式", "Grade难度"), "WeeklyProduce": ("Autoループ",),
-                        "MatchSkip": ("Match推进",)}
+SPEND_ACTION_OPTIONS = {"GradeFes": ("Grade模式", "Grade难度", "Grade回复券"), "WeeklyProduce": ("Autoループ",),
+                        "MatchSkip": ("Match推进", "Match回复券")}
 # Tasks whose entry family differs from their consuming action's Pipeline family: the AutoProduce settings run through
 # the supervised Wing entry (SC.Wing.*), whose only consuming action is プロデュース開始.
 TASK_SPEND_ACTIONS = {"AutoProduce": {"spend_action": "wing-produce-start", "spend_flag": "allow_produce_spend"}}

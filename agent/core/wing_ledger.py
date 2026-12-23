@@ -63,12 +63,22 @@ class SpendLedger:
             raise LedgerError(f"体力消耗账本无法读取：{exc}") from None
         entries = data.get("entries") if isinstance(data, dict) else None
         if not isinstance(entries, list) or not all(isinstance(e, dict) and e.get("state") in STATES
-                                                    and isinstance(e.get("key"), str) for e in entries):
+                                                    and isinstance(e.get("key"), str)
+                                                    and isinstance(e.get("history", []), list) for e in entries):
             raise LedgerError("体力消耗账本格式无效")
+        if len({e["key"] for e in entries}) != len(entries):
+            raise LedgerError("体力消耗账本有重复记录")
         return entries
 
     def _save(self, entries: list[dict]) -> None:
-        entries = entries[-MAX_ENTRIES:]
+        # Rotate only settled history. Never lose an unresolved spend to make room for a new one.
+        if len(entries) > MAX_ENTRIES:
+            remove = len(entries) - MAX_ENTRIES
+            settled = [i for i, e in enumerate(entries) if e["state"] not in PENDING]
+            if len(settled) < remove:
+                raise LedgerError("体力消耗账本已满，请先核对未确认的记录")
+            discard = set(settled[:remove])
+            entries = [e for i, e in enumerate(entries) if i not in discard]
         if self.path is None:
             self._entries = [dict(e) for e in entries]
             return
@@ -95,11 +105,11 @@ class SpendLedger:
                       detail: dict | None = None) -> str:
         """Write the ``intent`` entry before the tap; returns its key. Raises LedgerError (=> do not tap)."""
         run_id = run_id or uuid.uuid4().hex[:12]
-        key = f"{game_day()}:{run_id}"
+        stamp = _now()
+        key = f"{game_day(_dt.datetime.fromisoformat(stamp))}:{run_id}"
         entries = self.load()
         if any(e.get("key") == key for e in entries):
             raise LedgerError("同一运行已有体力消耗记录")
-        stamp = _now()
         entries.append({"key": key, "game_day": key.split(":", 1)[0], "run_id": run_id, "action": action,
                         "state": "intent", "frame_sha": frame_sha, "created_at": stamp, "updated_at": stamp,
                         "detail": dict(detail or {}), "history": [["intent", stamp]]})

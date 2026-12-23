@@ -437,8 +437,9 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
         option["minigame"] = "before_start"
     if launch["settings_fix"]:
         option["settings_fix"] = True             # 自动改游戏设置 (wing_nav; not attempted while its targets are unverified)
-    if pc.wing_params(pc.ProduceConfig.from_dict(data))["end"].get("reroll") is True:
-        option["allow_reward_reroll"] = True      # planning authority only; the 再抽選 targets stay disabled
+    end = pc.wing_params(pc.ProduceConfig.from_dict(data))["end"]
+    if spend and not halo and end["read"] and end["reroll"]:
+        option["allow_reward_reroll"] = True
     if halo:
         # say "Halo" (H2c batch 5, 2026-11-04): the dig route (the only one since 2026-11-07) and the book source; its
         # goals come from the wanted list (prefs.knowhow_wanted).
@@ -461,6 +462,8 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
     run = {"preset": None, "input_enabled": True, "tasks": [{"name": run_tasks.WING_TASK, "option": option}],
            "session_max_minutes": SESSION_MINUTES, "task_timeout_s": TASK_TIMEOUT_S,
            "allow_spend": [run_tasks.WING_SPEND_ACTION] if spend else []}
+    if option.get("allow_reward_reroll"):
+        run["allow_spend"].append(run_tasks.WING_REROLL_SPEND_ACTION)
     run_tasks.supervised_task_config(run, live=True, offline=False, simulate_input=False)
     info = {"mode": mode, "scenario": launch["scenario"], "halo_route": option.get("halo_route"),
             "halo_book": option.get("halo_book"), "halo_goals": option.get("halo_goals"),

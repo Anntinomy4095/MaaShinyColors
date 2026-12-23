@@ -132,7 +132,7 @@ TEXT_BOXES = {"difficulty_title": [212, 84, 930, 52], "difficulty_prompt": [830,
 REHEARSAL_BUTTON_BOXES = {
     "Easy": [190, 220, 275, 130],
     "Normal": [495, 220, 280, 130],
-    "Hard": [805, 220, 280, 130],
+    "Hard": [830, 220, 235, 130],  # Exclude background text at x=805..818 on the three-button page (issue #2).
 }
 REHEARSAL_BUTTON_BOXES_4 = {
     "Easy": [50, 240, 260, 110],
@@ -165,7 +165,7 @@ SUCCESS_OUTCOMES = frozenset({"played", "played_reported", "nothing_to_do", "ski
 # Contradictions that keep a reported live a failure (the evidence disagrees with the spend).
 REPORTED_FAILURE_REASONS = frozenset({"fes_main_rights_not_decremented", "log_write_failed"})
 FAILURE_OUTCOMES = frozenset({"config_invalid", "unit_choice_failed", "unit_choice_not_enabled", "rehearsal_not_sampled", "bulk_not_sampled", "bulk_toggle_not_enabled", "bulk_toggle_failed", "recovery_policy_disabled",
-                              "recovery_cap_exceeds_policy", "recovery_not_implemented", "rights_unreadable", "difficulty_mismatch", "unit_mismatch",
+                              "recovery_cap_exceeds_policy", "recovery_failed", "rights_unreadable", "difficulty_mismatch", "unit_mismatch",
                               "spend_not_enabled", "unexpected_unit", "spend_uncertain", "spend_refused",
                               "log_write_failed", "timeout", "tension_uncertain", "unexpected_tension_decided",
                               "attempt_unresolved", "live_unfinished", "fes_resume_pending",

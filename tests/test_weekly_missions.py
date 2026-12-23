@@ -160,6 +160,17 @@ class StoreTests(unittest.TestCase):
         self.assertIsNone(bad.remaining)
         self.assertTrue(bad.reason.startswith("store_invalid"))
 
+    def test_stored_data_cannot_bypass_weekly_observation_rules(self):
+        for changes in ({"target": 5, "remaining": 3}, {"completed": -1, "remaining": 4},
+                        {"completed": True, "remaining": 2}, {"status": "complete"}, {"claimable": True},
+                        {"observed_at": CAPTURE.replace(tzinfo=None).isoformat()},
+                        {"observed_at": (CAPTURE - dt.timedelta(days=7)).isoformat()},
+                        {"status": "unknown", "remaining": None, "reasons": [4]}):
+            with self.subTest(changes=changes):
+                data = {"version": 1, "status": self.status.to_dict() | changes}
+                self.path.write_text(json.dumps(data), encoding="utf-8")
+                self.assertIsNone(wm.weekly_remaining(now=CAPTURE, path=self.path, max_age_s=10 ** 7).remaining)
+
     def test_unknown_reading_overwrites_trusted(self):
         wm.save_status(self.status, self.path)
         wm.save_status(wm.unknown(["produce_row_not_visible"]), self.path)

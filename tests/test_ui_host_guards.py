@@ -134,6 +134,7 @@ class UiHostGuardTests(unittest.TestCase):
         # U2: the supervisor is the single place in the host that creates a child process.
         users = sorted(path.name for path in _sources() if re.search(r"new Process|ProcessStartInfo|Process\.Start", _code(path)))
         # BrowserHostForm.cs is the pre-existing legacy demo host (its own daily button), unchanged by U2.
+        # UiEngineSelfTest.cs starts the project Python with tests/fixtures/ui/fake_worker.py for the self-tests.
         # UiCardScan.cs: the 「扫描持有卡」 supervisor, the only place that starts the supervised --live CardScan;
         # UiCardScanSelfTest.cs only starts a trivial PowerShell child to exercise it.
         # UiKnowhowScan.cs: the 「扫描ノウハウ」 supervisor (same mechanics, supervised --live KnowhowScan only);
@@ -145,7 +146,7 @@ class UiHostGuardTests(unittest.TestCase):
         # UiCardLibrary: fixed public-data updater, independent of game input; its self-test uses local fixture children.
         # UpdateLauncher.cs (2026-11-27 重启并更新): only <root>\MaaShinyColors.exe --update, the package's own launcher.
         self.assertEqual(users, ["BrowserHostForm.cs", "ShellOpen.cs", "UiCardLibrary.cs", "UiCardLibrarySelfTest.cs", "UiCardScan.cs", "UiCardScanSelfTest.cs",
-                                 "UiEngineSupervisor.cs", "UiKnowhowScan.cs", "UiKnowhowScanSelfTest.cs", "UiTeamPropose.cs",
+                                 "UiEngineSelfTest.cs", "UiEngineSupervisor.cs", "UiKnowhowScan.cs", "UiKnowhowScanSelfTest.cs", "UiTeamPropose.cs",
                                  "UpdateLauncher.cs"])
         launcher = _read(ROOT / "browser_host" / "UpdateLauncher.cs")
         self.assertIn('Path.Combine(root, "MaaShinyColors.exe")', launcher)

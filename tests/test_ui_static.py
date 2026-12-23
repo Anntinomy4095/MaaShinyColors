@@ -552,8 +552,8 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertTrue(out["modifiedRestartHidden"])
         self.assertEqual(out["modifiedOpts"], {"tabs": ["produce"], "categories": ["twilight"],
                                                 "stop_below_ssr": True, "resume": False})
-        self.assertEqual(out["noteText1"], "扫描完成，读取 68 张，未确认 0 张")
-        self.assertEqual(out["noteText2"], "扫描完成，读取 78 张，未确认 1 张")
+        self.assertEqual(out["noteText1"], "扫描完成，读取 68 张，待确认 0 张")
+        self.assertEqual(out["noteText2"], "扫描完成，读取 78 张，待确认 1 张")
         self.assertTrue(out["cardResetModel"])
 
     def test_page_starts_the_scan_only_through_the_confirmed_host_command(self):

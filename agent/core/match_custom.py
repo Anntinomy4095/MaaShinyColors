@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 from agent.core import fes_allocation as fa
+from agent.core.fes_ticket_flow import TicketFlow
 from agent.core import match_task as mt
 from agent.core import task_common as tc
 from agent.core import task_custom
@@ -84,7 +85,7 @@ def progress_candidate(scan, main):
             "main_frame_digest": main.frame_digest if main is not None else None}
 
 
-class MatchRuntime(task_custom.TaskRuntime):
+class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
     KIND = "match"
     RUN = mt.MatchRun
     CONFIG = mt.MatchConfig
@@ -108,6 +109,7 @@ class MatchRuntime(task_custom.TaskRuntime):
         self._play_cache, self._play_unsent, self._play_unsent_runs = (None, None), None, 0
 
     def started(self, run):
+        self.recovery = None
         self._cache = {}
         self.play = None
         self._play_cache, self._play_unsent, self._play_unsent_runs = (None, None), None, 0
@@ -348,6 +350,8 @@ class MatchRuntime(task_custom.TaskRuntime):
 
     # -- recognitions
     def extra_state(self, want, context, image, p):
+        if want == "recovery":
+            return self.ticket_step(context, image, p["step"])
         run = self.run
         if want == "pending_receipt":
             if run.phase != "awaiting_result" or not run.intent or not self.vision(context).hit("SC.Match.Result.Guard", image):
@@ -446,7 +450,8 @@ class MatchRuntime(task_custom.TaskRuntime):
             if not self.can_spend():
                 run.finish("skip_not_enabled", "needs_--allow-match-spend", *mt.plan_notes(run.config, rights))
                 return False
-            resolved = run.config.resolved(rights)
+            recovering = self.prepare_ticket(rights)
+            resolved = run.config if recovering else run.config.resolved(rights)
             if resolved is None:  # nothing left after the reserve (「全部用完」 or a fixed count): a normal no-op
                 played = self.play is not None and self.play.lives
                 # 2026-12-15: a skip with its own reason (参加权已用完 / 剩余参加权已保留), not 「无事可做」
@@ -459,8 +464,8 @@ class MatchRuntime(task_custom.TaskRuntime):
                 if run.config.count_mode == "fixed":   # 2026-12-15: fewer rights than the chosen count: skip what is there
                     run.notes.append(f"count_clamped_{run.config.count}_to_{resolved.count}")
                 run.config = run.planner.config = resolved
-            if rights[0] - run.config.rights_reserve < run.config.count:
-                run.finish(fa.recovery_stop(run.config.use_recovery_tickets) or "rights_insufficient", *mt.plan_notes(run.config, rights))
+            if not recovering and rights[0] - run.config.rights_reserve < run.config.count:
+                run.finish("rights_insufficient", *mt.plan_notes(run.config, rights))
                 return False
             if failure := self._progress_failure(context, image):
                 run.finish(failure, "latest_open_stage_not_observed" if run.config.explicit() is None
@@ -757,6 +762,10 @@ class MatchRuntime(task_custom.TaskRuntime):
 
     def abort(self, context, p):
         run = self.run
+        if self.recovery is not None:
+            self.ticket_failure("ticket_timeout")
+            self.report()
+            return False
         play = self.play
         if run is not None and run.phase == "play" and play is not None and play.phase == "live" and play.lives:
             self._log({"event": "play_uncertain", **play.lives[-1], "reason": "unknown_or_unhandled_screen"})

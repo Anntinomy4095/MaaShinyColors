@@ -219,6 +219,8 @@ SUPERVISED_TASK_SPEND = {"Shop": "shop-exchange-confirm", "Training": "training-
 # SC.Wing.Click.* nodes. The Agent stops at the next week start once ``segment_acts`` clicks were sent.
 WING_TASK = "Wing"
 WING_SPEND_ACTION = "wing-produce-start"
+WING_REROLL_SPEND_ACTION = "wing-reward-reroll-confirm"
+TICKET_SPEND_ACTION = "fes-recovery-use"
 WING_TASK_CAP = 1500            # W.I.N.G. segment length in acts (Agent-side; not a click cap): normally the whole Produce
 WING_SEGMENT_RESERVE = 30       # clicks kept after the segment boundary to finish the current week cleanly
 WING_OPTION_KEYS = {"mode", "team_confirmed", "sp_mode", "sp_done", "live_mode", "segment_acts", "memory_file",
@@ -237,8 +239,7 @@ WING_SETTINGS_FILE = PRIVATE / "wing-ui" / "produce-settings.json"
 
 def wing_reroll_option(item):
     """The Wing item's 再抽選 launcher authority (review P1-7): the task setting 「重新抽选」 as passed by tools/ui_wing.py
-    (default off). It is NOT a spend grant: wing-reward-reroll-confirm is not in SPEND_ACTIONS_ALLOWED and its targets
-    stay unverified, so the Agent only plans with it; nothing is tapped."""
+    (default off). The spending grant is checked separately."""
     option = (item or {}).get("option") if isinstance(item, dict) else None
     return isinstance(option, dict) and option.get("allow_reward_reroll") is True
 SUPERVISED_TASK_FAMILIES[WING_TASK] = frozenset({"wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end",
@@ -248,7 +249,7 @@ SUPERVISED_ONLY_NODE_PREFIXES = SUPERVISED_ONLY_NODE_PREFIXES + ("SC.Wing.",)
 SUPERVISED_TASK_NODE_PREFIXES[WING_TASK] = ("SC.Wing.Click.",)
 # Wing spend is checked by wing_options (mode: start only), not through SUPERVISED_TASK_SPEND.
 LIVE_TASK_CLICK_CAPS[WING_TASK] = None
-SPEND_ACTIONS_ALLOWED = SPEND_ACTIONS_ALLOWED + (WING_SPEND_ACTION,)
+SPEND_ACTIONS_ALLOWED += (WING_SPEND_ACTION, WING_REROLL_SPEND_ACTION, TICKET_SPEND_ACTION)
 SPEND_FLAGS["allow_produce_spend"] = WING_SPEND_ACTION
 
 
@@ -319,8 +320,11 @@ def wing_options(option=None, *, allow_spend=(), task_cap=WING_TASK_CAP):
     require(type(run["segment_acts"]) is int and 0 < run["segment_acts"] <= task_cap,
             "segment_acts 须为 1..任务点击上限")
     spending = WING_SPEND_ACTION in allow_spend
+    reroll = WING_REROLL_SPEND_ACTION in allow_spend
+    require(not reroll or (option.get("allow_reward_reroll") and pc.wing_params(config)["end"].get("read")
+                           and not run.get("halo_route") and not run.get("edit_only")), "再抽选需要开启 W.I.N.G. 报酬读取和再抽选")
     try:
-        options = nav.RunOptions.from_params(run, input_enabled=True, allow_start_spend=spending)
+        options = nav.RunOptions.from_params(run, input_enabled=True, allow_start_spend=spending, allow_reward_reroll=reroll)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Wing 运行选项无效: {exc}") from None
     require(not spending or options.mode == "start", "--allow-produce-spend 只用于 mode: start")
@@ -385,7 +389,7 @@ def run_wing_offline(images, advances, option=None, *, allow_spend=(), task_cap=
                               families=SUPERVISED_TASK_FAMILIES[WING_TASK], actions=actions)
     runtimes = task_runtimes(sink, ReplaySpendAuthority(scenario), task_options, wing_input=True,
                              wing_spend=WING_SPEND_ACTION in allow_spend,
-                             wing_reroll=wing_reroll_option({"option": option}))
+                             wing_reroll=WING_REROLL_SPEND_ACTION in allow_spend and wing_reroll_option({"option": option}))
     tasker = build_tasker(create_replay_controller(scenario), sink, save_diagnostics=save_diagnostics,
                           runtimes=runtimes)
 
@@ -640,7 +644,8 @@ def fes_hold_for_grade(plans, allow_spend=()):
     if "MatchSkip" not in names or "GradeFes" not in names or names.index("GradeFes") < names.index("MatchSkip"):
         return plans
     match, grade = plans[names.index("MatchSkip")], plans[names.index("GradeFes")]
-    if task_spend_action(grade) not in allow_spend or task_config(match, "match.json", mt.MatchConfig).count_mode != "all":
+    match_config = task_config(match, "match.json", mt.MatchConfig)
+    if task_spend_action(grade) not in allow_spend or match_config.count_mode != "all":
         return plans
     selected = task_config(grade, "grade.json", gt.GradeConfig)
     share = fa.Allocation.from_configs(None, selected).grade_demand()
@@ -648,8 +653,13 @@ def fes_hold_for_grade(plans, allow_spend=()):
         share = min(share, selected.bulk_count)
     if not share:
         return plans
-    held = TaskPlan(match.name, match.entry, merge_override(copy.deepcopy(match.pipeline_override),
-                                                            {"SC.Match.Config.Reserve": {"attach": {"held_rights": share}}}))
+    # Preserve the user's reserve: merge_override replaces the entire attach object.
+    reserve = match_config.rights_reserve - match_config.held_rights
+    extra = max(0, selected.rights_reserve - reserve)
+    override = copy.deepcopy(match.pipeline_override)
+    attach = override.setdefault("SC.Match.Config.Reserve", {}).setdefault("attach", {})
+    attach["held_rights"] = min(fa.RIGHTS_CAPACITY, share + extra)
+    held = TaskPlan(match.name, match.entry, override)
     return [held if p is match else p for p in plans]
 
 
@@ -691,11 +701,17 @@ def task_spend_actions(plan):
     if plan.name == "GradeFes":   # rehearsal Very Hard: the 3-button Hard or the 4-button page, read at run time
         from agent.core.grade_task import GradeConfig
 
-        actions |= task_config(plan, "grade.json", GradeConfig).spend_actions
+        grade = task_config(plan, "grade.json", GradeConfig)
+        actions |= grade.spend_actions
+        if grade.use_recovery_tickets:
+            actions.add(TICKET_SPEND_ACTION)
     if plan.name == "MatchSkip":
         from agent.core.match_task import MatchConfig
 
-        if task_config(plan, "match.json", MatchConfig).play == "advance":
+        match = task_config(plan, "match.json", MatchConfig)
+        if match.use_recovery_tickets and not match.sample_only:
+            actions.add(TICKET_SPEND_ACTION)
+        if match.play == "advance":
             actions.add(MATCH_PLAY_SPEND_ACTION)
     return frozenset(actions)
 
@@ -854,7 +870,7 @@ def supervised_task_config(config, *, live, offline, simulate_input):
             "task_max_clicks 只能写本任务")
     allowed_spend = selected_spend_actions([item])
     if name == WING_TASK:
-        allowed_spend = {WING_SPEND_ACTION}
+        allowed_spend = {WING_SPEND_ACTION, WING_REROLL_SPEND_ACTION}
     require(set(config.get("allow_spend", [])) <= allowed_spend, "消费动作必须属于唯一监督任务")
     scoped = copy.deepcopy(config)
     if "families" not in scoped:
@@ -1745,12 +1761,13 @@ def task_runtimes(sink, authority=None, options=None, *, present_input=False, mi
     options = options or {}
     wing_kw = {"allow_reward_reroll": wing_input and wing_reroll, "ledger": wing_ledger, "settings": wing_settings,
                **options.get("wing", {})}
+    ticket_usage = {}
     return {"wing": WingSession(sink, authority, input_enabled=wing_input, allow_start_spend=wing_input and wing_spend,
                                 **wing_kw),
             "shop": shop_custom.ShopRuntime(sink, authority, **options.get("shop", {})),
             "training": training_custom.TrainingRuntime(sink, authority, **options.get("training", {})),
-            "grade": grade_custom.GradeRuntime(sink, authority, **options.get("grade", {})),
-            "match": match_custom.MatchRuntime(sink, authority, **options.get("match", {})),
+            "grade": grade_custom.GradeRuntime(sink, authority, ticket_usage=ticket_usage, **options.get("grade", {})),
+            "match": match_custom.MatchRuntime(sink, authority, ticket_usage=ticket_usage, **options.get("match", {})),
             "business": business_custom.BusinessRuntime(sink, authority, **options.get("business", {})),
             "present": PresentRuntime(sink, input_enabled=present_input, **options.get("present", {})),
             "missions": MissionRuntime(sink, input_enabled=missions_input,
@@ -2126,7 +2143,7 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
                              wing_input=supervised_task and plans[0].name == WING_TASK
                              and mode in (LIVE_INPUT, OFFLINE_SIMULATED),
                              wing_spend=WING_SPEND_ACTION in allow_spend,
-                             wing_reroll=supervised_task and wing_reroll_option(only),
+                             wing_reroll=supervised_task and WING_REROLL_SPEND_ACTION in allow_spend and wing_reroll_option(only),
                              wing_ledger=WING_SPEND_LEDGER if mode == LIVE_INPUT else None,
                              wing_settings=WING_SETTINGS_FILE if mode == LIVE_INPUT else None)
     if replay_root is not None and getattr(runtimes.get("wing"), "unknown_dir", None) is not None:

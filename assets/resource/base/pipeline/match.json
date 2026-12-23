@@ -327,6 +327,7 @@
         "max_hit": 1,
         "timeout": 10000,
         "next": [
+            "SC.Match.Recovery.Begin",
             "SC.Match.Skip.Opened"
         ],
         "on_error": [
@@ -2670,6 +2671,302 @@
         ],
         "focus": {
             "Node.Action.Starting": "ライブ開始 点击失败：未发送则结束推进；结果不确定将暂停。"
+        }
+    },
+    "SC.Match.Recovery.Begin": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "begin"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Entry"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ]
+    },
+    "SC.Match.Recovery.Entry": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            95,
+            140,
+            110,
+            25
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Plus1",
+            "SC.Match.Recovery.Plus5"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Recovery.Entry.Title",
+            "SC.Match.Recovery.Entry.Check"
+        ]
+    },
+    "SC.Match.Recovery.Plus1": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            541,
+            425,
+            18,
+            18
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Review"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Recovery.Select.Title",
+            "SC.Match.Recovery.Plus1.Check"
+        ]
+    },
+    "SC.Match.Recovery.Plus5": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            913,
+            425,
+            18,
+            18
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Review"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Recovery.Select.Title",
+            "SC.Match.Recovery.Plus5.Check"
+        ]
+    },
+    "SC.Match.Recovery.Review": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            688,
+            608,
+            104,
+            43
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Use"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Recovery.Select.Title",
+            "SC.Match.Recovery.Review.Check"
+        ]
+    },
+    "SC.Match.Recovery.Use": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            690,
+            505,
+            100,
+            40
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Close"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Recovery.Use.Title",
+            "SC.Match.Recovery.Use.Check"
+        ]
+    },
+    "SC.Match.Recovery.Close": {
+        "pre_delay": 0,
+        "post_delay": 600,
+        "enabled": false,
+        "action": "Click",
+        "target": [
+            585,
+            488,
+            110,
+            40
+        ],
+        "max_hit": 3,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Done"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ],
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Recovery.Close.Title",
+            "SC.Match.Recovery.Close.Check"
+        ]
+    },
+    "SC.Match.Recovery.Done": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "done"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 12000,
+        "next": [
+            "SC.Match.Recovery.Entry",
+            "SC.Match.Recovery.Ready"
+        ],
+        "on_error": [
+            "SC.Match.Abort"
+        ]
+    },
+    "SC.Match.Recovery.Ready": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "ready"
+        },
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Match.Recovery.Entry.Title": {
+        "recognition": "OCR",
+        "roi": [
+            80,
+            134,
+            150,
+            37
+        ],
+        "expected": [
+            "参加権回復"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Match.Recovery.Entry.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "entry"
+        }
+    },
+    "SC.Match.Recovery.Select.Title": {
+        "recognition": "OCR",
+        "roi": [
+            299,
+            33,
+            260,
+            48
+        ],
+        "expected": [
+            "フェス参加権回復"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Match.Recovery.Plus1.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "plus1"
+        }
+    },
+    "SC.Match.Recovery.Plus5.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "plus5"
+        }
+    },
+    "SC.Match.Recovery.Review.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "review"
+        }
+    },
+    "SC.Match.Recovery.Use.Title": {
+        "recognition": "OCR",
+        "roi": [
+            402,
+            137,
+            137,
+            54
+        ],
+        "expected": [
+            "使用確認"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Match.Recovery.Use.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "use"
+        }
+    },
+    "SC.Match.Recovery.Close.Title": {
+        "recognition": "OCR",
+        "roi": [
+            353,
+            151,
+            135,
+            50
+        ],
+        "expected": [
+            "使用結果"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Match.Recovery.Close.Check": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.State",
+        "custom_recognition_param": {
+            "is": "recovery",
+            "step": "close"
         }
     }
 }

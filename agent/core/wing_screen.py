@@ -1256,9 +1256,9 @@ def parse_reward_books(texts: Texts) -> list[dict]:
 
 
 # 獲得報酬 ノウハウブック tab (live 2026-10-10 20261010T073201859397Z-capture.png, third demo #651/#658): item grid at
-# the right, first tile (738,197,106,106). Only tile 1 was observed; the pitch of further tiles (118 px) and the second
-# row are an UNVERIFIED estimate (a run yields 1 book at 1x stamina, 2/3 at 2x/3x).
-REWARD_GRID = {"x": 738, "y": 197, "pitch": 118, "tile": 106, "cols": 4, "rows": 2}
+# the right, first tile (738,197,106,106). 2026-12-23 #156 and #166 show tiles at x=738,876,1014.
+# A possible second row remains unverified.
+REWARD_GRID = {"x": 738, "y": 197, "pitch": 138, "tile": 106, "cols": 4, "rows": 2}
 REWARD_TILE_STD_MIN = 20.0       # book cover std 55–76 on the three frames; empty slot 0.3–1.6
 REWARD_CHECK_ROI = (78, -6, 34, 34)   # pink ✓ at the selected tile's top-right (third demo #658)
 # Detail pane (third demo #658: title (353,103), stats (420,144)/(580,145)/(425,183)/(582,181), rows name x 262 /
@@ -1338,14 +1338,28 @@ def parse_reward_detail(texts: Texts) -> dict | None:
 
 
 def parse_reward_reroll(texts: Texts) -> dict | None:
-    """「再抽選 1/1」 + 「消費スタミナ：30」 (ROI OCR of the button, live 2026-10-10 / third demo #658) -> {left, total,
-    stamina}; None unless both numbers are read."""
+    """Only the two complete button labels, in either OCR order. Never truncate amounts or counts."""
     joined = "".join(_clean(t) for t, _ in texts)
-    m = re.search(r"再抽.?選?(\d)/(\d)", joined)
-    cost = re.search(r"スタミナ[:：]?(\d{2})", joined)
-    if not m or not cost:
+    count = r"再抽選(?P<left>[01])[/／]1"
+    price = r"消費スタミナ[:：]?(?P<cost>30|90)"
+    match = re.fullmatch(count + price, joined) or re.fullmatch(price + count, joined)
+    if not match:
         return None
-    return {"left": int(m.group(1)), "total": int(m.group(2)), "stamina": int(cost.group(1))}
+    return {"left": int(match["left"]), "total": 1, "stamina": int(match["cost"])}
+
+
+def parse_reward_reroll_dialog(before: Texts, after: Texts) -> dict | None:
+    """The modal shows two balances, not a price. Its background still shows the original button."""
+    def balance(rows):
+        if len(rows) != 1:
+            return None
+        text = rows[0][0].strip()
+        return int(text) if re.fullmatch(r"0|[1-9][0-9]{0,2}", text) else None
+
+    old, new = balance(before), balance(after)
+    if old is None or new is None or old - new not in (30, 90):
+        return None
+    return {"stamina_before": old, "stamina_after": new, "stamina": old - new}
 
 
 def read_end(screen: str, texts: Texts, sp_lost_texts: Texts = (), image=None) -> dict:
@@ -1805,11 +1819,17 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         out.update(read_end(screen, T("SC.Wing.Read.End.Full")))
     elif screen in ("Reward", "RewardDetail"):
         out.update(read_end(screen, T("SC.Wing.Read.End.Full"), image=frame.image))
-        out["reroll"] = parse_reward_reroll(T("SC.Wing.Read.Reward.Reroll"))
+        info = parse_reward_reroll(T("SC.Wing.Read.Reward.Reroll"))
+        # The disabled 0/1 is needed to verify completion; only a bright blue 1/1 can start a re-roll.
+        bright = "SC.Wing.Anchor.Reward.BrightOK"
+        blue = "SC.Wing.Anchor.Reward.RerollEnabled"
+        out["reroll"] = (info if info and bright in evaluator.nodes and evaluator.hit(bright, frame)
+                         and blue in evaluator.nodes and evaluator.hit(blue, frame) == bool(info["left"]) else None)
         out["stamina_now"] = parse_int((out.get("stamina") or "").split("/")[0]) if out.get("stamina") else None
     elif screen == "RewardRerollConfirm":
         out["texts"] = [t for t, _ in T("SC.Wing.Read.End.Full")]
-        out["reroll_dialog"] = parse_reward_reroll(T("SC.Wing.Read.End.Full"))
+        out["reroll_dialog"] = parse_reward_reroll_dialog(T("SC.Wing.Read.RewardReroll.Before"),
+                                                           T("SC.Wing.Read.RewardReroll.After"))
     elif screen in BATCH_C_SCREENS:
         out.update(read_batch_c(screen, T, frame))
     elif screen == "UnitCheck":         # mid-Produce プロデュースユニット確認: same card icons as ユニット編成 (#239)

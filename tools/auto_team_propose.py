@@ -228,6 +228,10 @@ def read_cache(cache, args) -> dict | None:
         hit = None                                   # a refinement of 推荐编队 always computes
     if hit is None or not satisfies(hit, args.lock, args.exclude) or args.quick or args.exhaustive:
         return None
+    # The UI can adopt any alternative, so a matching main team alone cannot satisfy the request.
+    if (args.lock or args.exclude) and any(not satisfies(alt, args.lock, args.exclude)
+                                           for alt in hit.get("alternatives") or ()):
+        return None
     return {**hit, "requested_p_card": args.p_card, "requested_primary": args.primary,
             "lock": list(args.lock), "exclude": list(args.exclude),
             "cache": {"hit": True, "fingerprint": cache.fp, "read_ms": round((_time.perf_counter() - started) * 1000, 1)},

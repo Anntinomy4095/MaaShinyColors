@@ -323,7 +323,8 @@ class CardScanSupervisedConfigTests(unittest.TestCase):
         self.assertIsNone(launcher.LIVE_TASK_CLICK_CAPS["CardScan"])
         for value in (CARD_SCAN_9A, CARD_SCAN_9B):
             actual = scoped(value)
-            self.assertEqual(set(actual["families"]), {"training-bronze", "card-scan", "nav", "popup"})
+            # card-scan-detail: the detail-page check (on by default since 0.1.11, ae3913b)
+            self.assertEqual(set(actual["families"]), {"training-bronze", "card-scan", "card-scan-detail", "nav", "popup"})
             self.assertEqual(actual["allow_spend"], [])
         for over in ({**CARD_SCAN_9A, "allow_spend": ["training-start"]},
                      {**CARD_SCAN_9A, "tasks": [{"name": "CardScan", "option": {"max_scrolls_per_tab": 121}}]},
@@ -338,15 +339,18 @@ class CardScanSupervisedConfigTests(unittest.TestCase):
         full = copy.deepcopy(CARD_SCAN_9B)
         full["tasks"][0]["option"].update(max_scrolls_per_tab=80, max_frames=400, max_holds=10)
         scoped(full)
-        self.assertEqual(launcher.card_scan_options().max_scrolls_per_tab, 30)
+        self.assertEqual(launcher.card_scan_options().max_scrolls_per_tab, 120)   # shipped default since 0.1.12
         with self.assertRaises(ValueError):
             scoped({**full, "task_max_clicks": {"Training": 166}})
 
     def test_plan_writes_only_validated_options_into_the_config_node(self):
         plan = launcher.supervised_only_plan(launcher.supervised_only_item(scoped(CARD_SCAN_9A)))
         self.assertEqual((plan.name, plan.entry), ("CardScan", "SC.CardScan.Entry"))
+        # Unset options come from the shipped SC.CardScan.Config (0.1.11 detail check, 0.1.12 budgets / fast scroll).
         self.assertEqual(plan.pipeline_override, {"SC.CardScan.Config": {"attach": {
-            "tabs": ["support"], "max_scrolls_per_tab": 1, "max_frames": 150, "max_holds": 4, "required_order": None}}})
+            "tabs": ["support"], "max_scrolls_per_tab": 1, "max_frames": 600, "max_holds": 20, "required_order": None,
+            "detail_check": True, "max_detail_checks": 20, "fast_scroll": True, "stop_below_ssr": False,
+            "categories": [], "scan_id": None, "resume_record": None}}})
         with self.assertRaisesRegex(ValueError, "未知任务"):          # never plannable outside the supervised entry
             launcher.plan_tasks(launcher.load_interface(), CARD_SCAN_9A)
 
@@ -355,8 +359,14 @@ class CardScanSupervisedConfigTests(unittest.TestCase):
 
         table = default_table()
         actions = launcher.SUPERVISED_TASK_ACTIONS["CardScan"]
+        # 0.1.12 (f0289f3): fast scroll, the filter dialog and the detail-page tile taps (b1..9 × c1..7).
         self.assertEqual(actions, {"home-idol", "idol-portal-list", "idol-list-tab-support", "idol-list-tab-produce",
-                                   "idol-list-scroll-down", "idol-list-scroll-up", "nav-back", "popup-reward-ok",
+                                   "idol-list-scroll-down", "idol-list-scroll-up", "idol-list-scroll-down-fast",
+                                   "card-scan-filter-open", "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
+                                   "card-scan-filter-tick", "card-scan-filter-apply", "card-scan-filter-reset",
+                                   "card-scan-filter-cancel",
+                                   *(f"card-scan-tile-b{b}c{c}" for b in range(1, 10) for c in range(1, 8)),
+                                   "nav-back", "popup-reward-ok",
                                    "popup-event-fan-reward-ok", "popup-event-fan-receipt-ok", "popup-fes-period-reward-ok",
                                    "popup-mission-completed-ok", "popup-help-close", "popup-pickup-close",
                                    "popup-story-skip", "popup-new-gacha-skip"})
@@ -487,7 +497,10 @@ class CardScanLivePathTests(unittest.TestCase):
                                        {"pipeline": wc.Endpoint("pipeline", session)}, wc.SpendGate(),
                                        wc.AuditLog(directory / "audit"), host.send, policy=RISK_POLICY,
                                        limits=wc.ClickLimits(run_max=6, task_max=60))
-            summary = launcher.run(copy.deepcopy(CARD_SCAN_9A), live=True, supervised_task=True, gate=gate,
+            # The list path only: the detail-page tile check (default on since 0.1.11) has its own tests.
+            config = copy.deepcopy(CARD_SCAN_9A)
+            config["tasks"][0]["option"]["detail_check"] = False
+            summary = launcher.run(config, live=True, supervised_task=True, gate=gate,
                                    policy=RISK_POLICY, summary_path=False, save_diagnostics=False,
                                    task_options={"card_scan": {"run_dir": directory / "card-scan", "write_import": False, "save_frames": True}})
             self.assertEqual([row["action"] for row in host.requests],

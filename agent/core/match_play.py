@@ -223,8 +223,8 @@ class MatchPlay:
         self.unit_ready = False
         self.target = None          # (area or None, stage) being played; stage numbers run across areas
         self.lives = []             # one record per ライブ開始
-        self.losses = {}            # stage -> LOSE/unknown results
-        self.consumed = 0           # lives whose rights dropped by one
+        self.losses = {}            # stage -> confirmed losses
+        self.consumed = 0           # rights spent, including wins masked by regeneration
         self.verify = None          # rights before the last live until a page shows them again
         self.after = None           # [kind, page, signature, frames] of the last navigation tap
         self.live = None
@@ -248,7 +248,7 @@ class MatchPlay:
     def summary(self):
         results = [live.get("result") for live in self.lives]
         return {"lives": len(self.lives), "wins": results.count("win"),
-                "losses": sum(1 for r in results if r in ("lose", "unknown")), "consumed": self.consumed,
+                "losses": results.count("lose"), "consumed": self.consumed,
                 "ended": self.reason, "last_stage": self._label(self.lives[-1]) if self.lives else None}
 
     @staticmethod
@@ -307,11 +307,13 @@ class MatchPlay:
         live["rights_after"] = list(rights)
         delta = before[0] - rights[0]
         self.verify = None
-        if delta not in (-1, 0, 1) or rights[1] != before[1]:
+        # One win costs one right even when natural recovery hides the drop.
+        won = live.get("result") == "win"
+        if delta not in ((0, 1) if won else (-1, 0, 1)) or rights[1] != before[1]:
             self._log({"event": "play_uncertain", **live, "reason": "rights_changed"})
             return self._fail("spend_uncertain", f"rights_{before[0]}_to_{rights[0]}")
-        live["consumed"] = delta == 1
-        self.consumed += delta == 1
+        live["consumed"] = won or delta == 1
+        self.consumed += live["consumed"]
         self._log({"event": "play_verified", **live})
         return None
 
@@ -505,7 +507,12 @@ class MatchPlay:
         if word is None and live["word_waits"] < MAX_RESULT_WAITS:
             live["word_waits"] += 1
             return Decision("wait", "result_unread")
-        record["result"] = word or "unknown"
+        if word is None:
+            # A WIN with natural recovery and a refunded LOSE can show the same balance.
+            record["result"] = "unknown"
+            self._log({"event": "play_uncertain", **record, "reason": "result_unread"})
+            return self._fail("spend_uncertain", "result_unread")
+        record["result"] = word
         self._log({"event": "play_result", **record})
         self.phase, self.live, self.nav_taps = "navigate", None, 0
         sig = ("result",)

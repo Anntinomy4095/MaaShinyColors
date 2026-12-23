@@ -2281,7 +2281,9 @@ class BottomAndThumbTests(unittest.TestCase):
 
         open_node = json.loads(PIPELINE.read_text(encoding="utf-8"))["SC.KnowhowScan.IdolList.OpenKnowhow"]
         anchor = json.loads(PIPELINE.read_text(encoding="utf-8"))["SC.KnowhowScan.Anchor.IdolList.Loaded"]
-        self.assertIn("SC.Loading.Gone", open_node["all_of"])
+        # d101d01 put SC.Loading.Gone in this And; Maa does not apply a referenced node's `inverse`, so the node never
+        # matched and KnowhowScan stopped on the idol list. The overlay check now lives in idol_list_loaded.
+        self.assertNotIn("SC.Loading.Gone", open_node["all_of"])
         self.assertIn("SC.KnowhowScan.Anchor.IdolList.Loaded", open_node["all_of"])
         self.assertEqual(anchor["custom_recognition"], "SC.KnowhowScan.Want")
         self.assertEqual(anchor["custom_recognition_param"], {"want": "idol_list_loaded"})
@@ -2291,6 +2293,15 @@ class BottomAndThumbTests(unittest.TestCase):
         bgr = kf.np.full((720, 1280, 3), 240, dtype=kf.np.uint8)
         self.assertTrue(rt.want(None, bgr, {"want": "idol_list_loaded"}))
         rt.session.observe.assert_not_called()
+
+        # 「Now Loading」 overlay (raw SC.Loading.Present hit) blocks OpenKnowhow; a miss lets the pixel checks decide
+        overlay = mock.Mock()
+        overlay.run_recognition.return_value = mock.Mock(hit=True)
+        self.assertFalse(rt.want(overlay, bgr, {"want": "idol_list_loaded"}))
+        overlay.run_recognition.assert_called_once_with("SC.Loading.Present", bgr)
+        clear = mock.Mock()
+        clear.run_recognition.return_value = mock.Mock(hit=False)
+        self.assertTrue(rt.want(clear, bgr, {"want": "idol_list_loaded"}))
 
         # White loading scrollbar track blocks OpenKnowhow
         loading_bar = bgr.copy()

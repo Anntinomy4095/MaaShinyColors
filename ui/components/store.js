@@ -105,7 +105,9 @@ function migrateOptions(name, stored) {
     option["Grade模式"] = "フェスリハーサル";
     option["Grade每日次数"] = rehearsal;
   }
-  for (const key of REMOVED_OPTIONS[name] || []) delete option[key];
+  if (typeof name === "string" && Object.hasOwn(REMOVED_OPTIONS, name)) {
+    for (const key of REMOVED_OPTIONS[name]) delete option[key];
+  }
   return option;
 }
 
@@ -152,9 +154,9 @@ export function sanitizeProfile(schema, stored, fallbackPreset) {
     byName.delete(item.name);
     const option = { ...known.option };
     for (const [key, value] of Object.entries(item.option || {})) {
+      if (!Object.hasOwn(option, key)) continue;
       const spec = schema.options[key];
-      if (key in option && spec && spec.cases.some((c) => c.name === value)) option[key] = value;
-      else if (key in option && inputValueOk(spec, value)) option[key] = value;
+      if (spec?.cases?.some((c) => c.name === value) || inputValueOk(spec, value)) option[key] = value;
     }
     ordered.push({ name: item.name, enabled: item.enabled === true && !removed.has(item.name), option });
   }

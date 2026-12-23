@@ -25,9 +25,44 @@ internal static partial class UiSelfTest
         public void Tick() { Calls.Add("tick"); _ = Output; }
     }
 
+    private static void ScanEventChecks(Checks checks, string output)
+    {
+        var path = Path.Combine(output, "scan-progress.jsonl");
+        var launch = new CardScanLaunch("id", output, "", path, "", "", "");
+        var card = new UiCardScanSupervisor.Run(launch, 0, DateTime.UtcNow);
+        var book = new UiKnowhowScanSupervisor.Run(launch, "scan", 0, DateTime.UtcNow);
+        var limits = new CardScanLimits(MaxLineBytes: 128);
+        void Poll()
+        {
+            card.Events.Read(path, limits, line => UiCardScanSupervisor.ApplyEvent(card, line));
+            book.Events.Read(path, limits, line => UiKnowhowScanSupervisor.ApplyEvent(book, line));
+        }
+        const string cardLine = "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.CardScan.List.ScrollDown\"}\n";
+        const string bookLine = "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":\"SC.KnowhowScan.Grid.ScrollUp\"}\n";
+        File.WriteAllText(path, cardLine[..21]);
+        Poll();
+        File.AppendAllText(path, cardLine[21..] + bookLine[..12]);
+        Poll();
+        checks.Add("C", "scan_pending_line", card.Scrolls == 1 && book.Scrolls == 0);
+        File.AppendAllText(path, bookLine[12..]);
+        Poll();
+        Poll();
+        checks.Add("C", "scan_split_line_once", card.Scrolls == 1 && book.Scrolls == 1);
+        File.AppendAllText(path, "{\"event\":123}\n{\"event\":\"node\",\"status\":false}\n"
+            + "{\"event\":\"node\",\"status\":\"succeeded\",\"node\":[]}\n" + cardLine + bookLine);
+        Poll();
+        checks.Add("C", "scan_bad_fields_do_not_hide_progress", card.Scrolls == 2 && book.Scrolls == 2);
+        File.AppendAllText(path, new string(' ', limits.MaxLineBytes + 1));
+        Poll();
+        File.AppendAllText(path, cardLine + bookLine);
+        Poll();
+        checks.Add("C", "scan_oversized_line_skipped_through_newline", card.Scrolls == 2 && book.Scrolls == 3);
+    }
+
     private static void CardScanPhase(Checks checks, string output)
     {
         const string P = "C";
+        ScanEventChecks(checks, output);
         var protocol = UiProtocol.LoadEmbedded();
         var schema = UiTaskSchema.LoadFromUiFolder(UiPaths.OutputUiFolder());
         long now = 0;
@@ -164,7 +199,7 @@ internal static partial class UiSelfTest
         ProcessStartInfo Child(CardScanLaunch launch)
         {
             seen = launch;
-            string powershell = "exit 0";
+            string scenarioName = "success";
             switch (scenario)
             {
                 case "scanned":
@@ -179,7 +214,7 @@ internal static partial class UiSelfTest
                     File.WriteAllText(launch.SummaryPath, Summary("partial:scroll_budget_exhausted", written: false, cards: 212));
                     break;
                 case "failed":
-                    powershell = "exit 3";
+                    scenarioName = "nonzero";
                     break;
                 case "events":
                     File.WriteAllLines(launch.EventsPath, new[]
@@ -195,18 +230,16 @@ internal static partial class UiSelfTest
                     var frames = Path.Combine(framesRoot, "card-scan-20261009T000000Z");
                     Directory.CreateDirectory(frames);
                     foreach (var n in new[] { "001", "002", "003" }) { File.WriteAllBytes(Path.Combine(frames, $"frame-{n}.png"), new byte[] { 1 }); }
-                    powershell = $"while (-not (Test-Path -LiteralPath '{launch.StopPath}')) {{ Start-Sleep -Milliseconds 100 }}; exit 0";
+                    scenarioName = "pause";
                     break;
                 case "stop":
-                    powershell = $"while (-not (Test-Path -LiteralPath '{launch.StopPath}')) {{ Start-Sleep -Milliseconds 100 }}; exit 0";
+                    scenarioName = "pause";
                     break;
                 case "ignore_stop":
-                    powershell = "Start-Sleep -Seconds 60";
+                    scenarioName = "stall-scan";
                     break;
             }
-            var info = UiEngineSupervisor.NewStartInfo(fakeRepo, "powershell.exe");
-            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", powershell }) { info.ArgumentList.Add(argument); }
-            return info;
+            return UiSelfTest.FakeWorker(fakeRepo, scenarioName, launch.StopPath);
         }
 
         string Summary(string outcome, bool written, int cards, int unconfirmed = 0) => new JsonObject

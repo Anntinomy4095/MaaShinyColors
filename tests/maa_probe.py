@@ -27,20 +27,25 @@ class NodeProbe:
     @classmethod
     def resource(cls):
         if cls._resource is None:
-            from maa.resource import Resource
-
-            from agent.core.page_header import PageHeaderRecognition
-            from agent.core.resource_bundles import bundle_paths, ocr_model_dir
-
-            resource = Resource()
-            for bundle in bundle_paths():
-                assert resource.post_bundle(bundle).wait().succeeded
-            model = ocr_model_dir()
-            if model is not None:
-                assert resource.post_ocr_model(model).wait().succeeded
-            assert resource.register_custom_recognition("SC.Common.PageHeader", PageHeaderRecognition())
-            cls._resource = resource
+            cls._resource = cls.fresh_resource()
         return cls._resource
+
+    @staticmethod
+    def fresh_resource():
+        """An unshared resource for a test that overrides the Pipeline (e.g. installs the frame guard)."""
+        from maa.resource import Resource
+
+        from agent.core.page_header import PageHeaderRecognition
+        from agent.core.resource_bundles import bundle_paths, ocr_model_dir
+
+        resource = Resource()
+        for bundle in bundle_paths():
+            assert resource.post_bundle(bundle).wait().succeeded
+        model = ocr_model_dir()
+        if model is not None:
+            assert resource.post_ocr_model(model).wait().succeeded
+        assert resource.register_custom_recognition("SC.Common.PageHeader", PageHeaderRecognition())
+        return resource
 
     def run(self, frame, override):
         from maa.tasker import Tasker

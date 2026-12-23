@@ -806,7 +806,6 @@ def _wing_run(args, config, control, run, sleep, clock, deadline, ws, *, keep=No
     segments, last, idle, verdict, why = [], None, 0, "stop", "not_started"
     repeats, last_key = 0, None
     knowhow_after = None
-    spend_first = bool(config.get("allow_spend"))
     start_pending = True
     for index in range(WING_MAX_SEGMENTS):
         # The start authority stays only while every earlier segment proved no start was attempted (setup only).
@@ -828,7 +827,7 @@ def _wing_run(args, config, control, run, sleep, clock, deadline, ws, *, keep=No
         last = summary
         task = summary["tasks"][0] if summary.get("tasks") else {}
         sent = ws.sent_clicks(task)
-        verdict, why = ws.segment_verdict(task, spend_authorized=start_pending and spend_first)
+        verdict, why = ws.segment_verdict(task, spend_authorized=bool(seg_config.get("allow_spend")))
         key = ws.cause_key(task)
         repeats = repeats + 1 if key and key == last_key else 1
         last_key = key

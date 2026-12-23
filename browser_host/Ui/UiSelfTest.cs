@@ -300,6 +300,18 @@ internal static partial class UiSelfTest
         var disabled = schema.DeriveSpendFlags(store.Sanitize(JsonNode.Parse(
             "{\"schema_version\":1,\"tasks\":[{\"name\":\"Training\"},{\"name\":\"GradeFes\",\"enabled\":false,\"option\":{\"Grade使用参加权\":\"Yes\"}}]}")));
         checks.Add(P, "spend_requires_explicit_enabled", disabled.Count == 0, disabled);
+        foreach (var (taskName, key) in new[] { ("MatchSkip", "Match回复券"), ("GradeFes", "Grade回复券"),
+                                                (UiEngineSupervisor.WingTask, "Produce再抽选") })
+        {
+            var opt = new JsonObject { [key] = "Yes" };
+            var rows = new JsonArray(new JsonObject { ["name"] = taskName, ["enabled"] = true, ["option"] = opt });
+            var savedOptions = new JsonObject { ["tasks"] = rows.DeepClone() };
+            checks.Add(P, "separate_spend_" + taskName, UiMessageRouter.ExtraSpendMatches(rows, savedOptions)
+                && !UiMessageRouter.ExtraSpendMatches(rows, new JsonObject()));
+            if (key == "Produce再抽选") { continue; }
+            opt[key + "上限"] = "3";
+            checks.Add(P, "ticket_cap_" + taskName, !UiMessageRouter.ExtraSpendMatches(rows, savedOptions));
+        }
         // removed_tasks: known names only, unique, and a removed task is saved disabled (no run, no spend flag).
         var removedClean = store.Sanitize(JsonNode.Parse(
             "{\"schema_version\":1,\"removed_tasks\":[\"Training\",\"Evil\",\"Training\",\"../x\",7,\"Business\"]," +
