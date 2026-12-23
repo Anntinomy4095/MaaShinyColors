@@ -42,7 +42,7 @@ internal static class UiCardLibrarySelfTest
             if (scenario == "batches")
             {
                 var catalog = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "catalog",
-                    ["catalog_done"] = 33, ["catalog_total"] = 33 };
+                    ["catalog_done"] = 33, ["catalog_total"] = 33, ["step"] = "verify", ["verify_done"] = 800, ["verify_total"] = 1548 };
                 events.Add(catalog);
                 var iconProgress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "icons", ["updated_icons"] = 25, ["total_icons"] = 50 };
                 events.Add(iconProgress);
@@ -51,7 +51,8 @@ internal static class UiCardLibrarySelfTest
                 events.Add(owned);
                 foreach (var count in new[] { 100, 200, 240 })
                 {
-                    var progress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "cards", ["updated_cards"] = count, ["total_cards"] = 240 };
+                    var progress = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "cards", ["updated_cards"] = count, ["total_cards"] = 240,
+                        ["step"] = "details", ["attempt"] = 2, ["attempts"] = 4, ["retry_kind"] = "network" };
                     events.Add(progress);
                 }
             }
@@ -134,6 +135,13 @@ internal static class UiCardLibrarySelfTest
             Check("unchanged_is_done_and_sequence_advances", (string?)status["state"] == "done" && (int?)status["finished_seq"] == 2
                 && (string?)status["last"]?["status"] == "unchanged");
 
+            // 2026-12-24: publishing runs outside the lock and is a visible step; Status() stays available meanwhile
+            var sawPublish = false;
+            void Watch() { if ((string?)service.Status()["step"] == "publish") { sawPublish = true; } }
+            service.Changed += Watch;
+            service.Start(); status = Wait(service);
+            service.Changed -= Watch;
+            Check("publish_is_a_visible_step", sawPublish && status["step"] is null && (string?)status["state"] == "done");
             var iconsFailed = Report("stopped");
             iconsFailed["complete"] = false;
             iconsFailed["icons"]!["failed"] = new JsonArray("missing-icon");
@@ -170,6 +178,10 @@ internal static class UiCardLibrarySelfTest
                 && (int?)service.Status()["owned_total"] == 10 && (bool?)service.Status()["owned_known"] == true
                 && (int?)service.Status()["rest_total"] == 230 && (int?)service.Status()["eta_s"] == 240
                 && (bool?)service.Status()["icons_ready"] == true && service.IconsReady);
+            Check("step_progress_reaches_the_panel", (string?)service.Status()["step"] == "details"
+                && (int?)service.Status()["verify_done"] == 800 && (int?)service.Status()["verify_total"] == 1548
+                && (int?)service.Status()["attempt"] == 2 && (int?)service.Status()["attempts"] == 4
+                && (string?)service.Status()["retry_kind"] == "network");
             Check("duplicate_start_rejected", service.Start() == "already_running");
             File.WriteAllText(releasePath, "go"); status = Wait(service); File.Delete(releasePath);
             Check("first_install_multiple_batches_complete", (string?)status["state"] == "done" && (int?)status["last"]?["updated_cards"] == 240);
@@ -287,6 +299,24 @@ internal static class UiCardLibrarySelfTest
             Check("legacy_partial_report_counts_only_enabled_added_cards", (int?)service.Status()["last"]?["local_cards"] == 1469
                 && (bool?)service.Status()["last"]?["cards_complete"] == false);
         }
+        var indexPath = Path.Combine(Path.GetDirectoryName(historicalPath)!, "library-index.json");
+        File.WriteAllText(indexPath, "{\"version\":1,\"todo\":{\"new\":[\"2040100200\",\"2040100210\"],\"icons\":[\"1040020080\"]}}");
+        using (var service = new UiCardLibrary(root, Child, destination))
+        {
+            Check("todo_counts_known_at_start", (int?)service.Status()["todo"]?["new"] == 2 && (int?)service.Status()["todo"]?["icons"] == 1
+                && (int?)service.Status()["todo"]?["details"] == 0);
+            File.WriteAllText(indexPath, "{\"version\":1,\"todo\":{\"new\":[],\"details\":[\"2040100200\"]}}");
+            var raised = false; service.Changed += () => raised = true;
+            service.ReloadTodo();
+            Check("startup_check_result_reaches_the_panel", raised && (int?)service.Status()["todo"]?["new"] == 0
+                && (int?)service.Status()["todo"]?["details"] == 1);
+            File.WriteAllText(indexPath, "{\"todo\":{}}");
+            scenario = "success"; WriteReport(Report()); service.Start(); var status = Wait(service);
+            Check("finished_update_clears_todo", (int?)status["todo"]?["details"] == 0);
+            File.WriteAllText(indexPath, "corrupt"); service.ReloadTodo();
+            Check("damaged_index_is_ignored", service.Status()["todo"] is null);
+        }
+        File.Delete(indexPath);
         File.WriteAllText(historicalPath, "corrupt");
         using (var service = new UiCardLibrary(root, Child, destination))
         { Check("invalid_historical_report_ignored", service.Status()["last"] is null); }

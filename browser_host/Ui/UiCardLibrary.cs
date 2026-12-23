@@ -44,6 +44,13 @@ internal sealed class UiCardLibrary : IDisposable
     private int _restTotal;
     private int _etaSeconds;
     private int _retryIn;
+    private string? _retryKind;   // "busy" (the source asked to wait) or "network"
+    /// <summary>2026-12-24: what the updater is doing inside a phase, so a slow check is never a bare 「检查更新…」.</summary>
+    private string? _step;
+    private int _verifyDone;
+    private int _verifyTotal;
+    private int _attempt;
+    private int _attempts;
     private string _state = "idle";
     private string? _phase;
     private string? _error;
@@ -58,6 +65,8 @@ internal sealed class UiCardLibrary : IDisposable
     private int _totalIcons;
     private int _finishedSeq;
     private JsonObject? _last;
+    /// <summary>2026-12-24 (user): counts of what the next update has to do, from the updater's library index.</summary>
+    private JsonObject? _todo;
     private DateTimeOffset? _lastChecked;
     private DateTimeOffset? _lastAuto;
     private bool _auto;
@@ -81,9 +90,37 @@ internal sealed class UiCardLibrary : IDisposable
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        _todo = ReadTodo();
         // 2026-11-23: icons unpacked into the install folder (the private resource pack) or left by an earlier update
         // reach the served UI copy once, at start, instead of waiting for the next card-library update.
         if (!AssetsMissing && !PublishedManifestMatches()) { PublishAssets(); }
+    }
+
+    private JsonObject? ReadTodo()
+    {
+        try
+        {
+            using var index = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(
+                Path.Combine(_repoRoot, "dev_assets", "private", "shinycolorsdb", "library-index.json")));
+            if (index.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !index.RootElement.TryGetProperty("todo", out var todo) || todo.ValueKind != System.Text.Json.JsonValueKind.Object) { return null; }
+            var counts = new JsonObject();
+            foreach (var kind in new[] { "new", "changed", "details", "icons" })
+            {
+                counts[kind] = todo.TryGetProperty(kind, out var ids) && ids.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? ids.GetArrayLength() : 0;
+            }
+            return counts;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+    }
+
+    /// <summary>The start-up check rewrote the index.</summary>
+    internal void ReloadTodo()
+    {
+        var todo = ReadTodo();
+        lock (_gate) { _todo = todo; }
+        Changed?.Invoke();
     }
 
     /// <summary>The fixed file the updater polls between requests; created only by <see cref="RequestPause"/>.</summary>
@@ -114,6 +151,7 @@ internal sealed class UiCardLibrary : IDisposable
             _iconsReady = false; _ownedKnown = false; _ownedReady = false; _ownedDone = 0; _ownedTotal = 0;
             _catalogDone = 0; _catalogTotal = 0; _itemsDone = 0; _itemsTotal = 0;
             _restDone = 0; _restTotal = 0; _etaSeconds = 0; _retryIn = 0;
+            _retryKind = null; _step = null; _verifyDone = 0; _verifyTotal = 0; _attempt = 0; _attempts = 0;
             Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
             try { File.Delete(StopFile); }   // a pause request belongs to one run only
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
@@ -323,12 +361,28 @@ internal sealed class UiCardLibrary : IDisposable
         catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException)
         { failure ??= "process_failed"; Kill(process); }
 
+        JsonObject? report = null;
+        try { report = JsonNode.Parse(output) as JsonObject; }
+        catch (System.Text.Json.JsonException) { }
+        if (report is not null && !ValidReport(report)) { report = null; }
+        // 2026-12-24: copying up to 1,500 images under _gate blocked Status() (the UI thread) until it ended.
+        var hardFailure = failure is not null && !(failure.StartsWith("exit_", StringComparison.Ordinal) && report is not null
+            && Text(report["status"]) == "stopped" && (CardsComplete(report) || Number(report["updated_cards"]) > 0));
+        bool publish;
         lock (_gate)
         {
-            JsonObject? report = null;
-            try { report = JsonNode.Parse(output) as JsonObject; }
-            catch (System.Text.Json.JsonException) { }
-            if (report is not null && !ValidReport(report)) { report = null; }
+            publish = !_stopRequested && (_pauseRequested || Text(report?["status"]) == "paused" || failure == "stalled"
+                || Text(report?["error_kind"]) == "network" || (report is not null && !hardFailure));
+            if (publish) { _step = "publish"; _retryIn = 0; _attempt = 0; }
+        }
+        var imagesCurrent = PublishedManifestMatches();
+        if (publish) { Changed?.Invoke(); }
+        var published = publish && PublishAssets();
+        var todo = ReadTodo();
+
+        lock (_gate)
+        {
+            _todo = todo;
             if (report is not null && !_stopRequested) { _lastChecked = DateTimeOffset.UtcNow; }
             var detail = Text(report?["error"]) ?? Text(report?["icons"]?["stopped"]) ?? stderrTail;
             if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 200) { detail = detail[..200]; }
@@ -341,18 +395,15 @@ internal sealed class UiCardLibrary : IDisposable
             {
                 // paused after the current request (or stopped at the end of the grace): cards so far stay enabled
                 if (report is not null) { _last = Summary(report); }
-                PublishAssets();
                 Finish("paused", null);
             }
-            else if (failure == "stalled") { PublishAssets(); Finish("failed", "stalled"); }
+            else if (failure == "stalled") { Finish("failed", "stalled"); }
             else if (report is not null && Text(report["error_kind"]) == "network")
             {
                 _last = Summary(report);
-                PublishAssets();
                 Finish("failed", "network", string.IsNullOrWhiteSpace(detail) ? null : detail);
             }
-            else if (failure is not null && !(failure.StartsWith("exit_", StringComparison.Ordinal) && report is not null
-                && Text(report["status"]) == "stopped" && (CardsComplete(report) || Number(report["updated_cards"]) > 0)))
+            else if (hardFailure)
             { Finish("failed", failure, string.IsNullOrWhiteSpace(detail) ? null : detail); }
             else if (report is null) { Finish("failed", "invalid_report", string.IsNullOrWhiteSpace(detail) ? null : detail); }
             else
@@ -364,9 +415,7 @@ internal sealed class UiCardLibrary : IDisposable
                 var partial = stopped || !CardsComplete(report) || Boolean(report["complete"]) == false
                     || Number(report["remaining_cards"]) > 0 || Count(report["icons"]?["failed"]) > 0
                     || IsStopped(report["icons"]?["stopped"]);
-                var reuseImages = Boolean(report["icons"]?["reused"]) == true && PublishedManifestMatches();
-                _last["images_reused"] = reuseImages;
-                var published = PublishAssets(reuseImages || Text(report["catalog_check"]) == "targeted");
+                _last["images_reused"] = Boolean(report["icons"]?["reused"]) == true && imagesCurrent;
                 var partialResult = partial || !published;
                 // Older updaters use status=stopped even when only optional icons failed.
                 var usableResult = CardsComplete(report) || Number(report["updated_cards"]) > 0;
@@ -413,6 +462,13 @@ internal sealed class UiCardLibrary : IDisposable
             lock (_gate)
             {
                 _phase = phase;
+                _step = Text(progress["step"]) is "connect" or "directory" or "verify" or "prepare" or "icons" or "build"
+                    or "details" or "items" ? Text(progress["step"]) : null;
+                if (progress["verify_done"] is not null) { _verifyDone = Number(progress["verify_done"]); }
+                if (progress["verify_total"] is not null) { _verifyTotal = Number(progress["verify_total"]); }
+                _attempt = Number(progress["attempt"]);
+                _attempts = Number(progress["attempts"]);
+                _retryKind = Text(progress["retry_kind"]) is "network" ? "network" : null;
                 if (progress["catalog_done"] is not null) { _catalogDone = Number(progress["catalog_done"]); }
                 if (progress["catalog_total"] is not null) { _catalogTotal = Number(progress["catalog_total"]); }
                 if (progress["items_done"] is not null) { _itemsDone = Number(progress["items_done"]); }
@@ -436,8 +492,9 @@ internal sealed class UiCardLibrary : IDisposable
         return lastText;
     }
 
-    /// <summary>Publish only public generated data. Never overwrite owned/book/team/personal modules.</summary>
-    private bool PublishAssets(bool reuseImages = false)
+    /// <summary>Publish only public generated data. Never overwrite owned/book/team/personal modules. Images whose size
+    /// and write time already match the served copy are not copied again (a copy keeps the source's write time).</summary>
+    private bool PublishAssets()
     {
         try
         {
@@ -452,35 +509,35 @@ internal sealed class UiCardLibrary : IDisposable
             foreach (var name in new[] { "cards", "items", "icons" })
             {
                 var folder = Path.Combine(source, name);
-                if (Directory.Exists(folder)) { CopyPublicFolder(folder, Path.Combine(_outputGameAssets, name), reuseImages); }
+                if (Directory.Exists(folder)) { CopyPublicFolder(folder, Path.Combine(_outputGameAssets, name)); }
             }
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static void CopyPublicFolder(string source, string target, bool reuseImages)
+    private static void CopyPublicFolder(string source, string target)
     {
         if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) { throw new IOException("linked_asset_folder"); }
         Directory.CreateDirectory(target);
         // Directory enumeration returns file metadata on Windows. Still restore missing served images.
-        var existing = reuseImages ? new DirectoryInfo(target).EnumerateFiles().ToDictionary(file => file.Name) : null;
+        var existing = new DirectoryInfo(target).EnumerateFiles().ToDictionary(file => file.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var file in new DirectoryInfo(source).EnumerateFiles())
         {
             if ((file.Attributes & FileAttributes.ReparsePoint) != 0) { throw new IOException("linked_asset_file"); }
-            if (existing is not null && existing.TryGetValue(file.Name, out var copy)
+            if (existing.TryGetValue(file.Name, out var copy)
                 && copy.Length == file.Length && copy.LastWriteTimeUtc == file.LastWriteTimeUtc) { continue; }
             file.CopyTo(Path.Combine(target, file.Name), overwrite: true);
         }
         foreach (var path in Directory.EnumerateDirectories(source))
-        { CopyPublicFolder(path, Path.Combine(target, Path.GetFileName(path)), reuseImages); }
+        { CopyPublicFolder(path, Path.Combine(target, Path.GetFileName(path))); }
     }
 
     private void Finish(string state, string? error, string? errorDetail = null)
     {
         _workerJob?.Dispose();
         _workerJob = null;
-        _process = null; _state = state; _error = error; _errorDetail = errorDetail; _phase = null; _finishedSeq++;
+        _process = null; _state = state; _error = error; _errorDetail = errorDetail; _phase = null; _step = null; _finishedSeq++;
     }
 
     private static string? Text(JsonNode? value) => value is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null;
@@ -565,11 +622,13 @@ internal sealed class UiCardLibrary : IDisposable
                 ["owned_known"] = _ownedKnown, ["owned_ready"] = _ownedReady,
                 ["owned_done"] = _ownedDone, ["owned_total"] = _ownedTotal,
                 ["rest_done"] = _restDone, ["rest_total"] = _restTotal,
-                ["eta_s"] = _etaSeconds, ["retry_in"] = _retryIn, ["pausing"] = _pauseRequested && _process is not null,
+                ["eta_s"] = _etaSeconds, ["retry_in"] = _retryIn, ["retry_kind"] = _retryKind,
+                ["step"] = _step, ["verify_done"] = _verifyDone, ["verify_total"] = _verifyTotal,
+                ["attempt"] = _attempt, ["attempts"] = _attempts, ["pausing"] = _pauseRequested && _process is not null,
                 ["resumable"] = _state is "paused" || (_state is "failed" && _error is "network" or "stalled")
                     || (_state is not "running" && Boolean(_last?["resumable"]) == true && Boolean(_last?["cards_complete"]) != true),
                 ["finished_seq"] = _finishedSeq,
-                ["error"] = _error, ["error_detail"] = _errorDetail, ["last"] = _last?.DeepClone(),
+                ["error"] = _error, ["error_detail"] = _errorDetail, ["last"] = _last?.DeepClone(), ["todo"] = _todo?.DeepClone(),
             };
         }
     }

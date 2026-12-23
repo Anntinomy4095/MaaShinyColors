@@ -21,7 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools import card_library_index as library
 from tools import shinycolorsdb_import as imp
+from tools.card_library_index import publish
 from agent.core import shinycolorsdb_cards as converter
 from agent.core.card_inventory import sanitize_owned_cards
 from agent.core.card_data_merge import _load_wiki_cache, merge_database, readiness_counts
@@ -34,6 +36,10 @@ DEFAULT_PROFILE = imp.PRIVATE_ROOT / "ui" / "profile.json"
 STOP_FILE_NAME = "pause.request"
 DETAIL_SECONDS = 1.15   # prior per-detail estimate (about 1 request/s) until a rate is measured
 ICON_SECONDS = 0.2
+VERIFY_WORKERS = 8
+# 2026-12-24 (user): the start-up check already read the new cards' catalogues; an update this soon starts from them.
+REUSE_CHECK_SECONDS = 30 * 60
+SLOW_REQUEST_SECONDS = 3.0   # detail requests are logged only when slow, retried or failed
 RARITY_RANK = {"UR": 0, "SSR": 1, "SR": 2, "R": 3, "N": 4}
 NETWORK_ERRORS = (URLError, ConnectionError, TimeoutError, socket.timeout, socket.gaierror, http.client.HTTPException)
 
@@ -95,11 +101,34 @@ def order_pending(pending: list[str], index: dict[str, dict], owned: set[str] | 
     return [c for c in ordered if c in owned] + [c for c in ordered if c not in owned]
 
 
+class StageLog:
+    """Append-only JSONL, one line per stage start/end and notable request. Written as it happens, so a run that was
+    killed or stalled still shows where it was. Never blocks an update."""
+
+    def __init__(self, folder: Path):
+        now = datetime.now(timezone.utc)
+        self.path = folder / f"card-library-{now:%Y-%m-%d}.jsonl"
+        self.run = f"{now:%H%M%S}-{os.getpid()}"
+
+    def __call__(self, event: str, **fields) -> None:
+        row = {"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "run": self.run, "event": event, **fields}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+
 class Tracker:
     """Per-step counts, measured rates and the remaining-time estimate, as JSON progress events."""
 
-    def __init__(self, sink: Callable[[dict], None] | None, clock: Callable[[], float] = time.monotonic):
-        self.sink, self.clock = sink, clock
+    def __init__(self, sink: Callable[[dict], None] | None, clock: Callable[[], float] = time.monotonic,
+                 log: Callable[..., None] | None = None):
+        self.sink, self.clock, self.log = sink, clock, log or (lambda *_args, **_fields: None)
+        self.step: str | None = None
+        self.stages: dict[str, float] = {}   # seconds spent per step, in order
+        self._step_started = 0.0
         self.started = clock()
         self.phase = "catalog"
         self.icons_done = self.icons_total = 0
@@ -118,6 +147,25 @@ class Tracker:
 
     def mark(self, name: str) -> None:
         self.timings.setdefault(name, round(self.clock() - self.started, 1))
+
+    def enter(self, step: str | None, phase: str | None = None, **extra) -> None:
+        """Start a step (closing the previous one) and tell the host; ``None`` only closes."""
+        if step != self.step:
+            now = self.clock()
+            if self.step is not None:
+                seconds = round(now - self._step_started, 2)
+                self.stages[self.step] = round(self.stages.get(self.step, 0) + seconds, 2)
+                self.log("stage_end", stage=self.step, seconds=seconds)
+            self.step, self._step_started = step, now
+            if step is None:
+                return
+            self.log("stage_start", stage=step)
+        self.emit(phase, **extra)
+
+    def request(self, info: dict) -> None:
+        if (not info["path"].startswith(("/info/pCardInfo", "/info/sCardInfo")) or info["attempt"] > 1
+                or info["seconds"] >= SLOW_REQUEST_SECONDS or info.get("status") not in (200, 304)):
+            self.log("request", **info)
 
     def detail_tick(self) -> None:
         now = self.clock()
@@ -143,7 +191,7 @@ class Tracker:
             self.phase = phase
         if self.sink is None:
             return
-        self.sink({"event": "card_library_progress", "phase": self.phase,
+        self.sink({"event": "card_library_progress", "phase": self.phase, "step": self.step,
                    "updated_cards": self.updated_cards, "total_cards": self.total_cards,
                    "catalog_cards": self.catalog_cards,
                    "updated_icons": self.icons_done, "total_icons": self.icons_total, "icons_ready": self.icons_ready,
@@ -158,19 +206,6 @@ def write_json(path: Path, payload: Any) -> None:
 
 def print_json(payload: Any) -> None:
     sys.stdout.buffer.write((json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-
-
-def publish(source: Path, target: Path) -> None:
-    # Windows may briefly hold a newly written file/directory for antivirus indexing.
-    # Only retry the atomic rename; no network request or card conversion is repeated.
-    for attempt in range(5):
-        try:
-            source.replace(target)
-            return
-        except PermissionError:
-            if attempt == 4:
-                raise
-            time.sleep(0.1 * (attempt + 1))
 
 
 def fetch_catalog(client: imp.Importer, root: Path, *, save: bool = True,
@@ -221,20 +256,20 @@ def publish_catalog(root: Path, rows: list[dict], *, save: bool) -> dict[str, di
 RECENT_WINDOW = 12
 
 
-def recent_changes(client: imp.Importer, root: Path, local: dict[str, dict], *, save: bool) -> dict | None:
-    """Return changed rows, or None for an invalid feed or a gap beyond the recent window."""
+def recent_changes(client: imp.Importer, root: Path, local: dict[str, dict], *, bridge: bool = True) -> dict | None:
+    """Return changed rows, or None for an invalid feed or (``bridge``) a gap beyond the recent window."""
     if len(local) < RECENT_WINDOW:
         return None
     url = f"{imp.API_BASE}/info/recentUpdate"
     try:
-        rows = client.fetch_index(url, root / "index-cache", save=save)
+        rows = client.fetch_index(url, root / "index-cache")
         if not isinstance(rows, list) or len(rows) < RECENT_WINDOW:
             return None
         recent = imp.index_cards([(rows, url)])
         if len(recent) != len(rows) or any(not row["card_hash"] for row in recent.values()):
             return None
-        # A read-only startup probe already knows there are new cards. Only the updater needs to fill a gap.
-        if save and recent.keys().isdisjoint(local):
+        # The start-up check already knows there are new cards. Only the updater needs to fill a gap.
+        if bridge and recent.keys().isdisjoint(local):
             return None
         if any(type(row.get("idolId")) is not int or not 1 <= row["idolId"] <= 9999 for row in rows):
             return None
@@ -276,7 +311,7 @@ def recent_catalog(root: Path, client: imp.Importer, progress: Callable[[int, in
             return None
     except (OSError, ValueError, TypeError, KeyError):
         return None
-    changes = recent_changes(client, root, local, save=True)
+    changes = recent_changes(client, root, local)
     if changes is None:
         return None
     if not changes:
@@ -308,16 +343,36 @@ def recent_catalog(root: Path, client: imp.Importer, progress: Callable[[int, in
     return publish_catalog(root, merged, save=True), "targeted"
 
 
-def check_catalog(root: Path, client: imp.Importer) -> str:
-    """Compare exact public catalogue versions without altering any local files."""
+def check_updates(root: Path, client: imp.Importer) -> dict:
+    """Start-up check: list what the next update has to do. Catalogue, details and images are not changed; only the
+    index and the index cache are written, so that update can start from here."""
     local = imp.load_index([root / "catalog.json"])
     if not local:
-        return "missing"
-    changes = recent_changes(client, root, local, save=False)
-    if changes is not None:
-        return "update_available" if changes else "current"
-    remote = fetch_catalog(client, root, save=False)
-    return "current" if catalog_version(remote) == catalog_version(local) else "update_available"
+        return {"state": "missing", "todo": {}}
+    changes = recent_changes(client, root, local, bridge=False)
+    if changes is None:
+        remote = fetch_catalog(client, root, save=False)
+        changes = {key for key, row in remote.items() if key not in local
+                   or (row["card_uuid"], row["card_hash"]) != (local[key]["card_uuid"], local[key]["card_hash"])}
+    elif changes and (len(changes) < RECENT_WINDOW or not local.keys().isdisjoint(changes)):
+        # (a feed of nothing but new cards needs the full directory anyway)
+        try:
+            for idol_id in sorted({row["idolId"] for row in changes.values()}):
+                client.fetch_index(f"{imp.API_BASE}/info/idolInfo?idolId={idol_id}", root / "index-cache")
+        except (OSError, ValueError, http.client.HTTPException):
+            pass   # only a head start; the update asks again
+    todo = plan_next(root, local, cached_cards(root), new=set(changes).difference(local), changed=set(changes) & set(local))
+    return {"state": "update_available" if any(todo.values()) else "current", "todo": todo}
+
+
+def plan_next(root: Path, index: dict[str, dict], cached: dict[str, dict], *, new: set[str] = frozenset(),
+              changed: set[str] = frozenset(), images: set[str] | None = None,
+              unavailable: set[str] = frozenset()) -> dict[str, int]:
+    data = library.load(root)
+    return library.record_plan(
+        root, data, index, new=new, changed=changed, details=update_plan(index, cached)["pending"],
+        ready=installed_images()[0] if images is None else images,
+        unavailable=library.unavailable_icons(data) | unavailable)
 
 
 def catalog_version(index: dict[str, dict]) -> str:
@@ -325,24 +380,58 @@ def catalog_version(index: dict[str, dict]) -> str:
     return sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
 
 
-def cached_cards(root: Path) -> dict[str, dict]:
-    """Newest checksum-verified raw response per card; unfinished snapshots are not active."""
+def file_sha256(path: Path) -> str | None:
+    try:
+        return sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+def cached_cards(root: Path, stats: dict | None = None) -> dict[str, dict]:
+    """Newest checksum-verified raw response per card; unfinished snapshots are not active.
+
+    A file whose size and mtime match its last verification (library index) is not read again. ``stats`` receives
+    done / total / hashed while this runs (read by the main thread for progress)."""
+    stats = stats if stats is not None else {}
+    started = time.monotonic()
     manifests = []
     for path in root.glob("snapshot-*/manifest.json"):
         payload = json.loads(path.read_text(encoding="utf-8"))
         manifests.append((str(payload.get("generated_at") or ""), str(path), path, payload))
-    found = {}
-    for _, _, path, payload in sorted(manifests, reverse=True):
-        if not (path.parent / "converted-cards.json").is_file():
-            continue
-        for entry in payload.get("entries", []):
-            card_id = entry.get("enza_id")
-            body_path = path.parent / entry["file"]
-            if card_id in found or not body_path.is_file():
+    stats.update(done=0, hashed=0, total=len({entry.get("enza_id") for *_, payload in manifests
+                                              for entry in payload.get("entries", [])}))
+    data, files, found = library.load(root), {}, {}
+    known = library.file_stamps(data)
+    with ThreadPoolExecutor(max_workers=VERIFY_WORKERS) as pool:
+        for _, _, path, payload in sorted(manifests, reverse=True):
+            folder = path.parent
+            with os.scandir(folder) as listing:   # one directory listing instead of a stat per card
+                stamps = {item.name: (item.stat().st_size, item.stat().st_mtime_ns) for item in listing if item.is_file()}
+            if "converted-cards.json" not in stamps:
                 continue
-            if sha256(body_path.read_bytes()).hexdigest() != entry.get("sha256"):
-                continue
-            found[card_id] = entry
+            checks = []
+            for entry in payload.get("entries", []):
+                name = entry["file"]
+                if entry.get("enza_id") in found or name not in stamps:
+                    continue
+                key = f"{folder.name}/{name}"
+                stamp = (*stamps[name], entry.get("sha256"))
+                checks.append((entry, key, stamp,
+                               None if known.get(key) == stamp else pool.submit(file_sha256, folder / name)))
+            for entry, key, (size, mtime, digest), actual in checks:
+                if actual is not None:
+                    stats["hashed"] += 1
+                    if actual.result() != digest:
+                        continue
+                card_id = entry.get("enza_id")
+                if card_id in found:
+                    continue
+                found[card_id] = entry
+                files[card_id] = {"uuid": entry.get("card_uuid"), "hash": entry.get("card_hash"), "file": key,
+                                  "size": size, "mtime": mtime, "sha256": digest}
+                stats["done"] = len(found)
+    library.record_files(root, data, files)
+    stats["seconds"] = round(time.monotonic() - started, 2)
     return found
 
 
@@ -585,7 +674,8 @@ class ItemDownloads:
 def refresh_icons(progress: Callable[[dict], None] | None = None, *, lists: dict | None = None,
                   local_lists: bool = False, reuse_ids: set[str] | None = None,
                   on_icons: Callable[[int, int], None] | None = None,
-                  should_stop: Callable[[], bool] | None = None, background_items: bool = False) -> dict:
+                  should_stop: Callable[[], bool] | None = None, background_items: bool = False,
+                  on_build: Callable[[], None] | None = None) -> dict:
     """Optional existing thumbnail path: cached icons are reused, no host build."""
     from tools import ui_game_assets_fetch as fetch
     from tools import ui_game_assets as assets
@@ -628,6 +718,8 @@ def refresh_icons(progress: Callable[[dict], None] | None = None, *, lists: dict
         # A killed build can leave the current source index next to an older UI manifest.
         missing = assets.card_images_pending()
     if (catalog_ready or partial_ready) and (report["downloaded"] or items_downloaded or missing or signature() != before):
+        if on_build is not None:
+            on_build()
         assets.build(reuse_ids=reuse_ids)
         report["rebuilt"] = True
         report["host_synced"] = sync_host_assets(assets.OUT_DIR, reuse_ids=reuse_ids)
@@ -668,7 +760,8 @@ def local_icon_lists(root: Path) -> dict:
 def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool = False,
                with_icons: bool = False, client: imp.Importer | None = None,
                progress: Callable[[dict], None] | None = None, owned_profile: Path | None = None,
-               stop_file: Path | None = None, clock: Callable[[], float] = time.monotonic) -> dict:
+               stop_file: Path | None = None, clock: Callable[[], float] = time.monotonic,
+               log: Callable[..., None] | None = None) -> dict:
     """Catalogue -> card art -> owned card details -> the rest (2026-12-15, user-approved order).
 
     Every finished card is on disk at once; a pause, network stop or kill keeps it and the next run continues.
@@ -679,7 +772,8 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
               "snapshots": [], "resumable": False, "error_kind": None,
               "owned_known": False, "owned_total": 0, "owned_ready": False}
     items = None
-    track = Tracker(progress, clock)
+    track = Tracker(progress, clock, log)
+    verify: dict = {}   # done / total / hashed of the local checksum pass
     should_stop = (lambda: stop_file.exists()) if stop_file is not None else (lambda: False)
     owned = OwnedWatch(owned_profile)
     report: dict = {}  # Missing plan differs from a verified empty queue.
@@ -733,23 +827,39 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         root.mkdir(parents=True, exist_ok=True)
         default_client = client is None
         if default_client:
-            client = imp.Importer(root)
+            client = imp.Importer(root, cache_dir=root / "index-cache")
+            # Start from the start-up check when it just found something; also resume an interrupted first catalogue.
+            if library.planned_recently(library.load(root), REUSE_CHECK_SECONDS) or not (root / "catalog.json").is_file():
+                client.fresh_seconds = REUSE_CHECK_SECONDS
         client.should_stop = should_stop
-        client.on_wait = lambda seconds: track.emit(None, retry_in=int(seconds))
-        track.emit("catalog")
+        client.on_wait = lambda seconds: track.emit(None, retry_in=max(1, int(seconds)), retry_kind=client.wait_kind)
+        client.on_attempt = lambda attempt, attempts: (
+            track.emit(None, attempt=attempt, attempts=attempts) if attempt > 1 else None)
+        client.on_response = track.request
+        track.enter("connect", "catalog")
         lists: dict = {}
         # Verify local detail checksums while waiting for the server. Salvage may publish new files.
         pending = any(root.glob("pending-*"))
         with ThreadPoolExecutor(max_workers=1) as pool:
-            verified = None if pending else pool.submit(cached_cards, root)
+            verified = None if pending else pool.submit(cached_cards, root, verify)
 
             def on_catalog(done: int, total: int) -> None:
-                track.emit(None, catalog_done=done, catalog_total=total)
+                track.enter("directory", catalog_done=done, catalog_total=total)
 
-            recent = recent_catalog(root, client, on_catalog)
+            try:
+                recent = recent_catalog(root, client, on_catalog)
+            except imp.ImportRefused as exc:
+                if isinstance(exc, imp.SourceBusy) or not client.reused:
+                    raise
+                client.fresh_seconds = 0   # the remembered lists do not fit together: ask the source
+                recent = recent_catalog(root, client, on_catalog)
+            result["check_reused"] = client.reused > 0
             if recent:
                 index, result["catalog_check"] = recent
             else:
+                track.enter("directory")
+                if (root / "catalog.json").is_file():
+                    client.fresh_seconds = 0
                 index = fetch_catalog(client, root, lists=lists, progress=on_catalog)
                 result["catalog_check"] = "full"
             track.catalog_cards = len(index)
@@ -757,27 +867,37 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
             result["latest_release"] = max((str(row.get("release_date") or "") for row in index.values()), default="")
             # the detail plan (offline): a killed run's per-card files are enabled first; the counts feed the estimate
             if pending:
+                track.enter("prepare")
                 wiki = cached_wiki_cards()
                 result["snapshots"].extend(salvage_pending(root, wiki))
-            previous = cached_cards(root) if pending else verified.result()
+                verified = pool.submit(cached_cards, root, verify)
+            # Only this thread reports progress; the check itself runs in the pool.
+            while not verified.done():
+                track.enter("verify", verify_done=verify.get("done", 0), verify_total=verify.get("total", 0))
+                wait([verified], timeout=0.3)
+            previous = verified.result()
         report = update_plan(index, previous)
         result.update(report)
         remaining = list(report["pending"])
         # Count only checksum-verified cards and successfully published batches, never in-flight downloads.
         result["local_cards"] = len(previous)
         if default_client and report["changed"]:
-            client.etags = imp.previous_etags(root)
+            jobs, _ = imp.plan(report["changed"], index)
+            client.etags = imp.previous_etags(root, {job["url"] for job in jobs})
         track.total_cards = len(remaining)
         result["remaining_cards"] = len(remaining)
         recount()
         # 2. card art in parallel from the CDN; the owned-card scan needs only these
         ready, items_ready = installed_images() if with_icons and recent else (set(), False)
-        if with_icons and result["catalog_check"] == "recent" and items_ready and ready.issuperset(index):
+        unavailable = library.unavailable_icons(library.load(root)).intersection(index) - ready
+        if (with_icons and result["catalog_check"] == "recent" and items_ready
+                and (ready | unavailable).issuperset(index)):
             track.icons_done = track.icons_total = len(index)
-            result["icons"] = {"cards": len(index), "present": len(index), "downloaded": 0,
+            result["icons"] = {"cards": len(index), "present": len(index) - len(unavailable), "downloaded": 0,
+                               "missing_upstream": [{"card_id": key} for key in sorted(unavailable)],
                                "failed": [], "rebuilt": False, "reused": True}
         elif with_icons:
-            track.emit("icons")
+            track.enter("icons", "icons")
             if recent:
                 lists = local_icon_lists(root)
             items = ItemDownloads(should_stop)
@@ -787,6 +907,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
                 track.emit(None)
             result["icons"] = refresh_icons(lists=lists, on_icons=on_icons, should_stop=should_stop,
                                             background_items=True, local_lists=bool(recent),
+                                            on_build=lambda: track.enter("build"),
                                             reuse_ids=ready.intersection(index).difference(remaining))
             icons = result["icons"] if isinstance(result["icons"], dict) else {}
             if icons.get("paused") is True:
@@ -802,7 +923,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         track.mark("icons_ready")
         # 3. card details: owned cards first (when known), then the rest, newest and higher rarity first
         if remaining or items is not None:
-            track.emit("owned" if track.owned_known and not track.owned_ready else "rest")
+            track.enter("details", "owned" if track.owned_known and not track.owned_ready else "rest")
         while remaining:
             owned.refresh()
             recount()
@@ -817,7 +938,9 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
             phase = "owned" if group_owned else "rest"
             track.emit(phase)
             if wiki is None:
+                track.enter("prepare")
                 wiki = cached_wiki_cards()   # read once per run (several seconds), not per batch
+                track.enter("details")
 
             def on_card(card_id: str, _done: int, _total: int) -> None:
                 staged.add(card_id)
@@ -854,6 +977,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         if not remaining:
             track.mark("full")
         if items is not None:
+            track.enter("items")
             items.finish(track, result["icons"])
             if result["icons"].get("stopped") or result["icons"].get("failed"):
                 result["status"] = "stopped"
@@ -867,6 +991,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         staged.clear()
         paused = isinstance(exc, imp.Paused)
         result["failed_phase"] = track.phase
+        result["failed_step"] = track.step
         result.update(status="paused" if paused else "stopped", complete=False,
                       error=None if paused else str(exc)[:300],
                       error_kind="paused" if paused else "network" if is_network_error(exc) else "error",
@@ -880,6 +1005,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
     finally:
         if items is not None:
             items.close()
+    track.enter(None)
     try:
         cached = cached_cards(root) if result["local_cards"] is None else None
         if cached is not None:
@@ -897,12 +1023,27 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         result.update(status="stopped", complete=False, error=f"无法核验本地卡数：{exc}")
     if index and "pending" in report:
         recount()
+        try:
+            icons = result.get("icons") or {}
+            missing = icons.get("missing_upstream") or []
+            result["todo"] = plan_next(
+                root, index, cached_cards(root) if result["updated_cards"] else previous,
+                images=ready if icons.get("reused") else None,
+                unavailable={row["card_id"] for row in missing})
+        except (OSError, ValueError, KeyError, TypeError):
+            pass   # the next check rebuilds it
     else:
         known_only()
     result.update(owned_known=track.owned_known, owned_total=track.owned_total, owned_ready=track.owned_ready,
                   owned_done=track.owned_done, icons_ready=track.icons_ready, timings=track.timings,
                   catalog_cards=len(index) if index else result.get("catalog_cards"))
+    result.update(stages=track.stages, verified_files=verify.get("total", 0), hashed_files=verify.get("hashed", 0),
+                  verify_seconds=verify.get("seconds"))
     result["checked_at"] = datetime.now(timezone.utc).isoformat()
+    track.log("end", status=result["status"], error=result.get("error"), error_kind=result["error_kind"],
+              failed_step=result.get("failed_step"), seconds=round(clock() - track.started, 2), stages=track.stages,
+              catalog_check=result.get("catalog_check"), verified_files=result["verified_files"],
+              hashed_files=result["hashed_files"], verify_seconds=result["verify_seconds"], updated_cards=result["updated_cards"])
     return result
 
 
@@ -910,7 +1051,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fetch", action="store_true", help="读取公共目录并更新；默认只预览本地缓存")
-    mode.add_argument("--check-index", action="store_true", help="联网只核对公共目录版本，不写入文件或获取卡明细")
+    mode.add_argument("--check-index", action="store_true", help="联网核对有没有新卡，只写入待办索引，不获取卡明细或图片")
     parser.add_argument("--max-cards", type=int, default=100, help="每批最多获取的新增/变更卡明细（1–100，默认只运行一批）")
     parser.add_argument("--all", action="store_true", help="与 --fetch 同用，按每批上限完成本次目录的全部新增/变更卡")
     parser.add_argument("--progress-json", action="store_true", help="向 stderr 输出按阶段和批次的 JSON 进度")
@@ -921,9 +1062,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.all and not args.fetch:
         parser.error("--all 必须与 --fetch 同用")
     root = DEFAULT_ROOT
+    log_folder = (imp.PRIVATE_ROOT if root == imp.DEFAULT_SNAPSHOT_ROOT else root) / "run_logs"
     try:
         if args.check_index:
-            print_json({"state": check_catalog(root, imp.Importer(root))})
+            log, started = StageLog(log_folder), time.monotonic()
+            client = imp.Importer(root, cache_dir=root / "index-cache")
+            client.on_response = lambda info: log("request", **info)
+            found = check_updates(root, client)
+            log("check", **found, seconds=round(time.monotonic() - started, 2))
+            print_json(found)
             return 0
         if not args.fetch:
             catalog = root / "catalog.json"
@@ -943,7 +1090,8 @@ def main(argv: list[str] | None = None) -> int:
             pass
         result = run_update(root, max_cards=args.max_cards, all_cards=args.all, with_icons=args.with_icons,
                             progress=progress_json if args.progress_json else None,
-                            owned_profile=DEFAULT_PROFILE, stop_file=stop_file)
+                            owned_profile=DEFAULT_PROFILE, stop_file=stop_file,
+                            log=StageLog(log_folder))
         try:
             write_json(root / "last-update.json", result)
         except OSError as exc:

@@ -206,12 +206,14 @@ class StorageUiTests(unittest.TestCase):
             " current: notice(check, { ...app, newer: false }),"
             " offline: notice({ ...check, cards: 'unavailable' }, { state: 'failed' }),"
             " missing: notice({ ...check, recognition: 'missing', cards: 'missing' }, { state: 'checking' }),"
+            " counted: startupNotice({ startup_check: { ...check, cards: 'update_available' }, card_library: { todo: { new: 2, changed: 1 } } }, 'stable'),"
             " simultaneous: notice({ ...check, cards: 'update_available' }, app) }));")
         self.assertIsNone(out["checking"])
         self.assertEqual(out["first"]["messages"], ["发现新版本 v0.1.8"])
         self.assertEqual(out["first"]["target"], "update")
         self.assertEqual(out["cards"]["messages"], ["卡牌数据可更新"])
         self.assertEqual(out["cards"]["target"], "cards")
+        self.assertEqual(out["counted"]["messages"], ["卡牌数据待更新：2 张新卡、1 张有变动"])
         self.assertIsNone(out["repeated"])
         self.assertEqual(out["anotherBoot"]["messages"], ["发现新版本 v0.1.8"])
         self.assertIsNone(out["otherChannel"])

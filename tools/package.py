@@ -88,8 +88,8 @@ VC_RUNTIME = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp14
 # Non-ignored repository paths that go into the package (prefix match on posix paths).
 INCLUDE_PREFIXES = ("agent/", "assets/")
 RUNTIME_TOOLS = (
-    "auto_team_propose.py", "build_native_resource.py", "card_inventory_scan.py", "check_project.py",
-    "grade_protocol.py", "import_local_resources.py", "local_output.py", "navigation_protocol.py",
+    "auto_team_propose.py", "build_native_resource.py", "card_inventory_scan.py", "card_library_index.py",
+    "check_project.py", "grade_protocol.py", "import_local_resources.py", "local_output.py", "navigation_protocol.py",
     "owned_levels_scan.py", "repeatable_navigation_protocol.py", "replay_ocr.py", "replay_screenshots.py",
     "run_tasks.py", "shinycolorsdb_import.py", "ui_engine.py", "ui_game_assets.py", "ui_game_assets_fetch.py",
     "ui_office_native.py", "ui_schema.py", "ui_wing.py", "update_card_library.py", "wing_segments.py",
@@ -749,6 +749,8 @@ def smoke(args) -> int:
             "[r.post_bundle(str(p)).wait() for p in bundles]; print('loaded', r.loaded)")
     step("maa_resource_load_complete_bundle", [python, "-X", "utf8", "-c", load], check=resource_check)
     step("check_project", [python, "-X", "utf8", "tools/check_project.py"])
+    step("card_library_updater_starts", [python, "-B", "-X", "utf8", "tools/update_card_library.py", "--help"])
+
     def launcher_ready(completed):
         try:
             report = json.loads((package / "dev_assets/private/launcher-check.json").read_text(encoding="utf-8"))

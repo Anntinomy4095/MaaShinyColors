@@ -211,6 +211,31 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertFalse(new["scan"])
         self.assertTrue(new["pause"])
 
+    def test_slow_check_names_its_step_and_attempt(self):
+        base = {"supported": True, "state": "running", "phase": "catalog",
+                "last": {"cards_complete": True, "local_cards": 1538, "catalog_cards": 1538}}
+        for fields, expected in (({"step": "connect"}, "连接数据源"),
+                                 ({"step": "connect", "attempt": 2, "attempts": 3}, "连接数据源 · 第 2/3 次"),
+                                 ({"step": "verify", "verify_done": 800, "verify_total": 1548}, "核对本地资料 800/1548"),
+                                 ({"step": "connect", "retry_in": 2, "retry_kind": "network"}, "连接失败，2 秒后重试"),
+                                 ({"step": "publish"}, "同步卡图"),
+                                 ({"step": "directory", "catalog_done": 1, "catalog_total": 2}, "卡牌目录 1/2")):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, self.card({**base, **fields})["text"])
+        wiki = self.card({**base, "phase": "rest", "step": "prepare", "total_cards": 8})
+        self.assertIn("整理卡牌资料", wiki["text"])
+
+    def test_known_todo_is_shown_before_any_update(self):
+        last = {"cards_complete": True, "status": "unchanged", "local_cards": 1546, "catalog_cards": 1546, "latest_release": "2026-12-20"}
+        host = {"supported": True, "state": "idle", "last": last, "todo": {"new": 2, "changed": 0, "details": 0, "icons": 1}}
+        out = self.card(host)
+        self.assertIn("待更新：2 张新卡、1 张缺图", out["text"])
+        self.assertIn("1546 张 · 截至 12-20", out["text"])
+        self.assertEqual((out["update"], out["summary"]), ("更新", "本地 1546 张 · 待更新：2 张新卡、1 张缺图"))
+        done = self.card({**host, "state": "done", "todo": {"new": 0, "changed": 0, "details": 0, "icons": 0}})
+        self.assertIn("已是最新", done["text"])
+        self.assertNotIn("待更新", done["text"])
+
     def test_state_up_to_date_and_done(self):
         last = {"cards_complete": True, "status": "unchanged", "local_cards": 1538, "catalog_cards": 1538,
                 "latest_release": "2026-12-08", "checked_at": "2026-12-15T00:00:00Z"}

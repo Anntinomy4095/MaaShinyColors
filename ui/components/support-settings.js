@@ -1,6 +1,7 @@
 // 设置 → 通知 / 快捷键 / 问题反馈 / 更新 / 关于 (2026-10-15, P0).
 // The page only names an operation (app.support op=…); the host owns every path, URL, file list and the hotkey.
 import { h } from "./dom.js";
+import { cardLibraryTodo } from "./card-library.js";
 
 // Notification switches grouped by what happened (all keys stay in prefs.notify; missing = on).
 export const NOTIFY_GROUPS = [
@@ -37,6 +38,11 @@ export function availableUpdateVersion(host, channel) {
     ? update.latest || null : null;
 }
 
+function cardUpdateText(host) {
+  const todo = cardLibraryTodo(host);
+  return todo ? `卡牌数据待更新：${todo}` : "卡牌数据可更新";
+}
+
 export function startupNotice(host, channel, seen) {
   const check = host?.startup_check;
   if (!check?.id) return null;
@@ -53,7 +59,7 @@ export function startupNotice(host, channel, seen) {
   const app = version && add(`app:${version}`, `发现新版本 ${version}`);
   const recognition = check.recognition === "missing" && add("recognition", "缺少游戏识别资源");
   if (check.cards === "missing") add("cards", "缺少卡牌数据");
-  if (check.cards === "update_available") add("cards", "卡牌数据可更新");
+  if (check.cards === "update_available") add("cards", cardUpdateText(host));
   return messages.length ? {
     messages, seen: { id: check.id, keys },
     target: app ? "update" : recognition ? "recognition" : "cards",
@@ -136,7 +142,7 @@ export function updateView(state, actions, { showVersion = true } = {}) {
   const cardStatus = {
     checking: "正在核对卡牌数据版本…",
     missing: "缺少卡牌数据，可在「资源」中下载。",
-    update_available: "卡牌数据可更新。",
+    update_available: `${cardUpdateText(state.host)}。`,
     unavailable: "暂时无法检查卡牌数据版本。",
   }[resources?.cards];
   return h("div", { class: "support-block" },

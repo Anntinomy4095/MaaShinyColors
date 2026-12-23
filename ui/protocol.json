@@ -1156,7 +1156,7 @@
               "object",
               "null"
             ],
-            "description": "公开卡资料更新：supported/state（idle/running/done/partial/paused/failed/stopped）/phase（catalog/icons/owned/rest/items）/catalog_done/catalog_total/items_done/items_total/updated_cards/total_cards/updated_icons/total_icons/icons_ready/owned_known/owned_done/owned_total/owned_ready/rest_done/rest_total/eta_s/retry_in/pausing/resumable/finished_seq/error/last。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
+            "description": "公开卡资料更新：supported/state（idle/running/done/partial/paused/failed/stopped）/phase（catalog/icons/owned/rest/items）/catalog_done/catalog_total/items_done/items_total/updated_cards/total_cards/updated_icons/total_icons/icons_ready/owned_known/owned_done/owned_total/owned_ready/rest_done/rest_total/eta_s/retry_in/retry_kind（network=连接失败，其余为来源限流）/step（connect/directory/verify/prepare/icons/build/details/items/publish）/verify_done/verify_total/attempt/attempts/pausing/resumable/finished_seq/error/last/todo。todo为下次更新的张数：new（新卡）/changed（有变动）/details（缺资料）/icons（缺图），来自启动检查或上次更新写入的本地索引，未知为null。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
           },
           "game_assets": {
             "type": [

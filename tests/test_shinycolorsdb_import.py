@@ -240,6 +240,44 @@ class ImporterTest(unittest.TestCase):
             importer.fetch(self.jobs[1:])
         self.assertEqual(transport.calls, [])
 
+    def test_connect_budget_is_shared_by_all_addresses(self):
+        import socket
+        limits = []
+
+        class Dead:
+            def settimeout(self, value): limits.append(value)
+            def connect(self, _target): raise TimeoutError("timed out")
+            def close(self): pass
+
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (f"10.0.0.{i}", 443)) for i in range(4)]
+        with mock.patch.object(imp.socket, "getaddrinfo", return_value=infos), \
+             mock.patch.object(imp.socket, "socket", return_value=Dead()), \
+             mock.patch.object(imp.time, "monotonic", side_effect=[0, 0, 2.5, 5, 7.5]):
+            with self.assertRaises(TimeoutError):
+                imp.bounded_connect(("api.shinycolors.moe", 443), 30)
+        self.assertEqual(limits, [2.5] * 4)   # 10 s in total, not 4 x 30 s
+        self.assertIs(imp.BoundedHTTPSConnection("api.shinycolors.moe")._create_connection, imp.bounded_connect)
+
+    def test_body_read_has_a_total_limit_and_rejects_a_cut_response(self):
+        import http.client
+        response = mock.Mock(headers={"Content-Length": "4"})
+        response.read1.side_effect = [b"ab", b"cd", b""]
+        self.assertEqual(imp.read_body(response), b"abcd")
+        response.read1.side_effect = [b"ab", b""]
+        with self.assertRaises(http.client.IncompleteRead):
+            imp.read_body(response)
+        response.read1.side_effect = lambda _size: b"a"
+        ticks = iter(range(0, 1000, 20))
+        with self.assertRaises(TimeoutError):
+            imp.read_body(response, clock=lambda: next(ticks))
+
+    def test_index_requests_stop_after_three_attempts(self):
+        client = imp.Importer(Path(self.tmp.name), transport=mock.Mock(side_effect=TimeoutError("timed out")),
+                              sleep=lambda _: None, clock=lambda: 0)
+        with self.assertRaises(TimeoutError):
+            client.fetch_index(f"{imp.API_BASE}/info/recentUpdate", Path(self.tmp.name))
+        self.assertEqual((client.requests, client.wait_kind), (imp.INDEX_ATTEMPTS, "network"))
+
     def test_previous_etags_ignores_drifted_files(self):
         snap = Path(self.tmp.name) / "snapshot-20261001"
         snap.mkdir()

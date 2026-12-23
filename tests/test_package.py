@@ -1,6 +1,7 @@
 """Offline contracts for the portable package builder (tools/package.py). No build, no network."""
 from __future__ import annotations
 
+import ast
 import re
 import json
 import shutil
@@ -32,6 +33,23 @@ def fake_recognition(out, source):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_every_tools_module_the_package_imports_is_shipped(self):
+        shipped = set(package.RUNTIME_TOOLS)
+        sources = [ROOT / "tools" / name for name in shipped] + sorted((ROOT / "agent").rglob("*.py"))
+        missing = set()
+        for source in sources:
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                names = []
+                if isinstance(node, ast.ImportFrom) and node.module == "tools":
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("tools."):
+                    names = [node.module.split(".")[1]]
+                elif isinstance(node, ast.Import):
+                    names = [alias.name.split(".")[1] for alias in node.names if alias.name.startswith("tools.")]
+                missing.update(f"{source.relative_to(ROOT).as_posix()} -> {name}" for name in names
+                               if (ROOT / "tools" / f"{name}.py").is_file() and f"{name}.py" not in shipped)
+        self.assertEqual(sorted(missing), [])
+
     def test_private_and_game_derived_paths_are_never_selected(self):
         files = [
             "agent/main.py", "tools/ui_engine.py", "ui/app.js", "ui/icon.png", "assets/interface.json", "NOTES.md",

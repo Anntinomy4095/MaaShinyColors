@@ -4,7 +4,8 @@ using System.Text.Json.Nodes;
 
 namespace MaaShinyColors.BrowserHost.Ui;
 
-/// <summary>Reads the installed resources and public card index once per game window. The ordinary updater handles installation.</summary>
+/// <summary>Reads the installed resources and public card index once per game window and leaves the list of cards to update
+/// in the library index. The ordinary updater handles installation.</summary>
 internal sealed class UiStartupCheck(string root, UiSupport support, UiCardLibrary library) : IDisposable
 {
     private static readonly TimeSpan CardTimeout = TimeSpan.FromSeconds(90);
@@ -81,6 +82,7 @@ internal sealed class UiStartupCheck(string root, UiSupport support, UiCardLibra
             await Task.WhenAll(output, errors, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
             if (process.ExitCode != 0) { return "unavailable"; }
             var state = (string?)JsonNode.Parse(output.Result)?["state"];
+            library.ReloadTodo();
             return state is "current" or "missing" or "update_available" ? state : "unavailable";
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException

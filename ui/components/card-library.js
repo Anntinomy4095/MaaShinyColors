@@ -2,6 +2,7 @@ import { h, formatTime } from "./dom.js";
 import { cardScanGate, gateTitle, openCardScanConfirm } from "./card-scan.js";
 
 const count = (value) => Number.isInteger(value) && value >= 0 ? value : 0;
+const STEPS = { connect: "连接数据源", verify: "核对本地资料", prepare: "整理卡牌资料", build: "生成卡图列表", publish: "同步卡图" };
 const STATES = ["idle", "running", "done", "partial", "paused", "failed", "stopped"];
 // 2026-12-15: about one card detail per second from the community source; card art comes in parallel from its CDN
 const DETAIL_SECONDS = 1.15;
@@ -25,7 +26,11 @@ export function cardLibraryModel(host) {
     ownedDone: count(raw.owned_done), ownedTotal: busy ? count(raw.owned_total) : count(last?.owned_total),
     restDone: count(raw.rest_done), restTotal: count(raw.rest_total),
     eta: count(raw.eta_s), retryIn: count(raw.retry_in), pausing: raw.pausing === true,
+    retryNetwork: raw.retry_kind === "network", step: raw.step,
+    verifyDone: count(raw.verify_done), verifyTotal: count(raw.verify_total),
+    attempt: count(raw.attempt), attempts: count(raw.attempts),
     resumable: raw.resumable === true,
+    todo: cardLibraryTodo(host),
     error: raw.error, errorDetail: typeof raw.error_detail === "string" ? raw.error_detail : "",
     cards: count(last?.local_cards), last,
   };
@@ -99,6 +104,21 @@ function snapshotDate(last) {
   return match ? match[1] : "";
 }
 
+/** 「2 张新卡、1 张缺图」: what the next update has to do, from the start-up check or the last run; "" = nothing known. */
+export function cardLibraryTodo(host) {
+  const todo = host?.card_library?.todo;
+  return [["new", "张新卡"], ["changed", "张有变动"], ["details", "张缺资料"], ["icons", "张缺图"]]
+    .filter(([key]) => count(todo?.[key])).map(([key, label]) => `${count(todo[key])} ${label}`).join("、");
+}
+
+/** 「核对本地资料 800/1546」 / 「连接数据源 · 第 2/3 次」: the current step where no bar moves; "" when a bar or count shows it. */
+export function cardLibraryStep(model) {
+  const label = STEPS[model.step] || "";
+  const counted = model.step === "verify" && model.verifyTotal ? `${label} ${model.verifyDone}/${model.verifyTotal}` : label;
+  const attempt = model.attempt > 1 && model.attempts ? `第 ${model.attempt}/${model.attempts} 次` : "";
+  return [counted, attempt].filter(Boolean).join(" · ");
+}
+
 /**
  * One state card (user 2026-12-16): kind, head (short status right of the title), action, bars (two labelled bars or null),
  * line (one small line), percent/eta (for the summary). Complete and idle: no bars, line = 「1538 张 · 截至 12-08」.
@@ -127,7 +147,9 @@ export function cardLibraryCard(model) {
   };
   const withHint = (card) => ({ ...card, hint: card.bars?.icons?.complete && !complete });
   if (model.busy) {
-    const notice = model.pausing ? "正在暂停…" : model.retryIn ? "数据源繁忙，稍后自动继续" : "";
+    const notice = model.pausing ? "正在暂停…" : model.retryIn
+      ? model.retryNetwork ? `连接失败，${model.retryIn} 秒后重试` : "数据源繁忙，稍后自动继续" : "";
+    const step = cardLibraryStep(model);
     if (model.phase === "catalog" || model.phase === "items") {
       const items = model.phase === "items";
       const label = items ? "道具图标" : "卡牌目录";
@@ -135,14 +157,14 @@ export function cardLibraryCard(model) {
       const total = items ? model.itemsTotal : model.catalogTotal;
       const head = items ? "更新道具图标…" : total && update ? "更新卡牌目录…" : update ? "检查更新…" : "检查卡牌列表…";
       return { kind: items ? "updating" : "checking", head: notice || head, action: "pause",
-        line: total ? `${label} ${done}/${total}` : "", percent: null, bars: null, hint: items && model.iconsReady };
+        line: step || (total ? `${label} ${done}/${total}` : ""), percent: null, bars: null, hint: items && model.iconsReady };
     }
     const eta = etaText(model.eta);
     const head = notice || `下载中${eta ? ` · ${eta}` : ""}`;
     const shown = model.phase === "icons" && update && model.totalIcons
       ? Math.floor(100 * model.updatedIcons / model.totalIcons)
       : !showFull && detailTotal ? Math.floor(100 * detailDone / detailTotal) : percent;
-    return withHint({ kind: update ? "updating" : "downloading", head, line: "", percent: Math.min(99, shown),
+    return withHint({ kind: update ? "updating" : "downloading", head, line: step, percent: Math.min(99, shown),
       eta, action: "pause", bars: barsFor() });
   }
   const date = snapshotDate(last);
@@ -181,9 +203,10 @@ export function cardLibraryCard(model) {
     ? (last.icons_stopped ? "部分图片未下载，可再次更新补图" : `${count(last.icons_failed)} 张图片未下载，可再次更新补图`) : "";
   const itemIssue = count(last.items_failed) ? `${last.items_failed} 个道具图标未下载` : "";
   const extra = [issue, itemIssue].filter(Boolean).join(" · ") || (checked && (added || count(last.changed_cards)) ? `新增 ${added} 张 · 更新 ${count(last.changed_cards)} 张` : "");
-  const uptodate = checked && !issue && !itemIssue && last.status === "unchanged";
+  const uptodate = checked && !issue && !itemIssue && !model.todo && last.status === "unchanged";
   const status = last.catalog_check === "recent" ? "未发现新卡" : "已是最新";
-  return { kind: uptodate ? "uptodate" : "done", head: uptodate ? status : "", line: extra ? `${base} · ${extra}` : base, percent: null, action: "update", bars: null };
+  const todo = !issue && !itemIssue && model.todo ? `待更新：${model.todo}` : "";
+  return { kind: uptodate ? "uptodate" : "done", head: uptodate ? status : todo, todo: Boolean(todo), line: extra ? `${base} · ${extra}` : base, percent: null, action: "update", bars: null };
 }
 
 export function cardLibrarySummary(model) {
@@ -197,7 +220,7 @@ export function cardLibrarySummary(model) {
   if (card.kind === "paused") return "已暂停";
   if (card.kind === "stopped") return "已停止";
   if (card.kind === "failed") return model.resumable ? "已中断" : "更新失败";
-  return `本地 ${model.cards} 张`;
+  return `本地 ${model.cards} 张${card.todo ? ` · ${card.head}` : ""}`;
 }
 
 /** Same look as common.js meter (pink; green when complete); kept local so this module loads without custom elements. */
@@ -234,7 +257,7 @@ export function cardLibraryView(state, actions) {
       title: "从已保存的进度继续", dataset: { focusKey: "card-library-resume" }, onclick: () => actions.cardLibraryResume?.() }, "继续");
   } else {
     const first = card.kind === "fresh";
-    button = h("button", { type: "button", class: `btn btn-small${first ? " btn-primary" : ""}`, disabled: !supported ? "" : null,
+    button = h("button", { type: "button", class: `btn btn-small${first || card.todo ? " btn-primary" : ""}`, disabled: !supported ? "" : null,
       title: !supported ? "需要更新程序" : first ? "下载公开卡牌数据与图片（不含持有卡、Lv、凸），约 35 分钟，可暂停"
         : "检查新卡并补齐缺少的资料和图片",
       dataset: { focusKey: "card-library-update" }, onclick: () => actions.cardLibraryUpdate?.() },

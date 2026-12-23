@@ -18,19 +18,26 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 from hashlib import sha256
+import http.client
 import json
 from pathlib import Path
 import random
 import re
+import socket
 import sys
 import time
 from typing import Any, Callable, Iterable, Mapping
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.card_library_index import age_seconds
+
 PRIVATE_ROOT = ROOT / "dev_assets" / "private"
 DEFAULT_SNAPSHOT_ROOT = PRIVATE_ROOT / "shinycolorsdb"
 DEFAULT_INDEXES = (
@@ -49,6 +56,13 @@ MAX_BODY_BYTES = 2_000_000
 MIN_INTERVAL, MAX_INTERVAL = 1.0, 1.2
 RETRY_STATUSES = (429, 500, 502, 503, 504)
 MAX_ATTEMPTS = 4
+INDEX_ATTEMPTS = 3        # catalogue check: the user is waiting, and 「重试」 is one click
+# 2026-12-24: socket.create_connection gives *every* resolved address the full timeout (30 s x addresses x attempts of
+# silence). One budget now covers all addresses; a slow trickle is bounded by the whole-response limit.
+CONNECT_SECONDS = 10.0
+READ_SECONDS = 15.0       # one TLS / header / body read
+RESPONSE_SECONDS = 60.0   # the whole body
+ROBOTS_SECONDS = 12 * 3600   # robots.txt may be cached for a day; asking every time cost a request plus the pacing gap
 MAX_RETRY_AFTER = 120.0   # seconds; a longer Retry-After stops the run (resumable) instead of waiting
 # 10-digit Enza ID: [12] = P/S, then 0 (ordinary) or 9 (IdolRoad 19xx / P-Cup 29xx special cards).
 ENZA_RE = re.compile(r"^[12][09]\d{8}$")
@@ -172,8 +186,8 @@ def resolve_out_dir(out_dir: Path | None, today: str) -> Path:
     return path
 
 
-def previous_etags(snapshot_root: Path) -> dict[str, dict[str, Any]]:
-    """Latest known ETag/file per URL from earlier manifests (for If-None-Match)."""
+def previous_etags(snapshot_root: Path, urls: set[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Latest known ETag/file per URL from earlier manifests (for If-None-Match); ``urls`` limits what is hashed."""
     known: dict[str, dict[str, Any]] = {}
     for manifest in sorted(Path(snapshot_root).glob("snapshot-*/manifest.json")):
         try:
@@ -181,7 +195,7 @@ def previous_etags(snapshot_root: Path) -> dict[str, dict[str, Any]]:
         except (OSError, ValueError):
             continue
         for e in entries:
-            if e.get("etag") and e.get("file"):
+            if e.get("etag") and e.get("file") and (urls is None or e.get("url") in urls):
                 path = manifest.parent / e["file"]
                 if path.is_file() and sha256(path.read_bytes()).hexdigest() == e.get("sha256"):
                     known[e["url"]] = dict(etag=e["etag"], path=path, sha256=e["sha256"])
@@ -196,12 +210,61 @@ class NoRedirect(HTTPRedirectHandler):
 Response = tuple[int, Mapping[str, str], bytes]
 
 
+def bounded_connect(address, _timeout=None, source_address=None) -> socket.socket:
+    """``socket.create_connection`` with one CONNECT_SECONDS budget shared by all resolved addresses."""
+    infos = socket.getaddrinfo(*address, 0, socket.SOCK_STREAM)
+    deadline = time.monotonic() + CONNECT_SECONDS
+    error: OSError | None = None
+    for position, (family, kind, proto, _, target) in enumerate(infos):
+        sock = None
+        try:
+            sock = socket.socket(family, kind, proto)
+            sock.settimeout(max(0.1, (deadline - time.monotonic()) / (len(infos) - position)))
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(target)
+            sock.settimeout(READ_SECONDS)
+            return sock
+        except OSError as exc:
+            error = exc
+            if sock is not None:
+                sock.close()
+    raise error or OSError("no address for the data source")
+
+
+class BoundedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = bounded_connect
+
+
+class BoundedHTTPSHandler(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(BoundedHTTPSConnection, req)
+
+
+def read_body(response, clock: Callable[[], float] = time.monotonic) -> bytes:
+    deadline = clock() + RESPONSE_SECONDS
+    body = bytearray()
+    while len(body) <= MAX_BODY_BYTES:
+        chunk = response.read1(65536)
+        if not chunk:
+            expected = response.headers.get("Content-Length")
+            if expected and expected.isdigit() and len(body) < int(expected):
+                raise http.client.IncompleteRead(bytes(body), int(expected) - len(body))
+            break
+        body += chunk
+        if clock() > deadline:
+            raise TimeoutError(f"response not finished in {int(RESPONSE_SECONDS)} s")
+    return bytes(body)
+
+
 def urllib_transport(url: str, headers: Mapping[str, str]) -> Response:
-    opener = build_opener(NoRedirect())  # no HTTPCookieProcessor: cookies never sent or stored
+    # no HTTPCookieProcessor: cookies never sent or stored
+    opener = build_opener(NoRedirect(), BoundedHTTPSHandler())
     try:
-        with opener.open(Request(url, headers=dict(headers)), timeout=30) as response:
-            body = response.read(MAX_BODY_BYTES + 1)
-            return response.status, dict(response.headers.items()), body
+        with opener.open(Request(url, headers=dict(headers)), timeout=READ_SECONDS) as response:
+            return response.status, dict(response.headers.items()), read_body(response)
     except HTTPError as exc:
         if exc.code == 304:
             return 304, dict(exc.headers.items()), b""
@@ -211,24 +274,46 @@ def urllib_transport(url: str, headers: Mapping[str, str]) -> Response:
 class Importer:
     def __init__(self, out_dir: Path, *, transport: Callable[[str, Mapping[str, str]], Response] = urllib_transport,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-                 etags: Mapping[str, Mapping[str, Any]] | None = None):
+                 etags: Mapping[str, Mapping[str, Any]] | None = None, cache_dir: Path | None = None):
         self.out_dir, self.transport, self.sleep, self.clock = Path(out_dir), transport, sleep, clock
         self.etags = dict(etags or {})
         self.last_request: float | None = None
         self.min_interval = MIN_INTERVAL
         self.robots: RobotFileParser | None = None
         self.requests = 0
+        self.cache_dir = cache_dir      # keeps robots.txt between processes
+        self.fresh_seconds = 0.0        # an index checked this recently is used without a request (0 = always ask)
+        self.reused = 0
         self.should_stop: Callable[[], bool] | None = None   # checked before every request (pause)
         self.on_wait: Callable[[float], None] | None = None  # told about each backoff (keeps the host's stall watchdog fed)
+        self.wait_kind = "busy"   # why the current backoff waits: "busy" (the source asked) or "network"
+        self.on_attempt: Callable[[int, int], None] | None = None   # (attempt, attempts) before every request
+        self.on_response: Callable[[dict[str, Any]], None] | None = None   # path, attempt, seconds, status or error
 
-    def _get(self, url: str, extra: Mapping[str, str] | None = None) -> Response:
-        import http.client
-        from urllib.error import URLError
+    def _send(self, url: str, headers: Mapping[str, str], attempt: int) -> Response:
+        """One transport call, reported to ``on_response`` whatever its outcome."""
+        started = self.clock()
+        outcome: dict[str, Any] = {}
+        try:
+            response = self.transport(url, headers)
+            outcome = {"status": response[0], "bytes": len(response[2])}
+            return response
+        except HTTPError as exc:
+            outcome = {"status": exc.code}
+            raise
+        except Exception as exc:
+            outcome = {"error": f"{type(exc).__name__}: {getattr(exc, 'reason', exc)}"[:160]}
+            raise
+        finally:
+            if self.on_response is not None:
+                self.on_response({"path": url.removeprefix(API_BASE), "attempt": attempt,
+                                  "seconds": round(self.clock() - started, 2), **outcome})
 
+    def _get(self, url: str, extra: Mapping[str, str] | None = None, *, attempts: int = MAX_ATTEMPTS) -> Response:
         check_url(url)
         last_exc: Exception | None = None
-        for attempt in range(MAX_ATTEMPTS):
-            last = attempt == MAX_ATTEMPTS - 1
+        for attempt in range(attempts):
+            last = attempt == attempts - 1
             backoff = 2.0 ** attempt          # 1, 2, 4 s between attempts (plus the pacing gap)
             self.check_stop()
             if self.last_request is not None:
@@ -238,19 +323,21 @@ class Importer:
                     self.sleep(wait)
             self.last_request = self.clock()
             self.requests += 1
+            if self.on_attempt is not None:
+                self.on_attempt(attempt + 1, attempts)
             try:
-                status, headers, body = self.transport(url, {"User-Agent": USER_AGENT, "Accept": "application/json",
-                                                             **(extra or {})})
+                status, headers, body = self._send(url, {"User-Agent": USER_AGENT, "Accept": "application/json",
+                                                         **(extra or {})}, attempt + 1)
             except HTTPError as exc:
                 if exc.code in RETRY_STATUSES and not last:
                     last_exc = exc
                     self._backoff(retry_after_seconds(exc.headers, backoff), url)
                     continue
                 raise
-            except (URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            except (OSError, http.client.HTTPException) as exc:   # URLError and TimeoutError are OSError
                 if not last:
                     last_exc = exc
-                    self._backoff(backoff, url)
+                    self._backoff(backoff, url, kind="network")
                     continue
                 raise
             if len(body) > MAX_BODY_BYTES:
@@ -268,24 +355,48 @@ class Importer:
         if self.should_stop is not None and self.should_stop():
             raise Paused("pause requested")
 
-    def _backoff(self, seconds: float, url: str) -> None:
+    def _backoff(self, seconds: float, url: str, *, kind: str = "busy") -> None:
         if seconds > MAX_RETRY_AFTER:
             raise SourceBusy(f"source asked to wait {int(seconds)} s: {url}")
+        self.wait_kind = kind
         if self.on_wait is not None:
             self.on_wait(seconds)
         self.sleep(seconds)
 
+    def _cached_robots(self) -> str | None:
+        if self.cache_dir is None:
+            return None
+        try:
+            saved = json.loads((self.cache_dir / "robots.json").read_text(encoding="utf-8"))
+            return saved["text"] if age_seconds(saved["at"]) < ROBOTS_SECONDS and isinstance(saved["text"], str) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _save_robots(self, text: str) -> None:
+        if self.cache_dir is None:
+            return
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            (self.cache_dir / "robots.json").write_text(
+                json.dumps({"at": datetime.now(timezone.utc).isoformat(), "text": text}), encoding="utf-8")
+        except OSError:
+            pass
+
     def _robots(self) -> None:
         if self.robots is not None:
             return
-        try:
-            status, _, body = self._get(f"{API_BASE}/robots.txt")
-        except HTTPError as exc:
-            if exc.code != 404:
-                raise
-            status, body = 404, b""  # no robots file: standard semantics allow, still rate-limited
+        text = self._cached_robots()
+        if text is None:
+            try:
+                status, _, body = self._get(f"{API_BASE}/robots.txt", attempts=INDEX_ATTEMPTS)
+            except HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                status, body = 404, b""  # no robots file: standard semantics allow, still rate-limited
+            text = body.decode("utf-8", "replace") if status == 200 else ""
+            self._save_robots(text)
         robots = RobotFileParser()
-        robots.parse(body.decode("utf-8", "replace").splitlines() if status == 200 else [])
+        robots.parse(text.splitlines())
         delay = robots.crawl_delay(ROBOTS_AGENT)
         if delay and float(delay) > 60:
             raise ImportRefused("robots crawl-delay exceeds the bounded session")
@@ -309,18 +420,26 @@ class Importer:
     def fetch_index(self, url: str, cache_dir: Path, *, save: bool = True) -> Any:
         """Read a small public index with the same robots, pacing and ETag policy as cards."""
         check_url(url)
-        self._robots()
-        if not self.robots.can_fetch(ROBOTS_AGENT, url):
-            raise ImportRefused(f"robots.txt disallows {url}")
         key = sha256(url.encode()).hexdigest()
         target, meta = cache_dir / f"{key}.json", cache_dir / f"{key}.meta.json"
         old = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
         valid = target.is_file() and sha256(target.read_bytes()).hexdigest() == old.get("sha256")
+        if valid and self.fresh_seconds and age_seconds(old.get("checked_at")) < self.fresh_seconds:
+            self.reused += 1
+            return json.loads(target.read_text(encoding="utf-8"))
+        self._robots()
+        if not self.robots.can_fetch(ROBOTS_AGENT, url):
+            raise ImportRefused(f"robots.txt disallows {url}")
+        def save_meta(etag: str | None, digest: str) -> None:
+            meta.write_text(json.dumps({"url": url, "etag": etag, "sha256": digest,
+                                        "checked_at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
         status, headers, body = self._get(url, {"If-None-Match": old["etag"]}
-                                          if valid and old.get("etag") else None)
+                                          if valid and old.get("etag") else None, attempts=INDEX_ATTEMPTS)
         if status == 304:
             if not valid:
                 raise InvalidIndex("304 without verified index cache")
+            if save:
+                save_meta(old["etag"], old["sha256"])
             return json.loads(target.read_text(encoding="utf-8"))
         headers = {k.lower(): v for k, v in headers.items()}
         if "json" not in headers.get("content-type", ""):
@@ -329,8 +448,7 @@ class Importer:
         if save:
             cache_dir.mkdir(parents=True, exist_ok=True)
             target.write_bytes(body)
-            meta.write_text(json.dumps({"url": url, "etag": headers.get("etag"),
-                                        "sha256": sha256(body).hexdigest()}, indent=2), encoding="utf-8")
+            save_meta(headers.get("etag"), sha256(body).hexdigest())
         return payload
 
     def _write_manifest(self, entries: list[dict[str, Any]], previous_requests: int) -> dict[str, Any]:
