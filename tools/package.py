@@ -97,7 +97,7 @@ RUNTIME_TOOLS = (
 )
 INCLUDE_FILES = {
     "README.md", "LICENSE", "project_policy.json", "docs/AUTO_TEAM.md", "docs/AUTO_PRODUCE.md", "docs/SAFETY.md",
-    "ui/annotations.json", "ui/icon.png", "tests/fixtures/ui/fake_engine.py",
+    "ui/annotations.json", "ui/icon.png", "tests/fixtures/ui/fake_engine.py", "tests/fixtures/ui/fake_worker.py",
 } | {f"tools/{name}" for name in RUNTIME_TOOLS}
 # Host build sources (copied to a private staging tree; the repo's own bin/obj are never used).
 HOST_SOURCE_PREFIXES = ("browser_host/", "ui/", "assets/input/")
