@@ -123,7 +123,8 @@ internal sealed partial class UiProfileStore
     internal const int MaxDailyItems = 32;
     internal const int MaxNotifyKeys = 16;
     internal const int MaxOwnedCards = 2000;
-    internal const int MaxOwnedDetails = 1000;   // per-card Lv/凸 entries kept (profile.save must also fit the 64 KiB message cap)
+    internal const int MaxOwnedDetails = 2000;   // per-card Lv/凸 entries kept (about 110 KB of the 256 KiB message cap)
+    private const long MaxFileBytes = 1024 * 1024;
     internal const int MaxCardLevel = 100;       // same bound as ui/protocol.json prefs.owned_cards.details
     internal const int MaxRemovedTasks = 64;     // same bound as ui/protocol.json profile.removed_tasks
     internal const int MaxKnowhowWanted = 64;    // same bound as ui/protocol.json prefs.knowhow_wanted
@@ -148,14 +149,44 @@ internal sealed partial class UiProfileStore
         try
         {
             if (!File.Exists(Path)) { return Empty(); }
-            var info = new FileInfo(Path);
-            if (info.Length > 256 * 1024) { return Empty(); }
-            return Sanitize(JsonNode.Parse(File.ReadAllText(Path, Encoding.UTF8)));
+            return Sanitize(Read(Path));
         }
-        catch (Exception exception) when (exception is JsonException or IOException or InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is JsonException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
         {
-            return Empty();
+            // The page saves what it is given here: an empty profile would replace the plan and the owned cards.
+            Fault?.Invoke("profile.load", exception);
+            if (exception is not (IOException or UnauthorizedAccessException)) { KeepDamaged(); }
+            try { return File.Exists(BackupPath) ? Sanitize(Read(BackupPath)) : Empty(); }
+            catch (Exception backup) when (backup is JsonException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+            {
+                Fault?.Invoke("profile.backup", backup);
+                return Empty();
+            }
         }
+    }
+
+    internal Action<string, Exception>? Fault { get; set; }
+    /// <summary>The profile before the last save; read when the current one is damaged.</summary>
+    internal string BackupPath => Path + ".bak";
+    internal string DamagedPath => Path + ".damaged";
+
+    private static JsonObject Read(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (new FileInfo(path).Length > MaxFileBytes) { throw new JsonException("profile_too_large"); }
+                return JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject ?? throw new JsonException("profile_not_an_object");
+            }
+            catch (IOException) when (attempt < 4) { Thread.Sleep(40); }   // an indexer or a scan tool holds it for a moment
+        }
+    }
+
+    private void KeepDamaged()
+    {
+        try { File.Copy(Path, DamagedPath, overwrite: true); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { Fault?.Invoke("profile.keep_damaged", exception); }
     }
 
     internal JsonObject Save(JsonNode? profile)
@@ -163,9 +194,28 @@ internal sealed partial class UiProfileStore
         var clean = Sanitize(profile);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
         var temp = Path + ".tmp-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        File.WriteAllText(temp, clean.ToJsonString(new JsonSerializerOptions(UiMessageRouter.JsonOptions) { WriteIndented = true }) + "\n", new UTF8Encoding(false));
+        var text = clean.ToJsonString(new JsonSerializerOptions(UiMessageRouter.JsonOptions) { WriteIndented = true }) + "\n";
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(new UTF8Encoding(false).GetBytes(text));
+            stream.Flush(flushToDisk: true);   // the rename can reach the disk before the content: a power loss left an empty file
+        }
+        BackUpCurrent();
         File.Move(temp, Path, overwrite: true);
         return clean;
+    }
+
+    /// <summary>Only a readable profile becomes the backup; a damaged one must not replace the last good copy.</summary>
+    private void BackUpCurrent()
+    {
+        try
+        {
+            if (!File.Exists(Path)) { return; }
+            Read(Path);
+            File.Copy(Path, BackupPath, overwrite: true);
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+        { Fault?.Invoke("profile.back_up", exception); }
     }
 
     internal static JsonObject Empty() => new() { ["schema_version"] = 1 };

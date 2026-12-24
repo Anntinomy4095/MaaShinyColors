@@ -13,6 +13,14 @@ from pathlib import Path
 from tools import ui_game_assets as build
 from tools import ui_game_assets_fetch as fetch
 
+def png_bytes():
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.effect_noise((96, 96), 80).save(out, "PNG")
+    return out.getvalue()
+
+
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
 ENZA = {
@@ -276,6 +284,90 @@ class FetchAllowlistTests(unittest.TestCase):
         self.assertEqual(fetcher.cdn_interval, fetch.CDN_INTERVAL * 2)
         self.assertEqual(fetcher.backoffs, 1)
 
+    def test_cut_off_picture_is_requested_again(self):
+        import io
+
+        whole = png_bytes()
+        bodies = [whole[:len(whole) // 2], whole]
+
+        class Response(io.BytesIO):
+            def __init__(self, body):
+                super().__init__(body)
+                self.length = len(whole)
+
+            def read(self, size=-1):
+                data = super().read(size)
+                self.length -= len(data)
+                return data
+
+        fetcher = fetch.Fetcher()
+        fetcher.opener.open = lambda *_a, **_k: Response(bodies.pop(0))
+        with mock.patch.object(fetch.time, "sleep"):
+            self.assertEqual(fetcher._raw(fetch.db_icon_url("1040010130")), whole)
+        self.assertEqual(bodies, [])
+
+    def db_folder(self, base):
+        return mock.patch.multiple(fetch, SRC_DIR=base, DB_DIR=base, DB_ICON_DIR=base / "icons", DB_CARDS_FILE=base / "cards.json",
+                                   WIKI_ICON_DIR=base / "w", WIKI_P_ICON_DIR=base / "wp", is_gitignored=lambda _: True)
+
+    def card_lists(self, count):
+        return {"idolList": [{"idolId": 1}], 1: {"cardLists": [
+            {"enzaId": f"10400{i:05d}", "cardUuid": "u", "cardType": "P_SSR", "cardHash": "h", "cardName": "x",
+             "releaseDate": "2026-01-01", "idolId": 1} for i in range(1, count + 1)]}}
+
+    def test_damaged_cached_picture_is_downloaded_again(self):
+        whole = png_bytes()
+        fetcher = mock.Mock(total=0)
+        fetcher.get.return_value = whole
+        with tempfile.TemporaryDirectory() as folder, self.db_folder(Path(folder)):
+            icons = Path(folder) / "icons"
+            icons.mkdir()
+            for name, body in (("1040000001.png", whole[:len(whole) // 2]), ("1040000002.webp", b"RIFF\xff\x00\x00\x00WEBPVP8 cut"),
+                               ("1040000003.png", whole)):
+                (icons / name).write_bytes(body)
+            report = fetch.fetch_db(fetcher, lists=self.card_lists(3))
+            self.assertEqual((report["downloaded"], report["present"], report["failed"]), (2, 1, []))
+            self.assertEqual({path.name: path.read_bytes() for path in icons.iterdir()},
+                             {f"104000000{i}.png": whole for i in (1, 2, 3)})
+            fetcher.get.return_value = whole[:-20]     # still damaged: reported, never saved
+            (icons / "1040000001.png").unlink()
+            report = fetch.fetch_db(fetcher, lists=self.card_lists(3))
+            self.assertEqual([row["card_id"] for row in report["failed"]], ["1040000001"])
+            self.assertFalse((icons / "1040000001.png").exists())
+
+    def test_locked_picture_file_fails_alone(self):
+        whole = png_bytes()
+        fetcher = mock.Mock(total=0)
+        fetcher.get.return_value = whole
+        replace, tries = Path.replace, []
+
+        def locked(path, target):
+            if "1040000005" in path.name or ("1040000006" in path.name and not tries):
+                tries.append(path.name)
+                raise PermissionError(13, "in use")
+            return replace(path, target)
+
+        with tempfile.TemporaryDirectory() as folder, self.db_folder(Path(folder)), \
+                mock.patch.object(Path, "replace", locked), mock.patch("tools.card_library_index.time.sleep"):
+            report = fetch.fetch_db(fetcher, lists=self.card_lists(20))
+            self.assertEqual([row["card_id"] for row in report["failed"]], ["1040000005"])
+            self.assertEqual((report["downloaded"], report["stopped"]), (19, None))
+            self.assertTrue(fetch.DB_CARDS_FILE.is_file())
+
+    def test_briefly_locked_manifest_is_still_published(self):
+        replace, tries = Path.replace, []
+
+        def locked(path, target):
+            if not tries:
+                tries.append(path.name)
+                raise PermissionError(13, "in use")
+            return replace(path, target)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path, "replace", locked), \
+                mock.patch("tools.card_library_index.time.sleep"):
+            build._publish_manifest(Path(folder), {"cards": []})
+            self.assertEqual(json.loads((Path(folder) / "manifest.json").read_text(encoding="utf-8")), {"cards": []})
+
     def test_icon_downloads_are_bounded_parallel_and_404_is_not_a_failure(self):
         import threading
         import urllib.error
@@ -298,7 +390,7 @@ class FetchAllowlistTests(unittest.TestCase):
                     state["now"] -= 1
                 if url.endswith("2040000007.png"):
                     raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
-                return b"\x89PNG\r\n\x1a\nicon"
+                return png_bytes()
 
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

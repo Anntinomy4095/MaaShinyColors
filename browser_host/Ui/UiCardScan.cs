@@ -329,7 +329,8 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
     {
         var run = _run;
         if (run is null) { return; }
-        _ = _blocker();   // keeps the host's click-activity sampling current while this run owns the input
+        // A failing status read must not keep an ended scan active or a hung one alive.
+        UiHostErrorLog.Guard(_repoRoot, "card_scan.host_status", () => _blocker());   // keeps the host's click-activity sampling current while this run owns the input
         DrainOutput(run);
         TailEvents(run);
         if (run.Ticks++ % 4 == 0) { CountFrames(run); }
@@ -343,12 +344,15 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
             return;
         }
         if (run.StopRequestedMs is null && now - run.StartMs > run.DeadlineMs) { RequestStop("deadline"); }
-        if (run.StopRequestedMs is { } stopped && !run.Killed && now - stopped > _limits.CooperativeGraceMs)
+        if (run.StopRequestedMs is { } stopped && now - stopped > _limits.CooperativeGraceMs
+            && (!run.Killed || now - run.KilledMs > 5_000))   // a failed end is tried again
         {
+            var first = !run.Killed;
             run.Killed = true;
+            run.KilledMs = now;
             try { run.Process.Kill(entireProcessTree: true); }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            Log("error", "扫描进程未在宽限期内停止，已终止；结果不确定，请核对游戏画面。");
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+            if (first) { Log("error", "扫描进程未在宽限期内停止，已终止；结果不确定，请核对游戏画面。"); }
         }
     }
 
@@ -701,7 +705,8 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
     private static string ReasonOf(string? text, string fallback) => text is not null && ReasonCode().IsMatch(text) ? text : fallback;
 
     private void Log(string level, string text) =>
-        Output?.Invoke("log.append", new JsonObject { ["level"] = level, ["kind"] = "card_scan", ["text"] = text, ["task"] = "CardScan" });
+        UiHostErrorLog.Guard(_repoRoot, "card_scan.output", () => Output?.Invoke("log.append",
+            new JsonObject { ["level"] = level, ["kind"] = "card_scan", ["text"] = text, ["task"] = "CardScan" }));
 
     public void Dispose()
     {
@@ -713,7 +718,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
                 RequestStop("user_stop");
                 if (!process.WaitForExit(_limits.EmergencyWaitMs)) { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
             }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             process.Dispose();
         }
         _run = null;
@@ -738,6 +743,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         internal long? StopRequestedMs { get; set; }
         internal string? StopReason { get; set; }
         internal bool Killed { get; set; }
+        internal long KilledMs { get; set; }
         internal bool Finalized { get; set; }
     }
 }

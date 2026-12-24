@@ -9,7 +9,7 @@ import { loadLocal, saveLocal } from "./bridge.js";
 
 const LOCAL_KEY = "sc-ui-owned-cards";
 const MAX_IDS = 2000;  // same cap as ui/protocol.json prefs.owned_cards (the host rejects longer lists)
-const MAX_DETAILS = 1000;  // UiProfileStore.MaxOwnedDetails
+const MAX_DETAILS = 2000;  // UiProfileStore.MaxOwnedDetails
 export const MAX_LEVEL = 100;  // ui/protocol.json prefs.owned_cards.details.*.level maximum
 export const MAX_LIMIT_BREAK = 4;
 

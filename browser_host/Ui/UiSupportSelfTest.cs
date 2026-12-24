@@ -99,6 +99,50 @@ internal static partial class UiSelfTest
         var (_, downloadError) = support.Handle("update_download", empty.RootElement.Clone());
         checks.Add(P, "update_download_needs_package_and_check", downloadError is not null, downloadError);
         UpdateStagePhase(checks, output);
+        UpdateFaultPhase(checks, output);
+    }
+
+    private sealed class ReplyHandler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation) =>
+            Task.Run(() => reply(request), cancellation);
+    }
+
+    /// <summary>2026-12-24: an exception type that the check / download does not list must not leave 「检查中」 or 「下载中」 (no network).</summary>
+    private static void UpdateFaultPhase(Checks checks, string output)
+    {
+        const string P = "S3";
+        var root = Path.Combine(output, "update-fault-root");
+        Directory.CreateDirectory(Path.Combine(root, "assets"));
+        File.WriteAllText(Path.Combine(root, "assets", "interface.json"), "{\"version\":\"0.1.0\",\"github\":\"example/maa-test\"}");
+        File.WriteAllText(Path.Combine(root, "PACKAGE_MANIFEST.json"), "{}");
+        File.WriteAllText(Path.Combine(root, "MaaShinyColors.exe"), "");
+        var broken = true;
+        var support = new UiSupport(root, new ReplyHandler(request =>
+        {
+            if (broken) { throw new System.Runtime.InteropServices.COMException("update-fault-fixture", unchecked((int)0x8001010E)); }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[{\"tag_name\":\"v9.0.0\"}]") };
+        }));
+        string? State() => (string?)support.Snapshot()["update"]?["state"];
+        bool Until(string state)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 5_000 && State() != state) { Thread.Sleep(20); }
+            return State() == state;
+        }
+        support.StartUpdateCheck("stable");
+        checks.Add(P, "update_check_fault_ends_as_failed", Until("failed"), State());
+        broken = false;
+        support.StartUpdateCheck("stable");
+        checks.Add(P, "update_check_runs_again_after_a_fault", Until("done"), State());
+        broken = true;
+        using var empty = JsonDocument.Parse("{}");
+        var (_, refusal) = support.Handle("update_download", empty.RootElement.Clone());
+        checks.Add(P, "update_download_fault_ends_as_failed", refusal is null && Until("download_failed"), refusal ?? State());
+        var log = Path.Combine(root, "dev_assets", "private", "run_logs");
+        var text = Directory.Exists(log) ? string.Concat(Directory.GetFiles(log, "host-errors-*.jsonl").Select(File.ReadAllText)) : "";
+        checks.Add(P, "update_faults_are_logged", text.Contains("support.update_check", StringComparison.Ordinal)
+            && text.Contains("support.update_download", StringComparison.Ordinal));
     }
 
     /// <summary>2026-11-27 下载更新: staging an update zip / full zip into dev_assets/private/update/staged (no network).</summary>

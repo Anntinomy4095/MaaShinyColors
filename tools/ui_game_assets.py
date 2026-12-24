@@ -37,6 +37,7 @@ from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tools.card_library_index import publish  # noqa: E402
 from tools.ui_game_assets_fetch import (DB_CARD_ID, DB_CARDS_FILE, ENZA_SOURCES, ENZA_TILES, SRC_DIR,  # noqa: E402
                                         WIKI_CARDS_FILE, WIKI_P_CARDS_FILE, db_icon_file, decoded_tile_file, tile_file)
 
@@ -659,7 +660,7 @@ def _publish_manifest(out_dir, manifest):
     for name, content in (("manifest.js", script), ("manifest.json", text)):
         temp = out_dir / (name + ".tmp")
         temp.write_text(content, encoding="utf-8", newline="\n")
-        temp.replace(out_dir / name)
+        publish(temp, out_dir / name)
 
 
 def main(argv=None):

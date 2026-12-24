@@ -477,17 +477,25 @@ internal sealed class UiStorage
             try { work(); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                lock (_sync) { _last = new JsonObject { ["op"] = "clean", ["ok"] = false, ["reason"] = exception.GetType().Name, ["at"] = Now() }; }
+                WorkFailed(exception);
             }
+            catch (Exception exception) { UiHostErrorLog.WriteTo(_root, "storage.work", exception); WorkFailed(exception); }
             JsonObject? snapshot = null;
             try { snapshot = ScanNow(); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            // the state must return to idle: 「清理中」 would refuse every later clean
+            catch (Exception exception) { UiHostErrorLog.WriteTo(_root, "storage.scan", exception); }
             lock (_sync)
             {
                 if (snapshot is not null) { _snapshot = snapshot; _scannedAt = _utcNow(); }
                 _state = "idle";
             }
         });
+    }
+
+    private void WorkFailed(Exception exception)
+    {
+        lock (_sync) { _last = new JsonObject { ["op"] = "clean", ["ok"] = false, ["reason"] = exception.GetType().Name, ["at"] = Now() }; }
     }
 
     private void Finish(string op, string? category, CleanResult result, int? days = null)

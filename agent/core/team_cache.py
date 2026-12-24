@@ -18,10 +18,9 @@ import os
 from hashlib import sha256
 from pathlib import Path
 from time import time
-from typing import Any, Mapping
+from typing import Any, BinaryIO, Mapping
 
 CACHE_VERSION = "cache-1"
-LOCK_STALE_S = 3600
 
 
 def cache_root() -> Path:
@@ -49,11 +48,23 @@ def _entry_name(p_card: str, primary: str) -> str:
     return f"p-{p_card}-{primary}.json"
 
 
+def _lock_file(handle: BinaryIO) -> None:
+    """Exclusive and without waiting; OSError when another process (or handle) holds it."""
+    if os.name == "nt":
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class TeamCache:
     def __init__(self, fp: str, root: Path | None = None):
         self.fp = fp
         self.root = Path(root or cache_root())
         self.dir = self.root / fp
+        self._lock: BinaryIO | None = None
 
     # ---- entries ----
     def read(self, p_card: str, primary: str) -> dict | None:
@@ -121,27 +132,24 @@ class TeamCache:
 
     # ---- one precompute at a time per fingerprint ----
     def try_lock(self) -> bool:
+        """The system drops this lock when the process ends, however it ends; the file itself means nothing."""
         self.dir.mkdir(parents=True, exist_ok=True)
-        lock = self.dir / "precompute.lock"
         try:
-            if lock.exists() and time() - lock.stat().st_mtime > LOCK_STALE_S:
-                lock.unlink()
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            handle = open(self.dir / "precompute.lock", "ab")
         except OSError:
             return False
-        os.write(fd, str(os.getpid()).encode())
-        os.close(fd)
+        try:
+            _lock_file(handle)
+        except OSError:
+            handle.close()
+            return False
+        self._lock = handle
         return True
 
     def unlock(self) -> None:
-        try:
-            (self.dir / "precompute.lock").unlink()
-        except OSError:
-            pass
-
-    def running(self) -> bool:
-        lock = self.dir / "precompute.lock"
-        return lock.exists() and time() - lock.stat().st_mtime <= LOCK_STALE_S
+        handle, self._lock = self._lock, None
+        if handle is not None:
+            handle.close()
 
 
 def rating(result: Mapping[str, Any]) -> float:

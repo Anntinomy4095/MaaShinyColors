@@ -49,6 +49,8 @@ class Reprioritise(Exception):
 
 
 def is_network_error(exc: BaseException) -> bool:
+    if isinstance(exc, HTTPError):   # an answer: only "busy" or "server error" will pass by itself
+        return exc.code in imp.RETRY_STATUSES
     return isinstance(exc, NETWORK_ERRORS) or isinstance(exc, imp.SourceBusy)
 
 
@@ -559,8 +561,11 @@ def apply_update(root: Path, index: dict[str, dict], report: dict, client: imp.I
         elif not fetched:
             shutil.rmtree(stage, ignore_errors=True)
         raise
-    result = publish_stage(root, stage, report, wiki_cards, len(jobs))
-    result["remaining_cards"] = len(pending) - len(jobs)
+    if not fetched:   # every card of this batch was unusable (client.on_bad)
+        shutil.rmtree(stage, ignore_errors=True)
+        return {**report, "status": "unchanged", "updated_cards": 0, "rebuilt": False, "remaining_cards": len(pending)}
+    result = publish_stage(root, stage, report, wiki_cards, len(fetched))
+    result["remaining_cards"] = len(pending) - len(fetched)
     return result
 
 
@@ -571,9 +576,6 @@ def sync_host_assets(source: Path, *, include_cards: bool = True, reuse_ids: set
         return False
     target = host / "ui" / "game-assets"
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("manifest.json", "manifest.js"):
-        if (source / name).is_file():
-            shutil.copy2(source / name, target / name)
     folders = ("cards", "items", "icons") if include_cards else ("items", "icons")
     for name in folders:
         if (source / name).is_dir():
@@ -589,6 +591,12 @@ def sync_host_assets(source: Path, *, include_cards: bool = True, reuse_ids: set
                             if old.st_size == current.st_size and old.st_mtime_ns == current.st_mtime_ns:
                                 skip.add(entry.name)
             shutil.copytree(source / name, target / name, dirs_exist_ok=True, ignore=lambda *_: skip)
+    # Last: the host compares manifest.json to decide whether an interrupted copy has to be repeated.
+    for name in ("manifest.js", "manifest.json"):
+        if (source / name).is_file():
+            temp = target / (name + ".part")
+            shutil.copy2(source / name, temp)
+            publish(temp, target / name)
     return True
 
 
@@ -771,6 +779,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
               "remaining_cards": None, "completed_batches": 0,
               "snapshots": [], "resumable": False, "error_kind": None,
               "owned_known": False, "owned_total": 0, "owned_ready": False}
+    skipped: dict[str, str] = {}   # cards the source could not serve usably; the next update asks again
     items = None
     track = Tracker(progress, clock, log)
     verify: dict = {}   # done / total / hashed of the local checksum pass
@@ -836,6 +845,7 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         client.on_attempt = lambda attempt, attempts: (
             track.emit(None, attempt=attempt, attempts=attempts) if attempt > 1 else None)
         client.on_response = track.request
+        client.on_bad = lambda card_id, reason: skipped.setdefault(card_id, reason)
         track.enter("connect", "catalog")
         lists: dict = {}
         # Verify local detail checksums while waiting for the server. Salvage may publish new files.
@@ -924,10 +934,10 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
         # 3. card details: owned cards first (when known), then the rest, newest and higher rarity first
         if remaining or items is not None:
             track.enter("details", "owned" if track.owned_known and not track.owned_ready else "rest")
-        while remaining:
+        while len(remaining) > len(skipped):
             owned.refresh()
             recount()
-            queue = order_pending(remaining, index, owned.ids)
+            queue = order_pending([key for key in remaining if key not in skipped], index, owned.ids)
             mine = owned_set()
             group_owned = queue[0] in mine
             batch = []
@@ -961,8 +971,9 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
                     record_published(partial)
                 result["reprioritised"] = result.get("reprioritised", 0) + 1
                 continue
-            record_published(batch_result)
-            result["snapshot"] = batch_result["snapshot"]
+            if batch_result.get("snapshot"):
+                record_published(batch_result)
+                result["snapshot"] = batch_result["snapshot"]
             result["completed_batches"] += 1
             result["remaining_cards"] = len(remaining)
             recount()
@@ -1039,11 +1050,12 @@ def run_update(root: Path, *, max_cards: int = imp.HARD_MAX_IDS, all_cards: bool
                   catalog_cards=len(index) if index else result.get("catalog_cards"))
     result.update(stages=track.stages, verified_files=verify.get("total", 0), hashed_files=verify.get("hashed", 0),
                   verify_seconds=verify.get("seconds"))
+    result["skipped"] = [{"card_id": key, "error": reason} for key, reason in sorted(skipped.items())]
     result["checked_at"] = datetime.now(timezone.utc).isoformat()
     track.log("end", status=result["status"], error=result.get("error"), error_kind=result["error_kind"],
               failed_step=result.get("failed_step"), seconds=round(clock() - track.started, 2), stages=track.stages,
               catalog_check=result.get("catalog_check"), verified_files=result["verified_files"],
-              hashed_files=result["hashed_files"], verify_seconds=result["verify_seconds"], updated_cards=result["updated_cards"])
+              skipped=result["skipped"], hashed_files=result["hashed_files"], verify_seconds=result["verify_seconds"], updated_cards=result["updated_cards"])
     return result
 
 
@@ -1084,10 +1096,11 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.buffer.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
             sys.stderr.buffer.flush()
         stop_file = root / STOP_FILE_NAME
-        try:
-            stop_file.unlink(missing_ok=True)   # a pause request belongs to one run only
-        except OSError:
-            pass
+        if not args.progress_json:   # the panel clears it before starting this process and may already ask for a pause
+            try:
+                stop_file.unlink(missing_ok=True)   # a pause request belongs to one run only
+            except OSError:
+                pass
         result = run_update(root, max_cards=args.max_cards, all_cards=args.all, with_icons=args.with_icons,
                             progress=progress_json if args.progress_json else None,
                             owned_profile=DEFAULT_PROFILE, stop_file=stop_file,

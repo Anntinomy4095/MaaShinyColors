@@ -29,7 +29,8 @@ internal sealed class UiGameDock : IDisposable
         var paths = SelfTestPaths;
         Protocol = UiProtocol.LoadEmbedded();
         Schema = UiTaskSchema.LoadFromUiFolder(uiFolder);
-        Profiles = new UiProfileStore(paths?.Profile ?? Path.Combine(data, "ui", "profile.json"), Schema);
+        Profiles = new UiProfileStore(paths?.Profile ?? Path.Combine(data, "ui", "profile.json"), Schema)
+            { Fault = (source, error) => UiHostErrorLog.Write(root, source, error) };
         HostPrefsPath = paths is { } own ? Path.ChangeExtension(own.Profile, ".host-window.json") : Path.Combine(data, "ui", "host-window.json");
         Engine = new UiEngineSupervisor(root);
         var notifications = new UiRunNotifications();
@@ -47,7 +48,9 @@ internal sealed class UiGameDock : IDisposable
             wingBlocker: WingBlocker, knowhowScan: KnowhowScan, teamPropose: new UiTeamPropose(root, () => Profiles.Path));
         CardLibrary = new UiCardLibrary(root);
         Router.CardLibrary = CardLibrary;
-        CardLibrary.Changed += () => Router.EmitStatus();
+        // The updater reports from pool threads; the status reads the form and both WebViews.
+        _statusNotifier = new UiThreadNotifier(Router.EmitStatus, error => UiHostErrorLog.Write(root, "panel.status", error));
+        CardLibrary.Changed += _statusNotifier.Post;
         // Modules rewritten outside the host flows (command-line scans, offline tools): copy before the panel loads, then poll.
         Router.AssetSync = new UiGameAssetSync(root);
         Router.AssetSync.SyncNow();
@@ -85,6 +88,7 @@ internal sealed class UiGameDock : IDisposable
         if (paths is null) { Router.Startup = new UiStartupCheck(root, Support, CardLibrary); }
         var palette = Palette = UiShellForm.ShellPalette.For(UiShellForm.ThemeOf(Profiles.Load()));
         Panel = new UiPanelHost(uiFolder, paths?.UserData ?? Path.Combine(data, "ui-webview2-profile"), devTools: false, palette.Background);
+        Router.Fault = Panel.Fault = (source, error) => UiHostErrorLog.Write(root, source, error);
         // a saved theme recolours the host chrome together with the page (UI thread: raised from WebMessageReceived).
         Router.ProfileSaved += saved =>
         {
@@ -95,6 +99,7 @@ internal sealed class UiGameDock : IDisposable
     }
 
     private readonly string _root;
+    private readonly UiThreadNotifier _statusNotifier;
     private readonly Func<JsonObject> _hostStatus;
     private bool _disposed;
     private JsonObject? _policyCache;
@@ -192,15 +197,19 @@ internal sealed class UiGameDock : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        CardLibrary.Changed -= _statusNotifier.Post;
+        _statusNotifier.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         // Stop a running engine first (bounded wait, then kill; recorded as uncertain), then close the panel WebView.
-        CardScan.Dispose();
-        KnowhowScan.Dispose();
-        Router.Startup?.Dispose();
-        Router.TeamPropose?.StopWorker();
-        CardLibrary.Dispose();
-        Engine.Dispose();
-        Panel.Dispose();
+        UiHostErrorLog.Guard(_root, "close.card_scan", CardScan.Dispose);
+        UiHostErrorLog.Guard(_root, "close.knowhow_scan", KnowhowScan.Dispose);
+        UiHostErrorLog.Guard(_root, "close.startup_check", () => Router.Startup?.Dispose());
+        foreach (var (name, step) in new (string, Action)[]
+        {
+            ("team_propose", () => Router.TeamPropose?.Dispose()), ("card_library", CardLibrary.Dispose),
+            ("engine", Engine.Dispose), ("panel", Panel.Dispose),
+        })
+        { UiHostErrorLog.Guard(_root, "close." + name, step); }
     }
 }
 

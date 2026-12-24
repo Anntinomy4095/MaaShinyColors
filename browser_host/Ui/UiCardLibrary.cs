@@ -25,6 +25,7 @@ internal sealed class UiCardLibrary : IDisposable
     private readonly string _outputGameAssets;
     private readonly Func<ProcessStartInfo>? _command;
     private readonly object _gate = new();
+    /// <summary>Raised on the caller's or a pool thread. A listener that touches a window marshals itself.</summary>
     internal event Action? Changed;
     private Process? _process;
     private SafeFileHandle? _workerJob;
@@ -34,7 +35,7 @@ internal sealed class UiCardLibrary : IDisposable
     private bool _pauseRequested;
     private readonly TimeSpan _stallTimeout;
     private readonly TimeSpan _pauseGrace;
-    private long _lastOutputTicks;
+    private long _outputCount;   // lines the updater wrote; the stall watchdog compares it between polls
     private bool _iconsReady;
     private bool _ownedKnown;
     private bool _ownedReady;
@@ -115,12 +116,22 @@ internal sealed class UiCardLibrary : IDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
     }
 
+    /// <summary>A failing listener is logged and never reaches the updater, its progress reader or the other listeners.</summary>
+    private void NotifyChanged()
+    {
+        foreach (var listener in Changed?.GetInvocationList() ?? [])
+        {
+            try { ((Action)listener)(); }
+            catch (Exception exception) { UiHostErrorLog.Write(_repoRoot, "card_library.changed", exception); }
+        }
+    }
+
     /// <summary>The start-up check rewrote the index.</summary>
     internal void ReloadTodo()
     {
         var todo = ReadTodo();
         lock (_gate) { _todo = todo; }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     /// <summary>The fixed file the updater polls between requests; created only by <see cref="RequestPause"/>.</summary>
@@ -152,7 +163,6 @@ internal sealed class UiCardLibrary : IDisposable
             _catalogDone = 0; _catalogTotal = 0; _itemsDone = 0; _itemsTotal = 0;
             _restDone = 0; _restTotal = 0; _etaSeconds = 0; _retryIn = 0;
             _retryKind = null; _step = null; _verifyDone = 0; _verifyTotal = 0; _attempt = 0; _attempts = 0;
-            Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
             try { File.Delete(StopFile); }   // a pause request belongs to one run only
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
             ProcessStartInfo info;
@@ -175,7 +185,7 @@ internal sealed class UiCardLibrary : IDisposable
                 }
             }
         }
-        if (notify) { Changed?.Invoke(); }
+        if (notify) { NotifyChanged(); }
         return refusal;
     }
 
@@ -297,7 +307,7 @@ internal sealed class UiCardLibrary : IDisposable
         {
             lock (_gate) { if (ReferenceEquals(_process, process)) { Kill(process); } }
         }, TaskScheduler.Default);
-        Changed?.Invoke();
+        NotifyChanged();
         return true;
     }
 
@@ -329,10 +339,38 @@ internal sealed class UiCardLibrary : IDisposable
             { TerminateJobObject(_workerJob, 1); }
         }
         try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        // AggregateException: part of the process tree could not be ended
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception
+            or AggregateException or NotSupportedException) { }
     }
 
+    /// <summary>Whatever ends the supervision, the run ends too: a leftover _process would show 「检查更新…」 and answer
+    /// every new start with already_running until the window is closed.</summary>
     private async Task Supervise(Process process)
+    {
+        try { await SuperviseRun(process); }
+        catch (Exception exception) { UiHostErrorLog.Write(_repoRoot, "card_library.supervise", exception); }
+        finally
+        {
+            bool abandoned;
+            lock (_gate)
+            {
+                abandoned = ReferenceEquals(_process, process);
+                if (abandoned)
+                {
+                    try { Kill(process); }   // no fault here may skip Finish
+                    catch (Exception exception) { UiHostErrorLog.Write(_repoRoot, "card_library.kill", exception); }
+                    if (_stopRequested) { Finish("stopped", null); }
+                    else if (_pauseRequested) { Finish("paused", null); }
+                    else { Finish("failed", "process_failed"); }
+                }
+                process.Dispose();
+            }
+            if (abandoned) { NotifyChanged(); }
+        }
+    }
+
+    private async Task SuperviseRun(Process process)
     {
         var stdout = DrainOutput(process.StandardOutput);
         var stderr = DrainProgress(process.StandardError);
@@ -342,13 +380,18 @@ internal sealed class UiCardLibrary : IDisposable
         try
         {
             // stall watchdog instead of a fixed run time: a slow but progressing download is never cut off
+            // It counts polls, not clock time: after sleep or a clock change the updater gets its full time again.
             var poll = TimeSpan.FromMilliseconds(Math.Clamp(_stallTimeout.TotalMilliseconds / 4, 20, 15_000));
+            var quiet = TimeSpan.Zero;
+            var seen = Interlocked.Read(ref _outputCount);
             while (!process.HasExited)
             {
                 try { await process.WaitForExitAsync().WaitAsync(poll); }
                 catch (TimeoutException)
                 {
-                    var quiet = DateTime.UtcNow - new DateTime(Interlocked.Read(ref _lastOutputTicks), DateTimeKind.Utc);
+                    var count = Interlocked.Read(ref _outputCount);
+                    quiet = count == seen ? quiet + poll : TimeSpan.Zero;
+                    seen = count;
                     if (quiet > _stallTimeout) { failure = "stalled"; Kill(process); break; }
                 }
             }
@@ -376,7 +419,7 @@ internal sealed class UiCardLibrary : IDisposable
             if (publish) { _step = "publish"; _retryIn = 0; _attempt = 0; }
         }
         var imagesCurrent = PublishedManifestMatches();
-        if (publish) { Changed?.Invoke(); }
+        if (publish) { NotifyChanged(); }
         var published = publish && PublishAssets();
         var todo = ReadTodo();
 
@@ -423,9 +466,8 @@ internal sealed class UiCardLibrary : IDisposable
                     published ? null : "publish_failed",
                     partialResult && !string.IsNullOrWhiteSpace(detail) ? detail : null);
             }
-            process.Dispose();
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     private static async Task<string> DrainOutput(StreamReader reader)
@@ -448,10 +490,12 @@ internal sealed class UiCardLibrary : IDisposable
         string? lastText = null;
         while ((line = await reader.ReadLineAsync()) is not null)
         {
-            Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Increment(ref _outputCount);
             JsonObject? progress = null;
-            try { progress = JsonNode.Parse(line) as JsonObject; }
-            catch (System.Text.Json.JsonException) { }
+            // Count reads the keys now: a repeated key throws ArgumentException, which must not end this reader (the
+            // updater would then block on a full pipe until the stall timeout).
+            try { progress = JsonNode.Parse(line) as JsonObject; _ = progress?.Count; }
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or ArgumentException) { progress = null; }
             if (progress is null || Text(progress["event"]) != "card_library_progress")
             {
                 if (!string.IsNullOrWhiteSpace(line)) { lastText = line.Trim(); }
@@ -487,7 +531,7 @@ internal sealed class UiCardLibrary : IDisposable
                 if (progress["eta_s"] is not null) { _etaSeconds = Number(progress["eta_s"]); }
                 _retryIn = Number(progress["retry_in"]);
             }
-            Changed?.Invoke();
+            NotifyChanged();
         }
         return lastText;
     }
@@ -504,12 +548,17 @@ internal sealed class UiCardLibrary : IDisposable
             if (string.Equals(source.TrimEnd(Path.DirectorySeparatorChar), _outputGameAssets.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
             { return true; }
             Directory.CreateDirectory(_outputGameAssets);
-            foreach (var name in new[] { "manifest.json", "manifest.js" })
-            { File.Copy(Path.Combine(source, name), Path.Combine(_outputGameAssets, name), overwrite: true); }
             foreach (var name in new[] { "cards", "items", "icons" })
             {
                 var folder = Path.Combine(source, name);
                 if (Directory.Exists(folder)) { CopyPublicFolder(folder, Path.Combine(_outputGameAssets, name)); }
+            }
+            // Last, and manifest.json at the very end: PublishedManifestMatches() repairs a copy that was interrupted before it.
+            foreach (var name in new[] { "manifest.js", "manifest.json" })
+            {
+                var target = Path.Combine(_outputGameAssets, name);
+                File.Copy(Path.Combine(source, name), target + ".part", overwrite: true);
+                File.Move(target + ".part", target, overwrite: true);
             }
             return true;
         }
@@ -594,6 +643,7 @@ internal sealed class UiCardLibrary : IDisposable
         ["catalog_cards"] = Number(report["catalog_cards"]), ["added_cards"] = Count(report["added"]),
         ["changed_cards"] = Count(report["changed"]), ["updated_cards"] = Number(report["updated_cards"]),
         ["remaining_cards"] = Number(report["remaining_cards"]),
+        ["skipped_cards"] = Count(report["skipped"]),   // the source had no usable details for them this time
         ["icons_failed"] = report["icons"]?["failed"] is JsonArray failed
             ? failed.Count(item => item is not JsonObject card || !HasCardImage(Text(card["card_id"]))) : 0,
         ["items_failed"] = Number(report["icons"]?["items_failed"]),

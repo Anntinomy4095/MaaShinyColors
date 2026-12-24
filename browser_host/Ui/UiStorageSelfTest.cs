@@ -128,6 +128,25 @@ internal static partial class UiSelfTest
         var tenDays = Make("videos/maa-ten-days.mp4", 11, DateTime.UtcNow - TimeSpan.FromDays(10));
         var twentyDays = Make("run_logs/samples/s-20d/frame.png", 13, DateTime.UtcNow - TimeSpan.FromDays(20));
         var oldCache = Make("wing-cache/hand-cards.json", 7, DateTime.UtcNow - TimeSpan.FromDays(40));
+        // 2026-12-24: a fault that the background work does not list must not leave 计算占用 / 清理中, which refuse every later clean
+        var faultRoot = Path.Combine(output, "storage-fault", "dev_assets", "private");
+        Directory.CreateDirectory(faultRoot);
+        var faulty = new UiStorage(faultRoot, () => null, () => (false, 14), (_, _) => true)
+            { ActiveFile = () => throw new COMException("storage-fault-fixture", unchecked((int)0x8001010E)) };
+        bool Idle(UiStorage target)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 5_000 && target.Working) { Thread.Sleep(20); }
+            return !target.Working;
+        }
+        faulty.Status(refresh: true);
+        checks.Add(P, "scan_fault_returns_to_idle", Idle(faulty), faulty.Snapshot()["state"]?.ToString());
+        var faultyClean = faulty.Clean(UiStorage.Logs);
+        checks.Add(P, "clean_fault_returns_to_idle_and_reports", faultyClean is null && Idle(faulty)
+            && faulty.Snapshot()["last"]?["ok"]?.GetValue<bool>() == false, faultyClean ?? faulty.Snapshot()["state"]?.ToString());
+        faulty.ActiveFile = null;
+        checks.Add(P, "clean_accepted_after_a_fault", faulty.Clean(UiStorage.Logs) is null && Idle(faulty)
+            && faulty.Snapshot()["last"]?["ok"]?.GetValue<bool>() == true);
         var startup = new UiStorage(root, () => null, () => (false, 14), (_, _) => true);
         startup.Tick();
         startup.Wait(TimeSpan.FromSeconds(30));

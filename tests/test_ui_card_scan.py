@@ -91,7 +91,7 @@ class HostConfigContractTests(unittest.TestCase):
         self.assertIn("_cardScan?.Active == true", router)                       # run.start refuses while scanning
         self.assertIn("UiCardScanSupervisor(root, CardScanBlocker, sessionPath, hostStatus: hostStatus)", dock)
         self.assertIn("UiCardScanGate.Blocker(", dock)
-        self.assertIn("CardScan.Dispose();", dock)
+        self.assertIn('Guard(_root, "close.card_scan", CardScan.Dispose);', dock)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -201,6 +201,10 @@ class PageLogicTests(unittest.TestCase):
             "const tab = { ...a, card_scan: { ...a.card_scan, tab: 'produce' } };"
             "console.log(JSON.stringify([h.hostChange(a, tick), h.hostChange(a, tab), h.hostChange(a, a)]));")
         self.assertEqual(out, ["tick", "change", "same"])
+
+    def test_reloaded_page_can_still_stop_the_run_it_no_longer_knows(self):
+        header = (UI / "components" / "header.js").read_text(encoding="utf-8")
+        self.assertIn("state.run.active || state.host?.engine_running === true", header)
 
 
 if __name__ == "__main__":

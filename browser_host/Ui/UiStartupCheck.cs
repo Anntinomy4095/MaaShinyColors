@@ -85,11 +85,11 @@ internal sealed class UiStartupCheck(string root, UiSupport support, UiCardLibra
             library.ReloadTodo();
             return state is "current" or "missing" or "update_available" ? state : "unavailable";
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException
-            or System.ComponentModel.Win32Exception or OperationCanceledException or JsonException)
+        catch (Exception error)
         {
+            if (error is not OperationCanceledException) { UiHostErrorLog.Write(root, "startup_check.cards", error); }
             try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
-            catch (Exception killError) when (killError is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            catch (Exception killError) when (killError is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             return "unavailable";
         }
     }

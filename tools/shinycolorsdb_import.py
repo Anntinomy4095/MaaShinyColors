@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.card_library_index import age_seconds
+from tools.card_library_index import age_seconds, publish
 
 PRIVATE_ROOT = ROOT / "dev_assets" / "private"
 DEFAULT_SNAPSHOT_ROOT = PRIVATE_ROOT / "shinycolorsdb"
@@ -55,6 +55,8 @@ MAX_BODY_BYTES = 2_000_000
 # 2026-12-15 (user): about one request per second, serial; a robots crawl-delay above this still wins.
 MIN_INTERVAL, MAX_INTERVAL = 1.0, 1.2
 RETRY_STATUSES = (429, 500, 502, 503, 504)
+CARD_STATUSES = (400, 404, 410, 422, 500, 502, 503, 504)   # may concern one card only (5xx after its retries)
+MAX_BAD_CARDS = 5   # unusable cards in a row: the source itself changed or is down
 MAX_ATTEMPTS = 4
 INDEX_ATTEMPTS = 3        # catalogue check: the user is waiting, and 「重试」 is one click
 # 2026-12-24: socket.create_connection gives *every* resolved address the full timeout (30 s x addresses x attempts of
@@ -288,6 +290,8 @@ class Importer:
         self.on_wait: Callable[[float], None] | None = None  # told about each backoff (keeps the host's stall watchdog fed)
         self.wait_kind = "busy"   # why the current backoff waits: "busy" (the source asked) or "network"
         self.on_attempt: Callable[[int, int], None] | None = None   # (attempt, attempts) before every request
+        self.on_bad: Callable[[str, str], None] | None = None   # (enza_id, reason): skip an unusable card, go on
+        self.bad_streak = 0
         self.on_response: Callable[[dict[str, Any]], None] | None = None   # path, attempt, seconds, status or error
 
     def _send(self, url: str, headers: Mapping[str, str], attempt: int) -> Response:
@@ -422,7 +426,16 @@ class Importer:
         check_url(url)
         key = sha256(url.encode()).hexdigest()
         target, meta = cache_dir / f"{key}.json", cache_dir / f"{key}.meta.json"
-        old = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
+        try:
+            old = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):   # absent, or cut off by a kill or power loss: ask the source again
+            old = {}
+        old = old if isinstance(old, dict) else {}
+
+        def write(path: Path, data: bytes) -> None:
+            temp = path.with_suffix(".part")
+            temp.write_bytes(data)
+            publish(temp, path)
         valid = target.is_file() and sha256(target.read_bytes()).hexdigest() == old.get("sha256")
         if valid and self.fresh_seconds and age_seconds(old.get("checked_at")) < self.fresh_seconds:
             self.reused += 1
@@ -431,8 +444,8 @@ class Importer:
         if not self.robots.can_fetch(ROBOTS_AGENT, url):
             raise ImportRefused(f"robots.txt disallows {url}")
         def save_meta(etag: str | None, digest: str) -> None:
-            meta.write_text(json.dumps({"url": url, "etag": etag, "sha256": digest,
-                                        "checked_at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
+            write(meta, json.dumps({"url": url, "etag": etag, "sha256": digest,
+                                    "checked_at": datetime.now(timezone.utc).isoformat()}, indent=2).encode("utf-8"))
         status, headers, body = self._get(url, {"If-None-Match": old["etag"]}
                                           if valid and old.get("etag") else None, attempts=INDEX_ATTEMPTS)
         if status == 304:
@@ -447,7 +460,7 @@ class Importer:
         payload = json.loads(body.decode("utf-8"))
         if save:
             cache_dir.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(body)
+            write(target, body)
             save_meta(headers.get("etag"), sha256(body).hexdigest())
         return payload
 
@@ -473,7 +486,10 @@ class Importer:
     def fetch(self, jobs: list[dict[str, Any]], *, progress: Any = None) -> dict[str, Any]:
         """Fetch ``jobs`` serially.  Batches into the same snapshot merge into one manifest
         (same card -> replaced); the manifest is rewritten after every card so a stop leaves
-        an accurate record of what was saved."""
+        an accurate record of what was saved.
+
+        With ``on_bad`` a card the source cannot serve usably (404, 5xx after its retries, wrong identity, a version
+        other than the catalogue's) is reported and left out; ``MAX_BAD_CARDS`` in a row still stop the run."""
         self.out_dir.mkdir(parents=True, exist_ok=True)
         previous, previous_requests = self._previous_manifest()
         batch_ids = {job["enza_id"] for job in jobs}
@@ -483,33 +499,49 @@ class Importer:
             self.check_stop()
             if not self.robots.can_fetch(ROBOTS_AGENT, job["url"]):
                 raise ImportRefused(f"robots.txt disallows {job['url']}")
-            known = self.etags.get(job["url"])
-            status, headers, body = self._get(job["url"], {"If-None-Match": known["etag"]} if known else None)
-            retrieved = datetime.now(timezone.utc).isoformat()
-            if status == 304:
-                body = Path(known["path"]).read_bytes()
-            ctype = {k.lower(): v for k, v in headers.items()}.get("content-type", "")
-            if status == 200 and "json" not in ctype:
-                raise ImportRefused(f"non-JSON response for {job['enza_id']}")
-            card = json.loads(body.decode("utf-8"))
-            if (not isinstance(card, Mapping) or card.get("enzaId") != job["enza_id"]
-                    or card.get("cardUuid") != job["card_uuid"]
-                    or not str(card.get("cardType", "")).startswith(job["kind"] + "_")):
-                raise ImportRefused(f"response identity mismatch for {job['enza_id']}; stopping")
-            name = f"{job['kind'].lower()}-{job['enza_id']}-{card.get('cardHash') or 'nohash'}.json"
-            (self.out_dir / name).write_bytes(body)
-            etag = {k.lower(): v for k, v in headers.items()}.get("etag") or (known or {}).get("etag")
-            entries.append(dict(enza_id=job["enza_id"], card_uuid=job["card_uuid"], kind=job["kind"],
-                                card_name=card.get("cardName"), url=job["url"], file=name,
-                                sha256=sha256(body).hexdigest(), bytes=len(body), retrieved_at=retrieved,
-                                http_status=status, etag=etag, card_hash=card.get("cardHash"),
-                                index_card_hash=job.get("card_hash"),
-                                card_hash_changed=bool(job.get("card_hash") and card.get("cardHash") != job["card_hash"]),
-                                last_modified=card.get("lastModified"), release_date=card.get("releaseDate")))
+            try:
+                entry = self._fetch_card(job)
+            except (HTTPError, ValueError) as exc:
+                about_card = exc.code in CARD_STATUSES if isinstance(exc, HTTPError) else not isinstance(exc, SourceBusy)
+                self.bad_streak += 1
+                if self.on_bad is None or not about_card or self.bad_streak >= MAX_BAD_CARDS:
+                    raise
+                self.on_bad(job["enza_id"], str(exc)[:200])
+                continue
+            self.bad_streak = 0
+            entries.append(entry)
             self._write_manifest(entries, previous_requests)
             if progress is not None:
                 progress(done, len(jobs))
         return self._write_manifest(entries, previous_requests)
+
+    def _fetch_card(self, job: dict[str, Any]) -> dict[str, Any]:
+        known = self.etags.get(job["url"])
+        status, headers, body = self._get(job["url"], {"If-None-Match": known["etag"]} if known else None)
+        retrieved = datetime.now(timezone.utc).isoformat()
+        if status == 304:
+            body = Path(known["path"]).read_bytes()
+        ctype = {k.lower(): v for k, v in headers.items()}.get("content-type", "")
+        if status == 200 and "json" not in ctype:
+            raise ImportRefused(f"non-JSON response for {job['enza_id']}")
+        card = json.loads(body.decode("utf-8"))
+        if (not isinstance(card, Mapping) or card.get("enzaId") != job["enza_id"]
+                or card.get("cardUuid") != job["card_uuid"]
+                or not str(card.get("cardType", "")).startswith(job["kind"] + "_")):
+            raise ImportRefused(f"response identity mismatch for {job['enza_id']}; stopping")
+        changed = bool(job.get("card_hash") and card.get("cardHash") != job["card_hash"])
+        if changed and self.on_bad is not None:
+            raise ImportRefused(f"card version differs from the catalogue for {job['enza_id']}")
+        name = f"{job['kind'].lower()}-{job['enza_id']}-{card.get('cardHash') or 'nohash'}.json"
+        (self.out_dir / name).write_bytes(body)
+        etag = {k.lower(): v for k, v in headers.items()}.get("etag") or (known or {}).get("etag")
+        return dict(enza_id=job["enza_id"], card_uuid=job["card_uuid"], kind=job["kind"],
+                            card_name=card.get("cardName"), url=job["url"], file=name,
+                            sha256=sha256(body).hexdigest(), bytes=len(body), retrieved_at=retrieved,
+                            http_status=status, etag=etag, card_hash=card.get("cardHash"),
+                            index_card_hash=job.get("card_hash"),
+                            card_hash_changed=changed,
+                            last_modified=card.get("lastModified"), release_date=card.get("releaseDate"))
 
 
 def main(argv: list[str] | None = None) -> int:

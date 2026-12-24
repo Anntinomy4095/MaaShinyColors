@@ -83,6 +83,11 @@ internal sealed partial class UiSupport
                         : exception is InvalidDataException ? exception.Message : "io",
                 };
             }
+            catch (Exception exception)   // anything else would leave 「下载中」 and refuse every new download
+            {
+                UiHostErrorLog.Write(_root, "support.update_download", exception);
+                result = new JsonObject { ["state"] = "download_failed", ["reason"] = "io" };
+            }
             result["latest"] = tag;
             result["current"] = current;
             lock (_gate) { _update = result; }
@@ -92,7 +97,7 @@ internal sealed partial class UiSupport
 
     private async Task<JsonObject> DownloadAndStage(string repo, string tag, string current)
     {
-        using var response = await Http.GetAsync($"https://api.github.com/repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}").ConfigureAwait(false);
+        using var response = await _http.GetAsync($"https://api.github.com/repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}").ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) { throw new InvalidDataException($"http_{(int)response.StatusCode}"); }
         var release = JsonNode.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)) as JsonObject
             ?? throw new InvalidDataException("release_unreadable");
@@ -123,7 +128,7 @@ internal sealed partial class UiSupport
         var file = Path.Combine(downloads, "update.zip");
         try
         {
-            using (var download = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+            using (var download = await _downloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
             {
                 if (!download.IsSuccessStatusCode) { throw new InvalidDataException($"http_{(int)download.StatusCode}"); }
                 await using var source = await download.Content.ReadAsStreamAsync().ConfigureAwait(false);

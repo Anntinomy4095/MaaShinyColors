@@ -20,7 +20,7 @@ class BackgroundKeepaliveContractTests(unittest.TestCase):
         self.assertEqual(form.count("FormWindowState.Minimized"), 3)
         self.assertIn("window.WindowState == FormWindowState.Minimized) { return; }", form)
         snapshot = form[form.index("private HostSnapshot Snapshot()"):]
-        self.assertIn("FormWindowState.Minimized", snapshot[: snapshot.index(";")])
+        self.assertIn("FormWindowState.Minimized", snapshot[: snapshot.index("\n    }\n")])
         # No guard may re-introduce the scattered visible/minimized checks.
         self.assertNotRegex(form, r"!Visible\s*\|\|")
         self.assertGreaterEqual(form.count("HostGuardReason is not null"), 5)

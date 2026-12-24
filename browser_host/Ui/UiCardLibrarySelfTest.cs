@@ -56,6 +56,11 @@ internal static class UiCardLibrarySelfTest
                     events.Add(progress);
                 }
             }
+            if (scenario == "connect")
+            {
+                var connect = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "catalog", ["step"] = "connect" };
+                events.Add(connect);
+            }
             if (scenario == "items")
             {
                 var items = new JsonObject { ["event"] = "card_library_progress", ["phase"] = "items",
@@ -88,7 +93,7 @@ internal static class UiCardLibrarySelfTest
         }
         JsonObject Wait(UiCardLibrary service)
         {
-            Check("fixture_completes_" + scenario, Until(() => (string?)service.Status()["state"] != "running"));
+            Check("fixture_completes_" + scenario, Until(() => (string?)service.Status()["state"] != "running"), service.Status().ToJsonString());
             return service.Status();
         }
         bool Alive(int pid)
@@ -353,6 +358,67 @@ internal static class UiCardLibrarySelfTest
             Check("stall_watchdog_replaces_fixed_timeout", UiCardLibrary.DefaultStallTimeout == TimeSpan.FromMinutes(5)
                 && UiCardLibrary.DefaultPauseGrace == TimeSpan.FromSeconds(60)
                 && service.StopFile == Path.Combine(root, "dev_assets", "private", "shinycolorsdb", "pause.request"));
+        }
+        // 2026-12-24: a listener that throws (a window touched from this pool thread) must not end the progress reader,
+        // the run or the other listeners; the fault goes to the host error log.
+        scenario = "batches"; WriteReport(Report(updated: 240)); File.WriteAllText(releasePath, "go");
+        using (var service = new UiCardLibrary(root, Child, destination))
+        {
+            var heard = 0; var progressSeen = false;
+            void Broken() => throw new InvalidOperationException("listener-fault-fixture");
+            void Healthy()
+            {
+                Interlocked.Increment(ref heard);
+                if ((int?)service.Status()["total_cards"] == 240 && (string?)service.Status()["phase"] == "cards") { progressSeen = true; }
+            }
+            service.Changed += Broken;
+            service.Changed += Healthy;
+            Check("throwing_listener_does_not_refuse_start", service.Start() is null);
+            var status = Wait(service);
+            Check("throwing_listener_does_not_break_the_update", (string?)status["state"] == "done"
+                && (int?)status["last"]?["updated_cards"] == 240 && !service.Running, status.ToJsonString());
+            Check("other_listeners_still_receive_progress", progressSeen && Until(() => Volatile.Read(ref heard) >= 3));
+            var logs = Directory.GetFiles(Path.Combine(root, "dev_assets", "private", "run_logs"), "host-errors-*.jsonl");
+            Check("listener_fault_is_logged", logs.Length > 0 && logs.Any(path => File.ReadAllText(path).Contains("listener-fault-fixture")));
+        }
+        File.Delete(releasePath);
+        // 2026-12-24 reports: half an hour at 「检查更新…」. A COM fault from the status listener ended the progress reader,
+        // Supervise() left without Finish() and the state stayed running / connect. Start() raises on the caller's
+        // thread, so the fault is limited to the other threads, as with a real window.
+        foreach (var (name, fault) in new (string, Func<Exception>)[]
+        {
+            ("wrong_thread", () => new System.Runtime.InteropServices.COMException("wrong-thread-fixture", unchecked((int)0x8001010E))),
+            ("no_interface", () => new InvalidCastException("no-interface-fixture", unchecked((int)0x80004002))),
+            ("disconnected", () => new System.Runtime.InteropServices.COMException("disconnected-fixture", unchecked((int)0x80010108))),
+        })
+        {
+            scenario = "connect"; WriteReport(Report());
+            using var service = new UiCardLibrary(root, Child, destination);
+            var caller = Environment.CurrentManagedThreadId; var thrown = 0;
+            service.Changed += () =>
+            {
+                if (Environment.CurrentManagedThreadId == caller) { return; }
+                Interlocked.Increment(ref thrown);
+                throw fault();
+            };
+            service.Start(); var status = Wait(service);
+            Check("com_fault_" + name + "_does_not_leave_running_connect", thrown > 0 && (string?)status["state"] == "done"
+                && status["step"] is null && !service.Running, status.ToJsonString());
+            Check("com_fault_" + name + "_allows_another_update", service.Start() is null && (string?)Wait(service)["state"] == "done");
+            Check("com_fault_" + name + "_does_not_reach_the_startup_check", Task.Run(() =>
+            {
+                try { service.ReloadTodo(); return true; } catch (Exception) { return false; }
+            }).GetAwaiter().GetResult());
+        }
+        // An exception that the supervisor does not expect (a repeated JSON key throws on first use) still ends the run.
+        scenario = "success"; File.WriteAllText(reportPath, "{\"status\":\"updated\",\"status\":\"updated\"}");
+        using (var service = new UiCardLibrary(root, Child, destination))
+        {
+            service.Start(); var status = Wait(service);
+            Check("unexpected_fault_clears_the_running_state", (string?)status["state"] == "failed"
+                && (string?)status["error"] == "process_failed" && !service.Running, status.ToJsonString());
+            WriteReport(Report());
+            Check("update_can_start_again_after_a_fault", service.Start() is null && (string?)Wait(service)["state"] == "done");
         }
         // no output for the stall window: stopped as resumable, not after a fixed run time
         scenario = "stall"; WriteReport(Report());

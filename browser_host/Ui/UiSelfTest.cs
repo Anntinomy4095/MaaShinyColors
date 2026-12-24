@@ -61,6 +61,7 @@ internal static partial class UiSelfTest
         {
             RouterPhase(checks, output);
             EnginePhase(checks, output);
+            FaultPhase(checks, output);
             CardScanPhase(checks, output);
             KnowhowScanPhase(checks, output);
             StoragePhase(checks, output);
@@ -577,7 +578,7 @@ internal static partial class UiSelfTest
           results.profile_spend_field = await send(req("profile.save", { profile: { schema_version: 1, spend_flags: ["allow_grade_spend"] } }));
           results.profile_token = await send(req("profile.save", { profile: { schema_version: 1, prefs: { token: "secret" } } }));
           results.bad_enum = await send(req("run.stop", { kind: "kill" }));
-          results.oversize = await send(req("schema.get", {}, { pad: "x".repeat(70000) }));
+          results.oversize = await send(req("schema.get", {}, { pad: "x".repeat(300000) }));
           results.bad_id = await send({ v: 1, id: "../etc", cmd: "ui.ready", params: { protocol_version: 1 } });
           results.not_object = await send("hello");
           results.save = await send(req("profile.save", { profile: {

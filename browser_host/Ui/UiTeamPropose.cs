@@ -59,6 +59,9 @@ internal sealed partial class UiTeamPropose : IDisposable
     private bool? _optimal;
     private bool _mainV2;
     private bool _workerWarmAttempted;
+    private const long OutputDrainMs = 2_000;
+    private bool _outputClosed;      // stdout of the one-shot process reached its end
+    private long? _exitSeenMs;
 
     internal UiTeamPropose(string repoRoot, Func<string> profilePath, Func<string, string, ProcessStartInfo>? command = null,
         string? outputGameAssets = null, Func<ProcessStartInfo>? workerCommand = null)
@@ -257,6 +260,8 @@ internal sealed partial class UiTeamPropose : IDisposable
             return false;
         }
         _process = process;
+        _outputClosed = false;
+        _exitSeenMs = null;
         _via = "cli";
         // Drain the pipes so a chatty process never blocks; keep only this process's latest progress line.
         _process.OutputDataReceived += (_, e) =>
@@ -264,6 +269,7 @@ internal sealed partial class UiTeamPropose : IDisposable
             lock (_gate)
             {
                 if (!ReferenceEquals(_process, process)) { return; }
+                if (e.Data is null) { _outputClosed = true; return; }
                 ReadLine(e.Data);
             }
         };
@@ -340,13 +346,17 @@ internal sealed partial class UiTeamPropose : IDisposable
         return true;
     }
 
-    private void DropWorker()
+    private void DropWorker() => EndChild(ref _worker);
+
+    private static void EndChild(ref Process? child)
     {
-        var worker = _worker;
-        _worker = null;
-        if (worker is null) { return; }
-        try { if (!worker.HasExited) { worker.Kill(entireProcessTree: true); } } catch (InvalidOperationException) { }
-        worker.Dispose();
+        var process = child;
+        child = null;
+        if (process is null) { return; }
+        try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception
+            or AggregateException or NotSupportedException) { }
+        process.Dispose();
     }
 
     /// <summary>Called from the UI timer: finishes or times out the request (a failed worker falls back to the CLI once).</summary>
@@ -359,11 +369,15 @@ internal sealed partial class UiTeamPropose : IDisposable
             if (!_process.HasExited)
             {
                 if (Environment.TickCount64 - _startedMs < TimeoutMs) { return; }
-                try { _process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                try { _process.Kill(entireProcessTree: true); }
+                catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
                 Finish("failed", "timeout");
                 return;
             }
-            _process.WaitForExit();     // flush the redirected output (the error line) before reading the exit code
+            // The last output lines (the error code) arrive through the callback, which needs _gate: an unbounded
+            // WaitForExit() here would wait for them while holding it and freeze the window for good.
+            _exitSeenMs ??= Environment.TickCount64;
+            if (!_outputClosed && Environment.TickCount64 - _exitSeenMs < OutputDrainMs) { return; }
             Complete(_process.ExitCode);
         }
     }
@@ -461,13 +475,18 @@ internal sealed partial class UiTeamPropose : IDisposable
             or InvalidOperationException or FormatException) { return null; }
     }
 
-    /// <summary>Ends the worker (host shutdown); a running one-shot request is left to its timeout.</summary>
-    internal void StopWorker()
+    /// <summary>Host shutdown: nothing enforces a timeout afterwards, and a child left behind keeps .venv files open that an
+    /// update has to replace.</summary>
+    public void Dispose()
     {
-        lock (_gate) { _workerRequest = 0; DropWorker(); }
+        lock (_gate)
+        {
+            _workerRequest = 0;
+            DropWorker();
+            EndChild(ref _process);
+            EndChild(ref _precompute);
+        }
     }
-
-    public void Dispose() => StopWorker();
 
     /// <summary>Last-write stamps of the precompute inputs: profile (owned cards, Lv/凸), card library root, recognised levels.</summary>
     private string PrecomputeInputs()

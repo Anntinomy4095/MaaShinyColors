@@ -43,8 +43,14 @@ internal sealed partial class UiSupport
     internal Func<bool, JsonObject>? SetHotkey { get; set; }
     internal Action<string, string, ToolTipIcon>? Notify { get; set; }
 
-    internal UiSupport(string root)
+    private readonly HttpClient _http;
+    private readonly HttpClient _downloadHttp;
+
+    /// <param name="handler">Self-test only: answers instead of the network.</param>
+    internal UiSupport(string root, HttpMessageHandler? handler = null)
     {
+        _http = handler is null ? Http : new HttpClient(handler, disposeHandler: false);
+        _downloadHttp = handler is null ? DownloadHttp : _http;
         _root = Path.GetFullPath(root);
         _private = Path.Combine(_root, "dev_assets", "private");
         _lastApply = LastApply();
@@ -233,7 +239,7 @@ internal sealed partial class UiSupport
             JsonObject result;
             try
             {
-                using var response = await Http.GetAsync($"https://api.github.com/repos/{repo}/releases?per_page=20").ConfigureAwait(false);
+                using var response = await _http.GetAsync($"https://api.github.com/repos/{repo}/releases?per_page=20").ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     result = new JsonObject { ["state"] = "failed", ["reason"] = $"http_{(int)response.StatusCode}" };
@@ -259,6 +265,11 @@ internal sealed partial class UiSupport
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
             {
                 result = new JsonObject { ["state"] = "failed", ["reason"] = exception is TaskCanceledException ? "timeout" : "network" };
+            }
+            catch (Exception exception)   // anything else would leave 「检查中」 for the rest of the session
+            {
+                UiHostErrorLog.Write(_root, "support.update_check", exception);
+                result = new JsonObject { ["state"] = "failed", ["reason"] = "network" };
             }
             result["channel"] = channel;
             result["current"] = current;

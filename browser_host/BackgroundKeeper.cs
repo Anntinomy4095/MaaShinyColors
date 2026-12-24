@@ -184,10 +184,26 @@ internal sealed class BackgroundKeeper : IDisposable
         return HideMode;
     }
 
+    /// <summary>The monitor the window was hidden on may be gone: a title bar that no screen shows moves to the nearest one.</summary>
+    internal static Point OnScreen(Rectangle window, IReadOnlyList<Rectangle> areas)
+    {
+        var grip = new Rectangle(window.X, window.Y, window.Width, Math.Min(window.Height, 40));
+        if (areas.Count == 0 || areas.Any(area => Rectangle.Intersect(area, grip) is { Width: >= 80, Height: >= 10 })) { return window.Location; }
+        static long Distance(Rectangle area, Point point)
+        {
+            long x = Math.Max(Math.Max(area.Left - point.X, point.X - area.Right), 0), y = Math.Max(Math.Max(area.Top - point.Y, point.Y - area.Bottom), 0);
+            return x * x + y * y;
+        }
+        var centre = new Point(window.X + window.Width / 2, window.Y + window.Height / 2);
+        var home = areas.MinBy(area => Distance(area, centre));
+        return new Point(Math.Max(home.Left, Math.Min(window.X, home.Right - window.Width)), Math.Max(home.Top, Math.Min(window.Y, home.Bottom - window.Height)));
+    }
+
     public void Show(bool activate)
     {
         var handle = _form.Handle;
-        if (HideMode != None) { _form.Location = _savedLocation; }
+        if (HideMode != None)
+        { _form.Location = OnScreen(new Rectangle(_savedLocation, _form.Size), Screen.AllScreens.Select(screen => screen.WorkingArea).ToArray()); }
         if (HideMode == Cloaked) { TryCloak(handle, false); }
         if (HideMode != None) { Taskbar(true); NoActivate(handle, false); }
         HideMode = None;

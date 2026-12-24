@@ -45,8 +45,8 @@ export class HostBridge extends BaseBridge {
     this.seq += 1;
     const id = `ui-${this.seq}`;
     const message = { v: 1, id, cmd, params };
-    const size = JSON.stringify(message).length;
-    if (size > (this.protocol.limits?.max_message_bytes || 65536)) throw new Error("消息过长");
+    const size = new TextEncoder().encode(JSON.stringify(message)).length;   // the host counts bytes too
+    if (size > (this.protocol.limits?.max_message_bytes || 262144)) throw new Error("消息过长");
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("程序响应超时")); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });

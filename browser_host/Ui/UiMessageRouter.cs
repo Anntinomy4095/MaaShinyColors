@@ -124,6 +124,15 @@ internal sealed class UiMessageRouter
     /// <summary>Events for the page (status.update / log.append); the panel host posts them to the UI core only.</summary>
     internal event Action<string>? EventReady;
 
+    /// <summary>A part of a tick, a status or a page request that failed; the other parts went on.</summary>
+    internal Action<string, Exception>? Fault { get; set; }
+
+    private void Guard(string source, Action step)
+    {
+        try { step(); }
+        catch (Exception exception) { Fault?.Invoke(source, exception); }
+    }
+
     internal bool StatusSubscribed { get; private set; }
     internal bool LogSubscribed { get; private set; }
     internal RunAudit? LastRun { get; private set; }
@@ -162,6 +171,11 @@ internal sealed class UiMessageRouter
             try { return Dispatch(source, id, command, parameters); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
             { return Reply(source, id, command, null, "处理失败：" + exception.GetType().Name); }
+            catch (Exception exception)
+            {
+                Fault?.Invoke("panel.command." + command, exception);
+                return Reply(source, id, command, null, "处理失败：" + exception.GetType().Name);
+            }
         }
     }
 
@@ -170,6 +184,7 @@ internal sealed class UiMessageRouter
         switch (command)
         {
             case "ui.ready":
+                LogSubscribed = false;   // a page loaded again asks for the run history again
                 if (Startup is not null)
                 {
                     var channel = (string?)_profiles.Load()["prefs"]?["update_channel"] == "beta" ? "beta" : "stable";
@@ -689,15 +704,16 @@ internal sealed class UiMessageRouter
             if (due.Length > 0)
             {
                 foreach (var item in due) { _afterCardRefresh.Remove(item); }
-                foreach (var item in due) { item.Then(); }
-                EmitStatus();
+                foreach (var item in due) { Guard("panel.after_card_refresh", item.Then); }
+                Guard("panel.status", EmitStatus);
             }
         }
-        _engine?.Tick();
-        _cardScan?.Tick();
-        _knowhowScan?.Tick();
-        Storage?.Tick();
-        AssetSync?.Tick();
+        // One failing part never stops the others: a skipped engine or scan tick would leave its run unfinished.
+        Guard("engine.tick", () => _engine?.Tick());
+        Guard("card_scan.tick", () => _cardScan?.Tick());
+        Guard("knowhow_scan.tick", () => _knowhowScan?.Tick());
+        Guard("storage.tick", () => Storage?.Tick());
+        Guard("asset_sync.tick", () => AssetSync?.Tick());
     }
 
     private void ForwardEngine(string name, JsonObject data)
@@ -743,21 +759,26 @@ internal sealed class UiMessageRouter
             // In-process host fields only; never a screenshot.
             var status = _hostStatus();
             status["engine_running"] = _engine?.Active ?? false;
-            if (_cardScan is not null) { status["card_scan"] = _cardScan.Status(); }
-            if (_knowhowScan is not null) { status["knowhow_scan"] = _knowhowScan.Status(); }
-            status["run_live"] = _liveStatus?.Read();
-            if (_teamPropose is not null) { status["team_propose"] = _teamPropose.Status(); }
-            if (CardLibrary is not null) { status["card_library"] = CardLibrary.Status(); }
-            if (AssetSync is not null) { status["game_assets"] = AssetSync.Status(); }
+            // A part that cannot be read is left out this time; the page keeps its last value and the rest stays live.
+            void Part(string key, Func<JsonNode?> read) => Guard("panel.status." + key, () => status[key] = read());
+            if (_cardScan is not null) { Part("card_scan", _cardScan.Status); }
+            if (_knowhowScan is not null) { Part("knowhow_scan", _knowhowScan.Status); }
+            Part("run_live", () => _liveStatus?.Read());
+            if (_teamPropose is not null) { Part("team_propose", _teamPropose.Status); }
+            if (CardLibrary is not null) { Part("card_library", CardLibrary.Status); }
+            if (AssetSync is not null) { Part("game_assets", AssetSync.Status); }
             if (Storage is not null)
             {
-                var storage = Storage.Snapshot();
-                storage["knowhow_reset"] = ResetKnowhow is not null;
-                storage["card_reset"] = ResetCards is not null;
-                status["storage"] = storage;
+                Part("storage", () =>
+                {
+                    var storage = Storage.Snapshot();
+                    storage["knowhow_reset"] = ResetKnowhow is not null;
+                    storage["card_reset"] = ResetCards is not null;
+                    return storage;
+                });
             }
-            if (Support is not null) { status["support"] = Support.Snapshot(); }
-            if (Startup is not null) { status["startup_check"] = Startup.Snapshot(); }
+            if (Support is not null) { Part("support", Support.Snapshot); }
+            if (Startup is not null) { Part("startup_check", Startup.Snapshot); }
             if (PanelSide is not null) { status["window_layout"] = new JsonObject { ["panel_side"] = PanelSide(), ["supported"] = true }; }
             if (_devTools is not null)
             {

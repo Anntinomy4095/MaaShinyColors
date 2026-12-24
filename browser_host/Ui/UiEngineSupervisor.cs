@@ -62,6 +62,8 @@ internal sealed partial class UiEngineSupervisor : IDisposable
 {
     internal const string EngineScript = "tools/ui_engine.py";
     internal const int MaxHistory = 20;
+    private const int MaxKillAttempts = 3;
+    private const long KillRetryMs = 5_000;
     private const int MaxRunReadings = 200;
     private static readonly HashSet<string> TaskStatuses = new(StringComparer.Ordinal)
     { "pending", "running", "succeeded", "skipped", "failed", "uncertain", "guard_refused", "takeover" };
@@ -317,12 +319,16 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             Log("error", null, "timeout", "整轮运行超过时限，正在停止");
             RequestStop("cooperative");
         }
-        if (run.StopRequestedMs is { } stopAt && !run.Killed && now - stopAt > run.GraceMs)
+        if (run.StopRequestedMs is { } stopAt && now - stopAt > run.GraceMs
+            && (!run.Killed || (run.KillAttempts < MaxKillAttempts && now - run.KilledMs > KillRetryMs)))
         {
+            var first = !run.Killed;
             run.Killed = true;
-            Log("error", null, "kill", "引擎未在宽限期内退出，已强制终止；本次结果不确定，需人工核对，不会自动重试");
+            run.KillAttempts++;
+            run.KilledMs = now;
+            if (first) { Log("error", null, "kill", "引擎未在宽限期内退出，已强制终止；本次结果不确定，需人工核对，不会自动重试"); }
             try { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException)
             { Log("error", null, "kill", "强制终止失败：" + exception.GetType().Name); }
         }
     }
@@ -576,10 +582,30 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     }
 
     // ------------------------------------------------------------------ finalize
+    /// <summary>
+    /// The run always ends here: a leftover _run would keep 「运行中」 and refuse every new run, scan and cleanup until the
+    /// window is closed. A fault while the results are put together is logged and the run is reported as uncertain.
+    /// </summary>
     private void Finalize(Run run)
     {
         if (run.Finalized) { return; }
         run.Finalized = true;
+        try { FinalizeRun(run); }
+        catch (Exception exception)
+        {
+            UiHostErrorLog.Write(_repoRoot, "engine.finalize", exception);
+            Emit("run.update", new JsonObject { ["run_id"] = run.Launch.RunId, ["state"] = "finished", ["task"] = null,
+                ["reason"] = "结果整理失败，请在游戏中核对", ["outcome"] = "uncertain" });
+        }
+        finally
+        {
+            try { run.Process?.Dispose(); } catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            _run = null;
+        }
+    }
+
+    private void FinalizeRun(Run run)
+    {
         var summary = ReadSummary(run, out var summaryProblem);
         string? refusal = null;
         if (run.LastStdoutJson is not null)
@@ -674,8 +700,6 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         _history.Insert(0, record);
         while (_history.Count > MaxHistory) { _history.RemoveAt(_history.Count - 1); }
         Emit("run.update", new JsonObject { ["run_id"] = run.Launch.RunId, ["state"] = "finished", ["task"] = null, ["reason"] = reason, ["outcome"] = result });
-        try { run.Process?.Dispose(); } catch (InvalidOperationException) { }
-        _run = null;
     }
 
     private Dictionary<string, (string Status, string? Reason)>? ReadSummary(Run run, out string? problem)
@@ -872,7 +896,12 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     private void Log(string level, string? task, string kind, string text) =>
         Emit("log.append", new JsonObject { ["level"] = level, ["task"] = task, ["kind"] = kind, ["text"] = text });
 
-    private void Emit(string name, JsonObject data) => Output?.Invoke(name, data);
+    /// <summary>The page, notifications and the recorder listen here; none of them may end the supervision of a run.</summary>
+    private void Emit(string name, JsonObject data)
+    {
+        foreach (var listener in Output?.GetInvocationList() ?? [])
+        { UiHostErrorLog.Guard(_repoRoot, "engine.output", () => ((Action<string, JsonObject>)listener)(name, data)); }
+    }
 
     private static string? Str(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
@@ -900,7 +929,8 @@ internal sealed partial class UiEngineSupervisor : IDisposable
                 run.Process.WaitForExit(_limits.KillWaitMs);
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception
+            or AggregateException or NotSupportedException) { }
         run.ExitedMs ??= _clockMs();
         try { run.ExitCode = run.Process.ExitCode; } catch (InvalidOperationException) { }
         ReadEvents(run);
@@ -946,6 +976,8 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         internal bool StopFileWritten { get; set; }
         internal bool Emergency { get; set; }
         internal bool Killed { get; set; }
+        internal int KillAttempts { get; set; }
+        internal long KilledMs { get; set; }
         internal string? TimeoutReason { get; set; }
         internal long? ExitedMs { get; set; }
         internal int? ExitCode { get; set; }

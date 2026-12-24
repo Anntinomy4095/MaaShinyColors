@@ -271,10 +271,14 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         }
         var run = _run;
         if (run is null) { return; }
-        if (run.Mode is "scan" or "newest" && run.StopRequestedMs is null && run.ManualSequence is not null
-            && _hostStatus?.Invoke()["manual_click_seq"]?.ToJsonString() != run.ManualSequence)
-        { RequestStop("manual_game_input"); }
-        _ = _blocker();
+        // A failing status read must not keep an ended scan active or a hung one alive.
+        UiHostErrorLog.Guard(_repoRoot, "knowhow_scan.host_status", () =>
+        {
+            if (run.Mode is "scan" or "newest" && run.StopRequestedMs is null && run.ManualSequence is not null
+                && _hostStatus?.Invoke()["manual_click_seq"]?.ToJsonString() != run.ManualSequence)
+            { RequestStop("manual_game_input"); }
+            _blocker();
+        });
         while (run.Stdout.TryDequeue(out _)) { }
         while (run.Stderr.TryDequeue(out _)) { }
         TailEvents(run);
@@ -288,12 +292,15 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
             return;
         }
         if (run.StopRequestedMs is null && now - run.StartMs > run.DeadlineMs) { RequestStop("deadline"); }
-        if (run.StopRequestedMs is { } stopped && !run.Killed && now - stopped > _limits.CooperativeGraceMs)
+        if (run.StopRequestedMs is { } stopped && now - stopped > _limits.CooperativeGraceMs
+            && (!run.Killed || now - run.KilledMs > 5_000))   // a failed end is tried again
         {
+            var first = !run.Killed;
             run.Killed = true;
+            run.KilledMs = now;
             try { run.Process.Kill(entireProcessTree: true); }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            Log("error", "扫描ノウハウ进程未在宽限期内停止，已终止；结果不确定，请核对游戏画面（排序可能需手动恢复）。");
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+            if (first) { Log("error", "扫描ノウハウ进程未在宽限期内停止，已终止；结果不确定，请核对游戏画面（排序可能需手动恢复）。"); }
         }
     }
 
@@ -598,7 +605,8 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
     private static string? ReasonOf(string? text, string? fallback) => text is not null && ReasonCode().IsMatch(text) ? text : fallback;
 
     private void Log(string level, string text) =>
-        Output?.Invoke("log.append", new JsonObject { ["level"] = level, ["kind"] = "knowhow_scan", ["text"] = text, ["task"] = TaskName });
+        UiHostErrorLog.Guard(_repoRoot, "knowhow_scan.output", () => Output?.Invoke("log.append",
+            new JsonObject { ["level"] = level, ["kind"] = "knowhow_scan", ["text"] = text, ["task"] = TaskName }));
 
     public void Dispose()
     {
@@ -613,7 +621,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
                 RequestStop("user_stop");
                 if (!process.WaitForExit(_limits.EmergencyWaitMs)) { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
             }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             process.Dispose();
         }
         _run = null;
@@ -641,6 +649,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         internal long? StopRequestedMs { get; set; }
         internal string? StopReason { get; set; }
         internal bool Killed { get; set; }
+        internal long KilledMs { get; set; }
         internal bool Finalized { get; set; }
         internal string? ManualSequence { get; init; }
     }

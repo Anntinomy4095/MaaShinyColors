@@ -95,6 +95,28 @@ class CacheTests(unittest.TestCase):
             current = json.loads((Path(tmp) / "current.json").read_text(encoding="utf-8"))
             self.assertEqual((current["state"], current["done"], current["total"]), ("running", 1, 3))
 
+    def test_lock_of_a_killed_precompute_does_not_refuse_the_next(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = TeamCache("fp", Path(tmp))
+            code = ("import sys,time;from pathlib import Path;from agent.core.team_cache import TeamCache;"
+                    "print(TeamCache('fp', Path(sys.argv[1])).try_lock() and 'x', flush=True)")
+            held = subprocess.Popen([sys.executable, "-c", code.replace("print(TeamCache('fp', Path(sys.argv[1])).try_lock()",
+                                    "c=TeamCache('fp', Path(sys.argv[1]));print(c.try_lock()") + ";time.sleep(60)", tmp],
+                                    cwd=ROOT, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(held.stdout.readline().strip(), "x")
+                self.assertFalse(cache.try_lock())
+            finally:
+                # The venv launcher starts the real interpreter: end both, as the host does.
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(held.pid)], capture_output=True) if sys.platform == "win32" else held.kill()
+                held.wait(10)
+                held.stdout.close()
+            self.assertTrue((Path(tmp) / "fp" / "precompute.lock").exists())
+            self.assertTrue(cache.try_lock())
+            cache.unlock()
+
     def test_cached_alternatives_must_respect_current_locks_and_exclusions(self):
         from types import SimpleNamespace
         from tools.auto_team_propose import read_cache

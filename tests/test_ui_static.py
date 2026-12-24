@@ -614,11 +614,38 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertIn("pointer-events: auto;", action_rule)
         self.assertIn('${action || options.dismissible ? " has-action" : ""}', common_js)
 
+    def test_message_limit_fits_every_owned_card_with_its_level(self):
+        limit = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))["limits"]["max_message_bytes"]
+        store = (ROOT / "browser_host/Ui/UiProfileStore.cs").read_text(encoding="utf-8")
+        cards = int(re.search(r"MaxOwnedDetails = (\d+)", store).group(1))
+        page = (UI / "components/team-store.js").read_text(encoding="utf-8")
+        self.assertEqual(int(re.search(r"MAX_DETAILS = (\d+)", page).group(1)), cards)
+        ids = [f"20400{i:05d}" for i in range(cards)]
+        owned = json.dumps({"s": ids, "details": {i: {"level": 100, "limit_break": 4} for i in ids}}, separators=(",", ":"))
+        self.assertLess(len(owned) + 64 * 1024, limit)   # beside the plan and the other preferences
+        bridge = (UI / "components/bridge.js").read_text(encoding="utf-8")
+        self.assertIn("new TextEncoder().encode(JSON.stringify(message)).length", bridge)
+
+    def test_ending_a_process_tree_never_skips_the_state_change(self):
+        """Process.Kill(entireProcessTree) reports a child it could not end as AggregateException."""
+        found = 0
+        for path in sorted((ROOT / "browser_host" / "Ui").glob("*.cs")):
+            if path.name.endswith("SelfTest.cs"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for match in re.finditer(r"\.Kill\(entireProcessTree: true\)", text):
+                found += 1
+                handler = re.search(r"catch \(([^{]*)\{", text[match.end():])
+                self.assertIsNotNone(handler, path.name)
+                self.assertIn("AggregateException", handler.group(1), f"{path.name}: {handler.group(1)}")
+        self.assertGreaterEqual(found, 9)
+
     def test_card_library_wiring_icon_progress_and_support_report(self):
         dock = (ROOT / "browser_host" / "Ui" / "UiGameDock.cs").read_text(encoding="utf-8")
         support = (ROOT / "browser_host" / "Ui" / "UiSupport.cs").read_text(encoding="utf-8")
         card_lib_js = (UI / "components" / "card-library.js").read_text(encoding="utf-8")
-        self.assertIn("CardLibrary.Changed += () => Router.EmitStatus();", dock)
+        self.assertIn("CardLibrary.Changed += _statusNotifier.Post;", dock)
+        self.assertNotIn("CardLibrary.Changed += () => Router.EmitStatus();", dock)
         self.assertIn('Path.Combine("shinycolorsdb", "last-update.json")', support)
         self.assertIn("updatedIcons", card_lib_js)
         self.assertIn("errorDetail", card_lib_js)

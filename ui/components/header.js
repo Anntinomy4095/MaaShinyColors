@@ -76,7 +76,8 @@ class AppHeader extends HTMLElement {
     this.setAttribute("role", "banner");
     const host = hostSummary(state.host);
     // external_run: a Maa run started outside the panel (command line) is clicking.
-    const running = state.run.active || state.host?.external_run === true
+    // engine_running: the page was loaded again while a run it no longer knows goes on.
+    const running = state.run.active || state.host?.engine_running === true || state.host?.external_run === true
       || [state.host?.card_scan?.state, state.host?.knowhow_scan?.state].some((scan) => scan === "running" || scan === "stopping");
     const brand = h("div", { class: "brand" },
       appLogo(24),

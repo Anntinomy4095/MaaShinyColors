@@ -2,6 +2,7 @@
 import io
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -712,6 +713,55 @@ class CardLibraryUpdateTest(unittest.TestCase):
         self.assertEqual(client.fetch_index(url, self.root), [])
         self.assertEqual(calls[-1][1]["If-None-Match"], "one")
 
+    def test_damaged_index_cache_is_asked_again(self):
+        url = f"{imp.API_BASE}/info/recentUpdate"
+        cache = self.root / "index-cache"
+        reply = lambda *_: (200, {"Content-Type": "application/json", "ETag": "e1"}, b"[1]")
+        def ask():
+            client = imp.Importer(self.root, transport=lambda u, h: (200, {}, b"") if u.endswith("robots.txt") else reply(),
+                                  sleep=lambda _: None, clock=lambda: 0)
+            return client.fetch_index(url, cache)
+        self.assertEqual(ask(), [1])
+        meta = next(cache.glob("*.meta.json"))
+        for damaged in (b"", b'{"url"', b"\x00" * 64, b"[]", b"\xff\xfe"):
+            with self.subTest(damaged):
+                meta.write_bytes(damaged)
+                self.assertEqual(ask(), [1])
+                self.assertEqual(json.loads(meta.read_text(encoding="utf-8"))["etag"], "e1")
+        self.assertEqual(list(cache.glob("*.part")), [])
+
+    def test_pause_pressed_while_the_updater_starts_is_kept(self):
+        stop = self.root / update.STOP_FILE_NAME
+        seen = []
+        def run(_root, **kwargs):
+            seen.append(kwargs["stop_file"].exists())
+            return {"status": "paused"}
+        with mock.patch.object(update, "DEFAULT_ROOT", self.root), mock.patch.object(update, "run_update", run), \
+                mock.patch.object(update, "print_json"):
+            for host in (["--progress-json"], []):   # the panel's own start already cleared the old request
+                stop.write_text("pause", encoding="utf-8")
+                self.assertEqual(update.main(["--fetch", *host]), 0)
+        self.assertEqual(seen, [True, False])
+
+    def test_interrupted_host_copy_is_completed_by_the_next_one(self):
+        source, host = self.root / "ui" / "game-assets", self.root / "host"
+        (source / "cards").mkdir(parents=True)
+        (source / "cards" / "1.png").write_bytes(b"new")
+        for name in ("manifest.json", "manifest.js"):
+            (source / name).write_text("new", encoding="utf-8")
+        target = host / "ui" / "game-assets"
+        target.mkdir(parents=True)
+        (host / "MaaShinyColors.BrowserHost.exe").write_bytes(b"fixture")
+        (host / "ui" / "index.html").write_text("fixture", encoding="utf-8")
+        (target / "manifest.json").write_text("old", encoding="utf-8")
+        with mock.patch.object(update, "ROOT", self.root):
+            with mock.patch.object(update.shutil, "copytree", side_effect=OSError("in use")), self.assertRaises(OSError):
+                update.sync_host_assets(source)
+            # the list still says "old", so the start-up comparison repairs the copy
+            self.assertEqual((target / "manifest.json").read_text(encoding="utf-8"), "old")
+            self.assertTrue(update.sync_host_assets(source))
+        self.assertEqual((target / "manifest.json").read_text(encoding="utf-8"), "new")
+
     def test_index_endpoint_queries_are_bounded(self):
         for query in ("", "?idolId=-1", "?idolId=1&extra=1", "?idolId=10000"):
             with self.assertRaises(imp.ImportRefused):
@@ -963,6 +1013,70 @@ class CardLibraryOrderTest(unittest.TestCase):
         result = self.run_lib(client)
         self.assertEqual((result["status"], result["error_kind"], result["resumable"]), ("stopped", "network", True))
         self.assertEqual(result["local_cards"], 1)
+
+    def broken_details(self, count, bad, answer):
+        """A catalogue whose listed cards answer ``answer`` (an exception, or a change of the good body)."""
+        client, _, details = self.catalog_client(count)
+        transport = client.transport
+
+        client.asked = []
+
+        def send(url, headers):
+            client.asked.append(url)
+            card_id = next((key for key in bad if url.endswith(f"-{int(key) - 2040060000:012x}")), None)
+            if card_id is None:
+                return transport(url, headers)
+            if isinstance(answer, Exception):
+                raise answer
+            status, response, body = transport(url, headers)
+            return status, response, answer(body)
+        client.transport = send
+        return client, details
+
+    def test_one_unusable_card_never_blocks_the_others(self):
+        from urllib.error import HTTPError
+        bad = "2040060002"
+        cases = {
+            "404": HTTPError("https://api.shinycolors.moe/x", 404, "Not Found", {}, None),
+            "500": HTTPError("https://api.shinycolors.moe/x", 500, "Internal Server Error", {}, None),
+            "identity": lambda body: body.replace(b"2040060002", b"2040069999"),
+            "hash": lambda body: body.replace(b'"h1"', b'"newer"'),
+            "not_json": lambda body: b"<html>",
+        }
+        for name, answer in cases.items():
+            with self.subTest(name):
+                client, _ = self.broken_details(4, [bad], answer)
+                events = []
+                result = self.run_lib(client, progress=events.append)
+                self.assertEqual((result["status"], result["error_kind"]), ("updated", None))
+                self.assertEqual((result["local_cards"], result["remaining_cards"], result["pending"]), (3, 1, [bad]))
+                self.assertFalse(result["complete"] or result["cards_complete"])
+                self.assertEqual([row["card_id"] for row in result["skipped"]], [bad])
+                self.assertNotIn(bad, update.cached_cards(self.root))
+                client, _, details = self.catalog_client(4)      # the source is repaired: only that card is fetched
+                repaired = self.run_lib(client)
+                self.assertTrue(repaired["complete"])
+                self.assertEqual((details, repaired["skipped"]), ([bad], []))
+            for folder in (*self.root.glob("snapshot-*"), *self.root.glob("pending-*")):
+                shutil.rmtree(folder)
+
+    def test_only_unusable_cards_left_ends_without_an_empty_snapshot(self):
+        from urllib.error import HTTPError
+        client, _ = self.broken_details(1, ["2040060000"], HTTPError("https://api.shinycolors.moe/x", 404, "Not Found", {}, None))
+        result = self.run_lib(client)
+        self.assertEqual((result["status"], result["updated_cards"], result["remaining_cards"]), ("unchanged", 0, 1))
+        self.assertEqual((list(self.root.glob("snapshot-*")), list(self.root.glob("pending-*"))), ([], []))
+
+    def test_source_that_answers_no_card_stops_after_a_few(self):
+        from urllib.error import HTTPError
+        for code, kind in ((404, "error"), (503, "network")):
+            with self.subTest(code):
+                error = HTTPError("https://api.shinycolors.moe/x", code, "x", {}, None)
+                client, _ = self.broken_details(30, [str(2040060000 + i) for i in range(30)], error)
+                result = self.run_lib(client)
+                self.assertEqual((result["status"], result["error_kind"]), ("stopped", kind))
+                self.assertEqual(result["remaining_cards"], 30)
+                self.assertLessEqual(len({path for path in client.asked if "CardInfo" in path}), imp.MAX_BAD_CARDS)
 
     def test_offline_check_keeps_a_complete_library_complete(self):
         from urllib.error import URLError

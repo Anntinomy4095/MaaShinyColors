@@ -37,6 +37,7 @@ internal static class UiDockSelfTest
         // Light and dark: each pass uses its own profile file and UI WebView2 folder under the output, never
         // the user's dev_assets/private/ui/profile.json.
         Directory.CreateDirectory(output);
+        Ui.UiHostErrorLog.SelfTestRoot = output;
         PrefsChecks(output, (name, pass, detail) => checks.Add(new { check = "prefs:" + name, pass, detail }));
         foreach (var theme in new[] { "light", "dark" }) { RunTheme(output, theme, checks); }
         RunBackgroundSwitch(output, checks);
@@ -48,6 +49,50 @@ internal static class UiDockSelfTest
         Console.WriteLine(json);
         Console.WriteLine($"ui dock self-test: passed={passed}; report: {output}");
         Environment.ExitCode = passed ? 0 : 1;
+    }
+
+    /// <summary>Ends WebView2 processes that this test started: a crashed panel page comes back, a crashed game page is
+    /// reported and refused, and a lost game browser neither stops the status nor the closing of the window.</summary>
+    private static async Task ProcessLossChecks(CompositionDemoForm form, Ui.UiGameDock dock, List<JsonObject> statuses, Action<string, bool, object?> check)
+    {
+        static async Task<bool> Until(Func<bool> done, int milliseconds = 15_000)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!done()) { if (watch.ElapsedMilliseconds > milliseconds) { return false; } await Task.Delay(50); }
+            return true;
+        }
+        static void End(IEnumerable<int> pids)
+        {
+            foreach (var pid in pids)
+            { try { using var process = Process.GetProcessById(pid); process.Kill(); } catch (Exception exception) when (exception is ArgumentException or InvalidOperationException) { } }
+        }
+        int Ready() => dock.Router.Decisions.Count(decision => decision.Command == "log.subscribe" && decision.Accepted);
+
+        var readyBefore = Ready();
+        var renderers = dock.Panel.SelfTestRenderers;
+        End(renderers);
+        var back = await Until(() => Ready() > readyBefore && dock.Router.LogSubscribed);
+        var count = statuses.Count;
+        var streams = await Until(() => statuses.Count >= count + 2);
+        check("crashed_panel_page_comes_back", renderers.Length > 0 && back && streams && dock.Panel.ProcessFailures >= 1
+            && form.HostGuardReason is null, new { renderers, back, streams, dock.Panel.LastError });
+
+        renderers = form.SelfTestRenderers;
+        End(renderers);
+        var refused = await Until(() => form.HostGuardReason is not null);
+        var notice = form.ChromeHeader?.Notice;
+        check("crashed_game_page_is_reported_and_refused", renderers.Length > 0 && refused && form.HostGuardReason == "page_not_ready"
+            && notice?.Contains("刷新") == true, new { renderers, form.HostGuardReason, notice });
+        form.SelfTestReload();
+        check("reloaded_game_page_is_usable_again", await Until(() => form.HostGuardReason is null && form.ChromeHeader?.Notice is null),
+            new { form.HostGuardReason, form.ChromeHeader?.Notice });
+
+        End([(int)form.BrowserProcessId]);
+        var lost = await Until(() => form.ChromeHeader?.Notice?.Contains("重新打开") == true);
+        count = statuses.Count;
+        streams = await Until(() => statuses.Count >= count + 2);
+        check("lost_game_browser_keeps_the_panel_alive", lost && streams && (bool?)statuses[^1]["connected"] == false && form.HostGuardReason is not null,
+            new { lost, streams, form.HostGuardReason });
     }
 
     private static void RunTheme(string output, string theme, List<object> checks)
@@ -81,8 +126,11 @@ internal static class UiDockSelfTest
                 uiBrowser = dock.Panel.BrowserProcessId;
                 var router = dock.Router;
                 var statuses = new List<JsonObject>();
+                var uiThread = Environment.CurrentManagedThreadId;
+                var foreignThreadEvents = 0;
                 dock.Router.EventReady += json =>
                 {
+                    if (Environment.CurrentManagedThreadId != uiThread) { Interlocked.Increment(ref foreignThreadEvents); return; }
                     var node = JsonNode.Parse(json)!.AsObject();
                     if ((string?)node["event"] == "status.update") { statuses.Add(node["data"]!.AsObject()); }
                 };
@@ -96,6 +144,36 @@ internal static class UiDockSelfTest
                 Check("status_streamed", statuses.Count >= 4, statuses.Count);
                 Check("status_is_in_process_host_fields", statuses.Count > 0 && statuses[^1]["connected"]?.GetValue<bool>() == true
                     && statuses[^1].ContainsKey("capture_seq") && statuses[^1]["pipeline_input_enabled"]?.GetValue<bool>() == false, statuses.LastOrDefault()?.ToJsonString());
+                // The updater reports from pool threads; the page (WebView2) may only be touched on the window thread.
+                // The 1 s timer adds at most one status in this window, so five prove that the events themselves arrive.
+                var beforeEvents = statuses.Count;
+                string? eventFault = null;
+                try
+                {
+                    for (var i = 0; i < 5; i++) { await Task.Run(dock.CardLibrary.ReloadTodo); await Task.Delay(100); }
+                }
+                catch (Exception exception) { eventFault = exception.ToString(); }
+                Check("background_library_events_reach_page_on_ui_thread",
+                    eventFault is null && foreignThreadEvents == 0 && statuses.Count - beforeEvents >= 5,
+                    new { fault = eventFault, foreign = foreignThreadEvents, received = statuses.Count - beforeEvents });
+                // A burst while the window thread is busy neither waits for it nor queues one status per event.
+                var beforeBurst = statuses.Count;
+                var burst = Task.Run(() => { for (var i = 0; i < 200; i++) { dock.CardLibrary.ReloadTodo(); } });
+                var watchBurst = Stopwatch.StartNew();
+                while (!burst.IsCompleted && watchBurst.ElapsedMilliseconds < 3_000) { Thread.SpinWait(1_000); }
+                var burstFinishedWhileBusy = burst.IsCompletedSuccessfully;
+                await Task.Delay(300);
+                Check("event_burst_does_not_wait_for_the_window_thread", burstFinishedWhileBusy && statuses.Count - beforeBurst is >= 1 and <= 3
+                    && foreignThreadEvents == 0, new { finished = burstFinishedWhileBusy, ms = watchBurst.ElapsedMilliseconds, received = statuses.Count - beforeBurst });
+                var notifierRuns = 0; var notifierFaults = new List<string>();
+                var failing = new Ui.UiThreadNotifier(() => { notifierRuns++; throw new InvalidOperationException("notify-fixture"); },
+                    exception => notifierFaults.Add(exception.Message));
+                await Task.Run(failing.Post); await Task.Delay(100);
+                await Task.Run(failing.Post); await Task.Delay(100);
+                failing.Dispose();
+                await Task.Run(failing.Post); await Task.Delay(100);
+                Check("failing_status_is_reported_and_does_not_stop_later_ones", notifierRuns == 2 && notifierFaults.Count == 2,
+                    new { runs = notifierRuns, faults = notifierFaults });
                 Check("capture_seq_unchanged_by_ui", form.CaptureSequence == captureBefore, new { before = captureBefore, after = form.CaptureSequence });
                 Check("viewport_1280x720", form.GameViewport.Size == new Size(1280, 720) && form.GameViewport.Location == new Point(0, GameDisplay.HeaderPx(1, form.ChromeScale)),
                     $"{form.GameViewport.Bounds}");
@@ -121,6 +199,7 @@ internal static class UiDockSelfTest
                 Check("frame_screenshot", Ui.UiSelfTest.SaveFramePng(form, frame), frame);
                 await dock.Panel.SavePanelPngAsync(Path.Combine(output, $"panel-dock-{theme}.png"));
                 await FramelessChecks(form, output, Check);
+                await ProcessLossChecks(form, dock, statuses, Check);
             }
             catch (Exception exception) { Check("no_exception", false, exception.ToString()); }
             finally

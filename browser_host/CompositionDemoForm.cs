@@ -272,7 +272,46 @@ internal sealed class CompositionDemoForm : Form
         _viewport.MouseUp += (_, mouse) => ForwardManualMouse(CoreWebView2MouseEventKind.LeftButtonUp, mouse, false);
         _viewport.MouseLeave += (_, _) => { if (_ready) { _webView.SendMouseInput(CoreWebView2MouseEventKind.Leave, CoreWebView2MouseEventVirtualKeys.None, 0, Point.Empty); } };
         Shown += Initialize;
-        FormClosed += (_, _) => { _afterRunTimer?.Stop(); _afterRunTimer?.Dispose(); _activityTimer.Stop(); Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch; _uiDock?.Dispose(); _keeper?.Dispose(); _pipelineBridge?.Dispose(); _repeatableBridge?.Dispose(); _selectionLoopBridge?.Dispose(); _dailyBridge?.Dispose(); _gradeBridge?.Dispose(); _navigationBridge?.Dispose(); _inputBridge?.Dispose(); _captureBridge?.Dispose(); if (_webView is not null) { _webView.Close(); } _visual?.Dispose(); };
+        FormClosed += (_, _) => CloseAll();
+    }
+
+    /// <summary>Every step runs even when an earlier one fails: a bridge, session file, tray icon or WebView left behind keeps
+    /// the process alive, and the updater waits for it to end.</summary>
+    private void CloseAll()
+    {
+        var root = Ui.UiPaths.RepoRoot();
+        foreach (var (name, step) in new (string, Action)[]
+        {
+            ("after_run", () => { _afterRunTimer?.Stop(); _afterRunTimer?.Dispose(); }),
+            ("activity", () => _activityTimer.Stop()),
+            ("session_switch", () => Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch),
+            ("panel", () => _uiDock?.Dispose()), ("tray", () => _keeper?.Dispose()),
+            ("pipeline_bridge", () => _pipelineBridge?.Dispose()), ("repeatable_bridge", () => _repeatableBridge?.Dispose()),
+            ("selection_bridge", () => _selectionLoopBridge?.Dispose()), ("daily_bridge", () => _dailyBridge?.Dispose()),
+            ("grade_bridge", () => _gradeBridge?.Dispose()), ("navigation_bridge", () => _navigationBridge?.Dispose()),
+            ("input_bridge", () => _inputBridge?.Dispose()), ("capture_bridge", () => _captureBridge?.Dispose()),
+            ("webview", () => _webView?.Close()), ("visual", () => _visual?.Dispose()),
+        })
+        { Ui.UiHostErrorLog.Guard(root, "close." + name, step); }
+    }
+
+    private CoreWebView2ProcessFailedKind? _gameFailed;
+
+    /// <summary>The game's own WebView2 process ended. Nothing is reloaded by itself: a running action may have spent
+    /// something, so the user decides after looking (header 「刷新」).</summary>
+    private void OnGameProcessFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        Ui.UiHostErrorLog.Write(Ui.UiPaths.RepoRoot(), "game.process_failed", new InvalidOperationException(kind.ToString()));
+        if (kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)) { return; }
+        _ready = false;
+        _gameFailed = kind;
+        _pageResult = kind.ToString();
+        InvalidateFrame("game_process_failed");
+        if (_chromeHeader is not null)
+        {
+            _chromeHeader.Notice = kind == CoreWebView2ProcessFailedKind.BrowserProcessExited
+                ? "游戏画面已退出，请重新打开 MaaShinyColors" : "游戏页面已崩溃，请点「刷新」";
+        }
     }
 
     private async void Initialize(object? sender, EventArgs args)
@@ -320,10 +359,16 @@ internal sealed class CompositionDemoForm : Form
                 _pageResult = "loading";
             };
             core.NewWindowRequested += OpenLoginWindow;
+            core.ProcessFailed += (_, failure) => OnGameProcessFailed(failure.ProcessFailedKind);
             core.NavigationCompleted += (_, navigation) =>
             {
                 if (navigation.NavigationId != _acceptedNavigationId) { return; }
                 _ready = navigation.IsSuccess;
+                if (_ready && _gameFailed is not null)
+                {
+                    _gameFailed = null;
+                    if (_chromeHeader is not null) { _chromeHeader.Notice = null; }
+                }
                 _pageResult = navigation.IsSuccess ? "loaded" : navigation.WebErrorStatus.ToString();
             };
             if (IsHeartbeatPage) { core.WebMessageReceived += OnHeartbeat; }
@@ -426,6 +471,7 @@ internal sealed class CompositionDemoForm : Form
             // A panel failure never closes or changes the game view; it is shown in the header instead.
             try
             {
+                _uiDock.Panel.PageLost += () => { if (_chromeHeader is not null) { _chromeHeader.Notice = "界面面板已退出，请重新打开 MaaShinyColors"; } };
                 await _uiDock.InitializeAsync();
                 // the panel page never zooms with the window (text follows the DPI and 外观 → 字号 only).
                 _uiDock.Panel.SetZoom(1, force: true);
@@ -859,7 +905,8 @@ internal sealed class CompositionDemoForm : Form
 
     private void ForwardManualMouse(CoreWebView2MouseEventKind kind, MouseEventArgs mouse, bool focus)
     {
-        if (_webView?.CoreWebView2 is null || !_options.CompositionGame ||
+        // After its browser process ended every call below throws: one error dialog per mouse move.
+        if (_gameFailed == CoreWebView2ProcessFailedKind.BrowserProcessExited || _webView?.CoreWebView2 is null || !_options.CompositionGame ||
             (kind != CoreWebView2MouseEventKind.Move && mouse.Button != MouseButtons.Left)) { return; }
         // the viewport shows the canvas scaled; without a committed display transform the mapping is unknown.
         if (_displaySize.IsEmpty) { return; }
@@ -1018,7 +1065,7 @@ internal sealed class CompositionDemoForm : Form
     /// </summary>
     private void RequestManualReload()
     {
-        if (_webView?.CoreWebView2 is null) { return; }
+        if (_gameFailed == CoreWebView2ProcessFailedKind.BrowserProcessExited || _webView?.CoreWebView2 is null) { return; }
         if (_uiDock?.Engine.Active == true || _uiDock?.CardScan.Active == true || _uiDock?.KnowhowScan.Active == true
             || _gameData?.Busy == true)
         {
@@ -1350,12 +1397,25 @@ internal sealed class CompositionDemoForm : Form
     }
 
     /// <summary>The only place window state is sampled for guards (see HostGuard).</summary>
-    private HostSnapshot Snapshot() => new(
-        _ready, Visible, WindowState == FormWindowState.Minimized, _viewport.Visible, _viewport.Size,
-        _webView is null ? Rectangle.Empty : _webView.Bounds, _webView is not null && _webView.IsVisible, _desktopLocked, _displaySize);
+    private HostSnapshot Snapshot()
+    {
+        var (ready, bounds, visible) = (_ready, Rectangle.Empty, false);
+        // Every member of the game view throws once its browser process has ended; the status is still read each second.
+        try { if (_webView is not null) { (bounds, visible) = (_webView.Bounds, _webView.IsVisible); } }
+        catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException) { ready = false; }
+        return new(ready, Visible, WindowState == FormWindowState.Minimized, _viewport.Visible, _viewport.Size,
+            bounds, visible, _desktopLocked, _displaySize);
+    }
 
     private bool LoginActive => _options.CompositionGame && (_loginWindows.Count != 0 ||
-        !DailyNavigationPolicy.IsGameUri(_webView?.CoreWebView2?.Source ?? ""));
+        !DailyNavigationPolicy.IsGameUri(GameSource()));
+
+    /// <summary>The game page's address, or "" when its browser process is gone (reading it throws then).</summary>
+    private string GameSource()
+    {
+        try { return _webView?.CoreWebView2?.Source ?? ""; }
+        catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException) { return ""; }
+    }
 
     internal string? HostGuardReason => _gameData?.Busy == true ? "game_data_busy" : LoginActive ? "login_required" : HostGuard.Renderable(Snapshot());
 
@@ -1657,6 +1717,12 @@ internal sealed class CompositionDemoForm : Form
         if (!_options.CompositionDemo || _options.CompositionGame) { throw new InvalidOperationException("仅自有测试页可做自测截图。"); }
         return CaptureImage("self_test_display_scale");
     }
+
+    /// <summary>--self-test-ui-dock only: the page processes of the self-owned demo page (never the game's).</summary>
+    internal int[] SelfTestRenderers => _options.CompositionDemo && !_options.CompositionGame
+        ? Ui.UiPanelHost.RendererProcessIds(_webView?.CoreWebView2) : [];
+
+    internal void SelfTestReload() { if (_options.CompositionDemo && !_options.CompositionGame) { _webView.CoreWebView2.Reload(); } }
 
     internal double? FrameChangeAgeMs => _frameChanges.ChangeAgeMs;
     internal uint BrowserProcessId => _webView?.CoreWebView2?.BrowserProcessId ?? 0;

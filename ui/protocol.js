@@ -8,7 +8,7 @@ export default {
     "path": "/index.html"
   },
   "limits": {
-    "max_message_bytes": 65536,
+    "max_message_bytes": 262144,
     "max_messages_per_second": 20
   },
   "envelope": {

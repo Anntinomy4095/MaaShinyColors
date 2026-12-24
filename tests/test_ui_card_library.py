@@ -96,7 +96,7 @@ class CardLibraryUiTests(unittest.TestCase):
         out = self.card({"supported": True, "state": "running", "phase": "icons", "icons_ready": False, "updated_icons": 300,
                          "total_icons": 1538, "owned_known": False, "eta_s": 2000})
         self.assertEqual(out["kind"], "downloading")
-        self.assertIn("下载中 · 约 33 分钟", out["text"])
+        self.assertIn("下载中 · 剩余约 33 分钟", out["text"])
         self.assertIn("300/1538", out["bars"]["icons"]["text"])
         self.assertFalse(out["bars"]["icons"]["done"])
         self.assertIn("卡牌资料", out["text"])
@@ -225,6 +225,33 @@ class CardLibraryUiTests(unittest.TestCase):
         wiki = self.card({**base, "phase": "rest", "step": "prepare", "total_cards": 8})
         self.assertIn("整理卡牌资料", wiki["text"])
 
+    def test_update_summary_names_the_step_and_never_falls_back(self):
+        # 2026-12-24 live update of 2 cards: 「99% · 不到 1 分钟」 became 「0% · 不到 1 分钟」 at the next step
+        host = {"supported": True, "state": "running", "total_cards": 2, "rest_done": 1546, "rest_total": 1548, "eta_s": 2,
+                "last": {"cards_complete": True, "local_cards": 1546, "catalog_cards": 1546}}
+        steps = [({"phase": "icons", "step": "icons", "updated_icons": 1546, "total_icons": 1548}, "卡图 1546/1548"),
+                 ({"phase": "icons", "step": "build", "updated_icons": 1548, "total_icons": 1548}, "生成卡图列表"),
+                 ({"phase": "rest", "step": "prepare", "icons_ready": True}, "整理卡牌资料"),
+                 ({"phase": "rest", "step": "details", "icons_ready": True, "updated_cards": 1}, "卡牌资料 1/2"),
+                 ({"phase": "rest", "step": "publish", "icons_ready": True, "updated_cards": 2}, "同步卡图")]
+        for fields, expected in steps:
+            with self.subTest(expected=expected):
+                out = self.card({**host, **fields})
+                self.assertEqual(out["summary"], expected)
+                self.assertIn("更新中", out["text"])
+                self.assertNotIn("%", out["text"] + out["summary"])
+                self.assertNotIn("分钟", out["text"] + out["summary"])
+        many = self.card({**host, "phase": "rest", "step": "details", "total_cards": 200, "updated_cards": 20, "eta_s": 207})
+        self.assertIn("更新中 · 剩余约 3 分钟", many["text"])
+        retry = self.card({**host, "phase": "rest", "step": "details", "retry_in": 5, "retry_kind": "network"})
+        self.assertEqual(retry["summary"], "连接失败，5 秒后重试")
+
+    def test_first_download_keeps_its_percent_and_drops_the_last_minute(self):
+        host = {"supported": True, "state": "running", "phase": "rest", "icons_ready": True, "updated_icons": 1000, "total_icons": 1000,
+                "rest_total": 1000}
+        self.assertEqual(self.card({**host, "rest_done": 400, "eta_s": 690})["summary"], "50% · 剩余约 12 分钟")
+        self.assertEqual(self.card({**host, "rest_done": 990, "eta_s": 12})["summary"], "99%")
+
     def test_known_todo_is_shown_before_any_update(self):
         last = {"cards_complete": True, "status": "unchanged", "local_cards": 1546, "catalog_cards": 1546, "latest_release": "2026-12-20"}
         host = {"supported": True, "state": "idle", "last": last, "todo": {"new": 2, "changed": 0, "details": 0, "icons": 1}}
@@ -261,6 +288,16 @@ class CardLibraryUiTests(unittest.TestCase):
                          "catalog_cards": 1471, "updated_cards": 100, "remaining_cards": 1371}})
         self.assertNotIn("最新", out["text"])
         self.assertTrue(out["resume"])
+
+    def test_cards_the_source_could_not_serve_are_named_not_paused(self):
+        last = {"cards_complete": False, "local_cards": 1470, "catalog_cards": 1471, "updated_cards": 3}
+        out = self.card({"supported": True, "state": "partial", "last": {**last, "remaining_cards": 1, "skipped_cards": 1}})
+        self.assertIn("1 张明细未取得", out["text"])
+        self.assertIn("1470", out["text"])
+        self.assertNotIn("进度已保存", out["text"])
+        self.assertNotIn("最新", out["text"])
+        more = self.card({"supported": True, "state": "partial", "last": {**last, "remaining_cards": 40, "skipped_cards": 1}})
+        self.assertIn("进度已保存", more["text"])
 
     def test_missing_images_do_not_hide_successful_card_update(self):
         out = self.card({"state": "partial", "supported": True, "last": {"cards_complete": True, "status": "stopped",

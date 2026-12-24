@@ -36,14 +36,13 @@ export function cardLibraryModel(host) {
   };
 }
 
-/** 「约 3 分钟」 from seconds; short waits read as under a minute. */
+/** 「剩余约 3 分钟」 from seconds; nothing in the last minute. */
 export function etaText(seconds) {
-  if (!seconds) return "";
-  if (seconds < 60) return "不到 1 分钟";
+  if (!(seconds >= 60)) return "";
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `约 ${minutes} 分钟`;
+  if (minutes < 60) return `剩余约 ${minutes} 分钟`;
   const rest = minutes % 60;
-  return `约 ${Math.floor(minutes / 60)} 小时${rest ? ` ${rest} 分` : ""}`;
+  return `剩余约 ${Math.floor(minutes / 60)} 小时${rest ? ` ${rest} 分` : ""}`;
 }
 
 /**
@@ -160,12 +159,16 @@ export function cardLibraryCard(model) {
         line: step || (total ? `${label} ${done}/${total}` : ""), percent: null, bars: null, hint: items && model.iconsReady };
     }
     const eta = etaText(model.eta);
-    const head = notice || `下载中${eta ? ` · ${eta}` : ""}`;
-    const shown = model.phase === "icons" && update && model.totalIcons
-      ? Math.floor(100 * model.updatedIcons / model.totalIcons)
-      : !showFull && detailTotal ? Math.floor(100 * detailDone / detailTotal) : percent;
-    return withHint({ kind: update ? "updating" : "downloading", head, line: step, percent: Math.min(99, shown),
-      eta, action: "pause", bars: barsFor() });
+    const head = notice || `${update ? "更新中" : "下载中"}${eta ? ` · ${eta}` : ""}`;
+    const bars = barsFor();
+    if (update) {
+      // Pictures and details are counted apart, so one percent would fall back between them: name the step or its count.
+      const bar = bars.icons || bars.data;
+      const summary = notice || step || (bar.total ? `${bar.label} ${bar.done}/${bar.total}` : head);
+      return { kind: "updating", head, line: step, summary, percent: null, eta, action: "pause", bars };
+    }
+    const shown = !showFull && detailTotal ? Math.floor(100 * detailDone / detailTotal) : percent;
+    return withHint({ kind: "downloading", head, line: step, percent: Math.min(99, shown), eta, action: "pause", bars });
   }
   const date = snapshotDate(last);
   const base = `${model.cards} 张${date ? ` · 截至 ${date}` : ""}`;
@@ -196,6 +199,10 @@ export function cardLibraryCard(model) {
     return { kind: "installed", head: "卡图已安装", line: "", percent: null, action: "update", bars: null };
   }
   if (!last) return { kind: "fresh", head: "未下载", line: "", percent: null, action: "update", bars: null };
+  // Every other card is in: these the source could not serve this time, and the next update asks again.
+  if (!complete && count(last.skipped_cards) && count(last.skipped_cards) === count(last.remaining_cards)) {
+    return { kind: "done", head: `${last.skipped_cards} 张明细未取得`, line: base, percent: null, action: "update", bars: null };
+  }
   if (!complete) return withHint({ kind: "paused", head: "进度已保存", line: "", percent, action: "resume", bars: barsFor() });
   const checked = model.state === "done" || model.state === "partial";
   const added = count(last.added_cards);
@@ -213,7 +220,7 @@ export function cardLibrarySummary(model) {
   const card = cardLibraryCard(model);
   if (model.busy) {
     const eta = card.eta;
-    return card.percent === null ? card.line || card.head : `${card.percent}%${eta ? ` · ${eta}` : ""}`;
+    return card.percent === null ? card.summary || card.line || card.head : `${card.percent}%${eta ? ` · ${eta}` : ""}`;
   }
   if (card.kind === "installed") return card.head;
   if (card.kind === "fresh") return "未下载";

@@ -48,9 +48,11 @@ import urllib.robotparser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-if __package__ in (None, ""):
+if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tools.local_output import portable_output_allowed
+
+from tools.card_library_index import publish  # noqa: E402
+from tools.local_output import portable_output_allowed  # noqa: E402
 
 SRC_DIR = ROOT / "dev_assets" / "private" / "game-assets-src"
 WIKI_DIR = SRC_DIR / "wiki-support"
@@ -374,6 +376,9 @@ class Fetcher:
             try:
                 with self.opener.open(urllib.request.Request(url, headers={"Accept": "*/*"}), timeout=self.timeout) as response:
                     data = response.read(MAX_FILE_BYTES + 1)
+                    missing = getattr(response, "length", None)   # Content-Length not received: read() does not raise
+                    if missing and len(data) <= MAX_FILE_BYTES:
+                        raise http.client.IncompleteRead(data, missing)
                 break
             except urllib.error.HTTPError as error:
                 if robots:
@@ -430,7 +435,7 @@ def _write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
     tmp.write_bytes(data)
-    tmp.replace(path)
+    publish(tmp, path)
 
 
 def _fetch_pinned(fetcher, source, target, force):
@@ -606,6 +611,14 @@ def image_format(data):
     return None
 
 
+def whole_image(data):
+    """A PNG or WebP that was not cut off (end chunk / RIFF length); cheap enough for every cached icon."""
+    kind = image_format(data)
+    if kind == "png":
+        return data.endswith(b"IEND\xaeB`\x82")
+    return kind == "webp" and len(data) >= int.from_bytes(data[4:8], "little") + 8
+
+
 def db_icon_file(card_id):
     """The cached icon for an exact card id (``<id>.png`` or ``<id>.webp``, non-empty), or None."""
     if not DB_CARD_ID.match(str(card_id)):
@@ -705,10 +718,10 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
             report["present"] += 1
             continue
         target = db_icon_file(card_id)
-        if target is not None:
+        data = target.read_bytes() if target is not None else b""
+        if whole_image(data):
             card["file"] = target.relative_to(SRC_DIR).as_posix()
             card["format"] = target.suffix[1:]
-            data = target.read_bytes()
             card["sha256"], card["bytes"] = sha256_bytes(data), len(data)
             card["retrieved_at"] = old.get("retrieved_at", "")
             report["present"] += 1
@@ -769,15 +782,22 @@ def fetch_db(fetcher, refresh_list=False, max_bytes=DB_MAX_TOTAL_BYTES, limit=No
                         report["network"] = True
                         stop.set()
             return
-        fmt = image_format(data)
-        if fmt is None:
+        fmt, error = image_format(data), None
+        if fmt is None or not whole_image(data):
+            error = "不是 PNG/WebP" if fmt is None else "图片不完整"
+        else:
+            target = DB_ICON_DIR / f"{card['card_id']}.{fmt}"
+            try:
+                _write(target, data)
+                target.with_suffix(".webp" if fmt == "png" else ".png").unlink(missing_ok=True)   # an older damaged copy
+            except OSError as exc:   # one locked file or a full disk: this card only, the others go on
+                error = f"无法保存: {str(exc)[:160]}"
+        if error is not None:
             with lock:
-                report["failed"].append({"card_id": card["card_id"], "error": "不是 PNG/WebP"})
+                report["failed"].append({"card_id": card["card_id"], "error": error})
                 processed += 1
                 report_progress()
             return
-        target = DB_ICON_DIR / f"{card['card_id']}.{fmt}"
-        _write(target, data)
         card["file"], card["format"] = target.relative_to(SRC_DIR).as_posix(), fmt
         card["sha256"], card["bytes"] = sha256_bytes(data), len(data)
         card["retrieved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")

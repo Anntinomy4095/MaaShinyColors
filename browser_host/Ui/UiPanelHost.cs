@@ -36,9 +36,37 @@ internal sealed class UiPanelHost : IDisposable
         _view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = background, AllowExternalDrop = false };
         _statusTimer.Tick += (_, _) =>
         {
-            _router?.Tick();
-            if (++_ticks % 4 == 0) { _router?.EmitStatus(); }
+            // An exception here would open a dialog on every tick and skip the status.
+            Guard("panel.tick", () => _router?.Tick());
+            if (++_ticks % 4 == 0) { Guard("panel.status", () => _router?.EmitStatus()); }
         };
+    }
+
+    internal const int MaxPageRecoveries = 3;
+    private int _recoveries;
+
+    /// <summary>Faults of the panel's own page or status; the game view and a running task go on.</summary>
+    internal Action<string, Exception>? Fault { get; set; }
+
+    /// <summary>The page cannot come back by itself (its browser process ended, or it kept crashing).</summary>
+    internal event Action? PageLost;
+
+    private void Guard(string source, Action step)
+    {
+        try { step(); }
+        catch (Exception exception) { Fault?.Invoke(source, exception); }
+    }
+
+    /// <summary>A crashed page is loaded again (at most <see cref="MaxPageRecoveries"/> times): it holds 紧急停止.</summary>
+    private void OnProcessFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        ProcessFailures++;
+        LastError = "WebView2 进程失败：" + kind;
+        Fault?.Invoke("panel.process_failed", new InvalidOperationException(kind.ToString()));
+        if (kind is CoreWebView2ProcessFailedKind.RenderProcessExited && _recoveries++ < MaxPageRecoveries)
+        { Guard("panel.reload", Reload); }
+        else if (kind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        { PageLost?.Invoke(); }
     }
 
     internal static string HomeUri => UiProtocol.Origin + "index.html";
@@ -126,7 +154,7 @@ internal sealed class UiPanelHost : IDisposable
             args.Handled = true;
             PermissionsDenied++;
         };
-        core.ProcessFailed += (_, args) => { ProcessFailures++; LastError = "WebView2 进程失败：" + args.ProcessFailedKind; };
+        core.ProcessFailed += (_, args) => OnProcessFailed(args.ProcessFailedKind);
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) =>
         {
@@ -195,6 +223,12 @@ internal sealed class UiPanelHost : IDisposable
 
     internal uint BrowserProcessId => _core?.BrowserProcessId ?? 0;
 
+    internal static int[] RendererProcessIds(CoreWebView2? core) => core?.Environment.GetProcessInfos()
+        .Where(info => info.Kind == CoreWebView2ProcessKind.Renderer).Select(info => info.ProcessId).ToArray() ?? [];
+
+    /// <summary>--self-test-ui-dock only: the page processes of this panel's own WebView2.</summary>
+    internal int[] SelfTestRenderers => RendererProcessIds(_core);
+
     private void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
         string? json;
@@ -202,15 +236,21 @@ internal sealed class UiPanelHost : IDisposable
         catch (ArgumentException) { json = null; }
         MessageObserved?.Invoke(args.Source, json ?? "");
         var reply = _router?.Handle(args.Source, json);
-        if (reply is not null && _core is not null && string.Equals(_core.Source, args.Source, StringComparison.Ordinal))
-        { _core.PostWebMessageAsJson(reply); }
+        if (reply is null) { return; }
+        Guard("panel.reply", () =>
+        {
+            if (_core is not null && string.Equals(_core.Source, args.Source, StringComparison.Ordinal)) { _core.PostWebMessageAsJson(reply); }
+        });
     }
 
     private void PostEvent(string json)
     {
-        // Events go only to the exact whitelisted page.
-        if (_core is not null && _router is not null && string.Equals(_core.Source, HomeUri, StringComparison.Ordinal))
-        { _core.PostWebMessageAsJson(json); }
+        // Events go only to the exact whitelisted page. A page that is gone never fails the work that reports to it.
+        Guard("panel.event", () =>
+        {
+            if (_core is not null && _router is not null && string.Equals(_core.Source, HomeUri, StringComparison.Ordinal))
+            { _core.PostWebMessageAsJson(json); }
+        });
     }
 
     private void Remember(List<string> list, string? uri)
