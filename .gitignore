@@ -19,6 +19,8 @@ deps/tools/*
 !deps/tools/*.schema.json
 assets/resource/base/model/
 ui/game-assets/
+# UI artwork shipped in the package (tools/package.py --ui-art); not in the source repository
+ui/art/
 config/
 debug/
 *.local.json

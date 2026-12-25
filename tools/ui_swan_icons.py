@@ -1,5 +1,5 @@
 """Draws the swan icons of the Produce tasks: 283 Stage = two swans whose necks form an arch (own
-drawing), say "Halo" = the game's W.I.N.G. swan (ui/game-assets/glyphs/wing_0.png, private) with a halo for the crown.
+drawing), say "Halo" = the game's W.I.N.G. swan (ui/art/glyphs/wing_0.png) with a halo for the crown.
 Writes the private layers ``arch_0..2.png`` / ``halo_0..1.png``; ``--paths`` prints the outlines kept in glyphs.js, the
 fallback without private images (both own drawings).
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
-GLYPHS = Path(__file__).resolve().parents[1] / "ui" / "game-assets" / "glyphs"
+GLYPHS = Path(__file__).resolve().parents[1] / "ui" / "art" / "glyphs"
 SIZE, GRID, S = 96, 24, 40   # layer pixels; the drawing is on a 24x24 grid, drawn 40x larger
 
 

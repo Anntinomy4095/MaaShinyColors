@@ -20,7 +20,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / "dev_assets/private/easter-eggs/native"
-OUTPUT = ROOT / "ui/game-assets/office-native"
+OUTPUT = ROOT / "ui/art/office-native"
 USER_AGENT = "MaaShinyColors-asset-research/1.0"
 API = "https://api.shinycolors.moe/spine/"
 ASSETS = "https://cf-static.shinycolors.moe/"

@@ -15,7 +15,7 @@ if __package__:
 else:
     from ui_office_native import CASUAL_ORDERS, KEYS, casual_card_id
 
-ROOT = Path(__file__).resolve().parents[1] / "ui/game-assets/office-native"
+ROOT = Path(__file__).resolve().parents[1] / "ui/art/office-native"
 CLIPS = ("wait", "ok", "talk_ok_02", "pr")
 PARTS = {
     "hair": ("hair_",), "front": ("hair_F",), "side": ("hair_L", "hair_R"), "back": ("hair_B",),

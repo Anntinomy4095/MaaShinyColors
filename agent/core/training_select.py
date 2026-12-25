@@ -186,8 +186,8 @@ def spec_for(card_id, meta=None):
 
 
 def load_reference(spec, bundle=None):
-    """Art crop (float32 HxWx3 RGB) of the calibrated native tile; raises FileNotFoundError when the private bundle
-    lacks it (then the target cannot be identified and the task stops)."""
+    """Art crop (float32 HxWx3 RGB) of the calibrated native tile; raises FileNotFoundError when no bundle
+    has it (then the target cannot be identified and the task stops)."""
     import numpy as np
     from PIL import Image
 
@@ -195,8 +195,10 @@ def load_reference(spec, bundle=None):
 
     if not spec.calibrated:
         return None
-    path = Path(bundle or resource_bundles.PRIVATE_NATIVE_BUNDLE) / "image" / spec.template
-    if not path.is_file():
+    # an installed package has only the packaged bundle (0.2.0 looked in the development folder alone)
+    bundles = [bundle] if bundle else [resource_bundles.PRIVATE_NATIVE_BUNDLE, resource_bundles.PACKAGED_RECOGNITION_BUNDLE]
+    path = next((p for p in (Path(b) / "image" / spec.template for b in bundles) if p.is_file()), None)
+    if path is None:
         raise FileNotFoundError(f"缺少训练列表身份模板 {spec.template}（运行 tools/build_native_resource.py）")
     with Image.open(path) as image:
         rgb = np.asarray(image.convert("RGB"), dtype=np.float32)

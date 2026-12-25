@@ -13,6 +13,7 @@ from tools import run_tasks
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
 APP_ICON = "icon.png"  # the one image in ui/: the app icon (tools/make_app_icon.py)
+UI_ART = UI / "art"            # package artwork (tools/package.py --ui-art); gitignored, not in the source repository
 GAME_ASSETS = UI / "game-assets"  # local crops from tools/ui_game_assets.py; gitignored, never shipped or committed
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif", ".ico"}
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
@@ -107,7 +108,7 @@ def contrast(a, b):
 
 def ui_files(*suffixes):
     return sorted(p for p in UI.rglob("*") if p.is_file() and p.suffix in suffixes
-                  and GAME_ASSETS not in p.parents)
+                  and not {GAME_ASSETS, UI_ART} & set(p.parents))
 
 
 def git(*args):
@@ -431,7 +432,7 @@ class UiStaticGuardTests(unittest.TestCase):
     def test_no_binary_or_game_assets_in_ui(self):
         allowed = {".html", ".js", ".css", ".json", ".svg", ".md", ".ttf", ".woff2", ".txt"}  # fonts: OFL only (ui/fonts/README.md)
         for path in UI.rglob("*"):
-            if path.is_file() and GAME_ASSETS not in path.parents and path != UI / APP_ICON:
+            if path.is_file() and not {GAME_ASSETS, UI_ART} & set(path.parents) and path != UI / APP_ICON:
                 self.assertIn(path.suffix, allowed, path)
 
     def test_game_assets_folder_is_gitignored(self):

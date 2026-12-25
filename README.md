@@ -13,7 +13,7 @@
 
 </div>
 
-基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)。游戏运行在程序自带的窗口中，任务在右侧面板选择。当前为 0.2.0 测试版，游戏更新后部分页面可能需要适配。
+基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)。游戏运行在程序自带的窗口中，任务在右侧面板选择。当前为 0.2.1 测试版，游戏更新后部分页面可能需要适配。
 
 ## 下载与使用
 
@@ -155,6 +155,10 @@ dev_assets\private\host-debug\MaaShinyColors.BrowserHost.exe --composition-game 
 | [NumPy](https://numpy.org/) / [SciPy](https://scipy.org/) | 数值计算 | BSD-3-Clause |
 | [Pillow](https://python-pillow.org/) | 图像处理 | MIT-CMU |
 | [StrEnum](https://github.com/irgeek/StrEnum) | 枚举工具 | MIT |
+| [PixiJS](https://github.com/pixijs/pixijs) | 访客动画 | MIT |
+| [pixi-spine](https://github.com/pixijs/spine) 3.7（含 Spine Runtimes） | 访客动画 | [Spine Runtimes License](https://esotericsoftware.com/spine-runtimes-license) |
+
+界面图标、偶像头像、Q 版立绘与动画来自『アイドルマスター シャイニーカラーズ』，权利归原权利方，不适用 MIT。
 
 ## 致谢
 

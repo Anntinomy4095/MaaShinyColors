@@ -143,6 +143,7 @@ function mountVisitor(area, doc, actor, random, { close, change, hide, reduce })
   return {
     get key() { return actor.key; },
     play(visible, ambient) { actor.play(visible, ambient); },
+    react() { actor.react(); },
     motion(value) {
       motion.setAttribute("aria-checked", String(value));
       motion.classList.toggle("is-on", value);
@@ -173,11 +174,11 @@ export function createChibiVisitor(area, {
   schedule = setTimeout, cancel = clearTimeout, openActor = loadActor, onHide = () => {}, onMotionChange = () => {},
 } = {}) {
   let active = null, timer = null, deadline = 0, remaining = 0, running = false;
-  let generation = 0, loading = false, reduceMotion = false;
+  let generation = 0, loading = false, reduceMotion = false, calm = false;
   const drawWait = () => MIN_WAIT + random() * (MAX_WAIT - MIN_WAIT);
   const win = doc.defaultView;
   const motion = win.matchMedia("(prefers-reduced-motion: reduce)");
-  const syncMotion = () => active?.play(!doc.hidden, !reduceMotion && !motion.matches);
+  const syncMotion = () => active?.play(!doc.hidden, !reduceMotion && !calm && !motion.matches);
   function arm() {
     if (!running || doc.hidden || timer !== null || loading) return;
     deadline = now() + remaining;
@@ -245,9 +246,11 @@ export function createChibiVisitor(area, {
     motion.removeEventListener("change", syncMotion);
   }
   return {
-    setReducedMotion(value) {
-      if (value === reduceMotion) return;
+    /** value：访客自己的「减少动画」；all：外观里的「减弱动效」。 */
+    setReducedMotion(value, all = false) {
+      if (value === reduceMotion && all === calm) return;
       reduceMotion = value;
+      calm = all;
       active?.motion(value);
       syncMotion();
     },
@@ -258,6 +261,15 @@ export function createChibiVisitor(area, {
       doc.addEventListener("visibilitychange", visibility);
       motion.addEventListener("change", syncMotion);
       arm();
+    },
+    /** 设置里的「迎接访客」：不等随机时间，立刻出现；已经在场时做一次动作。返回是否在场。 */
+    async welcome() {
+      if (active) { active.react(); return true; }
+      this.start();
+      if (loading) return true;   // 正在出现
+      cancelWait();
+      await visit();
+      return Boolean(active);
     },
     stop,
   };

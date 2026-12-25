@@ -177,6 +177,45 @@ visitor.stop();
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_welcome_shows_the_visitor_at_once(self):
+        # user 2026-12-25: 「迎接访客」 in 设置 -> 外观, instead of the 25-55 minute wait
+        script = """
+import assert from "node:assert/strict";
+import "./tests/fixtures/ui/fake_dom.mjs";
+import { createChibiVisitor } from "./ui/components/chibi-visitor.js";
+const doc = document;
+doc.addEventListener = () => {}; doc.removeEventListener = () => {};
+doc.defaultView = { innerWidth: 500, innerHeight: 400, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  ResizeObserver: class { observe() {} disconnect() {} }, addEventListener() {}, removeEventListener() {} };
+const proto = Object.getPrototypeOf(doc.body);
+Object.defineProperty(proto, "style", { get() { return this.styles ||= {}; } });
+proto.matches = () => false;
+proto.remove = function () { this.parentNode.childNodes = this.parentNode.childNodes.filter(child => child !== this); };
+const area = { ownerDocument: doc, getBoundingClientRect: () => ({ left: 0, top: 0, right: 500, bottom: 400 }) };
+let opens = 0, reactions = 0, timers = 0, fail = false, ambient = null;
+const visitor = createChibiVisitor(area, { doc, now: () => 0, schedule: () => ++timers, cancel: () => { timers--; },
+  openActor: async () => { opens++; if (fail) throw new Error("missing"); return { canvas: doc.createElement("canvas"), key: "mano", width: 148, height: 168,
+    characters: [], portrait: async () => "", play(_, moving) { ambient = moving; }, react() { reactions++; }, destroy() {} }; } });
+visitor.start();
+assert.equal(timers, 1);
+assert.equal(await visitor.welcome(), true);
+assert.deepEqual([opens, timers, reactions], [1, 0, 0]);
+assert.equal(await visitor.welcome(), true);
+assert.deepEqual([opens, reactions], [1, 1], "already here: one action, no second visitor");
+assert.equal(ambient, true);
+visitor.setReducedMotion(false, true);
+assert.equal(ambient, false, "设置 -> 外观 -> 减弱动效 also covers the visitor");
+visitor.setReducedMotion(false, false);
+assert.equal(ambient, true);
+visitor.stop(); fail = true;
+assert.equal(await visitor.welcome(), false, "missing artwork is reported");
+fail = false;
+assert.equal(await visitor.welcome(), true, "works again after a failure or after stop");
+"""
+        result = subprocess.run(["node", "--input-type=module", "-"], input=script, cwd=ROOT,
+                                capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_wardrobe_change_updates_in_place_without_destroying_actor(self):
         script = """
 import assert from "node:assert/strict";

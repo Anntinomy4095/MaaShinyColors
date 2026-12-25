@@ -79,6 +79,12 @@ OCR_URL = "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/{commit}/OCR
 OCR_LOCAL = PRIVATE / "models" / "ppocr_v6_small"
 OCR_TARGET = PurePosixPath("assets/resource/base/model/ocr")
 RECOGNITION_TARGET = PurePosixPath("assets/resource/recognition")
+# UI artwork of the panel (user 2026-12-25: shipped in the package): icon layers, idol heads, chibi stills and the
+# visitors' animations. Outside ui/game-assets/, which is player data every installed updater refuses to replace.
+UI_ART = ROOT / "ui" / "art"
+UI_ART_TARGET = "host/ui/art/"
+UI_ART_FILE = re.compile(r"(?:(?:glyphs|faces|office)/[a-z0-9_]+\.png|office-native/(?:index|vendor/[a-z]+|(?!audit|pose|stand/)(?:[a-z0-9-]+/)?[a-z]+)\.js"
+                         r"|office-native/(?!audit|stand/)(?:[a-z0-9-]+/){1,2}[a-z0-9_]+\.png)")
 
 # Visual C++ runtime, deployed app-locally next to python.exe so MaaFramework's DLLs load on a machine without the
 # VC++ redistributable (Microsoft permits app-local deployment of these files). Copied as one consistent set.
@@ -238,6 +244,25 @@ def build_host(files: list[str], out: Path, cache: Path, edition: str = "release
         raise RuntimeError("dotnet publish produced no host executable")
     return {"dotnet_sdk": sdk, "dotnet_runtime": DOTNET_RUNTIME_VERSION, "runtime_identifier": "win-x64",
             "self_contained": True, "edition": edition}
+
+
+def build_ui_art(out: Path, source: Path, required: bool) -> dict:
+    """Copy the panel's artwork next to the host UI; a release without it shows plain icons only (0.2.0)."""
+    files = sorted(p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()) if source.is_dir() else []
+    files = [item for item in files if UI_ART_FILE.fullmatch(item)]
+    counts = {name: sum(item.startswith(name + "/") for item in files) for name in ("glyphs", "faces", "office", "office-native")}
+    icons = set(re.findall(r'^  (\w+): \["\w+", ', (ROOT / "ui/components/task-icons.js").read_text(encoding="utf-8"), re.M))
+    missing = [name for name, count in counts.items() if not count] + sorted(
+        f"glyphs/{name}_0.png" for name in icons if f"glyphs/{name}_0.png" not in files)
+    if missing:
+        if required:
+            raise RuntimeError(f"UI artwork missing in {source}: {missing[:8]}")
+        log(f"WARNING: UI artwork missing in {source}: {missing[:8]}")
+    for item in files:
+        target = out / UI_ART_TARGET / item
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / item, target)
+    return {"files": len(files), **counts}
 
 
 def build_python(out: Path, cache: Path) -> dict:
@@ -455,8 +480,9 @@ def build(args) -> int:
     for label, step in (("recognition", lambda: build_recognition(out, args.recognition_source)),
                         ("ocr", lambda: build_ocr(out, cache)), ("python", lambda: build_python(out, cache)),
                         ("host", lambda: build_host(files, out, cache, args.edition)),
+                        ("ui_art", lambda: build_ui_art(out, args.ui_art, args.edition == "release")),
                         ("launcher", lambda: build_launcher(out))):
-        if label == "host" and args.skip_host:
+        if label in ("host", "ui_art") and args.skip_host:
             continue
         begun = time.monotonic()
         manifest[label] = step()
@@ -692,6 +718,8 @@ def audit(package: Path, files: list[str] | None = None, runtime: bool = False) 
         if top == ".venv":
             continue
         if top == "host":
+            if relative.startswith(UI_ART_TARGET) and UI_ART_FILE.fullmatch(relative[len(UI_ART_TARGET):]):
+                continue
             if relative.startswith("host/ui/") and relative[len("host/ui/"):] not in ui_allowed:
                 problems.append(f"{relative}: host ui file is not a repository ui file")
             continue
@@ -838,6 +866,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--skip-host", action="store_true", help="skip dotnet publish (Python-side checks only)")
     b.add_argument("--recognition-source", type=Path,
                    help="cropped resource directory, exported resources zip, or existing portable zip")
+    b.add_argument("--ui-art", type=Path, default=UI_ART, help="panel artwork folder (default ui/art; required for release)")
     r = sub.add_parser("resources", help="export only required recognition crops for one-time CI setup")
     r.add_argument("--recognition-source", type=Path)
     r.add_argument("--out", type=Path, default=PRIVATE / "package-build" / "recognition-resources.zip")

@@ -160,6 +160,32 @@ class AuditTests(unittest.TestCase):
         (self.temp / "host" / "ui" / "game-assets" / "manifest.js").write_text("x", encoding="utf-8")
         self.assertTrue(package.audit(self.temp, self.files, runtime=True))
 
+    def test_ui_art_ships_and_nothing_else_in_its_folder_does(self):
+        # user 2026-12-25: icon layers, idol heads, chibi stills and visitor animations ship in host/ui/art. 0.2.0 had
+        # none of them, so every other computer showed plain icons without motion.
+        art = self.source / "art"
+        icons = package.re.findall(r'^  (\w+): \["\w+", ', (ROOT / "ui/components/task-icons.js").read_text(encoding="utf-8"), package.re.M)
+        self.assertGreater(len(icons), 15)
+        shipped = [f"glyphs/{name}_0.png" for name in icons] + [
+            "faces/mano.png", "office/mano.png", "office-native/index.js", "office-native/vendor/pixi.js",
+            "office-native/mano.js", "office-native/mano/data.png", "office-native/fes-cb/mano.js", "office-native/fes-cb/mano/data2.png"]
+        private = ["glyphs/note.txt", "office-native/stand/mano.js", "office-native/stand/mano/data.png", "office-native/audit-9/mano.js",
+                   "office-native/audit-9/mano/data.png", "office-native/pose-review.js", "team.js"]
+        for item in shipped + private:
+            (art / item).parent.mkdir(parents=True, exist_ok=True)
+            (art / item).write_text("x", encoding="utf-8")
+        self.assertEqual(package.build_ui_art(self.temp, art, True)["files"], len(shipped))
+        target = self.temp / package.UI_ART_TARGET
+        self.assertEqual({p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}, set(shipped))
+        self.assertEqual(package.audit(self.temp, self.files), [])
+        self.assertFalse(any(package.is_user_data(package.UI_ART_TARGET + item) for item in shipped))   # updaters accept it
+        (target / "team.js").write_text("x", encoding="utf-8")
+        self.assertTrue(package.audit(self.temp, self.files, runtime=True))
+        (art / "glyphs" / f"{icons[0]}_0.png").unlink()
+        with self.assertRaises(RuntimeError):
+            package.build_ui_art(self.temp, art, True)
+        package.build_ui_art(self.temp, art, False)                                                     # test build: warns
+
     def test_unlisted_file_and_missing_launcher_fail(self):
         (self.temp / "notes.txt").write_text("x", encoding="utf-8")
         (self.temp / "MaaShinyColors.exe").unlink()

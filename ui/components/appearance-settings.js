@@ -1,7 +1,7 @@
 // 设置 → 外观: 主题 / 主题色 / 字号 / 紧凑度 / 动画 / 面板位置 / 布局. Page prefs live in the profile (prefs.*)
 // and are applied as root attributes (tokens.css); the panel side is a host window preference (window.layout); 布局 is a
 // per-device choice (layout-mode.js).
-import { setGroup, setLine as row, setSegments as segmented, switchRow } from "./settings-rows.js";
+import { setButton, setGroup, setLine as row, setSegments as segmented, switchRow } from "./settings-rows.js";
 import { LAYOUTS, layoutMode } from "./layout-mode.js";
 
 export const THEMES = [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]];
@@ -25,6 +25,7 @@ export function applyAppearance(root, prefs) {
   set("accent", lookPref(prefs, "accent"), "pink");
   set("font", lookPref(prefs, "font_size"), "normal");
   set("density", lookPref(prefs, "density"), "normal");
+  set("motion", prefs?.reduce_motion === true ? "reduce" : "normal", "normal");
 }
 
 const label = (list, key) => list.find(([k]) => k === key)?.[1] || "";
@@ -36,6 +37,7 @@ export function appearanceSummary(prefs, panelSide, layout = "auto") {
   if (lookPref(prefs, "accent") !== "pink") parts.push(`${label(ACCENTS, lookPref(prefs, "accent"))}色`);
   if (lookPref(prefs, "font_size") !== "normal") parts.push(`字号${label(FONT_SIZES, lookPref(prefs, "font_size"))}`);
   if (lookPref(prefs, "density") === "compact") parts.push("紧凑");
+  if (prefs?.reduce_motion === true) parts.push("减弱动效");
   if (panelSide === "left") parts.push("面板在左");
   if (panelSide === "detached") parts.push("独立窗口");
   if (layoutMode(layout) !== "auto") parts.push(label(LAYOUTS, layoutMode(layout)));
@@ -76,7 +78,9 @@ export function appearanceView(state, actions) {
     row("主题色", segmented("accent", ACCENTS, lookPref(prefs, "accent"), pick("accent"), { swatch: true })),
     row("字号", segmented("font", FONT_SIZES, lookPref(prefs, "font_size"), pick("font_size"))),
     row("间距", segmented("density", DENSITIES, lookPref(prefs, "density"), pick("density")), { hint: "紧凑：缩小行距和留白，一屏显示更多任务和日志" }),
-    switchRow("look-chibi-visitor", VISITOR_LABEL, visitsOn, () => actions.setPref("hide_chibi_visitor", visitsOn), { focusKey: "look-chibi-visitor" }),
+    switchRow("look-reduce-motion", "减弱动效", prefs.reduce_motion === true, () => actions.setPref("reduce_motion", prefs.reduce_motion !== true)),
+    switchRow("look-chibi-visitor", VISITOR_LABEL, visitsOn, () => actions.setPref("hide_chibi_visitor", visitsOn), { focusKey: "look-chibi-visitor",
+      extra: setButton("迎接访客", "look-welcome-visitor", () => actions.welcomeVisitor?.()) }),
   ]), setGroup("面板", [
     row("面板位置", segmented("panel", PANEL_SIDES, layout.side, (side) => actions.windowLayout?.(side), { disabled: !layout.supported }),
       { hint: layout.supported ? "独立窗口：面板单独成窗，可拖到别处；关掉它就放回原来的一侧" : "需要在游戏窗口中使用" }),

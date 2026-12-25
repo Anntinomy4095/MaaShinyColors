@@ -5,7 +5,7 @@ import { h, clear, icon } from "./dom.js";
 import { foldSection, oneOpen, sectionDeck } from "./common.js";
 import { dataView, muteState } from "./game-data.js";
 import { storageView, storageModel, storageSummary } from "./storage.js";
-import { appearanceSummary, appearanceView, windowLayout } from "./appearance-settings.js?v=6";
+import { appearanceSummary, appearanceView, windowLayout } from "./appearance-settings.js?v=7";
 import { setButton, setGroup, setLine, setSegments, switchRow } from "./settings-rows.js";
 import { openSettingsBackupDialog } from "./settings-backup.js";
 import { NOTIFY_GROUPS, SYSTEM_NOTIFY_HINT, supportModel, updateText, hotkeyView, feedbackView, updateView, aboutView } from "./support-settings.js";

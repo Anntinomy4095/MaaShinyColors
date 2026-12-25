@@ -1,4 +1,4 @@
-// 任务与页签图标：单色，直接用游戏原版图形（本机 ui/game-assets/glyphs/，按部件分层），颜色跟随文字；缺图时用 glyphs.js 的实心图标。
+// 任务与页签图标：单色，直接用游戏原版图形（ui/art/glyphs/，按部件分层），颜色跟随文字；缺图时用 glyphs.js 的实心图标。
 // 每个图标有一段一次性动作（指针移入、键盘聚焦、勾选任务、切换页签时播放），只动 transform / opacity。
 import { h, glyph } from "./dom.js";
 import { play } from "./motion.js";
@@ -66,7 +66,7 @@ export function ic(name, size = 22, cls = "") {
   const plain = () => el.replaceChildren(glyph(fallback, { size }));
   if (!parts.length || missing.has(name) || typeof Image === "undefined") { plain(); return el; }
   parts.forEach((part, i) => {
-    const layer = document.createElement("i"), src = `game-assets/glyphs/${name}_${i}.png`;
+    const layer = document.createElement("i"), src = `art/glyphs/${name}_${i}.png`;
     layer.style.maskImage = `url("${src}")`;
     if (part) { layer.style.transformOrigin = part[0]; layer.frames = part[1]; if (part[2]) layer.style.opacity = "0"; }
     el.append(layer);

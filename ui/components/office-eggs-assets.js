@@ -1,6 +1,6 @@
 import { OFFICE_CHARACTER_KEYS } from "./office-eggs-stories.js?v=4";
 const publicRoot = new URL("../assets/office/", import.meta.url);
-const privateModule = new URL("../game-assets/office-eggs.js", import.meta.url);
+const privateModule = new URL("../art/office-eggs.js", import.meta.url);
 const files = { pigeon: "dove-rest.svg", pigeonFly: "dove-flight.svg", parcel: "parcel.svg", controller: "controller.svg",
   gift: "gift.svg", sleep: "sleep.svg", camera: "camera.svg", castle: "castle.svg", flag: "flag.svg", cup: "cup.svg",
   tea: "tea.svg", cookie: "cookie.svg", rainbow: "rainbow.svg", paper: "paper.svg", book: "book.svg", leaf: "leaf.svg",

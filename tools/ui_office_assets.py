@@ -51,7 +51,7 @@ PROP_SOURCES = {"dove.svg": "emoji_u1f54a.svg", "parcel.svg": "emoji_u1f4e6.svg"
                 "leaf.svg": "emoji_u1f343.svg", "music.svg": "emoji_u1f3b5.svg", "stone.svg": "emoji_u1faa8.svg", "sparkle.svg": "emoji_u2728.svg"}
 NOTO_ROOT = "https://raw.githubusercontent.com/googlefonts/noto-emoji/v2.051/svg/"
 PRIVATE = ROOT / "dev_assets/private/easter-eggs"
-OUTPUT = ROOT / "ui/game-assets"
+OUTPUT = ROOT / "ui/art"
 
 
 def download(url):

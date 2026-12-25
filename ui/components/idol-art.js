@@ -37,16 +37,16 @@ const IDOL = { 櫻木真乃: ["真乃", "#F08FB4"], 風野灯織: ["灯織", "#1
   七草にちか: ["にちか", "#8CC2A2"], 緋田美琴: ["美琴", "#760F10"], 斑鳩ルカ: ["ルカ", "#33211A"], 鈴木羽那: ["羽那", "#DDA3C8"], 郁田はるき: ["はるき", "#E0C985"], "283プロ": ["283", "#5BB8DE"] };
 export const IDOLS = Object.keys(IDOL);
 export const idolColor = (idol) => (IDOL[idol] || ["", "#9A93A0"])[1];
-// 事务所 Q 版立绘（本机 ui/game-assets/office/），顺序同上表；缺图时留代表色底和短名
+// 事务所 Q 版立绘（ui/art/office/），顺序同上表；缺图时留代表色底和短名
 const CHIBI = ["mano", "hiori", "meguru", "kogane", "mamimi", "sakuya", "yuika", "kiriko", "kaho", "chiyoko", "juri", "rinze", "natsuha", "amana", "tenka", "chiyuki", "asahi", "fuyuko", "mei", "toru", "madoka", "koito", "hinana", "nichika", "mikoto", "luca", "hana", "haruki"];
 export function chibi(idol, cls = "") {
-  const img = h("img", { class: `chibi ${cls}`.trim(), src: `game-assets/office/${CHIBI[IDOLS.indexOf(idol)]}.png`, alt: "" });
+  const img = h("img", { class: `chibi ${cls}`.trim(), src: `art/office/${CHIBI[IDOLS.indexOf(idol)]}.png`, alt: "" });
   img.onerror = () => img.replaceWith(h("span", { class: "chibi-text", lang: "ja" }, (IDOL[idol] || ["?"])[0]));
   return img;
 }
 /** 偶像圆形头像（游戏原图）；缺图时留代表色底和短名。 */
 export function face(idol, cls = "") {
-  const el = h("span", { class: `face ${cls}`.trim() }), img = h("img", { src: `game-assets/faces/${encodeURIComponent(idol)}.png`, alt: "" });
+  const el = h("span", { class: `face ${cls}`.trim() }), img = h("img", { src: `art/faces/${CHIBI[IDOLS.indexOf(idol)]}.png`, alt: "" });
   img.onerror = () => img.replaceWith(h("span", { class: "chibi-text", lang: "ja" }, (IDOL[idol] || ["?"])[0]));
   el.append(img); el.style.setProperty("--c", idolColor(idol));
   return el;

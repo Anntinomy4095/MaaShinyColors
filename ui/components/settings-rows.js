@@ -30,7 +30,8 @@ export function setSegments(name, list, current, onPick, { swatch = false, disab
 }
 
 /** A switch row; the hint is the row's tooltip. */
-export function switchRow(id, label, on, onToggle, { focusKey, disabled = false, hint = null, note = null, tone = "" } = {}) {
-  return setLine(label, h("button", { class: `toggle${on ? " is-on" : ""}`, type: "button", role: "switch", "aria-checked": String(on), "aria-labelledby": id,
-    title: hint, disabled, dataset: { focusKey: focusKey || id }, onclick: onToggle }, h("span", { class: "toggle-track" }, h("span", { class: "toggle-thumb" }))), { id, hint, note, tone, cls: "is-switch" });
+export function switchRow(id, label, on, onToggle, { focusKey, disabled = false, hint = null, note = null, tone = "", extra = null } = {}) {
+  const toggle = h("button", { class: `toggle${on ? " is-on" : ""}`, type: "button", role: "switch", "aria-checked": String(on), "aria-labelledby": id,
+    title: hint, disabled, dataset: { focusKey: focusKey || id }, onclick: onToggle }, h("span", { class: "toggle-track" }, h("span", { class: "toggle-thumb" })));
+  return setLine(label, extra ? [extra, toggle] : toggle, { id, hint, note, tone, cls: "is-switch" });
 }

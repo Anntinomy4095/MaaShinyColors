@@ -91,6 +91,28 @@ class ConfigTests(unittest.TestCase):
 
 
 class SpecTests(unittest.TestCase):
+    def test_calibrated_reference_loads_from_the_packaged_bundle(self):
+        # 0.2.0: an installed package has no dev_assets/private/resource_native, so this card stopped with
+        # identity_reference_missing on every machine but the development one.
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from PIL import Image
+        from agent.core import resource_bundles
+        spec = next(iter(ts.TARGETS.values()))
+        with tempfile.TemporaryDirectory() as folder:
+            packaged = Path(folder) / "recognition"
+            target = packaged / "image" / spec.template
+            target.parent.mkdir(parents=True)
+            Image.new("RGB", (101, 87), (10, 20, 30)).save(target)
+            with mock.patch.object(resource_bundles, "PRIVATE_NATIVE_BUNDLE", Path(folder) / "absent"), \
+                    mock.patch.object(resource_bundles, "PACKAGED_RECOGNITION_BUNDLE", packaged):
+                x0, y0, x1, y1 = spec.art
+                self.assertEqual(ts.load_reference(spec).shape, (y1 - y0, x1 - x0, 3))
+                target.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    ts.load_reference(spec)
+
     def test_spec_for_calibrated_and_uncalibrated(self):
         index = FakeIndex()
         self.assertIs(ts.spec_for(ASAHI, index.meta[ASAHI]), ts.TARGETS[tt.CARD_ID])

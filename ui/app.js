@@ -31,7 +31,7 @@ import { attentionItems, startNotice } from "./components/daily-panel.js";
 import { COUNTDOWN_MS, dueStarts, entriesOf, entryLabel, entryNames, idleResult, LOG_KEY, openRerun, scheduleStep, scheduledState, startupState, STEP_MS } from "./components/schedule.js";
 import { liveModel, liveRunning, liveBanner, restoredRun, updateLiveTick } from "./components/live-panel.js";
 import protocol from "./protocol.js";
-import { applyAppearance, loadDockSide, panelSide, saveDockSide, VISITOR_LABEL, windowLayout } from "./components/appearance-settings.js?v=6";
+import { applyAppearance, loadDockSide, panelSide, saveDockSide, VISITOR_LABEL, windowLayout } from "./components/appearance-settings.js?v=7";
 import { loadTicks, saveTicks, emptyTicks, untickDone, forgetTicks, retickForDay } from "./components/day-ticks.js";
 import { loadLayout, saveLayout, watchLayout } from "./components/layout-mode.js";
 import { availableUpdateVersion, startupNotice } from "./components/support-settings.js";
@@ -43,7 +43,7 @@ import { autoModel, previewStage283Team } from "./components/stage283-auto.js";
 import { S283_VIEW, stage283Model, s283Takeover, s283Close } from "./components/stage283-view.js";
 import "./components/stage283-page.js";
 import { logPanel, logsShown } from "./components/log-panel.js";
-import { createChibiVisitor } from "./components/chibi-visitor.js?v=9";
+import { createChibiVisitor } from "./components/chibi-visitor.js?v=10";
 import { updateHomeTick } from "./components/home-panel.js";
 import { frameDialogs } from "./components/dialog-frame.js";
 import { guideOpen, guideSeen, openGuide, savedKind } from "./components/guide.js";
@@ -1766,10 +1766,14 @@ async function main() {
       if (await actions.setPref("hide_chibi_visitor", true)) toast(`已关闭「${VISITOR_LABEL}」，可在「设置 → 外观」重新开启`);
     },
   });
+  actions.welcomeVisitor = async () => {
+    if (store.get().prefs.hide_chibi_visitor === true && !(await actions.setPref("hide_chibi_visitor", false))) return;
+    if (!(await visitor.welcome())) toast("访客没有出现，请再试一次");
+  };
   let visitorDisabled;
   function syncVisitor() {
     const prefs = store.get().prefs;
-    visitor.setReducedMotion(prefs.reduce_chibi_motion === true);
+    visitor.setReducedMotion(prefs.reduce_chibi_motion === true, prefs.reduce_motion === true);
     const disabled = prefs.hide_chibi_visitor === true;
     if (disabled === visitorDisabled) return;
     visitorDisabled = disabled;
