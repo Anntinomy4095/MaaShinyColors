@@ -40,7 +40,8 @@ class MatchSeasonContractTests(unittest.TestCase):
         cls.nodes = nodes()
 
     def test_guard_is_title_body_and_close_text(self):
-        anchors = [self.nodes[name] for name in self.nodes[GUARD]["all_of"]]
+        panel, *anchors = [self.nodes[name] for name in self.nodes[GUARD]["all_of"]]
+        self.assertEqual(panel["recognition"], "ColorMatch")   # cheap refusal before the three OCR reads
         self.assertEqual([a["recognition"] for a in anchors], ["OCR"] * 3)
         self.assertEqual([a["expected"] for a in anchors], [["マッチライブ更新"], ["シーズンが切り替わりました"], ["閉じる"]])
         self.assertEqual(self.nodes[CLOSE]["all_of"], self.nodes[GUARD]["all_of"])

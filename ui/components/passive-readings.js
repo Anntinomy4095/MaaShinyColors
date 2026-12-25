@@ -10,6 +10,7 @@ const LABELS = { money: "マニー", fes: "Fes 参加权", stamina: "体力", br
 let cached = null;
 let cachedGacha = null;
 let cachedMissions = null;
+let cachedBusiness = null;
 let cachedEvents = {};
 /** Tag text per kind (agent/core/gacha_hint.py); `free` = 「無料」 read without the rest. */
 const GACHA_TAG = { free_daily: "1日1回無料", free_ten: "無料10連", free_single: "単発無料", free: "無料" };
@@ -129,7 +130,10 @@ function missionPage(entry) {
       && row.progress[0] <= row.progress[1] ? row.progress : null;
     return [{ title: row.title.slice(0, 60), status: row.status, progress: pr }];
   });
-  return { rows: clean, observed_at: observedAt, visibleOnly: entry.value.rows_visible_only !== false, stale: entry.stale === true };
+  const rawCounter = entry.value.counter;
+  const counter = Array.isArray(rawCounter) && rawCounter.length === 2 && rawCounter.every((v) => count(v) !== null)
+    && rawCounter[1] > 0 && rawCounter[0] <= rawCounter[1] ? [rawCounter[0], rawCounter[1]] : null;
+  return { rows: clean, counter, observed_at: observedAt, visibleOnly: entry.value.rows_visible_only !== false, stale: entry.stale === true };
 }
 
 /** Mission pages from a reading_store snapshot (`missions.mission_daily` / `missions.mission_weekly`); display only. */
@@ -163,15 +167,86 @@ export function weeklyProduceNudge(produce, now = new Date()) {
   if (!produce || !Number.isInteger(produce.done) || !Number.isInteger(produce.target) || produce.done >= produce.target) return null;
   const weekday = new Date(`${gameDay(now)}T00:00:00Z`).getUTCDay();
   if (weekday < 5) return null;
-  return `本周 Produce 周常还差 ${produce.target - produce.done} 次（周日 05:00 刷新）`;
+  return `本周培育周常还差 ${produce.target - produce.done} 次（周日 05:00 刷新）`;
 }
 
 /** Today's daily missions: {done, total, claimable, at, visibleOnly} from a read of the current game day, else null. */
 export function dailyMissionSummary(daily, now = new Date()) {
-  if (!daily || !daily.rows.length || gameDay(new Date(daily.observed_at)) !== gameDay(now)) return null;
-  const done = daily.rows.filter((r) => r.status === "claimable" || r.status === "claimed").length;
+  if (!daily || gameDay(new Date(daily.observed_at)) !== gameDay(now)) return null;
   const claimable = daily.rows.filter((r) => r.status === "claimable").length;
+  if (daily.counter) {
+    return { done: daily.counter[0], total: daily.counter[1], claimable, at: daily.observed_at, visibleOnly: false };
+  }
+  if (!daily.rows.length) return null;
+  const done = daily.rows.filter((r) => r.status === "claimable" || r.status === "claimed").length;
   return { done, total: daily.rows.length, claimable, at: daily.observed_at, visibleOnly: daily.visibleOnly };
+}
+
+/** This week's weekly missions: {done, total, claimable, at, visibleOnly} from a read of the current week cycle, else null. */
+export function weeklyMissionSummary(weekly, now = new Date()) {
+  if (!weekly || weekCycle(new Date(weekly.observed_at)) !== weekCycle(now)) return null;
+  const claimable = weekly.rows.filter((r) => r.status === "claimable").length;
+  if (weekly.counter) {
+    return { done: weekly.counter[0], total: weekly.counter[1], claimable, at: weekly.observed_at, visibleOnly: false };
+  }
+  if (!weekly.rows.length) return null;
+  const done = weekly.rows.filter((r) => r.status === "claimable" || r.status === "claimed").length;
+  return { done, total: weekly.rows.length, claimable, at: weekly.observed_at, visibleOnly: weekly.visibleOnly };
+}
+
+const BUSINESS_STATES = ["running", "completed", "tea_time", "empty"];
+
+function formatRemainCompact(leftMs) {
+  if (leftMs < 60_000) return "<1分";
+  const totalMin = Math.floor(leftMs / 60_000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h <= 0) return `${m}分`;
+  return m === 0 ? `${h}小时` : `${h}时${String(m).padStart(2, "0")}分`;
+}
+
+/** Business status from a reading_store snapshot (`business.status`); display only, never guesses. */
+export function passiveBusiness(data) {
+  const entry = data?.readings?.["business.status"];
+  const observedAt = iso(entry?.observed_at);
+  const state = entry?.value?.state;
+  if (!observedAt || !BUSINESS_STATES.includes(state)) return null;
+  const remainingS = count(entry.value.remaining_s);
+  const durationS = count(entry.value.duration_s);
+  const endsAt = iso(entry.value.ends_at);
+  return { state, remainingS, durationS, endsAt, observed_at: observedAt, stale: entry.stale === true };
+}
+
+/** Live business summary for Home's 「营业」 cell: remaining time, 已完成, 茶歇, 未派遣, or null. */
+export function businessSummary(info, now = new Date()) {
+  if (!info || !BUSINESS_STATES.includes(info.state)) return null;
+  const at = info.observed_at || null;
+  const stale = info.stale === true;
+  if (info.state === "completed") {
+    return { text: "已完成", done: 1, total: 1, state: "completed", leftMs: 0, at, stale };
+  }
+  if (info.state === "empty") {
+    return { text: "未派遣", done: 0, total: 1, state: "empty", leftMs: null, at, stale };
+  }
+  const endMs = info.endsAt ? Date.parse(info.endsAt)
+    : (info.remainingS !== null && info.observed_at ? Date.parse(info.observed_at) + info.remainingS * 1000 : NaN);
+  if (!Number.isFinite(endMs)) {
+    return info.state === "tea_time" ? { text: "茶歇中", done: null, total: null, state: "tea_time", leftMs: null, at, stale } : null;
+  }
+  const leftMs = endMs - now.getTime();
+  if (leftMs <= 0) {
+    return { text: "已完成", done: 1, total: 1, state: "completed", leftMs: 0, at, stale };
+  }
+  if (info.state === "tea_time") {
+    return { text: `茶歇 ${formatRemainCompact(leftMs)}`, done: null, total: null, state: "tea_time", leftMs, at, stale };
+  }
+  const total = info.durationS && info.durationS > 0 ? info.durationS : null;
+  const done = total !== null ? Math.max(0, Math.min(total, total - Math.ceil(leftMs / 1000))) : null;
+  return { text: formatRemainCompact(leftMs), done, total, state: "running", leftMs, at, stale };
+}
+
+export function passiveBusinessStatus() {
+  return cachedBusiness;
 }
 
 export function passiveMissionPages() {
@@ -193,11 +268,13 @@ export async function loadPassiveReadings({ force = false } = {}) {
     cached = passiveTiles(module.default);
     cachedGacha = passiveGacha(module.default);
     cachedMissions = passiveMissions(module.default);
+    cachedBusiness = passiveBusiness(module.default);
     cachedEvents = passiveEvents(module.default);
   } catch {
     cached = [];
     cachedGacha = null;
     cachedMissions = null;
+    cachedBusiness = null;
     cachedEvents = {};
   }
   return cached;

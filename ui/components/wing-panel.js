@@ -7,20 +7,29 @@
 // only after the Agent verified its P idol and team (else it stops). The request carries confirmed:true and the host
 // re-derives the spend flag. 2026-10-13 visual polish: a summary card on top (P card + 目标 / 主属性 / P 偶像 / 编队, each
 // opens its fold), per-fold value summaries, long notes behind an ⓘ toggle.
-import { h, icon, jaText, clear } from "./dom.js";
-import { attentionCard, foldSection, sectionDeck, STATUS_HINT, statusPill } from "./common.js";
+import { h, symBtn, glyph, icon, jaText, clear } from "./dom.js";
+import { foldSection, oneOpen, sectionDeck, STATUS_HINT, statusMark } from "./common.js";
+import { noticeCard, noticeRow } from "./notice-card.js";
+import { openNotes } from "./acks.js";
+import { attentionItems } from "./daily-panel.js";
+import { gameDay } from "./store.js";
 import { optionBody, liveIndicator, liveStartProblems } from "./task-panel.js";
-import { caseLabel, devMode, knowhowAfterReading, knowhowAfterText, SCENARIO_CASES, SCENARIO_OPTION, wingBlockers, wingLoopReading, wingLoopText, wingRunBar, wingScenario, WING_TASK } from "./display.js";
-import { caseNote, haloGoalsLine, inactiveSettings, minigameLine, primaryLine, resolvedPrimary, scenarioItems, sectionSummary, switchNoteParts, wingSummary } from "./wing-run.js";
+import { caseLabel, devMode, groupNote, optionRows, knowhowAfterReading, knowhowAfterText, SCENARIO_CASES, SCENARIO_OPTION, wingBlockers, wingLoopReading, wingLoopText, wingRunBar, wingScenario, WING_TASK } from "./display.js";
+import { caseNote, haloGoalsLine, inactiveSettings, minigameLine, runPrimary, runPrimaryLine, scenarioItems, sectionSummary, switchNoteParts, wingSummary } from "./wing-run.js";
 
 export { caseNote, inactiveSettings, wingSummary };
 import { taskIcon } from "./task-icons.js";
 import { MINIGAME_ENTRY_VERIFIED, loadTeamProposal, teamProposal } from "./team-proposal.js";
 import { outcomeText } from "./outcomes.js";
 import { anyCardArt } from "./game-assets.js";
+import { openPPicker } from "./team-field.js";
 import { cardDetailsStatus } from "./card-library.js";
 import { scoreCardHeadline, scoreCardSection, loadWingRecap, wingRecap, ensureStyles as ensureScoreStyles } from "./wing-score-card.js";
 import { loadEndResult, openProduceEnd } from "./produce-end.js";
+import { AUTO_CASE } from "./knowhow-auto.js";
+import { autoTargetName } from "./knowhow-panel.js";
+import { S283_VIEW } from "./stage283-view.js";
+import { stage283AutoView, stage283AutoRunBar } from "./stage283-auto.js";
 
 const STYLE_HREF = "styles/wing-panel.css";
 
@@ -44,6 +53,12 @@ function ensureStyles(onReady) {
   return false;
 }
 
+/** Fold groups shown on their own; the rest goes into 「进阶设置」 (option keys and values unchanged). */
+export const PRODUCE_CORE_GROUPS = ["common", "h-培养目标", "h-P 偶像与编队", "h-高级"];
+
+/** Fold titles that differ from the annotation heading (the group id stays): the P idol is picked on the summary card. */
+export const GROUP_TITLES = { "h-P 偶像与编队": "编队与局数" };
+
 /** Produce modes of this tab, in order. `task` = the interface task holding the mode's settings. */
 export const PRODUCE_MODES = [
   { key: "wing", label: "W.I.N.G.", task: WING_TASK },
@@ -65,8 +80,6 @@ export function lastWingRun(state) {
 
 const opt = (state, entry, key) => entry.option?.[key] ?? state.schema.options[key]?.default_case;
 const foldKey = (heading) => `task-${WING_TASK}-h-${heading}`;
-const openNotes = new Set();
-const NOTE_INLINE_MAX = 40;   // shorter static notes stay visible
 
 function fieldOf(root, key) {
   const id = `opt-${WING_TASK}-${key}`;
@@ -96,39 +109,11 @@ function tagOn(field, text, tone) {
   labelRow(field)?.append(h("span", { class: `wing-tag tone-${tone}`, text }));
 }
 
-function subhead(text) {
-  return h("div", { class: "wing-subhead", role: "heading", "aria-level": "5", text });
-}
-
-/** SP 使用策略 order 「a → b → c」 as a compact numbered row (the text stays readable for screen readers). */
-function orderHint(field, text) {
-  const steps = text.replace(/。$/, "").split(/\s*→\s*/);
-  if (!field || steps.length < 3) return caseTip(field, text);
-  const list = h("ol", { class: "wing-order", "aria-label": "SP 使用顺序" }, steps.map((step) => h("li", {}, jaText(step))));
-  field.append(list);
-  return list;
-}
-
-/** Long static note -> hidden behind an ⓘ button on the label row (aria-expanded; stays open for this page load). */
-function collapseNote(field, key, note) {
-  const row = labelRow(field);
-  if (!row || !note) return;
-  const id = `wing-note-${key}`;
-  note.id = id;
-  note.classList.add("wing-note");
-  const open = openNotes.has(key);
-  note.hidden = !open;
-  const button = h("button", { class: `wing-info${open ? " is-open" : ""}`, type: "button", "aria-expanded": String(open), "aria-controls": id,
-    "aria-label": "说明", title: open ? "收起说明" : "说明", dataset: { focusKey: `wing-info-${key}` },
-    onclick: (event) => {
-      const now = !openNotes.has(key);
-      if (now) openNotes.add(key); else openNotes.delete(key);
-      note.hidden = !now;
-      event.currentTarget.setAttribute("aria-expanded", String(now));
-      event.currentTarget.classList.toggle("is-open", now);
-      event.currentTarget.title = now ? "收起说明" : "说明";
-    } }, icon("help", { size: 16 }));
-  row.append(button);
+function appendTitle(el, text) {
+  if (!el || !text) return;
+  const cur = el.title || "";
+  if (cur.includes(text)) return;
+  el.title = cur ? `${cur}\n${text}` : text;
 }
 
 /** Adds the per-choice notes, the inactive state and grouping to the fields built by optionBody. */
@@ -148,33 +133,36 @@ export function decorateWing(root, state, entry, actions = null, running = false
     const field = fieldOf(root, key);
     if (!field) continue;
     const text = caseNote(state, entry, key);
-    const hasCase = Boolean(text);
-    if (key === "ProduceSP加点" && text) orderHint(field, text);
-    else caseTip(field, text);
+    caseTip(field, text);   // SP 使用策略 too: its order is the tooltip (UI conciseness pass 2026-12-16)
     const note = staticNotes.get(key);
     if (!note) continue;
-    // A switch note 「…。关：…」 shows only the sentence for the current state.
+    // A switch note 「…。关：…」 resolves to the current state, then merges into the row tooltip (UI round 2: no ⓘ buttons).
+    let plain = note.textContent || "";
     if (field.classList.contains("kind-switch")) {
-      const parts = switchNoteParts(note.textContent || "");
-      if (parts.off) note.replaceChildren(jaText(opt(state, entry, key) === "Yes" ? parts.on : parts.off));
+      const parts = switchNoteParts(plain);
+      if (parts.off) plain = opt(state, entry, key) === "Yes" ? parts.on : parts.off;
     }
-    const plain = note.textContent || "";
-    const keep = key in inactive || /^(暂不可用|消耗：)/.test(plain);
-    if (!keep && (hasCase || plain.length > NOTE_INLINE_MAX)) collapseNote(field, key, note);
+    const keepInline = key in inactive || plain.startsWith("暂不可用");
+    if (!keepInline) {
+      appendTitle(labelRow(field), plain);
+      note.remove();
+    } else if (plain !== (note.textContent || "")) {
+      note.replaceChildren(jaText(plain));
+    }
   }
   // 主属性: the resolved attribute of 「自动选择」 — the hint plus a marked segment, so automatic ≠ manual.
   const primaryField = fieldOf(root, "Produce主属性");
   const pCard = opt(state, entry, "ProduceP卡") || "";
-  const primary = resolvedPrimary(opt(state, entry, "Produce主属性"), pCard);
-  caseTip(primaryField, primaryLine(opt(state, entry, "Produce主属性"), pCard));
+  const primary = runPrimary(state, entry);
+  caseTip(primaryField, runPrimaryLine(state, entry));
   if (primaryField && primary.auto && primary.stat) {
     for (const seg of primaryField.querySelectorAll(".segment")) {
       if (seg.textContent.trim() === primary.stat) { seg.classList.add("is-implied"); seg.title = "自动选择的结果"; }
       if (seg.classList.contains("is-selected")) seg.append(h("span", { class: "seg-sub", text: primary.stat }));
     }
   }
-  // a 均衡 P card has no single specialty: 自动 cannot decide (team-rules.js blocks 开始), the field says it needs a choice
-  if (primaryField && primary.auto && pCard && !primary.stat && anyCardArt(pCard)) tagOn(primaryField, "请选择", "warning");
+  // 指定编队 with a 均衡 P card: 自动 cannot decide (team-rules.js blocks 开始), the field says it needs a choice
+  if (primaryField && primary.auto && !primary.compared && pCard && !primary.stat && anyCardArt(pCard)) tagOn(primaryField, "请选择", "warning");
   for (const [key, why] of Object.entries(inactive)) {
     const field = fieldOf(root, key);
     if (!field) continue;
@@ -198,6 +186,7 @@ export function decorateWing(root, state, entry, actions = null, running = false
       const book = state.prefs?.halo_book?.[0];
       addHint(bookField, book ? `${book.title} · 評価値 ${book.eval}` : "在ノウハウ书库展开一本书并设为 Halo 带书");
     }
+    if (opt(state, entry, "Halo带书") === AUTO_CASE) addHint(bookField, `选书目标：${autoTargetName(state, "halo")}`);
     const goals = haloGoalsLine(state.prefs?.knowhow_wanted);
     addHint(bookField, goals.text, goals.warn ? "is-warn" : "");
   }
@@ -205,21 +194,15 @@ export function decorateWing(root, state, entry, actions = null, running = false
   const gameField = fieldOf(root, "Produce大富豪");
   caseTip(gameField, minigameLine(state, entry));
   if (devMode(state) && !MINIGAME_ENTRY_VERIFIED && opt(state, entry, "Produce大富豪") !== "关") {
-    addHint(gameField, "开发者：首页「Pデスク・ミニゲーム」入口（home_minigame_menu）还没实机验证，目标禁用。自动暂不玩；每次会在首页停止，未开局。", "is-dev");
+    addHint(gameField, "开发者：首页入口（home_minigame_menu）未验证，暂不玩。", "is-dev");
   }
   // choices with long labels take the full row width (label above) instead of wrapping inside the control
   for (const key of ["Halo带书", "Produce低分兜底", "ProduceSP加点", "Produce出牌风格"]) fieldOf(root, key)?.classList.add("wing-wide");
-  // 行动与 SP: 行动 (失败率 / 低收益 / 约定) then SP (策略 / 上限学习阈值, which only applies to that strategy).
-  const rest = fieldOf(root, "Produce休息阈值");
+  // 行动与 SP: keep 约定 after 低收益兜底; single-level subheads only (.fold-subhead in 进阶设置, no extra nested headers).
   const promise = fieldOf(root, "Produce约定");
   const low = fieldOf(root, "Produce低分兜底");
-  const sp = fieldOf(root, "ProduceSP加点");
   if (promise && low) low.after(promise);
-  rest?.before(subhead("行动"));
-  sp?.before(subhead("SP"));
   fieldOf(root, "Produce上限余量")?.classList.add("is-child");
-  fieldOf(root, "Produce终局清空SP")?.before(subhead("结束前"));
-  fieldOf(root, "Produce报酬读取")?.before(subhead("结算画面「獲得報酬」"));
 }
 
 // ---- Summary card ------------------------------------------------------------------------------------------------------
@@ -243,22 +226,28 @@ function pThumb(pCard) {
  * Summary card (2026-10-24, user: 一眼看明白做什么): who (P card; a tap opens the P picker), what (目标 · 难度) and one line
  * of the resolved 主属性 / 编队. Each value opens its settings fold; a value that still needs a choice is accented.
  */
-export function summaryCard(state, entry, panel) {
+export function summaryCard(state, entry, panel, actions = null) {
   const facts = wingSummary(state, entry);
   const pCard = opt(state, entry, "ProduceP卡") || "";
   const art = anyCardArt(pCard);
   const by = Object.fromEntries(facts.map((f) => [f.key, f]));
   const open = (f) => () => openSection(panel, f.section);
+  // 2026-12-19: the P idol is chosen only here, with the 编队 group's own picker (team-field.js openPPicker)
+  const running = state.run?.active === true;
   const pickP = () => {
-    const button = panel.querySelector(".kind-team [data-focus-key$=':p-change']");
-    if (button && !button.disabled) button.click(); else openSection(panel, by.p.section);
+    const task = state.schema.tasks.find((t) => t.name === WING_TASK);
+    const row = task ? optionRows(state, task, entry).find((r) => r.group && groupNote(state, r.group).control === "team") : null;
+    if (!row || running || !actions) return;
+    const values = Object.fromEntries(row.keys.map((k) => [k, entry.option?.[k] ?? state.schema.options[k]?.default_case]));
+    openPPicker({ state, actions, group: row.group, keys: row.keys, values, onChange: (changes) => actions.setOptions(WING_TASK, changes) });
   };
   const halo = wingScenario(state, entry) === "halo";
   const difficulty = halo ? "" : caseLabel(state, "Produce难度", opt(state, entry, "Produce难度"));
   const fact = (f, text) => h("button", { class: `wing-fact${f.missing ? " is-missing" : ""}`, type: "button", title: `${f.label}：${f.value}`,
     dataset: { fact: f.key, focusKey: `wing-fact-${f.key}` }, onclick: open(f) }, jaText(text));
   return h("section", { class: "wing-hero", role: "group", "aria-label": "本次 Produce" },
-    h("button", { class: "wing-hero-p", type: "button", title: pCard ? "更换 P 偶像" : "选择 P 偶像", dataset: { focusKey: "wing-fact-thumb" }, onclick: pickP },
+    h("button", { class: "wing-hero-p", type: "button", title: pCard ? "更换 P 偶像" : "选择 P 偶像", disabled: running, "aria-haspopup": "dialog",
+      dataset: { focusKey: "wing-fact-thumb" }, onclick: pickP },
       pThumb(pCard)),
     h("div", { class: "wing-hero-main" },
       h("div", { class: "wing-hero-title" },
@@ -270,7 +259,7 @@ export function summaryCard(state, entry, panel) {
       pCard
         ? h("div", { class: "wing-hero-idol" }, h("span", { class: "wing-hero-idol-name" }, jaText(by.p.value)),
           art?.title ? h("span", { class: "wing-hero-card" }, jaText(`【${art.title}】`)) : null)
-        : h("button", { class: "wing-hero-pick", type: "button", dataset: { focusKey: "wing-fact-p" }, onclick: pickP }, "选择 P 偶像"),
+        : h("button", { class: "wing-hero-pick", type: "button", disabled: running, "aria-haspopup": "dialog", dataset: { focusKey: "wing-fact-p" }, onclick: pickP }, "选择 P 偶像", glyph("next", { size: 14 })),
       h("div", { class: "wing-hero-facts" },
         halo ? fact(by.book, `带书 ${by.book.value}`) : fact(by.stat, `主属性 ${by.stat.short || by.stat.value}${by.stat.auto ? "（自动）" : ""}`),
         h("span", { class: "wing-hero-sep", "aria-hidden": "true", text: "·" }),
@@ -281,10 +270,13 @@ export function summaryCard(state, entry, panel) {
  * Scenario rail: the game's scenarios as two groups, 育成 and 特化, set apart by spacing (a narrow panel
  * wraps the 特化 group onto a second line). The chosen one is lit; the others are dimmed placeholders (「未开放」).
  * H2c batch 5: W.I.N.G. and say "Halo" are buttons that switch 「Produce剧本」 (same settings below).
+ * v0.2: 「283 Stage」 shows the automatic 283 Stage settings here (stage283-auto.js; the saved 剧本 stays as it was);
+ * the read-only semi-auto 「283」 tab still opens by itself while the game is in 283 Stage.
  */
 export function scenarioRail(state, entry, actions, running) {
-  const ready = state.schema.options[SCENARIO_OPTION] ? Object.keys(SCENARIO_CASES) : ["wing"];
-  const items = scenarioItems(ready, wingScenario(state, entry));
+  const ready = [...(state.schema.options[SCENARIO_OPTION] ? Object.keys(SCENARIO_CASES) : ["wing"]), S283_VIEW];
+  const saved = wingScenario(state, entry);
+  const items = scenarioItems(ready, state.produceView === S283_VIEW ? S283_VIEW : saved);
   const active = items.filter((s) => s.ready);
   const upcoming = items.filter((s) => !s.ready);
   const root = h("div", { class: "produce-rail", role: "region", "aria-label": "剧本" });
@@ -295,7 +287,12 @@ export function scenarioRail(state, entry, actions, running) {
         class: `segment produce-rail-btn${s.current ? " is-selected" : ""}`, type: "button", role: "radio",
         title: s.title, "aria-checked": String(s.current), "aria-pressed": String(s.current),
         disabled: running && !s.current, dataset: { focusKey: `produce-rail-${s.key}` },
-        onclick: () => { if (!s.current && !running) actions.setOption(WING_TASK, SCENARIO_OPTION, SCENARIO_CASES[s.key]); },
+        onclick: () => {
+          if (s.current || running) return;
+          if (s.key === S283_VIEW) { actions.setProduceView?.(S283_VIEW); return; }
+          actions.setProduceView?.(null);
+          if (s.key !== saved) actions.setOption(WING_TASK, SCENARIO_OPTION, SCENARIO_CASES[s.key]);
+        },
       }, jaText(s.label))));
     const more = upcoming.length
       ? h("button", {
@@ -322,17 +319,18 @@ export function scenarioRail(state, entry, actions, running) {
   return root;
 }
 
+/** 培育任务的提醒，与主页同一条（同键同文，关一处两处都关）。 */
 function attention(state, actions) {
-  const items = [];
-  const st = state.taskStatus?.[WING_TASK];
-  if (st && ["uncertain", "guard_refused", "takeover", "failed"].includes(st.status)) {
-    items.push({ text: outcomeText(st.reason, WING_TASK) || STATUS_HINT[st.status] || "", tone: { uncertain: "uncertain", guard_refused: "warning", takeover: "accent", failed: "danger" }[st.status],
-      action: st.status === "uncertain" ? { label: "已核对", focusKey: "ack-wing", title: "已在游戏里核对（只隐藏提醒，不重试）", onclick: () => actions.ackStatus(WING_TASK) } : null });
-  }
-  return attentionCard({ title: `待处理 ${items.length} 项`, label: "需要处理", items });
+  const day = gameDay(state.now ? new Date(state.now) : new Date());
+  const items = openNotes(state, attentionItems(state, day), day).filter((item) => ["task", "run"].some((kind) => item.key === `${kind}:${WING_TASK}`));
+  return noticeCard(items.map((item) => {
+    const row = noticeRow(item, actions);
+    if (!item.ack) row.action = { label: "日志", focusKey: `log-${item.key}`, onclick: () => actions.openLogs(WING_TASK) };
+    return row;
+  }), { onClose: () => actions.closeNotes(items) });
 }
 
-function lastRunLine(state) {
+function lastRunLine(state, actions) {
   const run = lastWingRun(state);
   if (!run) return null;
   const task = run.tasks.find((t) => t.name === WING_TASK);
@@ -341,16 +339,15 @@ function lastRunLine(state) {
   const loop = wingLoopText(wingLoopReading(run.readings));
   const books = knowhowAfterText(knowhowAfterReading(run.readings));
   const text = [loop, outcomeText(task?.reason, WING_TASK) || (loop ? "" : STATUS_HINT[task?.status]) || "", books].filter(Boolean).join(" · ");
-  const end = h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "wing-end" }, title: "打开上次 Produce 的结算摘要",
-    onclick: async (event) => {
+  const end = symBtn("next", "", "结算", "wing-end", async (event) => {
       const button = event.currentTarget;
       const result = await loadEndResult(run.started_at);
-      if (result) openProduceEnd({ payload: result.payload, notify: state.prefs?.notify || {}, runKey: run.id });
+      if (result) openProduceEnd({ result, wanted: state.prefs?.knowhow_wanted, onLibrary: () => actions.setTab("knowhow"), past: true });
       else button.replaceWith(h("span", { class: "muted small", text: "没有结算摘要" }));
-    } }, "结算");
+    }, { title: "上次 Produce 的结算摘要" });
   return h("div", { class: "wing-last" },
     h("span", { class: "wing-last-label", text: `上次${at ? ` ${at}` : ""}` }),
-    task?.status ? statusPill(task.status) : null,
+    task?.status ? statusMark(task.status) : null,
     text ? h("span", { class: "wing-last-text" }, jaText(text)) : null,
     end);
 }
@@ -360,16 +357,18 @@ export function cardDetailsBanner(state, actions) {
   const st = cardDetailsStatus(state.host);
   if (st.ready || !state.host?.card_library?.supported) return null;
   const text = st.busy
-    ? (st.phase === "cards" && st.total ? `卡牌数据下载中 ${st.updated} / ${st.total} · 约 ${st.minutes} 分钟` : "卡牌数据下载中…")
-    : `Produce 需要卡牌数据（技能、属性），首次约 ${st.minutes} 分钟`;
-  return h("div", { class: "wing-library-banner", role: "status", dataset: { cardDetails: st.busy ? "busy" : "missing" } },
+    ? (st.phase === "cards" && st.total ? `卡牌数据 ${st.updated}/${st.total} · 约 ${st.minutes} 分` : "卡牌数据下载中…")
+    : "缺少卡牌数据";
+  const tip = st.busy ? null : `Produce 需要卡牌数据（技能、属性），首次约 ${st.minutes} 分钟`;
+  return h("div", { class: "wing-library-banner", role: "status", title: tip, dataset: { cardDetails: st.busy ? "busy" : "missing" } },
     h("span", { class: "grow", text }),
-    st.busy ? null : h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "wing-library-download" },
+    st.busy ? null : h("button", { type: "button", class: "btn btn-small", title: tip, dataset: { focusKey: "wing-library-download" },
       onclick: () => actions.cardLibraryUpdate?.() }, "下载"));
 }
 
 /** 开始 / 停止 for W.I.N.G.: under the Produce page, or at the top of the wide layout's run column. */
 export function wingRunView(state, actions) {
+  if (state.produceView === S283_VIEW) return stage283AutoRunBar(state, actions);
   const model = wingRunBar(state);
   // 实机未就绪 first (disabled with the reason, not a toast after the click)
   const blockers = model.kind === "start" ? [...liveStartProblems(state, model.devRun), ...wingBlockers(state).flatMap((b) => b.errors)] : [];
@@ -379,8 +378,10 @@ export function wingRunView(state, actions) {
       title: model.stopping ? "已请求停止：当前步骤结束后停止" : "当前步骤结束后停下", onclick: () => actions.stopRun("cooperative") }, model.stopping ? "停止中…" : "停止")
     : h("button", { class: "btn btn-run btn-primary", type: "button", disabled: model.kind === "busy" || model.disabled || blockers.length > 0,
       title: model.title || model.tip || null, dataset: { focusKey: "wing-run" }, onclick: () => actions.startWing() }, "开始");
-  const sub = blockers.length
-    ? h("span", { class: "wing-run-block", role: "status" }, jaText(blockers[0]), blockers.length > 1 ? ` 等 ${blockers.length} 项` : "")
+  // a missing P idol is already the accented 「选择 P 偶像」 on the summary card above: not repeated here (the button stays off)
+  const said = blockers.filter((b) => b !== "未选择 P 偶像");
+  const sub = said.length
+    ? h("span", { class: "wing-run-block", role: "status" }, jaText(said[0]), said.length > 1 ? ` 等 ${said.length} 项` : "")
     // clauses wrap as whole phrases (「新局消耗：体力 30」 never splits across lines in the narrow panel)
     : model.sub ? h("span", { class: "wing-cost" }, model.sub.split(/(?<=；)/).map((part) => h("span", { class: "wing-clause" }, jaText(part)))) : null;
   return h("div", { class: `run-bar wing-run-bar ${tone}` },
@@ -411,10 +412,17 @@ class WingPanel extends HTMLElement {
       return;
     }
     const running = state.run.active;
+    if (state.produceView === S283_VIEW) {   // 培育 → 283 Stage (automatic run settings)
+      this.append(h("div", { class: "panel-scroll", dataset: { scrollKey: "produce-s283" } },
+        scenarioRail(state, entry, actions, running), stage283AutoView(state, actions)));
+      this.append(wingRunView(state, actions));
+      return;
+    }
     const card = attention(state, actions);
-    // 培养目标 / P 偶像与编队 start open; the lower-frequency folds start closed and show their values in one line.
+    // 编队与局数 (group h-P 偶像与编队) starts open; 培养目标 starts collapsed (its values already sit on summaryCard above and click to expand).
     const body = h("div", { class: "task-body wing-body" },
-      optionBody(state, actions, task, entry, running, { openFirst: 2, summarize: (heading) => sectionSummary(state, entry, heading) }));
+      optionBody(state, actions, task, entry, running, { openGroups: ["h-P 偶像与编队"], summarize: (heading) => sectionSummary(state, entry, heading),
+        advanced: { keep: PRODUCE_CORE_GROUPS, label: "进阶设置" }, titles: GROUP_TITLES }));
     decorateWing(body, state, entry, actions, running);
     // 双栏: the setting groups as a section list beside the picked group (same fields, common.js sectionDeck)
     if (state.wide && body.querySelector(":scope > details.fold")) {
@@ -435,7 +443,7 @@ class WingPanel extends HTMLElement {
     const recapCard = recapItems.length
       ? foldSection({
         key: "wing-score",
-        title: "上次打分复盘",
+        title: "上次评分记录",
         summary: h("span", { class: "muted small", text: `共 ${recapItems.length} 周 · ${scoreCardHeadline(recapItems[recapItems.length - 1].card)}` }),
         children: () => { ensureScoreStyles(); return scoreCardSection(state, { items: recapItems }); },
       })
@@ -444,9 +452,10 @@ class WingPanel extends HTMLElement {
           children: () => { ensureScoreStyles(); return scoreCardSection(state); } })
         : null;
     const scroll = h("div", { class: "panel-scroll", dataset: { scrollKey: "produce" } },
-      cardDetailsBanner(state, actions), scenarioRail(state, entry, actions, running), summaryCard(state, entry, this), lastRunLine(state), card ? h("div", { class: "task-attention" }, card) : null, body, recapCard);
+      cardDetailsBanner(state, actions), scenarioRail(state, entry, actions, running), summaryCard(state, entry, this, actions), lastRunLine(state, actions), card ? h("div", { class: "task-attention page" }, card) : null, body, recapCard);
+    if (!state.wide) oneOpen([...body.childNodes, recapCard], "wing");
     this.append(scroll);
-    if (state.wide !== "aside") this.append(wingRunView(state, actions));   // 工作台: the run column has 开始
+    this.append(wingRunView(state, actions));
   }
 }
 customElements.define("sc-wing-panel", WingPanel);

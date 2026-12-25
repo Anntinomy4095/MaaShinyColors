@@ -934,6 +934,51 @@
         "method": 4,
         "connected": false
     },
+    "SC.Common.Color.BackDimmed": {
+        "recognition": "ColorMatch",
+        "roi": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "lower": [
+            0,
+            0,
+            0
+        ],
+        "upper": [
+            234,
+            234,
+            234
+        ],
+        "count": 3085,
+        "method": 4,
+        "connected": false
+    },
+    "SC.Common.Color.BackArrow": {
+        "doc": "左下返回键的箭头（2026-12-24：captures-20261011-164549Z 有返回键的 123 帧均 ≥400，其余 945 帧均 ≤150）。",
+        "recognition": "ColorMatch",
+        "roi": [
+            40,
+            648,
+            44,
+            28
+        ],
+        "lower": [
+            86,
+            74,
+            90
+        ],
+        "upper": [
+            106,
+            94,
+            110
+        ],
+        "count": 300,
+        "method": 4,
+        "connected": false
+    },
     "SC.Common.Color.FesMainUndimmed": {
         "recognition": "ColorMatch",
         "roi": [

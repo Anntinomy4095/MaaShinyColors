@@ -243,7 +243,7 @@ export function validateTarget(target, books = null, rules = ruleValues()) {
   const want = units.filter((u) => u.role !== "excluded");
   const count = (roles) => want.filter((u) => roles.includes(u.role)).length;
   const slots = (rules.max_entries || MAX_ENTRIES) - 1;  // head occupies one of the 21
-  if (!want.length) issues.push({ level: "info", code: "empty", text: "还没有条目：从推荐目标开始，或在下方添加条目。" });
+  if (!want.length) issues.push({ level: "info", code: "empty", text: "暂无条目：选择推荐目标，或在下方添加。" });
   if (count(["required"]) > slots) issues.push({ level: "error", code: "slots_required", text: `必需 ${count(["required"])} 项，超过一本可放的 ${slots} 项（21 格含头）。` });
   else if (count(["required", "preferred"]) > slots) issues.push({ level: "warning", code: "slots_preferred", text: `必需+优先 ${count(["required", "preferred"])} 项，超过 ${slots} 项，放不进一本；S.T.E.P. 可用互补的三本。` });
   else if (want.length > slots) issues.push({ level: "info", code: "slots_optional", text: `全部 ${want.length} 项超过 ${slots} 项，可选项不一定放得下。` });
@@ -824,4 +824,218 @@ export function haloView(book, target, rules = ruleValues()) {
   const ev = evaluateBook(book, target, rules);
   return { ...ev, discounts: ev.status.filter((s) => s.hit && s.unit.role !== "excluded")
     .map((s) => ({ label: s.unit.label, level: s.hit.level, off: HALO_DISCOUNT[s.hit.level] ?? null })) };
+}
+
+// ----------------------------------------------------------------------------------------------- book plan (dig → strip → merge)
+// The whole job for one Target, step by step, on top of planRoute (2026-12-24 design). Nothing here is a probability.
+// - a Target that does not fit one book (20 entries + the head) becomes three complementary books: every unit goes into at
+//   least one of them, the spare slots repeat units (required first); units of one exclusive group go to different books;
+// - when a merge would exceed 21 entries, the input with the most leftovers is stripped first; so is an input of the final
+//   book that holds two or more excluded entries. A stripped book serves every final book that uses it;
+// - a book carries the P idol's name of the run that made it, so each run gets a P that collides with neither the team, the
+//   books it brings, nor the P of the run that brings its book.
+const CAP = MAX_ENTRIES - 1;
+export const isTransferable = (name) => parseEntry(name).transferable !== false;
+
+/** Units the Target's 完成条件 needs, in Target order. */
+export function neededUnits(target) {
+  const roles = strategyNeeds(target?.strategy).roles;
+  return targetUnits(target).filter((u) => roles.includes(u.role));
+}
+
+/** Target entries a book holds at ≥ their min Lv, highest Lv first: [{key, name, level, role, full}] (full = counts as done). */
+export function targetHits(book, target, only = null) {
+  return evaluateBook(book, target).status.filter((s) => s.hit?.meets && s.unit.role !== "excluded" && (!only || only.some((u) => u.key === s.unit.key)))
+    .map((s) => ({ key: s.unit.key, name: s.hit.name, level: s.hit.level, role: s.unit.role, full: s.done })).sort((a, b) => b.level - a.level);
+}
+
+/** Transferable entries of a book that no Target unit wants (its head excepted: every book gets one of its own). */
+export function leftovers(book, target) {
+  const want = new Set(targetHits(book, target).map((x) => x.name));
+  const head = headOf(book);
+  return book.rows.filter((r) => r !== head && isTransferable(r.name) && !want.has(r.name));
+}
+
+const exclusiveOf = (unit) => unit.items.map((i) => parseEntry(i.name).exclusive).find(Boolean) || null;
+
+/** [target] when its needed units fit one book, else three complementary Targets (ids `<id>-1` … `<id>-3`). */
+export function splitTarget(target) {
+  const units = neededUnits(target).filter((u) => u.items.some((i) => isTransferable(i.name)));
+  if (units.length <= CAP) return [target];
+  const order = [...units].sort((a, b) => Number(a.role === "preferred") - Number(b.role === "preferred"));
+  const sets = Array.from({ length: STEP_INPUTS }, () => []);
+  const clash = (set, unit) => { const group = exclusiveOf(unit); return Boolean(group) && set.some((u) => exclusiveOf(u) === group); };
+  for (let round = 0; round < STEP_INPUTS; round += 1) {
+    for (const unit of order) {
+      sets.filter((s) => !s.includes(unit) && s.length < CAP && !clash(s, unit)).sort((a, b) => a.length - b.length)[0]?.push(unit);
+    }
+  }
+  const excluded = target.items.filter((i) => i.role === "excluded");
+  return sets.map((s, i) => ({ ...target, id: `${target.id}-${i + 1}`, items: [...s.flatMap((u) => u.items), ...excluded] }));
+}
+
+/** The Target of a strip run: keep exactly these entries. */
+export function keepTarget(target, names) {
+  return { ...target, strategy: "balanced", items: [...names].map((name) => ({ name, match: "exact", role: "required", min_level: 1, ideal_level: 5 })) };
+}
+
+/** Two books to bring along when stripping `source`: most copies of what stays, fewest other entries, none of what goes. */
+export function companions(source, keep, books, usable) {
+  const stay = new Set(targetHits(source, keep).map((x) => x.name));
+  const head = headOf(source)?.name;
+  const drop = new Set(source.rows.map((r) => r.name).filter((n) => n !== head && !stay.has(n)));
+  return books.filter((b) => b !== source && b.rows.length && (b.idol || usableFor(b, null) === "ok") && usable(b)).map((b) => {
+    const n = targetHits(b, keep).length;
+    return { b, n, value: n * 3 - leftovers(b, keep).length - b.rows.filter((r) => drop.has(r.name)).length * 3 };
+  }).sort((x, y) => Number(y.n > 0) - Number(x.n > 0) || y.value - x.value).slice(0, STEP_INPUTS - 1).map((x) => x.b);
+}
+
+/** Entries the book made by a step can hold ({name, level, key?}); Lv = the highest one brought. A strip counts what it keeps. */
+export function stepRows(step) {
+  const map = new Map();
+  const add = (r) => { const old = map.get(r.name); if (!old || (r.level || 0) > (old.level || 0)) map.set(r.name, { ...old, ...r }); };
+  for (const x of step.inputs) {
+    const book = x.from ? { rows: stepRows(x.from) } : x.book;
+    if (!book) continue;
+    if (step.kind !== "strip") leftovers(book, step.target).forEach((r) => add({ name: r.name, level: r.level }));
+    targetHits(book, step.target).filter((r) => isTransferable(r.name)).forEach(add);
+  }
+  return [...map.values()];
+}
+
+/** Slots a set of entries takes: one entry per exclusive group stays, plus the head. */
+export function slotCount(names) {
+  const slots = new Set([...new Set(names)].map((n) => parseEntry(n).exclusive || `=${n}`));
+  return slots.size + 1;
+}
+
+/**
+ * seats = [P, S1, S2, S3, S4, Guest] idol names (null = unknown); roster = idols that can be the P of an intermediate run
+ * (the ones the user owns a P card of). lead / pins / keeps / force / skip are the user's changes: P per step id, book per
+ * `<step id>:<slot>`, kept entries per strip step, books (fingerprints) to strip / not to strip.
+ * Returns {steps, absent, direct, ready, done, base}: steps = [{id, kind: "dig" | "strip" | "merge", final, nth, target, only,
+ * source, inputs: [{book} | {from: step}], auto, maker, barred, makes}]; ready = final books of a split Target already owned.
+ */
+export function planBooks(books, target, { seats = [], team = null, roster = [], mainBook = null, lead = {}, pins = {}, keeps = {}, force = new Set(), skip = new Set() } = {}) {
+  const usable = (b) => usableFor(b, team) !== "blocked";
+  const steps = [];
+  const strips = new Map();
+  const groups = splitTarget(target);
+  const out = { steps, absent: [], direct: [], ready: [], done: null, base: null };
+  const strip = (book) => {
+    if (!strips.has(book)) {
+      const id = `strip:${book.fingerprint}`;
+      const keep = keepTarget(target, keeps[id] || targetHits(book, target).filter((x) => isTransferable(x.name)).map((x) => x.name));
+      const step = { id, kind: "strip", target: keep, source: book, inputs: [{ book }, ...companions(book, keep, books, usable).map((b) => ({ book: b }))] };
+      strips.set(book, step);
+      steps.push(step);
+    }
+    return { from: strips.get(book) };
+  };
+  groups.forEach((t, g) => {
+    const main = groups.length === 1 ? mainBook : null;
+    const route = planRoute(books, t, { team, mainBook: main });
+    if (route.done && groups.length > 1) { out.ready.push({ nth: g + 1, book: route.book }); return; }
+    if (route.done) out.done = route.book;
+    else if (!route.runs.length) out.base = route.base;
+    for (const key of ["absent", "direct"]) out[key].push(...route[key].filter((u) => !out[key].some((x) => x.key === u.key)));
+    const seed = route.book || route.base;
+    const runs = route.runs.length ? route.runs
+      : seed && usable(seed) ? [{ final: true, gives: [], inputs: [seed, ...companions(seed, t, books, usable)].map((book) => ({ book })) }] : [];
+    const made = [];
+    for (const [i, run] of runs.entries()) {
+      let inputs = run.inputs.map((x) => (x.book ? { book: x.book } : { from: made[x.run - 1] }));
+      const dirty = (b) => !skip.has(b.fingerprint) && (force.has(b.fingerprint) || evaluateBook(b, t).excluded.length > 1);
+      const size = () => slotCount(inputs.flatMap((x) => (x.book
+        ? [...targetHits(x.book, t).filter((h) => isTransferable(h.name)), ...leftovers(x.book, t)] : stepRows(x.from)).map((r) => r.name)));
+      const leaves = (list) => list.flatMap((x) => (x.book ? [x.book] : x.from.kind === "strip" ? [] : leaves(x.from.inputs)));
+      const swap = (list, book, next) => list.map((x) => {
+        if (x.book === book) return next;
+        if (x.from && x.from.kind !== "strip") x.from.inputs = swap(x.from.inputs, book, next);
+        return x;
+      });
+      if (run.final) inputs = inputs.map((x) => (x.book && dirty(x.book) ? strip(x.book) : x));
+      while (route.runs.length && size() > MAX_ENTRIES) {
+        const worst = leaves(inputs).filter((b) => !skip.has(b.fingerprint) && leftovers(b, target).length > 1)
+          .sort((a, b) => leftovers(b, target).length - leftovers(a, target).length)[0];
+        if (!worst) break;
+        inputs = swap(inputs, worst, strip(worst));
+      }
+      const step = { id: `g${g}r${i}`, kind: "merge", final: Boolean(run.final), nth: groups.length > 1 ? g + 1 : 0, target: t, only: run.final ? null : run.gives, inputs };
+      made.push(step);
+      steps.push(step);
+    }
+  });
+  // a step comes after the steps whose book it brings
+  const sorted = [];
+  const visit = (s) => { if (sorted.includes(s)) return; s.inputs.forEach((x) => x.from && visit(x.from)); sorted.push(s); };
+  steps.filter((s) => s.final).forEach(visit);
+  steps.splice(0, steps.length, ...sorted);
+  finishSteps(steps, { seats, roster, lead, pins });
+  if (out.absent.length) steps.unshift({ id: "dig", kind: "dig", units: out.absent, inputs: [] });
+  return out;
+}
+
+/** The user's books and the P of every step (planBooks; also a single strip run). */
+export function finishSteps(steps, { seats = [], roster = [], lead = {}, pins = {} } = {}) {
+  for (const s of steps) {
+    s.auto = s.inputs;
+    s.inputs = Array.from({ length: STEP_INPUTS }, (_, i) => (pins[`${s.id}:${i}`] ? { book: pins[`${s.id}:${i}`] } : s.auto[i] || { book: null }));
+    s.makes = stepRows(s);
+  }
+  const inUse = new Set(steps.flatMap((s) => s.inputs.map((x) => x.book?.idol).filter(Boolean)));
+  const makers = new Set();
+  for (const s of steps) {
+    const mine = s.inputs.map((x) => x.book?.idol || x.from?.maker).filter(Boolean);
+    const next = steps.filter((x) => x.inputs.some((y) => y.from === s));
+    const users = next.map((x) => (x.final ? seats[0] : lead[x.id])).filter(Boolean);
+    s.barred = new Set([...mine, ...seats.slice(1).filter(Boolean), ...(s.final ? [] : users)].map(normalizeName));
+    const free = roster.filter((n) => !s.barred.has(normalizeName(n)));
+    s.maker = s.final ? seats[0] || null
+      : lead[s.id] && !s.barred.has(normalizeName(lead[s.id])) ? lead[s.id]
+        : free.find((n) => n !== seats[0] && !inUse.has(n) && !makers.has(n)) || free.find((n) => n !== seats[0] && !makers.has(n)) || free[0] || null;
+    makers.add(s.maker);
+  }
+  return steps;
+}
+
+/**
+ * What to check before running a step: [{code, level, text, books?}]. overflow (> 21 slots), exclusive (two entries of a
+ * group in the inputs: one stays), levels (one Target entry brought at different Lv: the inherited copy's Lv is kept),
+ * excluded, copies, blocked, unknown (unread idol), count.
+ */
+export function stepIssues(step, { team = null } = {}) {
+  const issues = [];
+  const books = step.inputs.map((x) => x.book).filter(Boolean);
+  const rows = step.inputs.flatMap((x) => (x.from ? x.from.makes || stepRows(x.from) : x.book?.rows || []));
+  const missing = step.inputs.filter((x) => !x.book && !x.from).length;
+  if (missing) issues.push({ code: "count", level: "error", text: `还需选 ${missing} 本` });
+  for (const book of new Set(books)) {
+    const n = books.filter((b) => b === book).length;
+    if (n > (book.count || 1)) issues.push({ code: "copies", level: "error", text: `「${bookName(book)}」仅有 ${book.count || 1} 本`, books: [book] });
+    if (usableFor(book, team) === "blocked") issues.push({ code: "blocked", level: "error", text: `「${bookName(book)}」与编队偶像同名，不可带入`, books: [book] });
+    else if (!book.idol && usableFor(book, team) === "unknown") issues.push({ code: "unknown", level: "warning", text: "有书名义未读取", books: [book] });
+  }
+  const strip = step.kind === "strip";
+  if (!strip) {
+    const heads = new Set(books.map((b) => headOf(b)?.name).filter(Boolean));
+    const size = slotCount(rows.map((r) => r.name).filter((n) => isTransferable(n) && !heads.has(n)));
+    if (size > MAX_ENTRIES) issues.push({ code: "overflow", level: "warning", text: `预计 ${size} 条，超出 ${MAX_ENTRIES} 条的部分随机舍弃` });
+    const bad = books.map((book) => ({ book, names: evaluateBook(book, step.target).excluded })).filter((x) => x.names.length);
+    if (bad.length) issues.push({ code: "excluded", level: "warning", text: `含排除条目：${[...new Set(bad.flatMap((x) => x.names))].join("、")}`, books: bad.map((x) => x.book) });
+  }
+  const wanted = new Set(step.inputs.flatMap((x) => targetHits(x.from ? { rows: x.from.makes || [] } : x.book || { rows: [] }, step.target).map((r) => r.name)));
+  const groups = new Map();
+  const levels = new Map();
+  for (const r of rows) {
+    const group = parseEntry(r.name).exclusive;
+    if (group && isTransferable(r.name)) groups.set(group, new Set([...(groups.get(group) || []), r.name]));
+    if (wanted.has(r.name) && isTransferable(r.name) && Number.isInteger(r.level)) levels.set(r.name, new Set([...(levels.get(r.name) || []), r.level]));
+  }
+  for (const names of groups.values()) {
+    if (names.size > 1 && [...names].some((n) => wanted.has(n))) issues.push({ code: "exclusive", level: "warning", text: `${[...names].join("、")} 仅保留 1 条` });
+  }
+  const mixed = [...levels].filter(([, lv]) => lv.size > 1).map(([name, lv]) => `${name} Lv${[...lv].sort((a, b) => a - b).join("/")}`);
+  if (mixed.length) issues.push({ code: "levels", level: "info", text: `Lv 不一，以实际继承的一本为准：${mixed.join("、")}` });
+  return issues;
 }

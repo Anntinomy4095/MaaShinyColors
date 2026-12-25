@@ -88,6 +88,18 @@ class FilterRuleTests(unittest.TestCase):
         step = plan.observe_popup(542, IDOL_ROW, ticked((758, 330, 40, 40)))
         self.assertEqual((step.kind, plan.phase), ('cancel', 'failed'))
 
+    def test_a_step_whose_click_never_ran_is_sent_once_more(self):
+        on = ticked((758, 330, 40, 40))
+        plan = tf.FilterPlan('結華')
+        plan.observe_popup(542, IDOL_ROW, blank())
+        kinds = [plan.observe_popup(542, IDOL_ROW, blank()).kind for _ in range(tf.MAX_HOLDS + 1)]
+        self.assertEqual(kinds, ['hold', 'hold', 'hold', 'tick', 'hold', 'hold', 'cancel'])
+        plan = tf.FilterPlan('結華')
+        plan.observe_popup(542, IDOL_ROW, blank())
+        self.assertEqual(plan.observe_popup(34, IDOL_ROW, on).kind, 'apply')
+        kinds = [plan.observe_popup(34, IDOL_ROW, on).kind for _ in range(tf.MAX_HOLDS + 1)]
+        self.assertEqual(kinds, ['hold', 'hold', 'hold', 'apply', 'hold', 'hold', 'cancel'])
+
     def test_list_end_turns_up_once_then_gives_up(self):
         plan = tf.FilterPlan('羽那')
         page = items(('アイドル', (189, 117, 101, 32)))
@@ -128,8 +140,47 @@ class FilterRuntimeTests(unittest.TestCase):
         for _ in range(tf.MAX_HOLDS):
             decision, action = self.runtime._filter_step({'filter': '絞り込み'}, object(), None, None)
             self.assertEqual((decision.kind, action), ('hold', None))
-        self.runtime._filter_step({'filter': '絞り込み'}, object(), None, None)
-        self.assertEqual((run.outcome, run.notes), ('filter_unverified', ['popup_not_shown:open_requested']))
+        # 2026-12-24: the list reads 「絞り込み」 (no filter): the search goes on through all cards instead of stopping
+        self.assertIsNone(self.runtime._filter_step({'filter': '絞り込み'}, object(), None, None))
+        self.assertEqual((run.finished, run.filter_plan.phase, run.filter_plan.reason),
+                         (False, 'failed', 'popup_not_shown:open_requested'))
+
+    def test_a_filter_that_did_not_take_continues_without_it(self):
+        run = self.runtime.run
+        plan = run.filter_plan = tf.FilterPlan('結華')
+        plan.phase = 'applying'
+        for _ in range(tf.MAX_HOLDS):
+            self.assertEqual(self.runtime._filter_step({'filter': '絞り込み'}, object(), None, None)[0].kind, 'hold')
+        self.assertIsNone(self.runtime._filter_step({'filter': '絞り込み'}, object(), None, None))
+        self.assertEqual((run.finished, plan.phase), (False, 'failed'))
+        # the given-up filter shows up on the list later: リセット and filter again, once
+        decision, action = self.runtime._filter_step({'filter': '絞り込みON'}, object(), None, None)
+        self.assertEqual((decision.kind, action, run.filter_plan.stale), ('filter_open', tf.OPEN_ACTION, True))
+        run.filter_plan.give_up('x')
+        self.assertEqual(self.runtime._filter_step({'filter': '絞り込みON'}, object(), None, None)[0].kind, 'stop')
+        self.assertEqual(run.outcome, 'list_filter_active')
+
+    def test_a_failed_filter_input_gives_the_filter_up_once(self):
+        run = self.runtime.run
+        run.filter_plan = tf.FilterPlan('結華')
+        self.assertTrue(self.runtime.filter_error(None, {'node': 'n'}))
+        self.assertEqual((run.finished, run.filter_plan.phase), (False, 'failed'))
+        self.assertFalse(self.runtime.filter_error(None, {'node': 'n'}))
+        self.assertEqual(run.outcome, 'list_input_unverified')
+
+    def test_the_popup_gate_stays_open_for_the_step_decided_on_this_frame(self):
+        # 2026-12-24 live: deciding 決定 moved the phase to 「applying」, which closed the gate of the 決定 node itself.
+        plan = self.runtime.run.filter_plan = tf.FilterPlan('結華')
+        gate = lambda: self.runtime.extra_state('filter_popup_active', None, None, {})
+        for count, page, kind in ((542, blank(), 'tick'), (34, ticked((758, 330, 40, 40)), 'apply')):
+            self.assertEqual(plan.observe_popup(count, IDOL_ROW, page).kind, kind)
+            self.assertTrue(gate(), plan.phase)
+        plan.observe_list('絞り込みON')
+        self.assertFalse(gate())
+        plan.request_restore()
+        for count, kind in ((34, 'reset'), (542, 'apply')):
+            self.assertEqual(plan.observe_popup(count, [], blank()).kind, kind)
+            self.assertTrue(gate(), plan.phase)
 
     def test_each_hold_requires_a_new_observation_even_on_an_identical_frame(self):
         run = self.runtime.run
@@ -179,6 +230,62 @@ class NativeFilterTests(unittest.TestCase):
         result, = summary['tasks']
         self.assertEqual(result['simulated_actions'][:3],
                          ['training-filter-open', 'training-filter-scroll-down', 'training-filter-idol'], result)
+
+    def replay_filter(self, after):
+        from PIL import Image
+
+        folder = 'dev_assets/private/run_logs/_unittest_training_filter_apply/'
+        root = ROOT / folder
+        shutil.rmtree(root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, root, True)
+        root.mkdir(parents=True)
+        # the ticked popup: the pink tick of the other native sample on 結華's box, count 542 -> 42
+        page = Image.open(ROOT / POPUP_IDOLS).convert('RGB')
+        page.paste(Image.open(ROOT / POPUP_TOP).convert('RGB').crop((176, 152, 216, 192)), (758, 330))
+        page.paste(page.getpixel((1052, 60)), (1056, 44, 1079, 80))
+        page.save(root / 'ticked.png')
+        frames = (LIST, POPUP_TOP, POPUP_IDOLS, folder + 'ticked.png', after)
+        summary = launcher.run({'preset': None, 'tasks': [{'name': 'Training', 'option': {'训练卡': YUIKA_SSR}}],
+                                'task_timeout_s': 90},
+            offline_steps=[(ROOT / f, 'click') for f in frames], simulate_input=True,
+            policy={'live_input_enabled': False}, summary_path=False, save_diagnostics=False,
+            task_options={'training': {'log_root': root, 'now': lambda: dt.datetime(2026, 12, 24, tzinfo=dt.timezone.utc)}})
+        result, = summary['tasks']
+        self.assertEqual(result['simulated_spends'], [])
+        return result
+
+    def test_replay_confirms_the_ticked_idol(self):
+        if not maa_probe.maa_ready(FILTER_ON):
+            self.skipTest('需要筛选开启的回放帧')
+        result = self.replay_filter(FILTER_ON)
+        self.assertEqual(result['simulated_actions'][:4], ['training-filter-open', 'training-filter-scroll-down',
+                                                           'training-filter-idol', 'training-filter-apply'], result)
+
+    def test_replay_searches_all_cards_when_the_filter_did_not_take(self):
+        from agent.core.training_custom import TrainingRuntime
+
+        root = ROOT / 'dev_assets/private/run_logs/_unittest_training_filter_off'
+        shutil.rmtree(root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, root, True)
+        plan, original = tf.FilterPlan('結華'), TrainingRuntime.started
+        plan.phase = 'applying'          # 決定 was tapped; the list still reads 「絞り込み」
+
+        def started(runtime, run):
+            original(runtime, run)
+            run.filter_plan, run.filter_open_sent = plan, True
+
+        with mock.patch.object(TrainingRuntime, 'started', started):
+            summary = launcher.run({'preset': None, 'tasks': [{'name': 'Training', 'option': {'训练卡': YUIKA_SSR}}],
+                                    'task_timeout_s': 90},
+                offline_steps=[(ROOT / LIST, 'click'), (ROOT / LIST, 'click')], simulate_input=True,
+                policy={'live_input_enabled': False}, summary_path=False, save_diagnostics=False,
+                task_options={'training': {'log_root': root,
+                                           'now': lambda: dt.datetime(2026, 12, 24, tzinfo=dt.timezone.utc)}})
+        result, = summary['tasks']
+        self.assertEqual((plan.phase, plan.reason[:13]), ('failed', 'filter_not_on'), result)
+        self.assertIn(result['simulated_actions'][0], ('training-list-direction-toggle', 'training-list-sort-open',
+                                                       'training-list-scroll-down'), result)
+        self.assertEqual(result['simulated_spends'], [])
 
     def test_finished_training_leaves_the_list_after_filter_restore(self):
         from agent.core.training_custom import TrainingRuntime

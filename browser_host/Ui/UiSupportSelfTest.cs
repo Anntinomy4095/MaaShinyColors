@@ -68,6 +68,10 @@ internal static partial class UiSelfTest
                 && !text.Contains(homeSlash, StringComparison.OrdinalIgnoreCase) && text.Contains("<ROOT>", StringComparison.Ordinal)
                 && text.Contains("<HOME>", StringComparison.Ordinal), text);
         }
+        var chinese = Path.Combine(output, "\u65B0 \u7535\u8111");
+        var raw = Path.Combine(chinese, "x").Replace("\\", "\\\\");
+        var scrubbed = new UiSupport(chinese).Scrub(raw + "|" + UiSupport.EscapeNonAscii(raw) + "|" + UiSupport.EscapeNonAscii(raw).Replace("\\u65b0", "\\u65B0"));
+        checks.Add(P, "report_chinese_paths_scrubbed", scrubbed == "<ROOT>\\\\x|<ROOT>\\\\x|<ROOT>\\\\x", scrubbed);
         openLock.Dispose();
         if (File.Exists(report2)) { File.Delete(report2); }
         checks.Add(P, "report_inside_private_folder", Path.GetDirectoryName(report) == Path.Combine(data, "issue-reports") && files == 11, report);

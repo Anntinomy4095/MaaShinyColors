@@ -5,7 +5,7 @@
             "label": "Collabo Fes",
             "entry": "SC.Collabo.Entry",
             "default_check": false,
-            "description": "从首页横幅进入 Collabo Fes，用所选编队打所选会场的 Hard。Live 中把自己的面板拖到第 2 位后出牌。消耗：每局コラボフェスパス 1；结果不确定将暂停。",
+            "description": "从首页横幅进入 Collabo Fes，用所选编队打所选会场的 Hard。消耗：每局コラボフェスパス 1。",
             "option": [
                 "Collabo会场",
                 "Collabo满员时",
@@ -20,7 +20,7 @@
             "type": "select",
             "label": "会场",
             "default_case": "Vocal",
-            "description": "每局打这个会场。",
+            "description": "每局打的会场。",
             "cases": [
                 {
                     "name": "Vocal",
@@ -68,7 +68,7 @@
             "type": "select",
             "label": "局数",
             "default_case": "全部用完",
-            "description": "全部用完：开始时的コラボフェスパス全部用掉（最多 6）。选局数：Pass 不够时回首页等恢复再打。",
+            "description": "全部用完：用掉现有的コラボフェスパス（最多 6）。选局数：Pass 不够时等恢复后再打。",
             "cases": [
                 {
                     "name": "全部用完",
@@ -571,7 +571,7 @@
             "type": "select",
             "label": "满员换会场",
             "default_case": "等待",
-            "description": "等待：只打所选会场，满员御礼时回首页等。改打：所选会场满员时打这个会场，所选会场重开后回去；两个会场的等级各自推。",
+            "description": "等待：在首页等会场重开。改打：先打另一个会场，重开后回到所选会场。",
             "cases": [
                 {
                     "name": "等待",

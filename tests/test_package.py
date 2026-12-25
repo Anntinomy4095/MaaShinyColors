@@ -33,6 +33,17 @@ def fake_recognition(out, source):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_a_worker_that_imports_its_siblings_puts_tools_on_the_path(self):
+        """The packaged Python does not add a script's own folder to sys.path (python314._pth)."""
+        siblings = {path.stem for path in (ROOT / "tools").glob("*.py")}
+        for path in sorted((ROOT / "tools").glob("*_worker.py")):
+            text = path.read_text(encoding="utf-8")
+            bare = {name.split(".")[0] for node in ast.walk(ast.parse(text)) for name in (
+                [a.name for a in node.names] if isinstance(node, ast.Import)
+                else [node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level else [])} & siblings
+            if bare:
+                self.assertIn('ROOT / "tools"', text, f"{path.name} imports {sorted(bare)}")
+
     def test_every_tools_module_the_package_imports_is_shipped(self):
         shipped = set(package.RUNTIME_TOOLS)
         sources = [ROOT / "tools" / name for name in shipped] + sorted((ROOT / "agent").rglob("*.py"))
@@ -59,12 +70,26 @@ class SelectionTests(unittest.TestCase):
             "dev_assets/private/game-assets-src/enza-1.webp", "tools/__pycache__/x.pyc", "docs/notes.md",
             "tests/test_shop_task.py", "node_modules/a/index.js", "browser_host/Program.cs",
             ".vscode/settings.json", ".github/workflows/check.yml", "docs/research/notes.md",
-            "ui/NOTES.md",
+            "ui/NOTES.md", "docs/TEAM_RECOMMENDER.md", "docs/STAGE283_STRATEGY.md",
         ]
         selected = package.select_package_files(files)
         self.assertEqual(selected, ["agent/main.py", "tools/ui_engine.py", "ui/icon.png", "assets/interface.json",
                                     "project_policy.json", "tests/fixtures/ui/fake_engine.py",
-                                    "docs/SAFETY.md"])
+                                    "docs/SAFETY.md", "docs/TEAM_RECOMMENDER.md", "docs/STAGE283_STRATEGY.md"])
+
+    def test_builtin_translation_ships_and_downloaded_library_does_not(self):
+        # v0.2: the reviewed built-in dictionary is part of the package; the community library downloaded from 「资源」
+        # (dev_assets/private/translation/sc-text, and the old work/sc-text) never is.
+        files = ["assets/translation/custom-shinycolorsdb.csv", "dev_assets/private/translation/sc-text/common.csv",
+                 "dev_assets/private/translation/sc-text/story.sqlite", "dev_assets/private/work/sc-text/common.csv"]
+        self.assertEqual(package.select_package_files(files), ["assets/translation/custom-shinycolorsdb.csv"])
+        self.assertIn("assets/translation/custom-shinycolorsdb.csv", package.select_package_files(package.repository_files()))
+
+    def test_stage283_runtime_catalog_ships_and_research_notes_do_not(self):
+        # v0.2: the 283 Stage insight catalogue is runtime data under assets/stage283/; docs/research stays repo-only.
+        files = ["assets/stage283/effects.json", "docs/research/STAGE283.md", "dev_assets/private/stage283/session.json"]
+        self.assertEqual(package.select_package_files(files), ["assets/stage283/effects.json"])
+        self.assertIn("assets/stage283/effects.json", package.select_package_files(package.repository_files()))
 
     def test_host_sources_exclude_game_assets(self):
         files = ["browser_host/Program.cs", "ui/index.html", "ui/game-assets/manifest.js", "assets/input/pipeline_actions.json",

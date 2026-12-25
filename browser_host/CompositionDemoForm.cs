@@ -35,6 +35,12 @@ internal sealed class CompositionDemoForm : Form
     private readonly Panel _viewport;
     private DirectCompositionTarget? _visual;
     private CaptureBridge? _captureBridge;
+    private ImmersiveTranslation? _translation;
+    private TranslationBallWindow? _translationBall;
+    private readonly TranslationSampler _translationSampler = new();
+    private bool _translationBallWanted;
+    // v0.2 283 Stage 半自动: read-only watch worker + click-through highlight boxes (docked game host only).
+    private Stage283Watch? _stage283;
     private LocalDemoInputBridge? _inputBridge;
     private SupervisedNavigationBridge? _navigationBridge;
     private SupervisedDailyBridge? _dailyBridge;
@@ -155,11 +161,16 @@ internal sealed class CompositionDemoForm : Form
             // 2026-10-11: no 「游戏画面」 caption on the game host; the demo page keeps its 「自有测试页」 label.
             _chromeHeader = new Ui.UiHostChrome(Ui.UiHostChrome.Part.Header, palette, options.CompositionGame ? null : "自有测试页")
                 { Bounds = new Rectangle(0, 0, 1280, 44) };
-            _chromeFooter = new Ui.UiHostChrome(Ui.UiHostChrome.Part.Footer, palette, "画布 1280 × 720", FooterStatus(options))
+            _chromeFooter = new Ui.UiHostChrome(Ui.UiHostChrome.Part.Footer, palette, Ui.UiSizeMenu.SizeText(HostGuard.Canvas))
                 { Bounds = new Rectangle(0, 764, 1280, 24) };
             Controls.Add(_chromeHeader);
             Controls.Add(_chromeFooter);
             _chromeHeader.CaptionDrag = true;
+            _chromeFooter.Status = ConnectionState();
+            var root = Ui.UiPaths.RepoRoot();
+            _connectionTimer.Tick += (_, _) => Ui.UiHostErrorLog.Guard(root, "footer.status", () => _chromeFooter.Status = ConnectionState());
+            _connectionTimer.Start();
+            _chromeFooter.SizeRequested += ShowSizeMenu;
             _chromeFooter.CaptionDrag = true;   // never a caption there: lets the form answer resize edges along the bottom
             // 最小化 / 最大化 / 关闭 at the far right of the header row, over the panel page's padded right end (never the game).
             var buttonsWidth = Ui.UiWindowButtons.ScaledWidth(DeviceDpi);
@@ -173,6 +184,7 @@ internal sealed class CompositionDemoForm : Form
             _windowButtons.BringToFront();
             _uiDock.Router.WindowLayout = SetPanelSide;
             _uiDock.Router.PanelSide = () => PanelSideName;
+            _uiDock.Router.PanelTopInset = () => PanelTopInset;
             _uiDock.Router.ExternalStop = StopExternalRun;
             // a saved 独立窗口 starts detached (shown after the game window, before the panel page initializes).
             if (_prefs.PanelDetached) { DetachPanel(show: false); }
@@ -192,6 +204,7 @@ internal sealed class CompositionDemoForm : Form
                 _gameData.Changed += () => _uiDock.Router.EmitStatus();
                 _activityTimer.Tick += (_, _) => KeepAwakeTick(PanelRunActive || ExternalPipelineRecent);
                 _activityTimer.Start();
+                _uiDock.Router.TeamScreen = new Ui.UiTeamScreen(SelectionLoopBudget.Root(), CaptureForTranslation, () => PanelRunActive);
                 _uiDock.Router.BackgroundRun = (op, enabled) => op == "hide" ? (HideToBackground() is { } mode && mode != BackgroundKeeper.None ? true : null) : SetBackgroundRun(enabled);
                 _uiDock.Router.WindowBackgroundOptions = SetBackgroundOptions;
                 _uiDock.Engine.Output += (name, data) =>
@@ -216,7 +229,14 @@ internal sealed class CompositionDemoForm : Form
             };
             Resize += (_, _) => ApplyDockLayout();
             ResizeEnd += (_, _) => SaveWindowPrefs();
-            FormClosing += (_, closing) => { SaveWindowPrefs(); if (!closing.Cancel) { CloseDetachedPanel(); } };
+            _closeGate = new Ui.UiCloseGate(() => _uiDock.Working, BeginClosing, _uiDock.EndWork, Close);
+            FormClosing += (_, closing) =>
+            {
+                SaveWindowPrefs();
+                if (_closeGate.Hold(closing.CloseReason)) { closing.Cancel = true; }
+                // Windows only asks here; a cancelled shutdown leaves everything as it is (CloseAll does the rest).
+                if (!closing.Cancel && closing.CloseReason != CloseReason.WindowsShutDown) { CloseDetachedPanel(); }
+            };
             ApplyDockLayout();
         }
         else if (options.CompositionGame)
@@ -275,6 +295,24 @@ internal sealed class CompositionDemoForm : Form
         FormClosed += (_, _) => CloseAll();
     }
 
+    private Ui.UiCloseGate? _closeGate;
+    private readonly System.Windows.Forms.Timer _closeTimer = new() { Interval = 200 };
+
+    /// <summary>关闭 with a run or scan active: asks them to stop and waits with the window alive (<see cref="Ui.UiCloseGate"/>).</summary>
+    private void BeginClosing()
+    {
+        var root = Ui.UiPaths.RepoRoot();
+        if (_chromeHeader is not null) { _chromeHeader.Notice = "正在停止任务，停止后关闭"; }
+        _closeTimer.Tick += (_, _) => Ui.UiHostErrorLog.Guard(root, "close.wait", () => _closeGate!.Tick());
+        _closeTimer.Start();
+        _uiDock!.StopWork();
+    }
+
+    /// <summary>--self-test-ui-dock only: the session file of this window's screenshot bridge.</summary>
+    internal string BridgeSessionPath => _options.BridgeSession ?? "";
+
+    internal bool ClosingAfterWork => _closeGate?.Closing == true;
+
     /// <summary>Every step runs even when an earlier one fails: a bridge, session file, tray icon or WebView left behind keeps
     /// the process alive, and the updater waits for it to end.</summary>
     private void CloseAll()
@@ -282,8 +320,11 @@ internal sealed class CompositionDemoForm : Form
         var root = Ui.UiPaths.RepoRoot();
         foreach (var (name, step) in new (string, Action)[]
         {
-            ("after_run", () => { _afterRunTimer?.Stop(); _afterRunTimer?.Dispose(); }),
             ("activity", () => _activityTimer.Stop()),
+            ("work", () => _closeGate?.Closed()), ("panel_window", CloseDetachedPanel),
+            ("stage283", () => _stage283?.Dispose()), ("translation", () => _translation?.Dispose()),
+            ("translation_ball", () => _translationBall?.Dispose()), ("translation_sampler", () => _translationSampler.Dispose()),
+            ("close_timer", _closeTimer.Dispose), ("connection_timer", _connectionTimer.Dispose), ("after_run", () => { _afterRunTimer?.Stop(); _afterRunTimer?.Dispose(); }),
             ("session_switch", () => Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch),
             ("panel", () => _uiDock?.Dispose()), ("tray", () => _keeper?.Dispose()),
             ("pipeline_bridge", () => _pipelineBridge?.Dispose()), ("repeatable_bridge", () => _repeatableBridge?.Dispose()),
@@ -355,10 +396,15 @@ internal sealed class CompositionDemoForm : Form
                 if (navigation.Cancel) { return; }
                 _acceptedNavigationId = navigation.NavigationId;
                 _ready = false;
+                _translation?.Invalidate();
+                _stage283?.Invalidate();
                 InvalidateFrame("navigation_starting");
                 _pageResult = "loading";
             };
             core.NewWindowRequested += OpenLoginWindow;
+            // 283 Stage wake-up (route only: reads the URL the view already reports; no DOM, no script).
+            core.SourceChanged += (_, _) => _stage283?.RouteChanged(core.Source);
+            core.HistoryChanged += (_, _) => _stage283?.RouteChanged(core.Source);
             core.ProcessFailed += (_, failure) => OnGameProcessFailed(failure.ProcessFailedKind);
             core.NavigationCompleted += (_, navigation) =>
             {
@@ -420,6 +466,7 @@ internal sealed class CompositionDemoForm : Form
                 frame_age_ms = _lastFrameSha256 is null ? (double?)null : Stopwatch.GetElapsedTime(_lastFrameTimestamp).TotalMilliseconds,
                 source_capture_width = _sourceWidth, source_capture_height = _sourceHeight,
                 width = 1280, height = 720,
+                translation = _translation?.Stats(),
             })));
             _bridgeSessionPath = path;
             if (_options.EnableLocalInput)
@@ -446,12 +493,55 @@ internal sealed class CompositionDemoForm : Form
                 _pipelineGate = new PipelineInputGate(_options.EnableProduceExplore ? ProduceExploreGrid.Default : null);
                 _pipelineBridge = new PipelineInputBridge(path + PipelineInputPolicy.SessionSuffix, _pipelineGate,
                     (request, cancellation) => OnUi(() => PipelineClick(request, cancellation)));
+                _actionTableWatch = new System.Threading.Timer(_ => Ui.UiHostErrorLog.Guard(
+                    Ui.UiPaths.RepoRoot(), "action_table.watch", CheckActionTableFile), null, 5_000, 5_000);
             }
             if (_options.EnableTrainingSelectionLoop)
             {
                 _selectionLoopBudget = new SelectionLoopBudget(_options.TrainingSelectionResolution!, _options.TrainingSelectionResolutionSha256!);
                 _selectionLoopBridge = new SelectionLoopBridge(path + ".selection-loop-input.json", _selectionLoopBudget,
                     (request, cancellation) => OnUi(() => SelectionLoop(request, cancellation)));
+            }
+            if (_options.CompositionGame && _chromeHeader is { } header)
+            {
+                var ball = _translationBall = new TranslationBallWindow(Handle, () => RectangleToScreen(ClientRectangle),
+                    () => _viewport.RectangleToScreen(_viewport.ClientRectangle), () => DeviceDpi,
+                    _uiDock?.Palette ?? Ui.UiShellForm.ShellPalette.For(dark: true));
+                var translation = _translation = new ImmersiveTranslation(Handle, TranslationViewport, SampleForTranslation,
+                    CaptureForTranslation, _ => { });
+                header.TranslationVisible = true;
+                // 译: a click shows or hides the 翻译球; holding it lays the translated labels over the game while held.
+                // The ball's click keeps them until the page changes broadly.
+                header.TranslationPressed += translation.Press;
+                header.TranslationReleased += click =>
+                {
+                    if (!translation.Release(click)) { return; }
+                    SetTranslationBall(!_translationBallWanted);
+                    SaveTranslationBall();
+                };
+                // The ball: hold to peek, hold past the threshold for persistent translation, click to cancel it.
+                ball.PressStarted += translation.Press;
+                ball.PressEnded += () => translation.Release(false);
+                ball.Locked += translation.Persist;
+                ball.Clicked += translation.Cancel;
+                translation.StateChanged += SyncTranslation;
+                // 283 Stage boxes stay above the translated labels; the 翻译球 stays above both.
+                translation.Drawn += () => { _stage283?.RaiseOverlay(); ball.Raise(); };
+                LocationChanged += (_, _) => { translation.Reposition(); _stage283?.Reposition(); ball.Relayout(); };
+                SizeChanged += (_, _) => ball.Relayout();
+                VisibleChanged += (_, _) =>
+                {
+                    translation.Invalidate();
+                    _stage283?.Invalidate();
+                    if (Visible && _translationBallWanted) { ball.Show(); } else { ball.Hide(); }
+                };
+                Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) { translation.Invalidate(); _stage283?.Invalidate(); } };
+                _viewport.LocationChanged += (_, _) => { translation.Reposition(); _stage283?.Reposition(); ball.Relayout(); };
+                _viewport.SizeChanged += (_, _) => { translation.Reposition(); _stage283?.Reposition(); ball.Relayout(); };
+                if (_uiDock is not null) { StartStage283Watch(_uiDock); }
+                if (_uiDock is not null) { _uiDock.PaletteChanged += ball.SetPalette; }
+                translation.Start(false);
+                SetTranslationBall(TranslationBallAtStart(_options, _prefs));
             }
             core.Navigate(_options.CompositionDemo ? DemoUri : _options.StartUri.AbsoluteUri);
             ShowWindow(Handle, 4);
@@ -494,13 +584,19 @@ internal sealed class CompositionDemoForm : Form
     internal Ui.UiHostChrome? ChromeHeader => _chromeHeader;
     internal Ui.UiHostChrome? ChromeFooter => _chromeFooter;
 
-    /// <summary>Footer text: the host's own option flags only (what this process was started with), no live claim.</summary>
-    private static string FooterStatus(BrowserHostOptions options)
-    {
-        var input = !options.CompositionGame ? "游戏输入关闭"
-            : options.EnablePipelineInput ? "程序输入：已启用（需监督）" : "程序输入：关闭";
-        return options.BackgroundKeepalive ? input + " · 后台保活" : input;
-    }
+    /// <summary>Right end of the footer: the connection state; the panel's header no longer repeats it.</summary>
+    internal (string Text, Ui.UiHostChrome.Tone Tone) ConnectionState() =>
+        _gameFailed == CoreWebView2ProcessFailedKind.BrowserProcessExited ? ("游戏画面已退出", Ui.UiHostChrome.Tone.Danger)
+        : _gameFailed is not null ? ("游戏页面已崩溃", Ui.UiHostChrome.Tone.Danger)
+        : LoginActive ? ("登录中", Ui.UiHostChrome.Tone.Warning)
+        : _desktopLocked ? ("桌面已锁定", Ui.UiHostChrome.Tone.Warning)
+        : !_ready ? ("未连接", Ui.UiHostChrome.Tone.Danger)
+        : HostGuardReason is not null ? ("暂不能操作", Ui.UiHostChrome.Tone.Warning)
+        : _options.CompositionGame && !_options.EnablePipelineInput ? ("游戏操作未开启", Ui.UiHostChrome.Tone.Warning)
+        : (_keeper?.HideMode ?? BackgroundKeeper.None) != BackgroundKeeper.None ? ("后台运行", Ui.UiHostChrome.Tone.Success)
+        : ("已连接", Ui.UiHostChrome.Tone.Success);
+
+    private readonly System.Windows.Forms.Timer _connectionTimer = new() { Interval = 500 };
 
     private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
@@ -568,6 +664,7 @@ internal sealed class CompositionDemoForm : Form
             layout = GameDisplay.Compute(ClientSize, border, MinPanelPx, Ui.UiWindowButtons.ScaledWidth(DeviceDpi), scaling: false, ChromeScale, PanelLeft, PanelDetached);
             SetGameDisplay(layout.Game);
         }
+        var insetBefore = PanelTopInset;
         _layout = layout;
         var zoom = (float)layout.Scale;
         _chromeHeader.Bounds = layout.Header;
@@ -576,7 +673,8 @@ internal sealed class CompositionDemoForm : Form
         _chromeHeader.RightInset = PanelLeft || PanelDetached ? layout.Buttons.Width : 0;
         _chromeFooter.Bounds = layout.Footer;
         _chromeFooter.Zoom = zoom;
-        _chromeFooter.Label = layout.Scale == 1 ? "画布 1280 × 720" : $"画布 1280 × 720 · 显示 {layout.Scale * 100:0}%";
+        _chromeFooter.EdgeInset = border;
+        _chromeFooter.Label = Ui.UiSizeMenu.SizeText(layout.Game.Size);
         if (_panelWindow is null) { _panelHolder.Bounds = layout.Panel; }
         _uiDock.Panel.SetZoom(1);
         _windowButtons.Bounds = layout.Buttons;
@@ -585,6 +683,8 @@ internal sealed class CompositionDemoForm : Form
         _windowButtons.ResizeBorder = border;
         _windowButtons.BringToFront();
         Invalidate();
+        // Maximize / restore moves the panel's top edge: tell the page now instead of at the next 1 s status.
+        if (insetBefore != PanelTopInset && _uiDock.Router.StatusSubscribed) { _uiDock.Router.EmitStatus(); }
     }
 
     /// <summary>
@@ -612,6 +712,45 @@ internal sealed class CompositionDemoForm : Form
         }
         _viewport.Bounds = display;
         return true;
+    }
+
+    private Ui.UiSizeMenu? _sizeMenu;
+    private long _sizeMenuClosed;
+    internal Ui.UiSizeMenu? SizeMenu => _sizeMenu;
+
+    /// <summary>Footer size button: the list opens above it; a second click on the button closes it.</summary>
+    private void ShowSizeMenu()
+    {
+        if (_uiDock is null || _chromeFooter is null || !_displayScaling || Environment.TickCount64 - _sizeMenuClosed < 250) { return; }
+        _sizeMenu?.Dispose();
+        var menu = _sizeMenu = new Ui.UiSizeMenu(_uiDock.Palette, _layout.Game.Size, width => ClientForGame(width) is not null,
+            width => SetGameSize(width), (float)ChromeScale);
+        menu.Closed += (_, _) => _sizeMenuClosed = Environment.TickCount64;
+        var button = _chromeFooter.ToolBounds(Ui.UiHostChrome.Tool.Size);
+        menu.Show(_chromeFooter, new Point(button.Left, 0), ToolStripDropDownDirection.AboveRight);
+    }
+
+    private Size? ClientForGame(int width)
+    {
+        // The panel keeps its width; from a maximized window (panel = what was left over) it gets the default one.
+        var panel = PanelDetached ? 0
+            : WindowState == FormWindowState.Maximized ? Px(Ui.UiHostPrefs.Default.Width - 1280) : ClientSize.Width - _layout.Game.Width;
+        return GameDisplay.ClientForGame(width, panel, PanelDetached ? 0 : MinPanelPx, Screen.FromHandle(Handle).WorkingArea.Size, ChromeScale);
+    }
+
+    /// <summary>
+    /// Resizes the window so the game is shown <paramref name="width"/> px wide; the window stays on its monitor. Same path
+    /// as a user resize: display only, the canvas stays 1280x720. False when that size does not fit the monitor.
+    /// </summary>
+    internal bool SetGameSize(int width)
+    {
+        RequireUiThread();
+        if (_uiDock is null || !_displayScaling || ClientForGame(width) is not { } size) { return false; }
+        var work = Screen.FromHandle(Handle).WorkingArea;
+        if (WindowState == FormWindowState.Maximized) { WindowState = FormWindowState.Normal; }
+        Bounds = new Rectangle(Math.Clamp(Left, work.Left, work.Right - size.Width), Math.Clamp(Top, work.Top, work.Bottom - size.Height), size.Width, size.Height);
+        SaveWindowPrefs();
+        return _layout.Game.Width == width;
     }
 
     /// <summary>Saves the restored window size and maximized state; best effort, never touches the game view.</summary>
@@ -711,6 +850,8 @@ internal sealed class CompositionDemoForm : Form
     internal bool PanelLeft => _uiDock is not null && _prefs.PanelLeft && !_prefs.PanelDetached;
     /// <summary>面板位置「独立窗口」: the panel is in its own window and this window shows only the game column.</summary>
     internal bool PanelDetached => _uiDock is not null && _prefs.PanelDetached;
+    /// <summary>CSS px between the window's top and the docked panel (the resize edge); keeps the page's header level with the window buttons.</summary>
+    internal int PanelTopInset => PanelDetached ? 0 : (int)Math.Round(_layout.Panel.Top / ChromeScale);
     internal string PanelSideName => PanelDetached ? "detached" : PanelLeft ? "left" : "right";
     internal Ui.UiPanelWindow? PanelWindow => _panelWindow;
 
@@ -828,6 +969,7 @@ internal sealed class CompositionDemoForm : Form
     {
         if (running == _keepAwake) { return; }
         _keepAwake = running;
+        if (running) { _stage283?.RunStarted(); }   // a Maa run or scan began: the read-only 283 worker exits at once
         SetThreadExecutionState(running ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous);
     }
 
@@ -919,6 +1061,8 @@ internal sealed class CompositionDemoForm : Form
         if (kind == CoreWebView2MouseEventKind.LeftButtonDown)
         {
             _manualClickSeq++;
+            _translation?.InputSeen();
+            _stage283?.Click();
         }
         if (kind != CoreWebView2MouseEventKind.Move || flags != CoreWebView2MouseEventVirtualKeys.None)
         {
@@ -935,6 +1079,8 @@ internal sealed class CompositionDemoForm : Form
         using var deferred = popup.GetDeferral();
         var window = new LoginBrowserForm();
         _loginWindows.Add(window);
+        _translation?.Invalidate();
+        _stage283?.Invalidate();
         InvalidateFrame("login_window_open");
         window.FormClosed += (_, _) =>
         {
@@ -965,6 +1111,120 @@ internal sealed class CompositionDemoForm : Form
         return completion.Task;
     }
 
+    /// <summary>翻译球 shown or hidden (header 译 click); while shown the current page is read in the background.</summary>
+    private void SetTranslationBall(bool visible)
+    {
+        if (_translation is not { } translation || _translationBall is not { } ball) { return; }
+        _translationBallWanted = visible;
+        if (visible && Visible) { ball.Show(); } else { ball.Hide(); }
+        translation.SetEnabled(visible);
+        SyncTranslation();
+    }
+
+    /// <summary>
+    /// v0.2 283 Stage 半自动: the read-only watch worker wakes only on the user's game clicks
+    /// (ForwardManualMouse), route changes and the panel's request, and samples through the translation layer's viewport
+    /// and guard (no frame while a Maa run, scan, game-data clear, login or hidden window). The panel's stage283.watch /
+    /// stage283.overlay.set / stage283.override.* and 紧急停止 reach it through the router; the box switch is saved in the
+    /// host prefs (stage283_highlight, default on); corrections go to overrides.json (the host is its only writer).
+    /// </summary>
+    private void StartStage283Watch(Ui.UiGameDock dock)
+    {
+        var watch = _stage283 = new Stage283Watch(Handle, TranslationViewport, SampleForTranslation, CaptureForTranslation,
+            () => PanelRunActive || ExternalPipelineRecent, routeMatch: Stage283Route.Matcher);
+        var overrides = new Stage283Overrides(SelectionLoopBudget.Root(), watch.SessionInsights);
+        watch.SetOverlay(_prefs.Stage283Overlay);
+        watch.SetStrategy(_prefs.Stage283Goal, _prefs.Stage283Style, _prefs.Stage283RoleTarget);
+        watch.Changed += () => { if (dock.Router.StatusSubscribed) { dock.Router.EmitStatus(); } };
+        dock.Router.Stage283Status = () =>
+        {
+            var status = watch.Status();
+            status["overrides"] = overrides.Snapshot();
+            return status;
+        };
+        dock.Router.Stage283Watch = active => watch.SetWatching(active);
+        dock.Router.Stage283Overlay = SetStage283Overlay;
+        dock.Router.Stage283Strategy = (goal, style, roleTarget) =>
+        {
+            var applied = watch.SetStrategy(goal, style, roleTarget);
+            var target = applied?["role_target"]?.GetValue<string>() ?? _prefs.Stage283RoleTarget;
+            if (applied is not null && _uiDock is not null
+                && (_prefs.Stage283Goal != goal || _prefs.Stage283Style != style || _prefs.Stage283RoleTarget != target))
+            {
+                _prefs = _prefs with { Stage283Goal = goal, Stage283Style = style, Stage283RoleTarget = target };
+                _prefs.Save(_uiDock.HostPrefsPath);
+            }
+            return applied;
+        };
+        dock.Router.Stage283Stop = watch.Stop;
+        dock.Router.Stage283RunStarted = watch.RunStarted;
+        dock.Router.Stage283StrategyGet = () => (_prefs.Stage283Goal, _prefs.Stage283Style, _prefs.Stage283RoleTarget);
+        dock.Router.Stage283Override = (command, parameters) =>
+        {
+            var error = overrides.Apply(command, parameters);
+            if (error is null) { watch.Reread(); }
+            return (overrides.Rev, error);
+        };
+    }
+
+    private bool? SetStage283Overlay(bool enabled)
+    {
+        if (_stage283 is not { } watch || _uiDock is null) { return null; }
+        if (_prefs.Stage283Overlay != enabled)
+        {
+            _prefs = _prefs with { Stage283Overlay = enabled };
+            _prefs.Save(_uiDock.HostPrefsPath);
+        }
+        return watch.SetOverlay(enabled);
+    }
+
+    /// <summary>v0.2: the saved 翻译球 state (host prefs) comes back on start; --immersive-translation forces it on.</summary>
+    internal static bool TranslationBallAtStart(BrowserHostOptions options, Ui.UiHostPrefs prefs) => options.TranslateGame || prefs.TranslationBall;
+
+    private void SaveTranslationBall()
+    {
+        if (_uiDock is null || _prefs.TranslationBall == _translationBallWanted) { return; }
+        _prefs = _prefs with { TranslationBall = _translationBallWanted };
+        _prefs.Save(_uiDock.HostPrefsPath);
+    }
+
+    private void SyncTranslation()
+    {
+        if (_translation is not { } translation || _translationBall is not { } ball) { return; }
+        ball.SetState(translation.Status is not null ? TranslationBallWindow.BallState.Unavailable
+            : translation.Persistent ? TranslationBallWindow.BallState.Persistent
+            : !translation.Pinned ? TranslationBallWindow.BallState.Idle
+            : translation.PinShown ? TranslationBallWindow.BallState.Shown : TranslationBallWindow.BallState.Reading);
+        _chromeHeader?.SetTranslationState(_translationBallWanted, translation.Status);
+    }
+
+    private Rectangle? TranslationViewport() => !IsDisposed && HostGuardReason is null &&
+        !PanelRunActive && !ExternalPipelineRecent && (_keeper?.HideMode ?? BackgroundKeeper.None) == BackgroundKeeper.None
+        ? _viewport.RectangleToScreen(_viewport.ClientRectangle) : null;
+
+    /// <summary>A fast game frame for the translation layer's checks; CapturePreview only when PrintWindow fails.</summary>
+    private async Task<TranslationFrame?> SampleForTranslation()
+    {
+        if (!IsHandleCreated || TranslationViewport() is null) { return null; }
+        var handle = Handle;
+        var client = ClientSize;
+        var game = RectangleToClient(_viewport.RectangleToScreen(_viewport.ClientRectangle));
+        if (await Task.Run(() => _translationSampler.Sample(handle, client, game)) is { } frame) { return frame; }
+        return await CaptureForTranslation() is { } png ? TranslationFrame.Read(png) : null;
+    }
+
+    private async Task<byte[]?> CaptureForTranslation()
+    {
+        if (_capturesInFlight != 0 || TranslationViewport() is null) { return null; }
+        // Keep the display layer and its observations independent of the input frame binding.
+        return await (_translationCapture ??= new BoundedCapture(stream =>
+            _webView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream))).Take();
+    }
+
+    private BoundedCapture? _translationCapture;
+
+    private readonly CaptureDeadline _captureDeadline = new();
+
     private async Task<byte[]> CaptureImage(string captureSource)
     {
         RequireUiThread();
@@ -977,19 +1237,22 @@ internal sealed class CompositionDemoForm : Form
         _capturesInFlight++;
         try
         {
-            using var stream = new MemoryStream();
-            var captureStarted = HostMonotonic.NowMs();
-            await _webView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+            var captureStarted = 0.0;
+            var png = await _captureDeadline.Take(target =>
+            {
+                captureStarted = HostMonotonic.NowMs();
+                return _webView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, target);
+            });
             var captureCompleted = HostMonotonic.NowMs();
+            using var stream = new MemoryStream(png);
             RequireUiThread();
             if (HostGuardReason is not null || _frameBindingSequence != startingSequence)
             { throw new InvalidOperationException("截图期间游戏窗口状态或帧绑定发生变化。"); }
-            stream.Position = 0;
             using var source = Image.FromStream(stream);
             _sourceWidth = source.Width; _sourceHeight = source.Height;
             if (Math.Abs(source.Width - 1280) > 2 || Math.Abs(source.Height - 720) > 2)
             { throw new InvalidOperationException($"Composition 画布尺寸异常：{source.Width}×{source.Height}"); }
-            if (source.Width == 1280 && source.Height == 720) { return BindFrame(stream.ToArray(), captureSource, captureStarted, captureCompleted); }
+            if (source.Width == 1280 && source.Height == 720) { return BindFrame(png, captureSource, captureStarted, captureCompleted); }
             using var normalized = new Bitmap(1280, 720);
             using (var graphics = Graphics.FromImage(normalized)) { graphics.DrawImage(source, new Rectangle(0, 0, 1280, 720)); }
             using var output = new MemoryStream();
@@ -1240,6 +1503,14 @@ internal sealed class CompositionDemoForm : Form
                 return PipelineGesture.Drag(guard, ConsumeFrame, point, end, dragMs,
                     (kind, keys, target) => _webView.SendMouseInput(kind, keys, 0, target));
             }
+            if (gate.IsSkipTap(admitted.Action))
+            {
+                // SC.PipelineSkipTap.v2: the later taps have no frame of their own; they stop on any host-state change.
+                string? BetweenTaps() => cancellation.IsCancellationRequested ? "cancelled_before_input"
+                    : _externalStopped ? "emergency_stop" : PipelineHostGuard();
+                return PipelineGesture.SkipTaps(guard, BetweenTaps, ConsumeFrame, (kind, keys) => _webView.SendMouseInput(kind, keys, 0, point),
+                    PipelineInputPolicy.SkipTapCount(admitted.Action), PipelineInputPolicy.SkipTapHoldMs, PipelineInputPolicy.SkipTapSpacingMs, gate.RecordTimedDown);
+            }
             var click = PipelineGesture.Click(guard, ConsumeFrame, (kind, keys) => _webView.SendMouseInput(kind, keys, 0, point),
                 timing: admitted.AppealTiming, observation: admitted.TimingObservation, timedDown: gate.RecordTimedDown,
                 cancellation: cancellation, holdMs: admitted.HoldMs);
@@ -1294,6 +1565,29 @@ internal sealed class CompositionDemoForm : Form
         PipelineActionTable.Commit(table);
         InvalidateFrame("action_table_reload");
         return null;
+    }
+
+    private System.Threading.Timer? _actionTableWatch;
+    private string? _actionTableRejectedSha;
+
+    /// <summary>
+    /// A changed assets/input/pipeline_actions.json is picked up without a click: every 5 s the file's
+    /// sha256 is compared with the current table and, when it differs, the same <see cref="ReloadActionTable"/> as
+    /// 设置 → 开发者「重新载入动作表」 runs. Its own preconditions (no UI run or scan, no pipeline request in the last
+    /// 60 s) still apply, so a refusal simply retries on the next tick; a file that fails validation is not retried
+    /// until it changes again.
+    /// </summary>
+    private void CheckActionTableFile()
+    {
+        if (IsDisposed || !IsHandleCreated) { return; }
+        string sha;
+        try { sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(PipelineActionTable.DefaultPath()))).ToLowerInvariant(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return; }
+        if (sha == PipelineActionTable.Default.Sha256 || sha == _actionTableRejectedSha) { return; }
+        string? refusal;
+        try { refusal = OnUiSync(ReloadActionTable); }
+        catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException) { return; }
+        if (refusal is not null && refusal.StartsWith("validation_failed", StringComparison.Ordinal)) { _actionTableRejectedSha = sha; }
     }
 
     private T OnUiSync<T>(Func<T> work) => InvokeRequired ? (T)Invoke(work) : work();

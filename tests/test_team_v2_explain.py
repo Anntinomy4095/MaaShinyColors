@@ -223,7 +223,8 @@ class EngineSwitchTests(unittest.TestCase):
         self.assertIn('"--engine", choices=("old", "v2"), default="v2"', source)
         cs = (ROOT / "browser_host" / "Ui" / "UiTeamPropose.cs").read_text(encoding="utf-8")
         self.assertIn('"team_engine"', cs)
-        self.assertIn('args.Add("--engine")', cs)
+        # 2026-12-10 (227905c): the chosen engine is always passed, so 「old」 is no longer lost to the v2 default.
+        self.assertIn('"--engine", engine', cs)
         protocol = json.loads((ROOT / "ui" / "protocol.json").read_text(encoding="utf-8"))
         self.assertEqual(protocol["commands"]["team.propose"]["params"]["properties"]["engine"]["enum"], ["old", "v2"])
 

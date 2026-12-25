@@ -485,6 +485,29 @@ class MissionAction(CustomAction):
         elif rt.received_any:
             rt.phase = "bulk_received"
 
+    def _emit_mission_status(self, context, image, daily, tab=None):
+        """Emit a ``mission_status`` reading with the ``ミッション達成数`` counter for Home's 日常/周常 cells."""
+        from agent.core import mission_status as ms
+
+        rt = self.rt
+        counter = None
+        try:
+            counter_items = _ocr_items(context.run_recognition("SC.MissionStatus.CounterOCR", image))
+            counter = ms.parse_counter(counter_items)
+        except Exception:
+            counter = None
+        rows = [dict(r) for r in daily.rows]
+        rt.sink.add("mission_status", {
+            "page": "mission_" + (tab or rt.tab), "counter": list(counter) if counter else None, "rows": rows,
+            "source": "missions_claim",
+            "top_incomplete": mb.top_incomplete(rows),
+            "complete": [r["title"] for r in rows if r["status"] in ("claimable", "completed", "claimed")],
+            "claimed": [r["title"] for r in rows if r["status"] == "claimed"],
+            "claimable": [r["title"] for r in rows if r["status"] == "claimable"],
+            "incomplete": [r["title"] for r in rows if r["status"] == "incomplete"],
+            "unknown": [r["title"] for r in rows if r["status"] == "unknown"],
+            "visible_rows_only": True, "ok": counter is not None or any(r["status"] != "unknown" for r in rows)})
+
     def _bulk_frame(self, image):
         rt = self.rt
         rt.bulk_seq += 1
@@ -522,16 +545,7 @@ class MissionAction(CustomAction):
         if page_guard and not overlay and daily is not None:
             # 2026-10-14 user: one visit — this guarded read doubles as the 每日任务进度 report (MissionStatus is
             # skipped when 任务奖励 runs).
-            rows = [dict(r) for r in daily.rows]
-            rt.sink.add("mission_status", {
-                "page": "mission_" + rt.tab, "counter": None, "rows": rows, "source": "missions_claim",
-                "top_incomplete": mb.top_incomplete(rows),
-                "complete": [r["title"] for r in rows if r["status"] in ("claimable", "completed", "claimed")],
-                "claimed": [r["title"] for r in rows if r["status"] == "claimed"],
-                "claimable": [r["title"] for r in rows if r["status"] == "claimable"],
-                "incomplete": [r["title"] for r in rows if r["status"] == "incomplete"],
-                "unknown": [r["title"] for r in rows if r["status"] == "unknown"],
-                "visible_rows_only": True, "ok": any(r["status"] != "unknown" for r in rows)})
+            self._emit_mission_status(context, image, daily)
         if decision.kind == "empty":
             rt.phase = "bulk_nothing"
             self._after_tab()
@@ -604,6 +618,8 @@ class MissionAction(CustomAction):
             rt.save_evidence(image, "bulk-terminal")
             rt.report("uncertain", rt.reason)
             return False
+        if daily is not None:
+            self._emit_mission_status(context, image, daily)
         rt.phase = "bulk_received"
         self._after_tab()
         return True

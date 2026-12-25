@@ -224,12 +224,13 @@ export default {
               "read_only",
               "offline_replay",
               "supervised_wing",
-              "supervised_daily"
+              "supervised_daily",
+              "supervised_stage283"
             ]
           },
           "confirmed": {
             "type": "boolean",
-            "description": "supervised_wing / supervised_daily 必须为 true：页面已弹出确认框（实机点击；列出会消耗的任务，W.I.N.G. 开新一局时含体力 30）"
+            "description": "supervised_wing / supervised_daily / supervised_stage283 必须为 true：页面已确认实机点击"
           },
           "config": {
             "$ref": "#/definitions/run_config"
@@ -239,10 +240,16 @@ export default {
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "description": "离线帧目录的不透明 ID，绝不是路径"
           },
+          "stage283_runs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "只用于 supervised_stage283：这次的局数（定时），代替「培育」里保存的局数"
+          },
           "spend_flags": {
             "type": "array",
             "uniqueItems": true,
-            "maxItems": 6,
+            "maxItems": 8,
             "items": {
               "type": "string",
               "enum": [
@@ -252,7 +259,8 @@ export default {
                 "allow_match_spend",
                 "allow_weekly_auto_spend",
                 "allow_collabo_spend",
-                "allow_produce_spend"
+                "allow_produce_spend",
+                "allow_stage283_spend"
               ]
             }
           }
@@ -466,6 +474,418 @@ export default {
         "properties": {
           "accepted": {
             "type": "boolean"
+          }
+        }
+      }
+    },
+    "stage283.watch": {
+      "description": "283 Stage 半自动（只读，不发送任何游戏输入）：面板显示（active: true）或离开（false）「Produce → 283 Stage」。显示即明确请求：清除紧急停止或失败等待并启动固定的 tools/stage283_watch_worker.py 识别进程（不做预检）；离开只记录，不停进程。空闲时不定时截图：只在用户点击游戏画面后防抖约 1.2 秒做一次 C# 颜色预检，命中才启动进程；运行中只在点击或换页后约 2.5 秒的窗口内送已稳定且有变化的帧，静止画面不送；Maa 任务、扫描运行期间不截图、不发帧；连续 3 个窗口都不在 283 Stage（从未见到 283 Stage 时 1 个）后进程退出。结果见 status.update.stage283。",
+      "params": {
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "stage283.overlay.set": {
+      "description": "283 Stage 高亮框开关：在推荐的手牌下方叠加不拦截鼠标的短标记条（advice.highlight 的横向位置；出牌粉色、换牌蓝色），选择保存在宿主设置 host-window.json 的 stage283_highlight（默认开）。不发送输入。",
+      "params": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "stage283.strategy.set": {
+      "description": "283 Stage 出牌建议与全自动共用的策略：goal（success/great，默认 great）、style（safe/balanced/bold，默认 balanced）、可选 role_target（auto/flush/full_house/straight，新配置默认 auto，旧配置缺省沿用 flush）。宿主保存到 host-window.json 并原子写入 dev_assets/private/stage283/strategy.json，然后重读当前画面。不发送输入。",
+      "params": {
+        "type": "object",
+        "required": [
+          "goal",
+          "style"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "type": "string",
+            "enum": [
+              "success",
+              "great"
+            ]
+          },
+          "style": {
+            "type": "string",
+            "enum": [
+              "safe",
+              "balanced",
+              "bold"
+            ]
+          },
+          "role_target": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "flush",
+              "full_house",
+              "straight"
+            ]
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "strategy": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "stage283.override.insight": {
+      "description": "283 Stage 面板修正：在当前心得列表（已有修正，否则识别进程最新的 session.insights）上增加（add）或移除（remove）一个心得（游戏日文原名），把完整有序列表（最多 8 个）写入 dev_assets/private/stage283/overrides.json 的 insights。宿主独占原子写入并递增 rev；识别进程叠加后在 state.override_rev 回传。不发送输入。",
+      "params": {
+        "type": "object",
+        "required": [
+          "action",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "remove"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "\\S"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "stage283.override.insight_order": {
+      "description": "283 Stage 面板修正：心得的完整有序列表（最多 8 个，替换识别结果）；null 恢复识别列表。",
+      "params": {
+        "type": "object",
+        "required": [
+          "names"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "\\S"
+            }
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "stage283.override.stage_rules": {
+      "description": "283 Stage 面板修正：舞台出牌规则。给出的键覆盖识别值（null = 不限），未给的键按识别；confirm_max（最多 N 张）与 confirm_exact（必须 N 张）至多一个为数字，值 1–5。空对象恢复识别。",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "confirm_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "confirm_exact": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 5
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "stage283.override.card_mark": {
+      "description": "283 Stage 面板修正：第 index 张手牌（记下当前 position + rank，换手后自动失效）的完整标记列表：+tN（技巧 +N）、+sN（感性 +N）、x、r、w、dR（双牌第二点数 R=1–13）；null 删除该张的修正。",
+      "params": {
+        "type": "object",
+        "required": [
+          "index",
+          "position",
+          "rank",
+          "marks"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 19
+          },
+          "position": {
+            "enum": [
+              "S",
+              "L",
+              "O",
+              "N"
+            ]
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 13
+          },
+          "marks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(?:\\+t[0-9]{1,3}|\\+s[0-9]{1,2}(?:\\.[0-9])?|\\+t|\\+s|x|r|w|d(?:[1-9]|1[0-3])?)$"
+            }
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "stage283.override.clear": {
+      "description": "283 Stage 面板修正：清除全部修正（overrides.json 只留 version 与 rev，rev 仍递增）。",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "team.read_screen": {
+      "description": "ノウハウ → 带书「读取画面」（只读）：宿主取一帧显示画面交给 tools/team_screen_read.py，返回编队页上识别到的卡 {P, S1–S4, guest}；未识别的位置不返回。运行任务或扫描时拒绝，不发送输入、不落盘。",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "cards"
+        ],
+        "properties": {
+          "cards": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "stage283.team.preview": {
+      "description": "283 Stage 自动编队统一预览（只读本地文件）：宿主调用 tools/stage283_team_advisor.py --preview 读取当前档案持有卡与设置，返回与执行器同源的推荐结果；p_card 为指定的 P 卡，auto 由推荐选择。不取帧、不发送输入、不接受文件路径。",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stat": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "Vo",
+              "Da",
+              "Vi"
+            ]
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "role_target": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "flush",
+              "full_house",
+              "straight"
+            ]
+          },
+          "req_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "p_card": {
+            "type": "string",
+            "pattern": "^(auto|1[0-9]{9})$"
+          },
+          "pick": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[12][0-9]{9}$"
+            },
+            "description": "选用的编队：P 卡和 4 张 S 卡。缺省由推荐选择。"
+          },
+          "lock": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[12][0-9]{9}$"
+            },
+            "description": "必须编入的卡。"
+          },
+          "exclude": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[12][0-9]{9}$"
+            },
+            "description": "不编入的卡。带 lock / exclude 的结果只用于展示，不能用来开始。"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "preview"
+        ],
+        "properties": {
+          "preview": {
+            "type": "object"
           }
         }
       }
@@ -775,7 +1195,7 @@ export default {
       }
     },
     "app.support": {
-      "description": "设置 → 关于 / 问题反馈 / 更新 / 通知 / 快捷键。op=info 返回版本、构建、项目地址、第三方许可；open_logs 在资源管理器打开本机运行记录目录；open_guide 在资源管理器中选中使用说明（README.md）；issue_report 把最近的文字记录（运行记录、输入日志、W.I.N.G. 决策、设置；本机路径与用户名已替换）和最近 10 张失败截图（failures/）（不含登录信息、游戏素材）打包到 dev_assets/private/issue-reports/ 并在资源管理器中选中，不上传；open_link（repo/issues/releases）用默认浏览器打开 interface.json github 仓库页面；update_check（channel stable/beta）只读取该仓库的 GitHub Releases 并比较版本，结果见 status.update support.update；update_download 在检查到新版本后下载该版本的增量更新包（无则完整包），校验后把有变化的文件暂存到 dev_assets/private/update/staged/（不含用户数据）；update_restart 启动 MaaShinyColors.exe --update 并关闭窗口，启动器备份后替换文件，失败则恢复；notify_test 显示一条系统通知；hotkey（enabled）开关全局紧急停止热键 Ctrl+Alt+Shift+S（只停止运行中的任务，不开始任何任务）。页面不能提供路径或网址。",
+      "description": "设置 → 关于 / 问题反馈 / 更新 / 通知 / 快捷键。op=info 返回版本、构建、项目地址、第三方许可；open_logs 在资源管理器打开本机运行记录目录；open_guide 在资源管理器中选中使用说明（README.md）；issue_report 把最近的文字记录（运行记录、输入日志、W.I.N.G. 决策、设置；本机路径与用户名已替换）和最近 10 张失败截图（failures/）（不含登录信息、游戏素材）打包到 dev_assets/private/issue-reports/ 并在资源管理器中选中，不上传；open_link（repo/issues/releases）用默认浏览器打开 interface.json github 仓库页面；update_check（channel stable/beta）只读取该仓库的 GitHub Releases 并比较版本，结果见 status.update support.update；update_download 在检查到新版本后下载该版本的增量更新包（无则完整包），校验后把有变化的文件暂存到 dev_assets/private/update/staged/（不含用户数据）；update_restart 启动 MaaShinyColors.exe --update 并关闭窗口，启动器备份后替换文件，失败则恢复；notify_test 显示一条系统通知；notify（text）显示一条「定时」系统通知，用于窗口隐藏时；hotkey（enabled）开关全局紧急停止热键 Ctrl+Alt+Shift+S（只停止运行中的任务，不开始任何任务）。页面不能提供路径或网址。",
       "params": {
         "type": "object",
         "required": [
@@ -796,6 +1216,7 @@ export default {
               "update_download",
               "update_restart",
               "notify_test",
+              "notify",
               "hotkey"
             ]
           },
@@ -814,6 +1235,10 @@ export default {
           },
           "enabled": {
             "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 120
           }
         }
       },
@@ -1107,6 +1532,10 @@ export default {
             "type": "boolean",
             "description": "识别模板已安装（安装包的 assets/resource/recognition 或本机 dev_assets/private/resource_native 有 manifest.json）。false 时所有页面检查都会失败，界面提示重新解压完整安装包。"
           },
+          "team_screen": {
+            "type": "boolean",
+            "description": "可用「读取画面」（team.read_screen）。"
+          },
           "startup_check": {
             "type": "object",
             "description": "启动只读自检。识别资源为 ready/missing，卡目录为 checking/current/missing/update_available/unavailable，程序更新由 support.update 返回。"
@@ -1132,6 +1561,13 @@ export default {
           "knowhow_scan": {
             "type": "object",
             "description": "扫描ノウハウ状态：state（idle/running/stopping/finished）/ mode（calibrate/scan/newest）/ count（newest 的预计补读本数，实际按所持数）/ modes（宿主支持的模式）/ blocker / scrolls / books / frames / elapsed_s / resumable（同次会话未触碰可续扫）/ pending_resume（磁盘未完成全库扫描摘要：{books_read, owned_total, skipped, same_session} 或 null）；结束后另含 outcome（calibrated/scanned/newest_read/library_up_to_date/needs_full_scan/partial/stopped/failed/uncertain）/ reason / scan_ready / grid_step_px / grid_step_rows / detail_step_px / books_read / grid_count / grid_complete / needs_review / imported / frames_folder（私有帧目录名，不含完整路径）/ finished_seq。不含截图或路径。"
+          },
+          "engine_run": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "面板启动的、仍在进行的运行：run_id / mode / started_at / stopping / tasks[{name,status,reason}]。页面重新加载后据此恢复任务列表与「运行中」；没有运行时为 null。"
           },
           "run_live": {
             "type": [
@@ -1168,6 +1604,13 @@ export default {
             ],
             "description": "公开卡资料更新：supported/state（idle/running/done/partial/paused/failed/stopped）/phase（catalog/icons/owned/rest/items）/catalog_done/catalog_total/items_done/items_total/updated_cards/total_cards/updated_icons/total_icons/icons_ready/owned_known/owned_done/owned_total/owned_ready/rest_done/rest_total/eta_s/retry_in/retry_kind（network=连接失败，其余为来源限流）/step（connect/directory/verify/prepare/icons/build/details/items/publish）/verify_done/verify_total/attempt/attempts/pausing/resumable/finished_seq/error/last/todo。todo为下次更新的张数：new（新卡）/changed（有变动）/details（缺资料）/icons（缺图），来自启动检查或上次更新写入的本地索引，未知为null。last只含最近更新摘要和张数，不含路径、个人持有或登录资料。"
           },
+          "stage283": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "283 Stage 半自动（游戏宿主才有）：识别进程最新一行 state 原样转发（screen / confidence / in_stage283 / battle / session / advice / override_rev / missing / elapsed_ms；读不出的字段为 null；advice.role 为 ROLE_PRIORITY 枚举键），外加宿主字段 supported / worker（off/starting/running/failed）/ error（python_env_missing/start_failed/ready_timeout/frame_timeout/exited/malformed/protocol/fatal）/ fatal_reason / watching（面板显示 283 Stage）/ suspended（紧急停止后等待再次请求）/ overlay（高亮框开关）/ strategy（{goal, style} 出牌策略）/ overrides（overrides.json 当前内容：version / rev / insights / stage_rules / cards）。进程不在运行时不含 state 字段。不含路径或截图。"
+          },
           "game_assets": {
             "type": [
               "object",
@@ -1194,7 +1637,7 @@ export default {
               "object",
               "null"
             ],
-            "description": "游戏窗口布局：panel_side（right/left/detached，控制面板在游戏画面哪一侧或独立窗口）、supported。旧宿主没有此字段，界面置灰「面板位置」。"
+            "description": "游戏窗口布局：panel_side（right/left/detached，控制面板在游戏画面哪一侧或独立窗口）、supported、top_inset（面板顶边低于窗口顶边的像素，页头按此减矮；缺少时为 0）。旧宿主没有此字段，界面置灰「面板位置」。"
           }
         }
       }
@@ -1324,7 +1767,8 @@ export default {
               "read_only",
               "offline_replay",
               "supervised_daily",
-              "supervised_wing"
+              "supervised_wing",
+              "supervised_stage283"
             ]
           },
           "readings": {
@@ -1459,6 +1903,56 @@ export default {
                 "type": "boolean"
               }
             },
+            "schedule": {
+              "type": "array",
+              "maxItems": 8,
+              "description": "定时：程序开着时到 time（本机时间）自动运行。按任务列表的顺序运行 tasks，设置取自列表和「培育」页，保存即同意每局自然体力。since 之前的时间不补跑",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "time",
+                  "days"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]{1,16}$"
+                  },
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                  },
+                  "days": {
+                    "type": "array",
+                    "maxItems": 7,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7
+                    }
+                  },
+                  "tasks": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  },
+                  "since": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
             "update_channel": {
               "type": "string",
               "enum": [
@@ -1506,6 +2000,78 @@ export default {
             "reduce_chibi_motion": {
               "type": "boolean",
               "description": "减少偶像访客动画"
+            },
+            "stage283_auto": {
+              "type": "object",
+              "description": "培育 → 283 Stage 自动的编队来源、编队槽 1–10 和主属性。目标与风格共用 stage283.strategy.set。保存设置不会启动任务或修改编队。",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "semi"
+                  ]
+                },
+                "team": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "unit"
+                  ]
+                },
+                "slot": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                },
+                "stat": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "Vo",
+                    "Da",
+                    "Vi"
+                  ]
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "route": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "description": "0 = 保持游戏当前选中，1–3 = SELECT 1–3，4 = 比较三条路线的舞台效果后选风险最低的一条。"
+                },
+                "groups": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
+                  }
+                },
+                "p": {
+                  "type": "string",
+                  "pattern": "^1[0-9]{9}$",
+                  "description": "自动编队指定的 P 卡；缺省由推荐选择。"
+                },
+                "pick": {
+                  "type": "array",
+                  "minItems": 5,
+                  "maxItems": 5,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[12][0-9]{9}$"
+                  },
+                  "description": "从推荐中选用的编队：P 卡和 4 张 S 卡；缺省用综合推荐。"
+                }
+              }
             },
             "developer": {
               "type": "boolean",
@@ -1661,6 +2227,106 @@ export default {
               "description": "ノウハウ书库或 Halo 推荐列表指定的一本书，保存书名、Vo/Da/Vi/Me 和評価値。选「ノウハウ页指定」时，Maa 可按偶像筛选并核对这本书。",
               "minItems": 1,
               "maxItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "vo",
+                  "da",
+                  "vi",
+                  "me",
+                  "eval"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[^\\u0000-\\u001f/\\\\:<>\"'`]{1,60}$"
+                  },
+                  "vo": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "da": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "vi": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "me": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "eval": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  }
+                }
+              }
+            },
+            "halo_book_queue": {
+              "type": "array",
+              "description": "Halo 带书选「按目标自动」时，点「开始」后按目标给书库排的顺序；选书时不可带或找不到就换下一本。",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "vo",
+                  "da",
+                  "vi",
+                  "me",
+                  "eval"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[^\\u0000-\\u001f/\\\\:<>\"'`]{1,60}$"
+                  },
+                  "vo": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "da": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "vi": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "me": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "eval": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  }
+                }
+              }
+            },
+            "auto_step_queue": {
+              "type": "array",
+              "description": "周常 S.T.E.P. 带书选「按目标自动」时的顺序，前 3 本为推荐组合，其余为替补。",
+              "minItems": 3,
+              "maxItems": 15,
               "items": {
                 "type": "object",
                 "required": [

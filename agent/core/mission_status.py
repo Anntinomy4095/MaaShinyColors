@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 
 PROGRESS = re.compile(r"^(\d{1,4})\s*[/／|]\s*(\d{1,4})$")
+COUNTER_RATIO = re.compile(r"(?<!\d)(\d{1,2})\s*[/／|]\s*(\d{1,2})(?!\d)")
 TITLE_X = (370, 430)
 PROGRESS_X = (560, 700)
 BUTTON_X = 1030
@@ -51,11 +52,18 @@ def _items(results):
 
 def parse_counter(results):
     """Return (done, total) from 「ミッション達成数 a/b」 or None."""
-    candidates = [PROGRESS.match(item["text"]) for item in _items(results) if PROGRESS.match(item["text"])]
+    items = _items(results)
+    candidates = [PROGRESS.match(item["text"]) for item in items if PROGRESS.match(item["text"])]
+    if not candidates:
+        found = []
+        for item in items:
+            found.extend(COUNTER_RATIO.finditer(item["text"]))
+        candidates = found
     if len(candidates) == 1:
         match = candidates[0]
-        if int(match.group(2)) > 0 and int(match.group(1)) <= int(match.group(2)):
-            return int(match.group(1)), int(match.group(2))
+        done, total = int(match.group(1)), int(match.group(2))
+        if total > 0 and done <= total:
+            return done, total
     return None
 
 

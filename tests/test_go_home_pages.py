@@ -100,7 +100,7 @@ class ProposalContractTests(unittest.TestCase):
                 self.assertEqual(back["target"], pages.BACK_RECT)
                 self.assertEqual(back["all_of"], guard["all_of"])
                 self.assertGreaterEqual(len(back["all_of"]), 3)
-                self.assertIn(pages.BACK_UNDIMMED, back["all_of"])
+                self.assertIn(back["all_of"][0], (pages.BACK_UNDIMMED, pages.BACK_283))  # a dialog dims it
                 self.assertTrue(1 <= back["max_hit"] <= 3 and 0 < back["timeout"] <= 30000)
                 self.assertEqual(back["on_error"], ["SC.Common.FailTask"])
                 self.assertEqual(back["next"], [f"SC.Nav.{page.key}.Settled"])
@@ -204,7 +204,8 @@ class ProposalReplayTests(unittest.TestCase):
                                    "GradeDifficulty", "GradeUnit",
                                    "ProduceSelect", "ProduceUnit", "ProduceItem", "ItemList", "Gacha",
                                    "ShopPremium", "AutoSchedule", "TrainingEvent",
-                                   "CollaboEvent", "CollaboDifficulty", "CollaboUnit"})
+                                   "CollaboEvent", "CollaboDifficulty", "CollaboUnit",
+                                   "Stage283Picker", "Stage283Unit", "Stage283Select", "Stage283Top"})
         self.assertGreaterEqual(len([c for c in harness.PROPOSAL_CASES if c.outcome == "home"]), len(covered))
 
 

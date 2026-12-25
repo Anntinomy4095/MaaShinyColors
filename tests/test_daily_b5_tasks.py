@@ -159,6 +159,27 @@ def sampling_match_interface():
 
 
 class TaskCommonTests(unittest.TestCase):
+    @unittest.skipUnless(HAVE_MAA, "需要 MaaFramework")
+    def test_digit_consensus_stops_only_with_a_decisive_majority(self):
+        from agent.core.task_custom import Vision
+
+        # Three high-confidence matching reads already beat every possible fourth vote.
+        # Unanimity at the lower threshold and a late tie-break still require the final read.
+        for replies, expected, calls in (
+            ([("8", .90), ("8", .71), ("8", .73), ("9", 1.)], "8", 3),
+            ([("8", .89), ("8", .81), ("8", .81), ("9", 1.)], None, 4),
+            ([("8", .85), ("8", .81), ("8", .81), ("8", .81)], "8", 4),
+            ([("8", .84)] * 4, None, 4),
+            ([("8", .99), ("9", 1.), ("8", .98), ("9", 1.)], None, 4),
+            ([(None, None), ("8", .9), ("8", .99), ("8", .85)], "8", 4),
+            ([("8", .99), ("8", .98), (None, None), (None, None)], None, 4),
+        ):
+            with self.subTest(replies=replies), mock.patch.object(tc, "numeric_pixels", return_value=object()) as crop:
+                vision = Vision(None)
+                vision._rec_loose = mock.Mock(side_effect=replies)
+                self.assertEqual(vision.number(None, (0, 0, 10, 10), "light", r"[0-9]", unanimous=True), expected)
+                self.assertEqual((crop.call_count, vision._rec_loose.call_count), (calls, calls))
+
     def test_parsers_and_game_day(self):
         self.assertEqual(tc.ratio("20/20"), (20, 20))
         self.assertEqual(tc.ratio("1/20"), (1, 20))
@@ -428,6 +449,12 @@ class GradeWatchTests(unittest.TestCase):
 
 
 class MatchRuleTests(unittest.TestCase):
+    def test_ex_requires_the_literal_label_on_the_skip_screen(self):
+        self.assertEqual(mt.parse_header("エリアEXステージ22"), (8, 22))
+        for area in ("8", "08"):
+            for stage in (4, 22):
+                self.assertIsNone(mt.parse_header(f"エリア{area}ステージ{stage}"))
+
     def test_config_validates_recovery_preferences_and_stages(self):
         config = mt.MatchConfig.from_params({})
         self.assertEqual((config.stage, config.count, config.rights_reserve, config.use_recovery_tickets,
@@ -444,6 +471,10 @@ class MatchRuleTests(unittest.TestCase):
         self.assertEqual(mt.plan_notes(config, (20, 20)), ["rights 20/20", "count_mode_all"])
         self.assertEqual(mt.MatchConfig.from_params({"stage": "A2-S6"}).explicit(), (2, 6))
         self.assertEqual(mt.parse_header("エリア2ステージ5"), (2, 5))
+        self.assertEqual(mt.parse_header("エリアEXステージ22"), (8, 22))
+        self.assertEqual(mt.parse_header("エリアEXステージ25"), (8, 25))
+        self.assertIsNone(mt.parse_header("エリアEXステージ21"))
+        self.assertIsNone(mt.parse_header("エリアEXステージ26"))
         self.assertIsNone(mt.parse_header("エリア2"))
 
 
@@ -666,11 +697,13 @@ class TaskFilesTests(unittest.TestCase):
         self.assertEqual({n for n, v in nodes.items() if isinstance(v, dict) and v.get("action") == "Click"
                           and TABLE.get(TABLE.node_actions(include_disabled=True)[n]).consuming},
                          {"SC.Shop.Confirm.Exchange", "SC.Training.Confirm.Start", "SC.Grade.Unit.Confirm",
-                          "SC.Match.Skip.Start", "SC.Match.Play.LiveStart",   # Match 推进 ライブ開始
+                          "SC.Match.Skip.Start", "SC.Match.Play.LiveStart", "SC.FesTicket.Confirm.Use",   # Match 推进 ライブ開始
                           "SC.Grade.Rehearsal.Easy", "SC.Grade.Rehearsal.Normal", "SC.Grade.Rehearsal.Hard", "SC.Grade.Rehearsal4.Easy", "SC.Grade.Rehearsal4.Normal",
                           "SC.Grade.Rehearsal4.Hard", "SC.Grade.Rehearsal4.VeryHard",
                           # W.I.N.G. プロデュース開始 (stamina 30; supervised Wing start mode only, 2026-10-09)
                           "SC.Wing.Click.StartConfirm.start_confirm_ok",
+                          # 283 Stage, a separate supervised task. No daily sequence can start a run.
+                          "SC.Stage283.Click.Popup.StaminaStart",
                           # 獲得報酬 再抽選 OK (stamina 30, 2026-10-10): opt-in, see the gate checks below
                           "SC.Wing.Click.RewardRerollConfirm.reward_reroll_ok",
                           # Official Auto Produce: プロデュース開始 (stamina 30 x runs) has its own flag since 2026-10-29;
@@ -679,8 +712,11 @@ class TaskFilesTests(unittest.TestCase):
                           # ループ start with recovery soda (2026-10-31, user 「允许」; own opt-in and cap)
                           "SC.WeeklyProduce.Recovery.Start",
                           # テンション決定 (2026-11-18, one コラボフェスパス; own opt-in, ≤6 grants)
-                          "SC.Collabo.Do.Tension", "SC.Grade.Recovery.Use", "SC.Match.Recovery.Use"})
+                          "SC.Collabo.Do.Tension"})
         from tools import run_tasks as rt
+        self.assertIs(nodes["SC.Stage283.Click.Popup.StaminaStart"]["enabled"], False)
+        self.assertNotIn(rt.STAGE283_TASK, rt.SEQUENCE_TASK_FAMILIES)
+        self.assertNotIn(rt.STAGE283_SPEND_ACTION, rt.SPEND_FLAGS.values())
         self.assertEqual(rt.SPEND_FLAGS["allow_weekly_auto_spend"], "weekly-auto-start")
         self.assertIn("weekly-auto-start", rt.SPEND_ACTIONS_ALLOWED)
         self.assertNotIn("weekly-auto-skip", rt.SPEND_ACTIONS_ALLOWED)
@@ -708,8 +744,12 @@ class TaskFilesTests(unittest.TestCase):
                          (False, list(TABLE.get("match-skip-confirm").rect), 1, ["SC.Match.SpendError"],
                           ["SC.Match.Skip.Result.Close", "SC.Match.Watch.Concluded"]))
         self.assertNotIn("action", nodes["SC.Match.Watch.Concluded"])
-        for s in range(1, 7):
-            self.assertEqual(nodes[f"SC.Match.Skip.Plus{s}"]["post_delay"], 1000)  # host: 30 per action and minute; ≤20 presses
+        for step in [*(f"Plus{s}" for s in range(1, 7)), "ScrollDown", "ScrollUp"]:
+            node = nodes[f"SC.Match.Skip.{step}"]
+            self.assertEqual((node["post_delay"], node["next"]), (500, ["SC.Match.Skip.Changed"]))
+            self.assertEqual(node["all_of"][0], "SC.Nav.MatchSkip.Guard")
+        self.assertEqual(nodes["SC.Match.Skip.Changed"]["custom_action"], "SC.Match.Advance")
+        self.assertEqual(nodes["SC.Match.Play.AreaNext"]["next"], ["SC.Match.Play.Sent"])
         self.assertEqual({a.id: a.wheel for a in TABLE.actions if a.enabled and a.wheel
                           and a.family in {"match-fes", "training-bronze", "card-scan"}},
                          {"match-skip-scroll-down": -60, "match-skip-scroll-up": 60,
@@ -755,11 +795,19 @@ class TaskFilesTests(unittest.TestCase):
 
 
 # ======================================================================== offline replay
-def frames_present():
-    return all((ROOT / f).is_file() for f in FRAMES)
+def frames_present(frames=FRAMES):
+    return all((ROOT / f).is_file() for f in frames)
 
 
-@unittest.skipUnless(HAVE_MAA and frames_present(), "需要 MaaFramework v5.12.3、私有模板包、OCR 模型与 B5 实机帧")
+def require_recordings(frames):
+    for frame in frames:
+        if not frame.startswith(SYN) and not (ROOT / frame).is_file():
+            raise unittest.SkipTest("缺少此流程使用的原生截图 " + frame)
+
+
+# Only these three originals are needed to build the synthetic variants. An absent Grade recording
+# must not silently disable all Training and Match replays.
+@unittest.skipUnless(HAVE_MAA and frames_present((RESULT, MATCH, SKIP)), "需要 MaaFramework 和 B5 回放底图")
 class B5ReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -768,7 +816,8 @@ class B5ReplayTests(unittest.TestCase):
         build_synthetic_frames()
 
     def setUp(self):
-        self.root = PRIVATE / "run_logs" / ("_unittest_b5_" + self.id().rsplit(".", 1)[-1])
+        # Long test names plus a nested worktree exceed the Windows path limit for Grade evidence.
+        self.root = PRIVATE / "run_logs" / ("_unittest_b5_" + hashlib.sha256(self.id().encode()).hexdigest()[:12])
         shutil.rmtree(self.root, ignore_errors=True)
         self.addCleanup(shutil.rmtree, self.root, True)
 
@@ -781,6 +830,7 @@ class B5ReplayTests(unittest.TestCase):
         return options
 
     def run_task(self, tasks, frames, spend=(), simulate=True, interface=None, match_options=None):
+        require_recordings(frames)
         # task defaults, not the daily preset's options; the training card must be chosen explicitly
         tasks = [{"name": t, "option": {"训练卡": tt.CARD_IDS[tt.CARD_ID]}} if t == "Training" else t for t in tasks]
         config = {"preset": None, "tasks": tasks}
@@ -961,7 +1011,10 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual([e["event"] for e in self.events("training")], ["intent", "uncertain"])
         # The open dialog with that title is neither resolved nor closed by any task.
         again = self.run_task(["Training", "MissionStatus"], [RESULT_STEM_ONLY], spend=["training-start"])
-        self.assertEqual([t["simulated_actions"] for t in again["tasks"]], [[], []])
+        training, mission = again["tasks"]
+        self.assertEqual(training["simulated_actions"], [])
+        self.assertEqual((mission["status"], mission["node_trace"]), ("skipped", []))
+        self.assertIn("cascade_stop:spend_uncertain", mission["fail_reasons"])
         self.assertEqual([e["event"] for e in self.events("training")], ["intent", "uncertain"])
 
     def test_training_started_on_an_unaccepted_result_never_closes_it(self):
@@ -1049,7 +1102,7 @@ class B5ReplayTests(unittest.TestCase):
     def test_grade_on_fes_main_after_a_reported_live_leaves_with_nothing_to_do(self):
         """2026-10-03 14:46 live: GradeFes began on Fes main (rights 20/20) after the 11:09 live had shown its LIVE REPORT
         (logged live_report, then live_unfinished on the unknown ranking page). That live counts as today's play: Fes main
-        must not join; one nav-back reaches verified Home and the task succeeds with nothing_to_do (the live run itself
+        must not join; one nav-back reaches verified Home and the task is skipped with nothing_to_do (the live run itself
         failed only because the host refused the click: session_time_cap_reached)."""
         self.root.mkdir(parents=True, exist_ok=True)
         flow = [{"event": "tension_intent", "difficulty": "Normal", "rights_before": [20, 20]},
@@ -1063,7 +1116,8 @@ class B5ReplayTests(unittest.TestCase):
         for spend in ((), ["grade-tension-confirm"]):
             summary = self.run_task(["GradeFes"], [FESMAIN_NOTHING, HOME_NO_BADGE], spend=spend)
             task, = summary["tasks"]
-            self.assertEqual((task["status"], task["simulated_actions"]), ("succeeded", ["nav-back"]), task)
+            self.assertEqual((task["status"], task["simulated_actions"]), ("skipped", ["nav-back"]), task)
+            self.assertEqual(task["skip_reason"], "nothing_to_do")
             self.assert_points_inside(task)
             report = self.report(task, "grade")
             self.assertEqual(report["outcome"], "nothing_to_do")
@@ -1394,8 +1448,6 @@ class B5ReplayTests(unittest.TestCase):
 
     def test_guards_match_their_own_screens_only(self):
         """Each B5 guard on the native frames of every stage: exactly the expected hits."""
-        if not (ROOT / TENSION_PALE).is_file():
-            self.skipTest("缺少 2026-10-11 Grade 心情原生帧 38")
         from maa.custom_action import CustomAction
         from agent.core.task_actions import ReportSink
 
@@ -1414,6 +1466,7 @@ class B5ReplayTests(unittest.TestCase):
                   TENSION_PRESS, TENSION_PALE] + [TENSION_RUN + f"frame-{i:03d}.png" for i in (2, 17, 33, 52)] + [
                   P + "in_app_browser/20261001-daily-research/daily-v6-MatchSkip-positive.png",
                   P + "shop-20261002-04-confirm1-frames/frame-001.png", P + "shop-20261002-04-confirm1-frames/frame-024.png"]
+        require_recordings(frames)
         from tools.replay_screenshots import read_png
         images = [read_png(ROOT / f) for f in frames]
         found = {}
@@ -1441,7 +1494,7 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual(summary["input_mode"], launcher.READ_ONLY)
 
 
-@unittest.skipUnless(HAVE_MAA and frames_present(), "需要 MaaFramework v5.12.3、私有模板包、OCR 模型与 B5 实机帧")
+@unittest.skipUnless(HAVE_MAA, "需要 MaaFramework")
 class B5LivePathTests(unittest.TestCase):
     """--live code path (WebView2 gate + LiveSpendAuthority + HMAC grant) against a fake host; no socket."""
 
@@ -1452,6 +1505,8 @@ class B5LivePathTests(unittest.TestCase):
 
     def live(self, tasks, frames, spend, interface=None):
         from agent.core import webview_controller as wc
+
+        require_recordings(frames)
 
         root = PRIVATE / "run_logs" / "_unittest_b5_live"
         shutil.rmtree(root, ignore_errors=True)

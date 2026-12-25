@@ -157,6 +157,98 @@
         ],
         "threshold": 0.5
     },
+    "SC.Common.Color.Back283Undimmed": {
+        "recognition": "ColorMatch",
+        "roi": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "lower": [
+            215,
+            215,
+            235
+        ],
+        "upper": [
+            255,
+            255,
+            255
+        ],
+        "count": 2800,
+        "method": 4,
+        "connected": false
+    },
+    "SC.Common.Anchor.Stage283.TopTitle": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^283ステ.*$"
+            ]
+        }
+    },
+    "SC.Common.Anchor.Stage283.Produce": {
+        "recognition": "OCR",
+        "roi": [
+            190,
+            455,
+            400,
+            40
+        ],
+        "expected": [
+            "ステ.ジアイドルを育成"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Common.Anchor.Stage283.CrumbStage": {
+        "recognition": "OCR",
+        "roi": [
+            450,
+            14,
+            170,
+            46
+        ],
+        "expected": [
+            "ステ.ジ選択"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Common.Anchor.Stage283.CrumbUnit": {
+        "recognition": "OCR",
+        "roi": [
+            650,
+            14,
+            170,
+            46
+        ],
+        "expected": [
+            "ユニット編成"
+        ],
+        "threshold": 0.5
+    },
+    "SC.Common.Anchor.Stage283.PickerTitle": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Common.PageHeader",
+        "custom_recognition_param": {
+            "expected": [
+                "^(サポート|プロデュース)アイドル編成$"
+            ]
+        }
+    },
+    "SC.Common.Anchor.Stage283.PickerFilter": {
+        "recognition": "OCR",
+        "roi": [
+            780,
+            106,
+            130,
+            48
+        ],
+        "expected": [
+            "絞り込み"
+        ],
+        "threshold": 0.5
+    },
     "SC.Nav.Present.Tab": {
         "recognition": "Or",
         "any_of": [
@@ -1140,6 +1232,198 @@
             "SC.Common.Settled.Popups",
             "SC.Nav.CollaboDifficulty.Guard",
             "SC.Nav.CollaboEvent.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.Stage283Picker.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.Stage283.PickerTitle",
+            "SC.Common.Anchor.Stage283.PickerFilter"
+        ]
+    },
+    "SC.Nav.Stage283Picker.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.Stage283.PickerTitle",
+            "SC.Common.Anchor.Stage283.PickerFilter"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.Stage283Picker.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "返回上一页（283 编队的卡片列表）"
+        }
+    },
+    "SC.Nav.Stage283Picker.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Common.Settled.Popups",
+            "SC.Nav.Stage283Unit.Guard",
+            "SC.Nav.ProduceUnit.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.Stage283Unit.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.ProduceSetup.UnitTitle",
+            "SC.Common.Anchor.Stage283.CrumbStage"
+        ]
+    },
+    "SC.Nav.Stage283Unit.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.ProduceSetup.UnitTitle",
+            "SC.Common.Anchor.Stage283.CrumbStage"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.Stage283Unit.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "返回上一页（283 编队）"
+        }
+    },
+    "SC.Nav.Stage283Unit.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Common.Settled.Popups",
+            "SC.Nav.Stage283Select.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.Stage283Select.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.MatchStages.Title",
+            "SC.Common.Anchor.Stage283.CrumbUnit"
+        ]
+    },
+    "SC.Nav.Stage283Select.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.MatchStages.Title",
+            "SC.Common.Anchor.Stage283.CrumbUnit"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.Stage283Select.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "返回上一页（283 ステージ選択）"
+        }
+    },
+    "SC.Nav.Stage283Select.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Common.Settled.Popups",
+            "SC.Nav.Stage283Top.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.Stage283Top.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.Stage283.TopTitle",
+            "SC.Common.Anchor.Stage283.Produce"
+        ]
+    },
+    "SC.Nav.Stage283Top.Back": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.Back283Undimmed",
+            "SC.Common.Anchor.Stage283.TopTitle",
+            "SC.Common.Anchor.Stage283.Produce"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.Stage283Top.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "返回上一页（283ステージ）"
+        }
+    },
+    "SC.Nav.Stage283Top.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Common.Settled.Popups"
         ],
         "pre_delay": 0,
         "post_delay": 0

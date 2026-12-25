@@ -1,5 +1,6 @@
 // 资源 tab 「持有卡牌」: one model per card the user owns or a scan recognised, a short
-// 「需要你确认」 queue, status chips that double as filters, and a paged thumbnail grid (art, rarity frame, Lv, 凸 stars).
+// 待确认 list (opened from the page's notice), filters behind 筛选, a unit switch and a paged list of one row per idol
+// (art, rarity frame, Lv, 凸 stars) that keeps the page one screen high (0.2, 2026-12-24).
 // Writes: (a) the user's own taps — 确认 / 保存 here, 确定 in the reviewed bulk dialogs; (b) since 2026-10-08b, at the user's
 // request, high-confidence readings (confidence >= AUTO_MIN) are applied automatically once per scan file
 // (autoApplyPlan), never over a value the user set, with per-card and per-batch undo. All go through the
@@ -7,16 +8,20 @@
 // Declined readings ("忽略此识别") and the auto-apply provenance (which values were auto-set, their confidence and scan,
 // the previous values for undo) are per-viewer (common.js remember()): the profile protocol has no field for them, so
 // when they are lost every saved value simply counts as user-set (the safe side: later scans never overwrite it).
-import { h, icon, nextId, jaText, relativeTime, formatTime } from "./dom.js";
+import { h, symBtn, icon, nextId, jaText, relativeTime, formatTime } from "./dom.js";
 import { chip, emptyState, remembered, remember } from "./common.js";
 import { choiceChips } from "./choice.js";
+import { openContextMenu } from "./task-add.js";
 import { anyCardArt, idolNumber, badgeIcon, attrIconKey } from "./game-assets.js";
 import { normalizeOwned, MAX_LEVEL, MAX_LIMIT_BREAK } from "./team-store.js";
-import { teamProposal, gapSummary } from "./team-proposal.js";
+import { IDOL_UNITS } from "./knowhow-data.js";
+import { unitBar, unitName } from "./idol-art.js";
+import { pager } from "./pager.js";
+import { flip, enter } from "./motion.js";
 
 const RARITY_ORDER = ["UR", "SSR", "SR", "R", "N"];
 const ATTRS = [["vo", "Vo", "Vocal"], ["da", "Da", "Dance"], ["vi", "Vi", "Visual"]];
-const PAGE = 30;
+const UNIT_NAMES = IDOL_UNITS.map(([u]) => u), ROSTER = IDOL_UNITS.flatMap(([, names]) => names);
 const VIEW_KEY = "sc-ui-resources-cards-v2";   // v2 (2026-10-08b): P 卡 first; the old key remembered S as the default
 const DECLINED_KEY = "sc-ui-resources-declined";
 const AUTO_KEY = "sc-ui-resources-auto";
@@ -157,6 +162,11 @@ export function queueOf(entries) {
   const rank = (e) => (e.status === "conflict" ? 0 : e.reading && !e.reading.stale ? 1 : e.reading ? 2 : 3);
   return entries.filter((e) => e.status === "pending" || e.status === "conflict")
     .sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+}
+
+/** Needs the user: conflicts with an entered value, or a reading too uncertain to apply by itself (the page's notice). */
+export function needsDecision(entry) {
+  return entry.status === "conflict" || (entry.status === "pending" && !entry.high);
 }
 
 /** Filter + sort for the grid. view: {kind, status, rarity: [], attr: [], q, sort}. */
@@ -408,7 +418,7 @@ function rarityClass(entry) {
 }
 
 /** Grid tile: art in a rarity frame, Lv + stars bar, status corner mark, name below. */
-export function cardTile(entry, { onOpen, batchActive = false, batchPicked = false, gapText = "" } = {}) {
+export function cardTile(entry, { onOpen, batchActive = false, batchPicked = false } = {}) {
   const v = entry.shown;
   const bar = v.level != null || v.limit_break != null
     ? h("span", { class: "rc-bar" }, entry.kind === "s" ? h("span", { class: "rc-lv num", text: v.level != null ? `Lv${v.level}` : "Lv?" }) : h("span"),
@@ -416,11 +426,11 @@ export function cardTile(entry, { onOpen, batchActive = false, batchPicked = fal
     : null;
   const mark = batchActive
     ? (batchPicked ? h("span", { class: "rc-mark is-picked", "aria-hidden": "true", text: "✓" }) : null)
-    : entry.status === "confirmed" ? null
+    : entry.status === "confirmed" || entry.status === "auto" ? null   // a mark only where something is missing or to decide
       : h("span", { class: `rc-mark is-${entry.status}`, "aria-hidden": "true",
-        text: entry.status === "unknown" ? "?" : entry.status === "conflict" ? "!" : entry.status === "auto" ? "✓" : "" });
+        text: entry.status === "unknown" ? "?" : entry.status === "conflict" ? "!" : "" });
   const conf = entry.status === "auto" && entry.auto?.confidence != null ? `（可信度 ${Math.round(entry.auto.confidence * 100)}%）` : "";
-  const label = `${entry.name}${entry.title ? `【${entry.title}】` : ""} · ${entry.rarity || "稀有度未知"} · ${valuesText(entry)} · ${STATUS_TEXT[entry.status]}${conf}${gapText ? ` · 资料：${gapText}` : ""}`;
+  const label = `${entry.name}${entry.title ? `【${entry.title}】` : ""} · ${entry.rarity || "稀有度未知"} · ${valuesText(entry)} · ${STATUS_TEXT[entry.status]}${conf}`;
   return h("button", { type: "button", class: `rc-tile is-${entry.status}${batchPicked ? " is-batch-picked" : ""}`, title: label, "aria-label": label,
     "aria-pressed": batchActive ? String(Boolean(batchPicked)) : null,
     dataset: { card: entry.id, focusKey: `rc-${entry.id}` }, onclick: () => onOpen?.(entry) },
@@ -435,15 +445,16 @@ export function queueRow(entry, { onConfirm, onEdit } = {}) {
     ? (r ? `识别到持有 · ${valuesText(entry)}` : `识别到持有 · 匹配 ${Math.round((entry.score || 0) * 100)}%`)
     : entry.status === "conflict" ? `已填 ${valuesText(entry, { level: entry.current.level ?? null, limit_break: entry.current.limit_break ?? null })} → 识别 ${valuesText(entry)}`
       : `识别 ${valuesText(entry)}`;
+  const confTip = entry.status !== "conflict" && (r || entry.recognised)
+    ? (entry.confidence > 0 ? `识别可信度 ${Math.round(entry.confidence * 100)}%（≥${Math.round(AUTO_MIN * 100)}% 自动确认）` : "识别可信度未知")
+    : "";
   const confirmLabel = entry.status === "conflict" ? "用识别值" : "确认";
-  return h("li", { class: `rq-row is-${entry.status}`, dataset: { card: entry.id } },
+  return h("li", { class: `rq-row is-${entry.status}`, dataset: { card: entry.id }, title: confTip || null },
     h("span", { class: `rc-frame rq-thumb${rarityClass(entry)}` }, thumb(entry, 40)),
     h("span", { class: "rq-main" },
       h("span", { class: "rq-name" }, jaText(entry.name), entry.title ? h("span", { class: "rq-title" }, jaText(` ${entry.title}`)) : null),
       h("span", { class: "rq-what" }, h("span", { text: what }),
-        r?.stale ? h("span", { class: "rq-tag is-stale", title: "来自较早的扫描，Lv/凸 可能已变化" }, `较早扫描 ${r.date ? r.date.slice(5) : ""}`.trim()) : null,
-        entry.status !== "conflict" && (r || entry.recognised) ? h("span", { class: "rq-tag is-conf", title: `识别可信度（≥${Math.round(AUTO_MIN * 100)}% 自动确认）` },
-          entry.confidence > 0 ? `可信度 ${Math.round(entry.confidence * 100)}%` : "可信度未知") : null)),
+        r?.stale ? h("span", { class: "rq-tag is-stale", title: "来自较早的扫描" }, `较早扫描 ${r.date ? r.date.slice(5) : ""}`.trim()) : null)),
     h("span", { class: "rq-actions" },
       h("button", { type: "button", class: "btn btn-small btn-primary", dataset: { focusKey: `rq-ok-${entry.id}` },
         title: `${confirmLabel}：保存 ${entry.name} 的持有与 ${valuesText(entry)}`, onclick: () => onConfirm?.(entry) }, confirmLabel),
@@ -454,201 +465,287 @@ export function queueRow(entry, { onConfirm, onEdit } = {}) {
 function defaultView(entries) {
   const saved = remembered(VIEW_KEY, {}) || {};
   const hasP = entries.some((e) => e.kind === "p");
+  const kind = saved.kind === "p" || saved.kind === "s" ? saved.kind : hasP ? "p" : "s";
+  const first = IDOL_UNITS.find(([, names]) => entries.some((e) => e.kind === kind && names.includes(e.name)));
   return {
-    kind: saved.kind === "p" || saved.kind === "s" ? saved.kind : hasP ? "p" : "s",
+    kind,
     sort: ["idol", "rarity", "lv"].includes(saved.sort) ? saved.sort : "idol",
-    status: "all", rarity: [], attr: [], q: "", limit: PAGE,
+    unit: saved.unit === "" || UNIT_NAMES.includes(saved.unit) ? saved.unit : first ? first[0] : "",
+    status: "all", rarity: [], attr: [], q: "", open: "", page: 0,
   };
 }
 let view = null;  // kept across panel re-renders (module scope), like the store keeps open drawers
+let filtersOpen = false;   // 筛选 drawer (状态 / 排序 / 稀有度 / 属性); the chosen filters apply while it is closed
+const batch = { active: false, picked: new Set(), level: 1, lb: 0 };   // 批量填写 on the 未识别 list; survives the save's re-render
+
+/** Cards per idol row and idol rows per page for the current window (400 × 788: 5 × 3; the wide layout: up to 12 × 5). */
+export function gridSize(width, height, wide = false) {
+  const pad = wide ? 48 : 40;
+  const cols = Math.max(5, Math.min(12, Math.floor((width - pad - 65) / 59)));
+  const rows = wide ? 5 : Math.max(3, Math.min(5, 3 + Math.floor((height - 788) / 66)));
+  return { cols, rows };
+}
+function currentSize(wide) {
+  const width = globalThis.document?.querySelector?.(".panel-body")?.clientWidth || globalThis.innerWidth || 400;
+  return gridSize(width, globalThis.innerHeight || 788, wide);
+}
+
+/** Idols of a card list in roster order (組合 order), names outside the 28 idols last: [[name, cards]…]. */
+export function idolRows(list) {
+  const rows = new Map();
+  for (const e of list) rows.set(e.name, [...(rows.get(e.name) || []), e]);
+  const at = (name) => { const i = ROSTER.indexOf(name); return i < 0 ? ROSTER.length : i; };
+  return [...rows].sort((a, b) => at(a[0]) - at(b[0]));
+}
+
+/** Opens one card's sheet; every caller saves through the same `onCommit(nextOwned, ids)`. */
+export function openEntry(entry, { owned, onCommit, onDeclined, onUndoAuto, now } = {}) {
+  return openCardSheet(entry, { owned, onCommit: (next) => onCommit?.(next, [entry.id]),
+    onDecline: () => { declineEntry(entry); onDeclined?.(); }, onUndoAuto: () => onUndoAuto?.([entry.id]), now });
+}
+
+/** Runs `change` and puts the keyboard focus back on the same control (by focus key) if the redraw replaced it. */
+function keepFocus(root, change) {
+  const before = globalThis.document?.activeElement;
+  const key = before && root.contains?.(before) ? before.dataset?.focusKey : null;
+  change();
+  if (!key || document.activeElement === before) return;
+  const next = root.querySelector(`[data-focus-key="${CSS.escape(key)}"]:not(:disabled)`)
+    || (key.startsWith("rc-page-") ? root.querySelector('[data-focus-key="rc-page-1"]') : null);
+  next?.focus({ preventScroll: true });
+}
 
 /**
- * 「持有卡牌」 body. `onCommit(nextOwned, ids)` saves the user's decision on `ids` (the panel's single save path);
- * `onDeclined()` re-renders after a reading was hidden for this viewer; `onBulkOwned` / `onBulkLevels` open the reviewed
- * bulk dialogs; `onUndoAuto(ids)` reverts auto-applied cards; `autoBatch` = ids of the latest auto-apply still in force;
- * `footer` holds the quiet scan/reload actions.
+ * 「持有卡牌」 section: head (count, scan date, 扫描, ⋯), one toolbar row, the unit switch, and a paged list that keeps the
+ * page one screen high: one row per idol; 「+N」 shows that idol's cards; search, 未识别 and 全部 + 稀有度/Lv are a flat grid;
+ * 待确认 is a list with 确认 / 修改. `onCommit(nextOwned, ids)` saves the user's decision on `ids` (the panel's single save
+ * path); `onDeclined()` re-renders after a reading was hidden for this viewer; `onBulkOwned` opens the reviewed bulk dialog;
+ * `onUndoAuto(ids)` reverts auto-applied cards; `autoBatch` = ids of the latest auto-apply still in force; `scan` =
+ * { date, title, control, note } from the panel. The returned element has `showPending()` for the page's notice.
  */
-export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLevels, onUndoAuto, autoBatch = [], owned, footer = null, rejected = 0, hasCardScan = true, hasLevelScan = true, now = Date.now() } = {}) {
+export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAuto, onReload, autoBatch = [], owned, scan = {}, rejected = 0, hasCardScan = true, wide = false, now = Date.now() } = {}) {
   if (!view && entries.length) view = defaultView(entries);   // not before the scan files have loaded (kind default)
-  const batch = { active: false, picked: new Set(), level: 1, lb: 0 };
-  const root = h("div", { class: "rcards" });
-  const draw = () => {
-    root.replaceChildren(...build().filter(Boolean));
-  };
-  const set = (patch, keepLimit = false) => {
-    Object.assign(view, patch);
-    if (!keepLimit) view.limit = PAGE;
-    if (view.status !== "unknown" || patch.kind !== undefined) {
-      batch.active = false;
-      batch.picked.clear();
-    }
-    remember(VIEW_KEY, { kind: view.kind, sort: view.sort });
-    draw();
-    if (patch.q !== undefined) {   // keep typing in the search box after the redraw
-      const box = root.querySelector?.(".rc-search");
-      if (box) { box.focus(); box.setSelectionRange?.(box.value.length, box.value.length); }
-    }
-  };
+  const root = h("section", { class: "owned", "aria-label": "持有卡牌", dataset: { key: "owned" } });
+  const body = h("div", { class: "cards", dataset: { key: "cards" } });
+  const listBox = h("div", { class: "card-list" });
+  const live = () => root.isConnected === true;
+  const matches = (kind, status) => filterCards(entries, { kind, status, rarity: [], attr: [], q: "" }).length;
+  const ctx = { owned, onCommit, onDeclined, onUndoAuto, now };
   const confirm = (entry) => onCommit?.(applyCardDecision(owned, entry.id, { own: true, ...suggested(entry) }), [entry.id]);
-  const gapById = new Map();
-  for (const row of teamProposal()?.cardGaps || []) {
-    if (row.source === "missing" || Object.values(row.ready || {}).some((v) => v === false)) {
-      const text = gapSummary(row);
-      if (text) gapById.set(row.id, text);
-    }
-  }
-  const edit = (entry) => openCardSheet(entry, { owned, gapText: gapById.get(entry.id) || "", onCommit: (next) => onCommit?.(next, [entry.id]),
-    onDecline: () => { declineEntry(entry); onDeclined?.(); }, onUndoAuto: () => onUndoAuto?.([entry.id]), now });
+  const edit = (entry) => openEntry(entry, ctx);
 
-  function build() {
-    if (!entries.length || !view) {
-      return [emptyState({ title: "暂无卡牌" }), footer];
+  /** `keep` = leave the page number; only the search text redraws the list alone, so typing (and an IME) is not interrupted. */
+  const set = (patch, { keep = false, how = null } = {}) => {
+    Object.assign(view, patch);
+    if (!keep) view.page = 0;
+    if (view.status !== "unknown" || patch.kind !== undefined) { batch.active = false; batch.picked.clear(); }
+    remember(VIEW_KEY, { kind: view.kind, sort: view.sort, unit: view.unit });
+    const redraw = () => keepFocus(root, () => (patch.q !== undefined && patch.status === undefined ? paint() : draw()));
+    if (how === "flip" && live()) flip(root.parentElement, redraw); else redraw();
+    if (how === "enter" && live()) enter(listBox.querySelectorAll(".idol, .rc-flat > .rc-tile, .rq-row"), { y: 6, step: 16 });
+  };
+  const clearAll = () => { search.value = ""; set({ status: "all", rarity: [], attr: [], q: "", open: "" }); };
+  const search = h("input", { type: "search", class: "input rc-search", placeholder: "偶像或卡名", "aria-label": "搜索偶像或卡名",
+    dataset: { focusKey: "rc-search" }, props: { value: view?.q || "" }, oninput: (e) => set({ q: e.target.value, open: "" }) });
+
+  function draw() {
+    if (!entries.length || !view) { body.replaceChildren(emptyState({ title: "暂无卡牌" })); return; }
+    // the last 待确认 of this kind is done: go on with the other kind, then back to the whole list
+    if (view.status === "pending" && !matches(view.kind, "pending")) {
+      const other = view.kind === "p" ? "s" : "p";
+      if (matches(other, "pending")) view.kind = other; else view.status = "all";
     }
+    const active = view.rarity.length + view.attr.length + (view.status !== "all");
+    const kinds = h("div", { class: "segmented kind", role: "group", "aria-label": "卡牌类型" }, ["p", "s"].map((k) =>
+      h("button", { type: "button", class: `segment${view.kind === k ? " is-selected" : ""}`, "aria-pressed": String(view.kind === k),
+        dataset: { focusKey: `rc-kind-${k}` }, onclick: () => set({ kind: k, status: "all", rarity: [], attr: [], open: "" }, { how: "enter" }) },
+      `${k === "s" ? "S" : "P"} 卡`, h("small", { class: "num" }, String(matches(k, "all"))))));
+    const filterBtn = h("button", { type: "button", class: `btn filter-btn${filtersOpen || active ? " is-on" : ""}`, "aria-expanded": String(filtersOpen),
+      title: "状态 · 排序 · 稀有度 · 属性", dataset: { focusKey: "rc-filter" }, onclick: () => { filtersOpen = !filtersOpen; set({}, { keep: true, how: "flip" }); } },
+    "筛选", active ? h("b", { class: "num" }, String(active)) : null);
+    body.replaceChildren(...[h("div", { class: "bar" }, kinds, h("div", { class: "search-wrap" }, icon("search", { size: 16 }), search), filterBtn),
+      filtersOpen ? filterRows() : null, listBox].filter(Boolean));
+    paint();
+  }
+
+  function filterRows() {
     const mine = entries.filter((e) => e.kind === view.kind);
     const counts = statusCounts(mine);
-    const kinds = ["p", "s"].map((k) => [k, entries.filter((e) => e.kind === k).length]);
-    const queue = queueOf(mine);
-    const list = filterCards(entries, view);
     const rarities = RARITY_ORDER.filter((r) => mine.some((e) => e.rarity === r));
+    const row = (label, content) => h("div", { class: "filter-row" }, h("span", { class: "dim" }, label), content);
+    const toggle = (key, value) => set({ [key]: view[key].includes(value) ? view[key].filter((x) => x !== value) : [...view[key], value], open: "" });
+    const status = (key, label, count, title = null) => chip(label, { pressed: view.status === key, count, focusKey: `rc-st-${key}`, title,
+      onclick: () => set({ status: view.status === key ? "all" : key, open: "" }) });
+    return h("div", { class: "filters", role: "group", "aria-label": "筛选与排序", dataset: { key: "filters" } },
+      row("状态", h("div", { class: "chip-row", role: "group", "aria-label": "按状态筛选" }, status("all", "全部", null),
+        status("pending", "待确认", counts.pending, "已识别，持有或 Lv/凸 未确认"), status("unknown", "未识别", counts.unknown, "已持有，Lv/凸 未知"),
+        status("confirmed", "已确认", counts.confirmed + counts.auto))),
+      row("排序", choiceChips({ label: "排序", value: view.sort, focusKey: "rc-sort", cls: "rc-sort", onPick: (v) => set({ sort: v }),
+        options: [["idol", "偶像", "按偶像排序"], ["rarity", "稀有度", "按稀有度排序"], ["lv", "Lv", "按 Lv/凸 排序"]] })),
+      rarities.length ? row("稀有度", h("div", { class: "chip-row", role: "group", "aria-label": "按稀有度筛选" }, rarities.map((r) =>
+        chip(r, { pressed: view.rarity.includes(r), focusKey: `rc-rar-${r}`, lead: h("span", { class: `rar-swatch rar-${r.toLowerCase()}`, "aria-hidden": "true" }),
+          onclick: () => toggle("rarity", r) })))) : null,
+      row("属性", h("div", { class: "chip-row", role: "group", "aria-label": "按属性筛选" }, ATTRS.map(([key, short, word]) =>
+        chip(short, { pressed: view.attr.includes(key), focusKey: `rc-attr-${key}`, title: word,
+          lead: badgeIcon(attrIconKey(key), { size: 14, decorative: true, cls: "chip-badge" }), onclick: () => toggle("attr", key) })))));
+  }
 
-    const kindSeg = h("div", { class: "segmented rc-kind", role: "group", "aria-label": "卡牌类型" },
-      kinds.map(([k, n]) => h("button", { type: "button", class: `segment${view.kind === k ? " is-selected" : ""}`, "aria-pressed": String(view.kind === k),
-        dataset: { focusKey: `rc-kind-${k}` }, onclick: () => set({ kind: k, status: "all", rarity: [], attr: [] }) },
-      `${k === "s" ? "S 卡" : "P 卡"} ${n}`)));
+  /** The list under the toolbar: unit switch (unless flat), one caption line with the pager, the page itself. */
+  function paint() {
+    const { cols, rows } = currentSize(wide);
+    listBox.style?.setProperty?.("--cols", String(cols));
+    const list = filterCards(entries, view);
+    const flat = Boolean(view.q.trim()) || view.status === "pending" || view.status === "unknown";
+    const names = view.unit ? IDOL_UNITS.find(([u]) => u === view.unit)[1] : null;
+    const scope = flat || !names ? list : list.filter((e) => names.includes(e.name));
+    const narrowed = view.rarity.length > 0 || view.attr.length > 0 || view.status !== "all";
+    const opened = !flat && view.open ? scope.filter((e) => e.name === view.open) : [];
+    const parts = [];
+    let title, back = null, pages, page, content, total = scope.length;
+    const cut = (items, size) => {
+      pages = Math.max(1, Math.ceil(items.length / size));
+      page = view.page = Math.min(view.page, pages - 1);
+      return items.slice(page * size, (page + 1) * size);
+    };
+    const grid = (cards, named) => h("div", { class: `rc-grid rc-flat${named ? " is-named" : ""}`, role: "group", "aria-label": `${view.kind === "p" ? "P" : "S"} 卡 ${total} 张` },
+      cut(cards, (cols + 1) * rows).map((e) => tile(e)));
+    if (flat || (!names && view.sort !== "idol")) {
+      title = view.q.trim() ? "搜索结果" : flat ? STATUS_TEXT[view.status] : "全部偶像";
+      if (flat) back = ["清除", clearAll, "rc-clear", "close"];
+      content = view.status === "pending" ? h("ul", { class: "rq-list" }, cut(queueOf(scope), rows + 1).map((e) => queueRow(e, { onConfirm: confirm, onEdit: edit })))
+        : grid(scope, true);
+    } else if (opened.length) {
+      title = view.open; total = opened.length;
+      back = ["返回", () => set({ open: "" }, { how: "flip" }), "rc-back", "back"];
+      content = grid(opened, false);
+    } else {
+      const byIdol = new Map(idolRows(scope));
+      const groups = names && !narrowed ? names.map((n) => [n, byIdol.get(n) || []]) : [...byIdol];
+      title = names ? unitName(view.unit) : "全部偶像";
+      content = h("div", { class: "idols" }, cut(groups, rows).map(([name, cards]) => idolRow(name, cards, cols)));
+    }
+    if (!flat) parts.push(unitSwitch());
+    if (view.status === "unknown" && scope.length) parts.push(batchBar(scope));
+    const turn = (to) => {
+      const height = content.offsetHeight || 0;   // a shorter last page keeps the height: the rest of the page does not jump
+      set({ page: to }, { keep: true, how: "enter" });
+      const last = listBox.lastChild;
+      if (height && last?.offsetHeight < height) last.style.minHeight = `${height}px`;
+    };
+    const pages_ = pager(page, pages, turn);
+    if (pages_) [...pages_.childNodes].forEach((el, i) => { if (el.dataset && i !== 2) el.dataset.focusKey = `rc-page-${i}`; });
+    parts.push(h("div", { class: "unit-name" }, h("b", { lang: "ja" }, title), h("span", { class: "dim num" }, String(total)),
+      back ? symBtn(back[3], "", back[0], back[2], back[1]) : null, pages_));
+    parts.push(scope.length || (!flat && names && !narrowed) ? content : emptyState({ title: "没有符合条件的卡",
+      action: narrowed || view.q ? h("button", { type: "button", class: "btn btn-small", onclick: clearAll }, "清除筛选") : null }));
+    listBox.replaceChildren(...parts);
+  }
 
-    const statusRow = h("div", { class: "chip-row", role: "group", "aria-label": "按状态筛选" },
-      chip("全部", { pressed: view.status === "all", count: counts.all, focusKey: "rc-st-all", onclick: () => set({ status: "all" }) }),
-      chip("待确认", { pressed: view.status === "pending", count: counts.pending, dot: true, tone: "accent", focusKey: "rc-st-pending",
-        title: "识别到但还没确认的持有或 Lv/凸", onclick: () => set({ status: view.status === "pending" ? "all" : "pending" }) }),
-      chip("未识别", { pressed: view.status === "unknown", count: counts.unknown, dot: true, tone: "muted", focusKey: "rc-st-unknown",
-        title: "已持有，但 Lv/凸 还没有识别或填写", onclick: () => set({ status: view.status === "unknown" ? "all" : "unknown" }) }),
-      chip("已确认", { pressed: view.status === "confirmed", count: counts.confirmed + counts.auto, dot: true, tone: "success", focusKey: "rc-st-confirmed",
-        onclick: () => set({ status: view.status === "confirmed" ? "all" : "confirmed" }) }),
-      null);
+  function unitSwitch() {
+    // the icon of the shown unit turns the unit off: every idol, paged
+    const bar = unitBar(view.unit, (u) => set({ unit: u, open: "" }, { how: "enter" }), true);
+    [...bar.childNodes].forEach((el, i) => { el.dataset.focusKey = `rc-unit-${i}`; });
+    return bar;
+  }
+  function tile(e) {
+    const picking = view.status === "unknown" && batch.active;
+    const el = cardTile(e, { batchActive: picking, batchPicked: batch.picked.has(e.id), onOpen: picking ? togglePick : edit });
+    el.dataset.key = `c${e.id}`;
+    return el;
+  }
+  function idolRow(name, cards, cols) {
+    const more = cards.length - cols;
+    return h("section", { class: "idol", "aria-label": name, dataset: { key: name } },
+      h("div", { class: "idol-name" }, h("b", { lang: "ja" }, name), more > 0
+        ? h("button", { type: "button", class: "more num", title: `显示全部 ${cards.length} 张`, "aria-label": `${name}：显示全部 ${cards.length} 张`,
+          dataset: { focusKey: `rc-open-${name}` }, onclick: () => set({ open: name }, { how: "flip" }) }, `+${more}`)
+        : h("span", { class: "dim num" }, String(cards.length))),
+      h("div", { class: "rc-grid" }, cards.slice(0, cols).map(tile)));
+  }
+  function togglePick(entry) {
+    if (batch.picked.has(entry.id)) batch.picked.delete(entry.id); else batch.picked.add(entry.id);
+    keepFocus(root, paint);
+  }
 
-    const kindBatch = autoBatch.filter((id) => (id.startsWith("1") ? "p" : "s") === view.kind);
-    const autoBox = autoBatch.length && !autoNoticeClosed(autoBatch)
-      ? h("div", { class: "rc-auto", role: "status" },
-        h("span", { class: "rc-auto-mark", "aria-hidden": "true", text: "✓" }),
-        h("span", { class: "rc-auto-text" }, `本次已确认 ${autoBatch.length} 张`,
-          kindBatch.length !== autoBatch.length ? h("span", { class: "muted", text: `（${view.kind === "p" ? "P" : "S"} 卡 ${kindBatch.length}）` }) : null),
-        h("span", { class: "grow" }),
-        h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "rc-auto-undo" },
-          title: `撤销这 ${autoBatch.length} 张的确认（回到「待确认」）`, onclick: () => onUndoAuto?.(autoBatch) }, "撤销本次确认"),
-        // 2026-12-03 user: the notice can be closed (the confirmations stay)
-        h("button", { type: "button", class: "toast-close rc-auto-close", "aria-label": "关闭", title: "关闭", dataset: { focusKey: "rc-auto-close" },
-          onclick: (event) => { saveAutoNoticeClosed(autoBatch); event.currentTarget.closest(".rc-auto")?.remove(); } }, "×"))
-      : null;
-    const hint = rejected ? h("p", { class: "rc-hint muted small", title: `${AUTO_HINT}；未识别的格可重新扫描` },
-      h("span", { class: "rc-rejected", text: `${rejected} 格未识别` })) : null;
-
-    const bulkBtns = [
-      hasCardScan ? h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-import" }, title: "打开识别结果清单，逐张勾选后按「确定」保存", onclick: () => onBulkOwned?.() }, "导入持有卡牌") : null,
-      hasLevelScan ? h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-import-levels" }, title: "打开 Lv/凸 识别清单，核对后按「确定」保存", onclick: () => onBulkLevels?.() }, "导入 Lv/凸") : null,
-    ].filter(Boolean);
-    const queueBox = queue.length && view.status !== "confirmed" && view.status !== "unknown" && view.status !== "auto"
-      ? h("div", { class: "rq", role: "region", "aria-label": "待确认" },
-        h("div", { class: "rq-head" }, h("span", { class: "rq-title-main", text: "待确认" }),
-          h("span", { class: "rq-count num muted small", text: `${queue.length} 张` }),
-          h("span", { class: "grow" }),
-          queue.length > 3 && view.status !== "pending" ? h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "rq-all" },
-            onclick: () => set({ status: "pending" }) }, "逐张查看") : null),
-        h("ul", { class: "rq-list" }, queue.slice(0, 3).map((e) => queueRow(e, { onConfirm: confirm, onEdit: edit }))),
-        bulkBtns.length ? h("div", { class: "rq-foot" },
-          h("span", { class: "muted small", text: "批量：" }),
-          ...bulkBtns,
-          h("span", { class: "grow" })) : null)
-      : null;
-
-    const search = h("input", { type: "search", class: "input input-compact rc-search", placeholder: "搜索偶像或卡名", "aria-label": "搜索偶像或卡名",
-      dataset: { focusKey: "rc-search" }, props: { value: view.q }, oninput: (e) => set({ q: e.target.value }) });
-    const sort = choiceChips({ label: "排序", value: view.sort, focusKey: "rc-sort", cls: "rc-sort", onPick: (v) => set({ sort: v }),
-      options: [["idol", "偶像", "按偶像排序"], ["rarity", "稀有度", "按稀有度排序"], ["lv", "Lv", "按 Lv/凸排序"]] });
-    const toggle = (key, value) => set({ [key]: view[key].includes(value) ? view[key].filter((x) => x !== value) : [...view[key], value] });
-    const facetRow = h("div", { class: "chip-row chip-row-quiet", role: "group", "aria-label": "按稀有度与属性筛选" },
-      rarities.map((r) => chip(r, { pressed: view.rarity.includes(r), focusKey: `rc-rar-${r}`, lead: h("span", { class: `rar-swatch rar-${r.toLowerCase()}`, "aria-hidden": "true" }),
-        onclick: () => toggle("rarity", r) })),
-      rarities.length ? h("span", { class: "chip-sep", "aria-hidden": "true" }) : null,
-      ATTRS.map(([key, short, word]) => chip(short, { pressed: view.attr.includes(key), focusKey: `rc-attr-${key}`, title: word,
-        lead: badgeIcon(attrIconKey(key), { size: 14, decorative: true, cls: "chip-badge" }), onclick: () => toggle("attr", key) })));
-
-    const shown = list.slice(0, view.limit);
-    const batchActive = view.status === "unknown" && list.length > 0 && batch.active;
-    const raritiesById = Object.fromEntries(list.map((e) => [e.id, e.rarity]));
-    const applyBatch = ({ level, limit_break }) => {
-      const picked = list.filter((e) => batch.picked.has(e.id)).map((e) => e.id);
-      if (!picked.length) return;
-      const res = applyBatchDecision(owned, picked, { level, limit_break, rarities: raritiesById });
+  /** 批量填写: pick cards on the 未识别 list, then a shortcut or an exact Lv / 凸 for all of them. */
+  function batchBar(list) {
+    const repaint = () => keepFocus(root, paint);
+    if (!batch.active) {
+      return h("div", { class: "rc-batch" }, h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "rc-batch-toggle" },
+        onclick: () => { batch.active = true; repaint(); } }, "批量填写"));
+    }
+    const picked = list.filter((e) => batch.picked.has(e.id)).map((e) => e.id);
+    const all = picked.length === list.length, support = view.kind === "s", off = !picked.length;
+    const rarities = Object.fromEntries(list.map((e) => [e.id, e.rarity]));
+    const apply = ({ level, limit_break }) => {
+      const res = applyBatchDecision(owned, picked, { level, limit_break, rarities });
       if (!res.ids.length) return;
       batch.picked.clear();
-      if (picked.length >= list.length) batch.active = false;
+      if (all) batch.active = false;
       onCommit?.(res.next, res.ids);
     };
-    let batchBar = null;
-    if (view.status === "unknown" && list.length > 0) {
-      if (!batch.active) {
-        batchBar = h("div", { class: "rc-batch" },
-          h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "rc-batch-toggle" },
-            onclick: () => { batch.active = true; draw(); } }, "批量填写"));
-      } else {
-        const pickedCount = list.filter((e) => batch.picked.has(e.id)).length;
-        const allPicked = pickedCount === list.length;
-        const segs = h("div", { class: "segmented rc-lb-seg", role: "radiogroup", "aria-label": "批量凸数" },
-          [0, 1, 2, 3, 4].map((v) => h("button", { type: "button", role: "radio", class: `segment${batch.lb === v ? " is-selected" : ""}`,
-            "aria-checked": String(batch.lb === v), onclick: () => { batch.lb = v; draw(); } }, `${v}`)));
-        const lvInput = view.kind === "s"
-          ? h("input", { class: "input rc-batch-lv num", type: "number", min: "1", max: String(MAX_LEVEL), inputmode: "numeric",
-            "aria-label": "批量 Lv", props: { value: batch.level },
-            oninput: (e) => { const n = Number(e.target.value); if (lvOk(n)) batch.level = n; } })
-          : null;
-        batchBar = h("div", { class: "rc-batch is-open" },
-          h("div", { class: "rc-batch-row" },
-            h("button", { type: "button", class: "btn btn-small btn-text", dataset: { focusKey: "rc-batch-all" },
-              onclick: () => { if (allPicked) batch.picked.clear(); else for (const e of list) batch.picked.add(e.id); draw(); } },
-              allPicked ? "取消全选" : `全选当前 (${list.length})`),
-            h("span", { class: "muted small", text: `已选 ${pickedCount} 张` }),
-            h("span", { class: "grow" }),
-            h("button", { type: "button", class: "btn btn-small btn-text", dataset: { focusKey: "rc-batch-done" },
-              onclick: () => { batch.active = false; batch.picked.clear(); draw(); } }, "完成")),
-          h("div", { class: "rc-batch-row" },
-            h("span", { class: "rc-batch-label muted small", text: "快捷" }),
-            view.kind === "s"
-              ? h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-lv1" },
-                onclick: () => applyBatch({ limit_break: 0, level: 1 }) }, "0 凸 Lv.1")
-              : h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-lb0" },
-                onclick: () => applyBatch({ limit_break: 0 }) }, "0 凸"),
-            view.kind === "s"
-              ? h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-max" },
-                onclick: () => applyBatch({ limit_break: 4, level: "cap" }) }, "4 凸满级")
-              : h("button", { type: "button", class: "btn btn-small", disabled: !pickedCount, dataset: { focusKey: "rc-batch-lb4" },
-                onclick: () => applyBatch({ limit_break: 4 }) }, "4 凸")),
-          h("div", { class: "rc-batch-row" },
-            h("span", { class: "rc-batch-label muted small", text: "指定" }),
-            lvInput ? [h("span", { class: "muted small", text: "Lv" }), lvInput] : null,
-            segs,
-            h("button", { type: "button", class: "btn btn-small btn-primary rc-batch-apply", disabled: !pickedCount, dataset: { focusKey: "rc-batch-apply" },
-              onclick: () => applyBatch({ limit_break: batch.lb, level: view.kind === "s" ? batch.level : null }) }, "应用")));
-      }
-    }
-    const togglePick = (entry) => {
-      if (batch.picked.has(entry.id)) batch.picked.delete(entry.id);
-      else batch.picked.add(entry.id);
-      draw();
-    };
-    const grid = shown.length
-      ? h("div", { class: "rc-grid", role: "list", "aria-label": `${view.kind === "p" ? "P" : "S"} 卡 ${list.length} 张` },
-        shown.map((e) => cardTile(e, { batchActive, batchPicked: batch.picked.has(e.id), gapText: gapById.get(e.id) || "", onOpen: batchActive ? togglePick : edit })))
-      : emptyState({ title: "没有符合条件的卡", action: h("button", { type: "button", class: "btn btn-small", onclick: () => set({ status: "all", rarity: [], attr: [], q: "" }) }, "清除筛选") });
-    const more = list.length > shown.length
-      ? h("button", { type: "button", class: "btn rc-more", dataset: { focusKey: "rc-more" }, onclick: () => set({ limit: view.limit + PAGE * 2 }, true) },
-        `再显示 ${Math.min(PAGE * 2, list.length - shown.length)} 张（共 ${list.length}）`)
-      : null;
-
-    return [kindSeg, statusRow, hint, autoBox, queueBox,
-      h("div", { class: "rc-toolbar" }, h("div", { class: "search-wrap grow" }, icon("search", { size: 16 }), search), sort),
-      facetRow, batchBar, grid, more, footer];
+    const quick = (key, label, values) => h("button", { type: "button", class: "btn btn-small", disabled: off, dataset: { focusKey: `rc-batch-${key}` }, onclick: () => apply(values) }, label);
+    return h("div", { class: "rc-batch is-open" },
+      h("div", { class: "rc-batch-row" },
+        h("button", { type: "button", class: "btn btn-small btn-text", dataset: { focusKey: "rc-batch-all" },
+          onclick: () => { if (all) batch.picked.clear(); else for (const e of list) batch.picked.add(e.id); repaint(); } }, all ? "取消全选" : `全选 ${list.length} 张`),
+        h("span", { class: "dim num", text: `已选 ${picked.length} 张` }),
+        symBtn("check", "push", "完成", "rc-batch-done", () => { batch.active = false; batch.picked.clear(); repaint(); })),
+      h("div", { class: "rc-batch-row" }, h("span", { class: "dim rc-batch-label" }, "快捷"),
+        support ? quick("lv1", "0 凸 Lv.1", { limit_break: 0, level: 1 }) : quick("lb0", "0 凸", { limit_break: 0 }),
+        support ? quick("max", "4 凸满级", { limit_break: 4, level: "cap" }) : quick("lb4", "4 凸", { limit_break: 4 })),
+      h("div", { class: "rc-batch-row" }, h("span", { class: "dim rc-batch-label" }, "指定"),
+        support ? [h("span", { class: "dim" }, "Lv"), h("input", { class: "input rc-batch-lv num", type: "number", min: "1", max: String(MAX_LEVEL), inputmode: "numeric",
+          "aria-label": "批量 Lv", dataset: { focusKey: "rc-batch-lv" }, props: { value: batch.level }, oninput: (e) => { const n = Number(e.target.value); if (lvOk(n)) batch.level = n; } })] : null,
+        h("div", { class: "segmented rc-lb-seg", role: "radiogroup", "aria-label": "批量凸数" }, [0, 1, 2, 3, 4].map((v) =>
+          h("button", { type: "button", role: "radio", class: `segment${batch.lb === v ? " is-selected" : ""}`, "aria-checked": String(batch.lb === v),
+            dataset: { focusKey: `rc-batch-lb-${v}` }, onclick: () => { batch.lb = v; repaint(); } }, String(v)))),
+        h("button", { type: "button", class: "btn btn-small btn-primary push", disabled: off, dataset: { focusKey: "rc-batch-apply" },
+          onclick: () => apply({ limit_break: batch.lb, level: support ? batch.level : null }) }, "应用")));
   }
+
+  /** ⋯: the reviewed bulk import, 批量填写 on the 未识别 list, and re-reading the scan files. */
+  function moreButton() {
+    const unknown = ["p", "s"].map((k) => [k, matches(k, "unknown")]).sort((a, b) => b[1] - a[1])[0];
+    const items = [
+      hasCardScan ? { label: "导入持有卡牌", onSelect: () => onBulkOwned?.() } : null,
+      unknown[1] ? { label: "批量填写 Lv 与凸", onSelect: () => { set({ kind: unknown[0], status: "unknown", q: "", open: "" }); search.value = ""; batch.active = true; paint(); } } : null,
+      onReload ? { label: "重新读取扫描结果", onSelect: () => onReload() } : null,
+    ].filter(Boolean);
+    return items.length ? h("button", { type: "button", class: "icon-btn", "aria-haspopup": "menu", "aria-label": "更多", title: "更多", dataset: { focusKey: "rc-bulk-menu" },
+      onclick: (event) => {
+        const target = event?.currentTarget;
+        const rect = target?.getBoundingClientRect?.();
+        openContextMenu({ x: rect?.left, y: rect?.bottom, anchor: target, label: "持有卡牌", items });
+      } }, icon("more", { size: 16 })) : null;
+  }
+
+  /** The latest auto-apply, with undo; closing it keeps the confirmations. Tiles a scan could not read are counted here. */
+  function noteRow() {
+    const auto = autoBatch.length && !autoNoticeClosed(autoBatch);
+    if (!auto && !rejected) return null;
+    const row = h("div", { class: `row auto-note${auto ? "" : " is-quiet"}`, role: "status", dataset: { key: "auto-note" } },
+      auto ? h("span", { class: "num" }, `已自动确认 ${autoBatch.length} 张`) : null,
+      rejected ? h("span", { class: "dim num", title: AUTO_HINT }, `${rejected} 格未识别`) : null,
+      auto ? symBtn("undo", "push", "撤销", "rc-auto-undo", () => onUndoAuto?.(autoBatch), { title: "撤销，回到待确认" }) : null,
+      // 2026-12-03 user: the notice can be closed (the confirmations stay)
+      auto ? h("button", { type: "button", class: "icon-btn", "aria-label": "关闭", title: "关闭", dataset: { focusKey: "rc-auto-close" }, onclick: () => {
+        saveAutoNoticeClosed(autoBatch);
+        if (live()) flip(root.parentElement, () => row.remove()); else row.remove?.();
+      } }, icon("close", { size: 16 })) : null);
+    return row;
+  }
+
   draw();
+  root.append(...[h("div", { class: "row" }, h("h2", {}, "持有卡牌"), entries.length ? h("span", { class: "dim num" }, String(entries.length)) : null,
+    h("span", { class: "dim num push", title: scan.title || null }, scan.date || ""), scan.control || null, moreButton()),
+  scan.progress || null, scan.note || null, noteRow(), body].filter(Boolean));
+  /** Page notice → 确认: the 待确认 list, P first (the kind that has something to decide). */
+  root.showPending = () => {
+    if (!view) return;
+    search.value = "";
+    set({ kind: queueOf(entries).find((e) => needsDecision(e) && e.kind === "p") ? "p" : "s", status: "pending", rarity: [], attr: [], q: "", open: "" }, { how: "enter" });
+  };
   return root;
 }
 
@@ -657,7 +754,7 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onBulkLe
  * Card sheet dialog: big art, what was recognised (source frame, date) vs what is saved, and an editor (Lv box for S,
  * 凸 0–4 segments). 保存 / 确认 writes through onCommit; 移出持有 removes; 忽略此识别 hides this reading for this viewer.
  */
-export function openCardSheet(entry, { owned, gapText = "", onCommit, onDecline, onUndoAuto, now = Date.now() } = {}) {
+export function openCardSheet(entry, { owned, onCommit, onDecline, onUndoAuto, now = Date.now() } = {}) {
   if (typeof document === "undefined" || typeof document.createElement("dialog").showModal !== "function") return null;
   const titleId = nextId("sheet");
   const start = entry.status === "confirmed" || entry.status === "unknown" || entry.status === "auto"
@@ -689,7 +786,6 @@ export function openCardSheet(entry, { owned, gapText = "", onCommit, onDecline,
     r ? ["识别", `${valuesText(entry, { level: r.level, limit_break: r.limitBreak })}${r.stale ? "（较早扫描）" : ""}`] : entry.score != null ? ["识别", `持有 · 匹配 ${Math.round(entry.score * 100)}%`] : null,
     r ? ["来源", `${r.date ? `扫描 ${r.date} · ` : ""}可信度 ${entry.confidence > 0 ? `${Math.round(entry.confidence * 100)}%` : "未知"}`] : null,
     entry.owned ? ["已保存", Object.keys(entry.current).length ? valuesText(entry, { level: entry.current.level ?? null, limit_break: entry.current.limit_break ?? null }) : "持有 · Lv/凸 未填"] : ["已保存", "未加入持有卡牌"],
-    gapText ? ["推荐器资料", gapText] : null,
   ].filter(Boolean);
   const primary = entry.owned && entry.status !== "pending" && entry.status !== "conflict" ? "保存" : "确认";
   const undo = entry.status === "auto" && onUndoAuto
@@ -730,7 +826,7 @@ export function openCardSheet(entry, { owned, gapText = "", onCommit, onDecline,
 
 /** U18: counters like 体力 move within hours, so a reading is flagged after 6 h (was 1 day). */
 export const STALE_MS = 6 * 3600 * 1000;
-export const STALE_NOTE = "（超过 6 小时，可能已变化）";
+export const STALE_NOTE = "（超过 6 小时）";
 
 /** Freshness of an observation: {text: "3 天前", stale: older than STALE_MS, title: exact time}. */
 export function freshness(at, now = Date.now()) {

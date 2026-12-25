@@ -1435,6 +1435,29 @@ class BusinessRewardSelectRuntimeTests(unittest.TestCase):
             self.t += 1.0
             rt.check(self.ctx, frame, {"stage": "select"})
 
+    def test_selection_reuses_error_probe_within_capture_and_stops_on_new_error(self):
+        rt = self.at_reward("decide")
+        sel = self.to_select(rt)
+        seq = 41
+        rt.capture_seq = lambda: seq
+        rt.error_text = mock.Mock(side_effect=[None, "エラー 1012"])
+        self.assertFalse(rt.check(self.ctx, sel, {"stage": "error"}))
+        self.assertTrue(rt.check(self.ctx, sel, {"stage": "select"}))
+        self.assertEqual(rt.error_text.call_count, 1)
+        seq += 1
+        self.assertTrue(rt.check(self.ctx, sel, {"stage": "error"}))
+        self.assertEqual(rt.error_text.call_count, 2)
+        self.assertEqual(rt.run.outcome, "business_error_uncertain")
+        self.assertFalse(rt.plan(self.ctx, sel, {"step": "select_decide"}))
+
+    def test_error_probe_without_capture_counter_does_not_reuse_the_screen(self):
+        rt = self.at_reward("decide")
+        sel = self.to_select(rt)
+        rt.error_text = mock.Mock(side_effect=[None, "エラー 1012"])
+        self.assertFalse(rt.check(self.ctx, sel, {"stage": "error"}))
+        self.assertTrue(rt.check(self.ctx, sel, {"stage": "error"}))
+        self.assertEqual(rt.run.outcome, "business_error_uncertain")
+
     def test_reward_page_logs_entries_and_presses_only_ok(self):
         rt = self.at_reward()
         self.to_select(rt)

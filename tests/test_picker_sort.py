@@ -202,7 +202,8 @@ class NavigatorTest(unittest.TestCase):
         self.start(rt)
         d = rt.decide("IdolPicker", picker("デフォルト", [{"slot": "r1c2", "status": "accepted", "card_id": VO1}]))
         self.assertEqual(d.intent, "picker_tile_r1c2")
-        self.assertEqual(rt.decide("PickerSort", popup()).reason, "picker_sort_not_automated")
+        d = rt.decide("PickerSort", popup())                         # not opened by the run: 決定 keeps the shown order
+        self.assertEqual((d.intent, d.reason), (wte.SORT_APPLY_INTENT, "detour"))
 
     def test_unverified_key_falls_back_to_level_then_to_the_scan(self):
         # H2d: Vocal順 (r2c1) not verified -> the verified Lv順 (r1c2)
@@ -246,9 +247,10 @@ class NavigatorTest(unittest.TestCase):
     def test_expected_screens_per_sort_intent(self):
         rt = runtime()
         rt._last_intent = ("IdolPicker", wte.SORT_OPEN_INTENT)
-        self.assertEqual(rt.expect_screens(("UnitSelect",)), {"PickerSort", "Loading"})
+        detours = nav.DETOUR_SCREENS
+        self.assertEqual(rt.expect_screens(("UnitSelect",)), {"PickerSort", "Loading"} | detours)
         rt._last_intent = ("PickerSort", wte.SORT_APPLY_INTENT)
-        self.assertEqual(rt.expect_screens(()), {"IdolPicker", "Loading", "PickerSort"})
+        self.assertEqual(rt.expect_screens(()), {"IdolPicker", "Loading", "PickerSort"} | detours)
 
 
 class TrainingKeyTest(unittest.TestCase):

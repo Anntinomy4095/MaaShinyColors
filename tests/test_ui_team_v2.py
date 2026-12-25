@@ -41,6 +41,26 @@ console.log(JSON.stringify({ v: c.v2 && { reasons: c.v2.reasons.length, risk: c.
         self.assertEqual(out["lines"]["2040050080"], "同组加成")
         self.assertEqual(out["lines"]["2040250050"], "Vo 上限")
 
+    def test_goal_halo_team_and_estimates(self):
+        out = run_js(SETUP + """
+const team = { p_card: demo.proposal.p_card, s_cards: ["2040010010", "2040020010", "2040030010", "2040040010"], guest: "2040910020" };
+const file = { ...demo, requested_goal: "fans", estimated_cards: [demo.proposal.guest], halo: { proposal: team, card_tags: { "2040910020": ["最佳建议"] } } };
+const c = P.cleanProposal(file);
+P.recordProposalBasis?.(c, "");
+// 主属性「自动」: a v2 file that searched only the P card's specialty (before 2026-12-25) is out of date
+const fresh = (compared) => P.cleanProposal({ ...demo, engine: "team_v2", compared_primaries: compared });
+const autoStale = [undefined, ["Vo"], ["Vo", "Da", "Vi"]].map((x) => P.autoProposalStale({ ...fresh(x), ownedCounts: null }, "auto", { p: [], s: [], details: {} }, demo.requested_p_card));
+const stale = (goal) => P.autoProposalStale({ ...c, requestedP: "", requestedAuto: true }, "auto", { p: [], s: [], details: {} }, "", goal);
+console.log(JSON.stringify({ goal: c.requestedGoal, old: P.cleanProposal(demo).requestedGoal, noHalo: P.cleanProposal(demo).halo === undefined,
+  none: P.cleanProposal({ ...file, halo: null }).halo, halo: c.halo, estimated: [...c.v2.estimated], stale: stale("true_end"), autoStale }));
+""")
+        self.assertEqual((out["goal"], out["old"], out["noHalo"], out["none"]), ("fans", "true_end", True, None))
+        self.assertEqual(out["halo"]["proposal"]["guest"], "2040910020")
+        self.assertEqual(out["halo"]["cardTags"], {"2040910020": ["最佳建议"]})
+        self.assertEqual(len(out["estimated"]), 1)
+        self.assertTrue(out["stale"])
+        self.assertEqual(out["autoStale"], [True, True, False])
+
     def test_invalid_swaps_are_dropped(self):
         out = run_js(SETUP + """
 const bad = { ...demo, alternatives: [{ swap: { out: ["2099990010"], in: ["2020040010"] }, text_zh: "x" },
@@ -79,29 +99,38 @@ console.log(JSON.stringify({ text, riskText: elRisk.textContent, reasonCount: fi
   altFrames: find(el, 'v2-alt-card-frame').length,
   altImgs: find(el, 'v2-alt-card-img').filter((n) => n.tagName === 'IMG').map((n) => n.getAttribute('src')),
   altTags: find(el, 'v2-alts').flatMap((a) => find(a, 'v2-tag')).map((n) => n.textContent),
-  reasonVals: find(el, 'v2-reason-val').map((n) => n.textContent),
+  reasonVals: find(el, 'is-gain').map((n) => n.textContent),
   formats,
   rows: c.v2.reasons.map((r) => [r.name, r.items.join(' · ')]).slice(0, 1), risk: V.riskText(c.v2.risk),
   tags: c.v2.swaps.map((x) => x.items), delta: c.v2.swaps[0].scoreDelta }));
 useGameAssets(null);
 """)
-        for word in ["推荐理由", "备选", "应用", "Guest", "出战", "同组加成", "可替换"]:
+        for word in ["同组 +97", "备选", "应用", "Guest", "出战", "可替换"]:
             self.assertIn(word, out["text"])
-        for word in ["未计算", "风险", "效果未计算", "使用这队", "换一张", "限时推荐", "快速结果", "同团精通", "同团加成", "手牌输出", "未解析", "得分"]:
+        for word in ["推荐理由", "未计算", "风险", "效果未计算", "使用这队", "换一张", "限时推荐", "快速结果", "同团精通", "同团加成", "手牌输出", "未解析", "得分"]:
             self.assertNotIn(word, out["text"])
-        self.assertLessEqual(out["reasonCount"], 3)
+        self.assertEqual(out["reasonCount"], 0)
         self.assertEqual(out["kindCount"], 0)
         self.assertGreaterEqual(out["altFrames"], 4)
         self.assertEqual(out["altImgs"], ["game-assets/cards/2040060080.png", "game-assets/cards/2020090010.png"])
         self.assertEqual(out["altTags"], ["同组联动 -72", "前期试镜打分 -3.9%"])
-        self.assertEqual(out["reasonVals"][0], "与同组偶像联动，预计多提供 97 点属性/SP")
-        self.assertEqual(out["formats"]["sp_early"]["text"], "前期多提供约 140 SP，更早学出主力技能")
-        self.assertEqual(out["formats"]["skill"]["text"], "可学主力手牌「にゃん」（前期可点出）")
-        self.assertEqual(out["formats"]["hand_early"]["text"], "前期试镜手牌打分预计高 4.2%")
-        self.assertEqual(out["formats"]["passive"]["text"], "决赛 Da 被动加成预计高 12%")
-        self.assertEqual(out["formats"]["cap"]["text"], "Vi 上限高 50，后期属性不易卡上限")
-        self.assertEqual(out["formats"]["synergy_unlock"]["text"], "两人同队 SP 足够，可额外解锁「特化」")
-        self.assertEqual(out["formats"]["synergy_unit"]["text"], "同组合出战，共同触发额外属性/SP 联动")
+        # UI conciseness round 2: gain tags sit directly under each card slot, full sentence moves to the tooltip
+        self.assertIn("同组 +97", out["reasonVals"])
+        expected = {
+            "sp_early": ("+140 SP", "前期多提供约 140 SP"),
+            "skill": ("可学「にゃん」", "可学主力手牌「にゃん」（前期可点出）"),
+            "hand_early": ("前期打分 +4.2%", "前期试镜手牌打分预计高 4.2%"),
+            "passive": ("决赛被动 +12%", "决赛 Da 被动加成预计高 12%"),
+            "cap": ("上限 +50", "Vi 上限高 50"),
+            "synergy_unlock": ("解锁「特化」", "两人同队 SP 足够，可额外解锁「特化」"),
+            "synergy_unit": ("同组联动", "同组合出战，共同触发额外属性/SP 联动"),
+        }
+        for metric, (tag, sentence) in expected.items():
+            self.assertEqual(out["formats"][metric]["text"], tag, metric)
+            self.assertTrue(out["formats"][metric]["tip"].startswith(sentence), metric)
+            self.assertLessEqual(len(tag), 12, metric)
+        for fmt in out["formats"].values():   # no filler clauses on the row
+            self.assertNotRegex(fmt["text"], "更早|更稳|不易|，")
         self.assertIn("风险", out["riskText"])
         self.assertIn("起手无 Vo 手牌 7%", out["riskText"])
         self.assertEqual(out["rows"][0], ["月岡恋鐘", "同组加成 +97 · 可学 にゃんにゃんにゃ～ん♡＋ · 22 周前学会"])
@@ -148,7 +177,7 @@ const calls = [];
 const build = (canRecalc) => V.v2Block({ proposal: c, top, owned: { details: {} }, focusKey: 'f', disabled: false, canRecalc,
   onUse() {}, onBack() {}, onRecalc: (x) => calls.push(x), onReplace() {}, rerender() {} });
 const find = (n, pred, out = []) => { if (pred(n)) out.push(n); (n.childNodes || []).forEach((k) => find(k, pred, out)); return out; };
-const btn = (el, label) => find(el, (n) => n.tagName === "BUTTON" && n.textContent === label);
+const btn = (el, label) => find(el, (n) => n.tagName === "BUTTON" && (n.getAttribute("aria-label") || n.textContent) === label);
 V.resetTeamConstraints();
 V.mark("lock", "2040040090"); V.mark("exclude", "2040060080");
 const swapped = V.replaceCard("2040060080", "2020090010");
@@ -197,13 +226,23 @@ const a = '2040110060', g = '2030070020', x = '2040910020';
 const own = {p: [], s: [a, g], details: {[a]: {level: 70}}};
 const cache = {state: 'done', owned_fingerprint: P.ownedFingerprint(own), shortlist: {Da: {active: [a, a, x], guest: [g]}}};
 const hv = R.holdingsView({ host: { team_propose: { cache } }, prefs: { owned_cards: own } }, null, {});
-const folds = (hv.childNodes || []).map((n) => n.attributes?.['data-fold'] || n.dataset?.fold).filter(Boolean);
+const folds = []; (function walk(n) { if (n?.dataset?.fold) folds.push(n.dataset.fold); (n?.childNodes || []).forEach(walk); })(hv);
+const every = (n, ok, out = []) => { if (ok(n)) out.push(n); (n.childNodes || []).forEach((c) => every(c, ok, out)); return out; };
+const P2 = (n, cls) => every(n, (x) => String(x.className || x.getAttribute?.('class') || '').split(' ').includes(cls)).map((x) => x.textContent);
+const fold = every(hv, (n) => n?.dataset?.fold === 'res-team-pool')[0]; fold.open = true; (fold.listeners?.toggle || []).forEach((f) => f());
+const parts = every(hv, (n) => n?.dataset?.pool);
+const ids = (n) => every(n, (x) => x?.dataset?.card).map((x) => x.dataset.card);
 console.log(JSON.stringify({ pool: [R.recommendationPool(cache, own),
   R.recommendationPool(cache, {...own, details: {[a]: {level: 80}}}), R.recommendationPool({...cache, state: 'running'}, own)],
-  folds }));
+  folds, sum: P2(hv, 'fold-summary'), parts: parts.map((n) => [n.getAttribute('aria-label'), P2(n, 'push')[0], ids(n)]),
+  twice: R.poolCount([{ active: ['x'], guest: ['y'] }, { active: ['x', 'z'], guest: [] }], 'active') }));
 """)
+        # 出战 and Guest are separate parts, each with its own count
+        self.assertEqual(out["parts"], [["出战", "1 张", ["2040110060"]], ["Guest", "1 张", ["2030070020"]]])
+        self.assertIn("出战 1 · Guest 1", out["sum"])
+        self.assertEqual(out["twice"], 2)
         self.assertEqual(out["pool"], [[{"color": "Da", "active": ["2040110060"], "guest": ["2030070020"]}], [], []])
-        self.assertEqual(out["folds"], ["res-cards", "res-team-pool"])
+        self.assertEqual(out["folds"], ["res-team-pool"])
 
     def test_version_1_proposal_has_no_v2(self):
         out = run_js(SETUP + """

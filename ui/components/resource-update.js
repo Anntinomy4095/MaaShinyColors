@@ -37,17 +37,18 @@ export function lastReadSummary(counters, now = Date.now(), staleMs = 6 * 3600 *
 export function updateChoices() {
   return [
     { key: "page", title: "游戏页刷新",
-      body: "游戏卡住或白屏时，点游戏窗口右上角的刷新图标。刷新只重新载入游戏页面。" },
-    { key: "resources", title: "资源读取（マニー・体力・Fes 参加权・ジュエル）",
-      body: "日常运行时也会读取。只读取：回到首页读一次，只关已知弹窗。",
+      body: "游戏卡住或白屏时，点游戏窗口右上角的刷新图标。" },
+    { key: "resources", title: "资源读取",
+      body: "回到首页读取一次；日常运行时自动读取。",
       action: { label: "只读取资源", run: "resources" } },
     { key: "cards", title: "持有卡扫描",
-      body: "在资源页点「扫描持有卡」，读取 P／S 卡、Lv 和凸数。扫描会自动翻页，期间请勿操作游戏。",
+      body: "在资源页点「扫描持有卡」，读取 P／S 卡、Lv 和凸数。",
       action: { label: "去资源页", tab: "resources" } },
   ];
 }
 
-export function openResourceUpdate({ counters, now = Date.now(), onGo, onReload, onRead, readBlocked = "" }) {
+/** `onScan` (the 资源 page itself): the 持有卡 row starts the scan there instead of leading to that page. */
+export function openResourceUpdate({ counters, now = Date.now(), onGo, onReload, onRead, readBlocked = "", onScan = null, scanBlocked = "" }) {
   if (typeof document === "undefined" || typeof document.createElement("dialog").showModal !== "function") return null;
   const dialog = h("dialog", { class: "dialog card-scan-dialog resource-update-dialog", "aria-labelledby": "resource-update-title" });
   const close = () => { dialog.close(); dialog.remove(); };
@@ -57,13 +58,15 @@ export function openResourceUpdate({ counters, now = Date.now(), onGo, onReload,
     h("span", { class: "muted", text: c.count !== null && c.count !== undefined ? readAge(c.at, now) || "时间未知" : "尚未读取" })));
   dialog.append(
     h("h2", { id: "resource-update-title", class: "dialog-title", text: "更新资源" }),
-    h("p", { class: "dialog-sub", text: summary.text + (summary.stale ? "（超过 6 小时，可能已变化）" : "") }),
+    h("p", { class: "dialog-sub", text: summary.text + (summary.stale ? "（超过 6 小时）" : "") }),
     h("ul", { class: "card-scan-lines" }, lines),
     ...updateChoices().map((choice) => h("section", { class: "resource-update-choice" },
       h("h3", { class: "small resource-update-title" }, jaText(choice.title)),
-      h("p", { class: "small muted" }, jaText(choice.body)),
+      h("p", { class: "small muted" }, jaText(onScan && choice.key === "cards" ? "读取 P／S 卡、Lv 和凸数。" : choice.body)),
       choice.action?.run ? h("button", { type: "button", class: "btn btn-small btn-primary", dataset: { updateRun: choice.action.run },
         disabled: !onRead || Boolean(readBlocked), title: readBlocked || "", onclick: () => { close(); onRead(); } }, choice.action.label)
+      : choice.key === "cards" && onScan ? h("button", { type: "button", class: "btn btn-small", dataset: { updateRun: "cards" },
+        disabled: Boolean(scanBlocked), title: scanBlocked || null, onclick: () => { close(); onScan(); } }, "扫描持有卡")
       : choice.action ? h("button", { type: "button", class: "btn btn-small", dataset: { updateGo: choice.tab || choice.action.tab }, onclick: () => { close(); onGo?.(choice.action.tab); } }, choice.action.label) : null)),
     h("div", { class: "dialog-actions" },
       onReload ? h("button", { type: "button", class: "btn btn-text", title: "重新读取本机已保存的识别结果", onclick: () => { close(); onReload(); } }, "重新读取已有记录") : null,

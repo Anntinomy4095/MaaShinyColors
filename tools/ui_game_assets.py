@@ -49,7 +49,7 @@ CANVAS = (1280, 720)
 MATCH_MAX_MAD = 6.0
 ITEM_SIZES = {"src": 32, "src2x": 64}
 CARD_SIZE = 96
-ATLAS_SIZES = {"enza-1": (1085, 1085), "enza-2": (1326, 1326), "enza-3": (148, 148), "enza-4": (148, 148),
+ATLAS_SIZES = {"enza-1": (1085, 1085), "enza-2": (1336, 1336), "enza-3": (148, 148), "enza-4": (148, 148),
                "enza-5": (148, 148), "enza-6": (148, 148), "enza-7": (148, 148), "enza-8": (148, 148),
                "enza-9": (340, 340), "enza-10": (1607, 1607)}
 
@@ -82,10 +82,10 @@ ATLAS_ICONS = {
     "rank_d": {"atlas": "enza-9", "rect": (246, 2, 91, 76), "label": "D", "group": "rank"},
     "rank_e": {"atlas": "enza-9", "rect": (246, 84, 91, 76), "label": "E", "group": "rank"},
     "rank_f": {"atlas": "enza-9", "rect": (102, 268, 70, 70), "label": "F", "group": "rank"},
-    "attr_vo": {"atlas": "enza-2", "rect": (1097, 277, 74, 74), "label": "Vo", "group": "attr"},
-    "attr_da": {"atlas": "enza-2", "rect": (942, 356, 74, 74), "label": "Da", "group": "attr"},
-    "attr_vi": {"atlas": "enza-2", "rect": (942, 432, 74, 74), "label": "Vi", "group": "attr"},
-    "attr_me": {"atlas": "enza-2", "rect": (1021, 277, 74, 74), "label": "Me", "group": "attr"},
+    "attr_vo": {"atlas": "enza-2", "rect": (556, 608, 74, 74), "label": "Vo", "group": "attr"},
+    "attr_da": {"atlas": "enza-2", "rect": (1215, 145, 74, 74), "label": "Da", "group": "attr"},
+    "attr_vi": {"atlas": "enza-2", "rect": (1215, 297, 74, 74), "label": "Vi", "group": "attr"},
+    "attr_me": {"atlas": "enza-2", "rect": (1215, 221, 74, 74), "label": "Me", "group": "attr"},
     # UI icons (2026-10-08, 「任务相关icon尽量找合适的游戏内icon」): task / tab icons. mode "tile" = 150x150 item tile
     # (white frame removed), "glyph" = a single-colour glyph lifted off a light game button (dark pixels kept, see
     # ``lift_glyph``). The UI tints glyphs as a CSS mask in tabs and shows them as-is on a pastel plate in task lists.
@@ -107,7 +107,7 @@ ATLAS_ICONS = {
                   "lift": {"lo": 185, "hi": 220, "min_size": 10, "drop_edge": True}},
     # The W.I.N.G. swan tile (enza-2, same tile as ui_wing) as a single-colour glyph: dark teal kept, light inner swirl
     # and the white tile frame dropped. Used where the task / tab set is drawn as tinted glyphs.
-    "ui_wing_mark": {"atlas": "enza-2", "rect": (310, 614, 138, 138), "label": "W.I.N.G.", "group": "ui", "mode": "glyph",
+    "ui_wing_mark": {"atlas": "enza-2", "rect": (462, 462, 138, 138), "label": "W.I.N.G.", "group": "ui", "mode": "glyph",
                      "lift": {"lo": 158, "hi": 185, "drop_edge": True}},
     "ui_gasha": {"atlas": "enza-1", "rect": (1005, 324, 46, 42), "label": "ガシャ", "group": "ui", "mode": "glyph",
                  "lift": {"lo": 185, "hi": 215, "drop_edge": True}},
@@ -120,8 +120,8 @@ ATLAS_ICONS = {
                   "lift": {"lo": 170, "hi": 210, "min_size": 10, "drop_edge": True}},
     "ui_fes_p": {"atlas": "enza-2", "rect": (0, 152, 150, 150), "label": "フェスP", "group": "ui", "mode": "tile"},
     "ui_match_p": {"atlas": "enza-2", "rect": (152, 608, 150, 150), "label": "マッチライブP", "group": "ui", "mode": "tile"},
-    "ui_produce_p": {"atlas": "enza-2", "rect": (456, 456, 150, 150), "label": "育成P", "group": "ui", "mode": "tile"},
-    "ui_wing": {"atlas": "enza-2", "rect": (304, 608, 150, 150), "label": "W.I.N.G.", "group": "ui", "mode": "tile"},
+    "ui_produce_p": {"atlas": "enza-2", "rect": (608, 304, 150, 150), "label": "育成P", "group": "ui", "mode": "tile"},
+    "ui_wing": {"atlas": "enza-2", "rect": (456, 456, 150, 150), "label": "W.I.N.G.", "group": "ui", "mode": "tile"},
 }
 
 # 2026-10-08c: single pinned 148x148 item tiles (ui_game_assets_fetch.ENZA_TILES, chosen from the user's chrome-urls.txt).

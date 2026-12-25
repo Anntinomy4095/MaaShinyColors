@@ -33,73 +33,26 @@ def run_node(body, *args):
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class HomeFollowupTests(unittest.TestCase):
-    def test_first_run_steps_are_numbered_with_a_done_state_from_existing_data(self):
-        out = run_node(
-            "const { firstRunSteps, firstRunView } = await import('./ui/components/home-panel.js');"
-            "const home = [{ tasks: [{ name: 'Startup', status: 'succeeded' }, { name: 'ResourceRead', status: 'succeeded' },"
-            " { name: 'Shop', status: 'skipped' }] }];"
-            "const base = { runs: home, run: { active: false }, host: { connected: true },"
-            " profile: { tasks: [{ name: 'Training', enabled: true, option: {} }], removed_tasks: [] } };"
-            "const fresh = { ...base, runs: [] };"
-            "const keys = (s) => s.map((x) => `${x.key}:${x.done ? 1 : 0}`);"
-            "const chosen = { ...base, profile: { tasks: [{ name: 'Training', enabled: true, option: { 训练卡: '2040010010' } }], removed_tasks: [] } };"
-            "const calls = [];"
-            "const view = firstRunView(firstRunSteps(base), { openTask: (n) => calls.push(n) });"
-            "const els = all(view);"
-            "const button = els.find((e) => e.tagName === 'BUTTON');"
-            "button.listeners.click[0]();"
-            "const runs = [];"
-            "const freshButton = all(firstRunView(firstRunSteps(fresh), { startRun: (n) => runs.push(n) })).find((e) => e.tagName === 'BUTTON');"
-            "freshButton.listeners.click[0]();"
-            "console.log(JSON.stringify({"
-            " ready: keys(firstRunSteps(base)),"
-            " titlePage: keys(firstRunSteps(fresh)),"
-            " failed: keys(firstRunSteps({ ...base, runs: [{ tasks: [{ name: 'Startup', status: 'failed' }] }] })),"
-            " guard: keys(firstRunSteps({ ...base, host: { connected: true, host_guard_reason: 'login_required' } })),"
-            " offline: keys(firstRunSteps({ ...base, host: { connected: false } })),"
-            " chosen: keys(firstRunSteps(chosen)),"
-            " noTraining: keys(firstRunSteps({ ...base, profile: { tasks: [], removed_tasks: [] } })),"
-            " afterRun: firstRunSteps({ ...base, runs: [...home, { tasks: [{ name: 'Startup', status: 'succeeded' }, { name: 'Shop', status: 'failed' }] }] }).length,"
-            " text: view.textContent, calls, runs, freshLabel: freshButton.textContent,"
-            " nums: els.filter((e) => /first-run-num/.test(e.attributes.class || '')).map((e) => e.textContent),"
-            " steps: els.filter((e) => e.tagName === 'LI').map((e) => /is-done/.test(e.attributes.class || '')),"
-            " buttons: els.filter((e) => e.tagName === 'BUTTON').map((e) => e.textContent),"
-            " chosenButtons: all(firstRunView(firstRunSteps(chosen), {})).filter((e) => e.tagName === 'BUTTON').length }));")
-        self.assertEqual(out["ready"], ["login:1", "training:0", "start:0"])   # 启动 reached the home page
-        self.assertEqual(out["titlePage"][0], "login:0")                                     # connected on the title page: not yet
-        self.assertEqual(out["failed"][0], "login:0")
-        self.assertEqual(out["guard"][0], "login:0")
-        self.assertEqual(out["offline"][0], "login:0")
-        self.assertEqual(out["chosen"], ["login:1", "training:1", "start:0"])  # a chosen card stays listed, done
-        self.assertEqual([k.split(":")[0] for k in out["noTraining"]], ["login", "start"])
-        self.assertEqual(out["afterRun"], 0)                                                  # a daily task ran: the guide is over
-        self.assertTrue(out["text"].startswith("第一次使用1/3"))                             # progress, not a problem count
-        self.assertEqual(out["nums"], ["", "2", "3"])                                    # numbered; the done step shows a check
-        self.assertEqual(out["steps"], [True, False, False])
-        self.assertEqual((out["buttons"], out["calls"]), (["去任务"], ["Training"]))
-        self.assertEqual((out["freshLabel"], out["runs"]), ("检查", ["ResourceRead"]))     # 检查 = 只读取资源
-        self.assertEqual(out["chosenButtons"], 0)                                             # nothing left to do for a done step
+    def test_home_has_no_first_run_card_and_reminds_about_missing_card_data(self):
+        # 2026-12-24 (user): the spotlight guide teaches; 主页 shows 今日日常 from the first start
         home = read("components/home-panel.js")
-        self.assertNotIn('title: "第一次使用", label: "第一次使用"', home)                  # no longer the orange attention card
-        self.assertNotIn("首次教程", home)                                                 # Maa closes first-visit help
-
-    def test_first_run_tip_asks_for_card_details_until_they_are_on_this_pc(self):
+        self.assertNotIn("firstRun", home)
+        self.assertNotIn("首次使用", home)
         out = run_node(
-            "const { firstRunTip, firstRunView } = await import('./ui/components/home-panel.js');"
-            "const lib = (card_library) => ({ host: { card_library } });"
-            "const missing = firstRunTip(lib({ supported: true, state: 'idle' }));"
-            "const busy = firstRunTip(lib({ supported: true, state: 'running', phase: 'cards', updated_cards: 400, total_cards: 1522 }));"
-            "const ready = firstRunTip(lib({ supported: true, state: 'done', last: { cards_complete: true, local_cards: 1522 } }));"
-            "const calls = [];"
-            "const els = all(firstRunView([{ key: 'start', text: 'x', done: false }], { cardLibraryUpdate: () => calls.push(1) }, missing));"
-            "els.find((e) => e.dataset?.focusKey === 'first-card-details').listeners.click[0]();"
-            "const busyButtons = all(firstRunView([], {}, busy)).filter((e) => e.tagName === 'BUTTON').length;"
-            "console.log(JSON.stringify({ missing, busy, ready, calls, busyButtons,"
-            " unsupported: firstRunTip(lib({ supported: false })) }));")
-        self.assertEqual(out["missing"], {"text": "Produce 需要卡牌数据，首次约 30 分钟", "busy": False})
-        self.assertEqual(out["busy"]["text"], "卡牌数据下载中 400 / 1522 · 约 22 分钟")
-        self.assertEqual((out["ready"], out["unsupported"]), (None, None))                # on this PC: no tip
-        self.assertEqual((out["calls"], out["busyButtons"]), ([1], 0))
+            "const { cardDataNotice, todayModel } = await import('./ui/components/home-panel.js');"
+            "const { noticeRow } = await import('./ui/components/notice-card.js');"
+            "const lib = (card_library) => ({ card_library }); const tabs = [];"
+            "const missing = cardDataNotice(lib({ supported: true, state: 'idle' }));"
+            "const row = noticeRow(missing, { setTab: (t) => tabs.push(t) }); row.action.onclick();"
+            "console.log(JSON.stringify({ missing, kind: row.kind, label: row.action.label, tabs,"
+            " busy: cardDataNotice(lib({ supported: true, state: 'running', phase: 'cards', updated_cards: 400, total_cards: 1522 })),"
+            " ready: cardDataNotice(lib({ supported: true, state: 'done', last: { cards_complete: true, local_cards: 1522 } })),"
+            " unsupported: cardDataNotice(lib({ supported: false })) }));")
+        self.assertEqual((out["kind"], out["label"], out["tabs"]), ("卡牌", "去下载", ["resources"]))
+        self.assertIn("需要卡牌数据", out["missing"]["text"])
+        self.assertEqual(out["busy"]["text"], "卡牌数据下载中")      # constant text: a closed notice stays closed while it downloads
+        self.assertIsNone(out["ready"])
+        self.assertIsNone(out["unsupported"])
 
     def test_reset_countdown_says_refresh_and_last_run_names_where_it_stopped(self):
         out = run_node(
@@ -127,21 +80,18 @@ class HomeFollowupTests(unittest.TestCase):
         home = read("components/home-panel.js")
         self.assertIn("resetText(now, next)", home)
         self.assertNotIn("重置 ${", home)
-        self.assertIn("停在 ${taskName(state, stopped.name)}", home)
-        self.assertIn("下次刷新：", home)
+        self.assertIn('stopped ? "stopped"', home)   # The task icons show where it stopped, no extra line
+        self.assertIn("刷新时间：", home)
         passive = read("components/passive-readings.js")
         self.assertIn("（周日 05:00 刷新）", passive)
 
     def test_repeated_placeholders_are_quiet(self):
         home = read("components/home-panel.js")
-        # ticked-but-not-run tasks get an empty ring (the 「未运行」 text stays as its label and tooltip); 未勾选 keeps its word
-        self.assertIn(': planned ? "未运行" : "未勾选"', home)
-        self.assertIn("home-check-ring", home)
-        self.assertEqual(home.count('"尚未读取"'), 0)                         # the strips show 「—」; 尚未读取 is the tooltip / header
-        self.assertIn("尚未读取：运行日常后读取本周完成数", home)
-        css = read("styles/pages.css")
-        self.assertIn(".home-check-ring", css)
-        self.assertIn(".first-run-num", css)
+        # unread values show 「—」 and say 未读取 in the tooltip only; only a finished task gets the tick
+        self.assertEqual(home.count("尚未读取"), 0)
+        for tip in ("`${c.label}：未读取`", "`${label}：未读取`"):
+            self.assertIn(tip, home)
+        self.assertIn('c.mark === "d" ? tick() : null', home)
 
     def test_stop_buttons_say_when_they_stop(self):
         for page in ("task-panel.js", "wing-panel.js", "live-panel.js"):
@@ -153,34 +103,27 @@ class PickerFollowupTests(unittest.TestCase):
     def test_training_card_warnings_and_flag(self):
         out = run_node(
             "const T = await import('./ui/components/team-picker.js');"
-            "const calibrated = { calibrated: true }; const raw = { calibrated: false };"
             "const keys = (v, o) => T.trainingCardWarnings(v, o).map((w) => w.key);"
-            "const entry = T.cardEntry({ id: '2040010010', idol: '月岡 恋鐘', title: 'A', rarity: 'SR', specialty: 'Vocal' }, { flag: '未校准', flagTip: 'tip' });"
+            "const entry = T.cardEntry({ id: '2040010010', idol: '月岡 恋鐘', title: 'A', rarity: 'SR', specialty: 'Vocal' }, { flag: '标签', flagTip: 'tip' });"
             "console.log(JSON.stringify({"
-            " none: keys('', { art: raw, owned: [] }),"
-            " raw: keys('2040010010', { art: raw, owned: ['2040010010'] }),"
-            " ok: keys('2050170010', { art: calibrated, owned: ['2050170010'] }),"
-            " left: keys('2050170010', { art: calibrated, owned: ['2040010010'] }),"
-            " both: keys('2040010010', { art: raw, owned: ['2050170010'] }),"
-            " emptyOwned: keys('2040010010', { art: calibrated, owned: [] }),"
-            " noList: keys('2040010010', { art: null, owned: ['2050170010'] }),"
+            " none: keys('', { owned: [] }),"
+            " ok: keys('2050170010', { owned: ['2050170010'] }),"
+            " left: keys('2050170010', { owned: ['2040010010'] }),"
+            " emptyOwned: keys('2040010010', { owned: [] }),"
             " filters: T.cardFilters([{ id: '2040010010', rarity: 'SSR', idol: '月岡 恋鐘', specialty: 'Vocal' }]).map((f) => f.label),"
             " flag: entry.flag, tipHasFlag: entry.tip.includes('tip'), tags: entry.tags }));")
         self.assertEqual(out["none"], [])
-        self.assertEqual(out["raw"], ["uncalibrated"])
         self.assertEqual(out["ok"], [])
         self.assertEqual(out["left"], ["unowned"])
-        self.assertEqual(out["both"], ["uncalibrated", "unowned"])
         self.assertEqual(out["emptyOwned"], [])                  # an empty 持有卡牌 has its own 「去扫描」 hint
-        self.assertEqual(out["noList"], ["unowned"])             # nothing is known about calibration without the card list
         self.assertEqual(out["filters"], ["稀有度", "偶像", "特长"])
-        self.assertEqual((out["flag"], out["tipHasFlag"]), ("未校准", True))
+        self.assertEqual((out["flag"], out["tipHasFlag"]), ("标签", True))
 
     def test_empty_card_list_points_into_the_app_and_filters_are_labelled(self):
         picker = read("components/team-picker.js")
         self.assertNotIn("tools/", picker)
         self.assertNotIn(".py", picker)                          # no command lines in the player view
-        self.assertIn("还没有卡牌数据：先在「资源」页的「卡牌数据」下载", picker)
+        self.assertIn("缺少卡牌数据：在「资源 → 卡牌数据」下载", picker)
         self.assertIn("去资源页下载", picker)
         self.assertIn("goResources", picker)
         self.assertIn("filters: all.length ? cardFilters(all) : []", picker)   # no empty filter rows without a card list
@@ -192,13 +135,13 @@ class PickerFollowupTests(unittest.TestCase):
         self.assertIn(".card-filter-label", css)
         self.assertIn(".card-tag.is-flag", css)
         field = read("components/team-field.js")
-        self.assertEqual(field.count("goResources: goResources()"), 4)         # P, S, the owned-cards picker and replaceV2
+        self.assertEqual(field.count("goResources: goResources()"), 2)         # S and replaceV2 inside the field
+        # 2026-12-19: the P picker (opened by the 培育 summary card) and the owned-cards editor are module functions
+        self.assertEqual(field.count('goResources: actions?.setTab ? () => actions.setTab("resources") : null'), 2)
 
     def test_training_row_flags_a_card_that_left_the_owned_list(self):
         panel = read("components/task-panel.js")
         self.assertIn('if (warning.key === "unowned") out.push(', panel)       # under the row, never blocks 开始
-        field = read("components/option-field.js")
-        self.assertIn('if (warning.key === "uncalibrated") notes.push(', field)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -250,10 +193,10 @@ class TeamFollowupTests(unittest.TestCase):
             "  return { text: field.textContent, buttons: all(field).filter((e) => e.tagName === 'BUTTON') };"
             "};"
             "const rec1 = await render({ ProduceP卡: snap.p_card, Produce编队方式: '自动编队', Produce编队槽位: 'unit6' }, { setTab: (t) => tabs.push(t) });"
-            "const link = rec1.buttons.find((b) => b.textContent === '去资源页导入 Lv/凸');"
+            "const link = rec1.buttons.find((b) => b.getAttribute('aria-label') === '去资源页填写 Lv/凸');"
             "link?.listeners.click[0]();"
             "const bare = await render({ ProduceP卡: snap.p_card, Produce编队方式: '自动编队', Produce编队槽位: 'unit6' }, {});"
-            "console.log(JSON.stringify({ text: rec1.text, linked: Boolean(link), tabs, bareHasLink: bare.buttons.some((b) => /Lv\\/凸/.test(b.textContent)) }));")
+            "console.log(JSON.stringify({ text: rec1.text, linked: Boolean(link), tabs, bareHasLink: bare.buttons.some((b) => /Lv\\/凸/.test(b.getAttribute('aria-label') || b.textContent)) }));")
         result = subprocess.run(["node", "--input-type=module", "-e", PRELUDE + script, json.dumps(snap), json.dumps(rec)], cwd=ROOT,
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -295,9 +238,9 @@ class AnnotationFollowupTests(unittest.TestCase):
 class SettingsAndCssFollowupTests(unittest.TestCase):
     def test_settings_first_visit_opens_the_live_group(self):
         panel = read("components/settings-panel.js")
-        self.assertRegex(panel, r'key: "settings-live", title: "游戏操作", defaultOpen: Boolean\(unmet \|\| dev\)')
         self.assertRegex(panel, r'key: "settings-look", title: "外观与窗口", defaultOpen: false')
-        self.assertIn('defaultKey: "settings-live"', panel)       # the wide section list starts on the same group
+        # the wide section list starts on 外观 (the 游戏操作 group was removed 2026-12-18)
+        self.assertIn('defaultKey: "settings-look"', panel)
         common = read("components/common.js")
         self.assertIn("items.find((fold) => fold.dataset.fold === defaultKey)", common)
         self.assertLess(common.index("fold.dataset.fold === saved"), common.index("fold.dataset.fold === defaultKey"))   # a saved pick wins
@@ -306,13 +249,11 @@ class SettingsAndCssFollowupTests(unittest.TestCase):
         css = read("styles/app.css")
         self.assertRegex(css, r"\.task-head \.checkbox::before \{[^}]*inset: -12px -4px")        # the 16 px box gets a larger target
         self.assertRegex(css, r"\.task-head \.icon-btn::before \{[^}]*inset: -8px -3px")
-        self.assertRegex(css, r"\.attention-row \.btn::before \{[^}]*inset: -5px -3px")
+        self.assertRegex(read("styles/page.css"), r"\.todo-close::before \{[^}]*inset: -5px")
         self.assertRegex(css, r"\.grip, \.grip:disabled \{[^}]*opacity: \.4;")                    # faint at rest, not invisible
         self.assertNotRegex(css, r"\.grip, \.grip:disabled \{[^}]*opacity: 0;")
         self.assertIn(".task-row:hover .grip:not(:disabled), .grip:focus-visible { opacity: 1; }", css)
         wide = read("styles/wide.css")
-        self.assertIn(".app[data-wide] .log-drawer { padding-inline: calc(var(--page-pad) - var(--sp-4)); }", wide)   # search box ends at 开始
-        self.assertRegex(wide, r"\.app\[data-wide\] \.log-drawer\.is-open \{[^}]*min-height: min\(260px, 42vh\)")
         self.assertRegex(wide, r":has\(> \.task-md\) \{[^}]*min-height: min\(120px, 18vh\)")
         self.assertNotIn("@media", wide)                            # wide.css has no media queries (tiers come from layout-mode.js)
 
@@ -329,7 +270,7 @@ class ResourceFollowupTests(unittest.TestCase):
             "const tile = m.holdingTile(by.stamina_drink);"
             "const ticket = m.holdingTile(by.fes_ticket);"
             "console.log(JSON.stringify({ flags: Object.fromEntries(rows.map((r) => [r.id, r.indicatorOnly])), order,"
-            " drink: tile.textContent, drinkClass: tile.attributes.class, ticket: ticket.textContent,"
+            " drink: tile.textContent, drinkClass: tile.attributes.class, drinkTitle: tile.attributes.title, ticket: ticket.textContent,"
             " bronze: m.holdingTile(by.bronze_ticket).attributes.class, detail: m.holdingDetail(by.fes_ticket) }));")
         flags = out["flags"]
         for item in ("stamina_drink", "jewel"):
@@ -337,12 +278,15 @@ class ResourceFollowupTests(unittest.TestCase):
         for item in ("bronze_ticket", "skip_ticket", "money", "fes", "stamina", "fes_ticket"):
             self.assertFalse(flags[item], item)                       # the counters and spendable tickets are not marked
         self.assertTrue({"stamina_drink", "jewel"} <= set(out["order"][-3:]))   # never-used items sort last
-        self.assertIn("不使用", out["drink"])
-        self.assertNotIn("）（不使用）", out["drink"])                 # merged into the existing parenthetical
-        self.assertNotIn("（不使用）", out["ticket"])
+        # UI conciseness pass: no 「（不使用）」 name suffix; the tile is muted (is-indicator) and the
+        # title / detail line says 不使用
+        self.assertNotIn("不使用", out["drink"])
+        self.assertNotIn("不使用", out["ticket"])
+        self.assertIn("フェスエントリーチケット", out["ticket"])
+        self.assertIn("不使用", out["drinkTitle"])
         self.assertIn("is-indicator", out["drinkClass"])
         self.assertNotIn("is-indicator", out["bronze"])
-        self.assertNotIn("（不使用）", out["detail"])
+        self.assertNotIn("不使用", out["detail"])
         # the policy list and the counters' icons stay as the user asked on 2026-10-08b (体力 → リカバリーソーダ, 参加权 → エントリーチケット)
         self.assertIn('stamina: "stamina_drink", fes: "fes_ticket"', read("components/resource-panel.js"))
 

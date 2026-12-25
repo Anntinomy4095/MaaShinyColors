@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -179,7 +180,7 @@ internal sealed partial class UiProfileStore
                 if (new FileInfo(path).Length > MaxFileBytes) { throw new JsonException("profile_too_large"); }
                 return JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject ?? throw new JsonException("profile_not_an_object");
             }
-            catch (IOException) when (attempt < 4) { Thread.Sleep(40); }   // an indexer or a scan tool holds it for a moment
+            catch (Exception error) when (attempt < 4 && SafeFile.Busy(error)) { Thread.Sleep(40); }   // an indexer or a scan tool holds it for a moment
         }
     }
 
@@ -201,7 +202,7 @@ internal sealed partial class UiProfileStore
             stream.Flush(flushToDisk: true);   // the rename can reach the disk before the content: a power loss left an empty file
         }
         BackUpCurrent();
-        File.Move(temp, Path, overwrite: true);
+        SafeFile.Replace(temp, Path);
         return clean;
     }
 
@@ -262,9 +263,42 @@ internal sealed partial class UiProfileStore
         return cards;
     }
 
-    private static JsonArray? SanitizeStepBooks(JsonArray books, int count = 3)
+    private static bool IsTrue(JsonNode? node) => node is JsonValue value && value.TryGetValue<bool>(out var on) && on;
+
+    /// <summary>定时: when the page's clock starts a run; the run itself passes the same checks as its 开始 button.
+    /// A malformed entry is dropped, never repaired: it could start something else than what was set.</summary>
+    private JsonArray SanitizeSchedule(JsonArray entries)
     {
-        if (books.Count != count) { return null; }
+        static string? Clock(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text)
+            && TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ? text : null;
+        var output = new JsonArray();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in entries.OfType<JsonObject>())
+        {
+            if (output.Count >= 8) { break; }
+            if (item["id"] is not JsonValue idValue || !idValue.TryGetValue<string>(out var id) || id.Length is < 1 or > 16
+                || !id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9')) { continue; }
+            if (Clock(item["time"]) is not { } time || item["days"] is not JsonArray days) { continue; }
+            if (!ids.Add(id)) { continue; }
+            var entry = new JsonObject
+            {
+                ["id"] = id, ["on"] = IsTrue(item["on"]), ["time"] = time,
+                ["days"] = new JsonArray(days.Select(TryInt).Where(d => d is >= 1 and <= 7).Distinct().Order().Select(d => (JsonNode)d!.Value).ToArray()),
+                ["tasks"] = new JsonArray((item["tasks"] as JsonArray ?? new JsonArray()).OfType<JsonValue>()
+                    .Select(node => node.TryGetValue<string>(out var name) ? name : null).Where(name => name is not null && _schema.Tasks.ContainsKey(name))
+                    .Distinct(StringComparer.Ordinal).Select(name => (JsonNode)name!).ToArray()),
+            };
+            // without a start point an entry would catch up at once: it counts from now
+            entry["since"] = item["since"] is JsonValue sinceValue && sinceValue.TryGetValue<long>(out var since) && since >= 0
+                ? since : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            output.Add(entry);
+        }
+        return output;
+    }
+
+    private static JsonArray? SanitizeStepBooks(JsonArray books, int min = 3, int max = 3)
+    {
+        if (books.Count < min || books.Count > max) { return null; }
         var list = new JsonArray();
         foreach (var node in books)
         {
@@ -349,6 +383,31 @@ internal sealed partial class UiProfileStore
             if (prefs["reduce_motion"] is JsonValue motion && motion.TryGetValue<bool>(out var reduce)) { clean["reduce_motion"] = reduce; }
             if (prefs["hide_chibi_visitor"] is JsonValue visitor && visitor.TryGetValue<bool>(out var hideVisitor)) { clean["hide_chibi_visitor"] = hideVisitor; }
             if (prefs["reduce_chibi_motion"] is JsonValue visitorMotion && visitorMotion.TryGetValue<bool>(out var reduceVisitor)) { clean["reduce_chibi_motion"] = reduceVisitor; }
+            // 培育 → 283 Stage 自动 (v0.2): these preferences never authorise a run or team change.
+            if (prefs["stage283_auto"] is JsonObject s283)
+            {
+                var auto = new JsonObject();
+                if (s283["mode"] is JsonValue modeValue && modeValue.TryGetValue<string>(out var modeName) && modeName is "auto" or "semi") { auto["mode"] = modeName; }
+                if (s283["team"] is JsonValue teamValue && teamValue.TryGetValue<string>(out var team) && team is "auto" or "unit") { auto["team"] = team; }
+                if (s283["p"] is JsonValue pValue && pValue.TryGetValue<string>(out var pCard) && UiStage283Preview.IsPCard(pCard)) { auto["p"] = pCard; }
+                if (UiStage283Preview.Pick(s283["pick"]) is { } pickedTeam) { auto["pick"] = pickedTeam; }
+                if (s283["slot"] is JsonValue slotValue && slotValue.TryGetValue<int>(out var slot) && slot is >= 1 and <= 10) { auto["slot"] = slot; }
+                if (s283["stat"] is JsonValue statValue && statValue.TryGetValue<string>(out var stat) && stat is "auto" or "Vo" or "Da" or "Vi") { auto["stat"] = stat; }
+                if (s283["runs"] is JsonValue runsValue && runsValue.TryGetValue<int>(out var runs) && runs is >= 1 and <= 5) { auto["runs"] = runs; }
+                if (s283["route"] is JsonValue routeValue && routeValue.TryGetValue<int>(out var route) && route is >= 0 and <= 4) { auto["route"] = route; }
+                if (s283["groups"] is JsonArray groupNodes)
+                {
+                    var picked = new SortedSet<int>();
+                    foreach (var node in groupNodes)
+                    {
+                        if (node is JsonValue groupValue && groupValue.TryGetValue<int>(out var group) && group is >= 1 and <= 3) { picked.Add(group); }
+                    }
+                    var groups = new JsonArray();
+                    foreach (var group in picked) { groups.Add(group); }
+                    auto["groups"] = groups;
+                }
+                clean["stage283_auto"] = auto;
+            }
             if (prefs["owned_cards"] is JsonObject owned)
             {
                 clean["owned_cards"] = SanitizeOwnedCards(owned);
@@ -381,11 +440,15 @@ internal sealed partial class UiProfileStore
                 // ノウハウ page 「设为 Auto 带书」: exactly three books (title + Vo/Da/Vi/Me + 評価値) the Auto picker looks for.
                 clean["auto_step_books"] = stepBooks;
             }
-            if (prefs["halo_book"] is JsonArray halo && SanitizeStepBooks(halo, 1) is { } haloBook)
+            if (prefs["halo_book"] is JsonArray halo && SanitizeStepBooks(halo, 1, 1) is { } haloBook)
             {
                 // ノウハウ page 「设为 Halo 带书」: one book (same shape) the say "Halo" picker looks for.
                 clean["halo_book"] = haloBook;
             }
+            // 带书「按目标自动」: the ranked books of the run being started (same shape).
+            if (prefs["halo_book_queue"] is JsonArray haloQueue && SanitizeStepBooks(haloQueue, 1, 12) is { } haloRanked) { clean["halo_book_queue"] = haloRanked; }
+            if (prefs["auto_step_queue"] is JsonArray stepQueue && SanitizeStepBooks(stepQueue, 3, 15) is { } stepRanked) { clean["auto_step_queue"] = stepRanked; }
+            if (prefs["schedule"] is JsonArray schedule) { clean["schedule"] = SanitizeSchedule(schedule); }
             if (prefs["notify"] is JsonObject notify)
             {
                 var flags = new JsonObject();

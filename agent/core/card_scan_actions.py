@@ -19,7 +19,6 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import logging
-import os
 import threading
 import uuid
 from pathlib import Path
@@ -28,6 +27,7 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
 from agent.core import card_list_scan as cs
+from agent.core.file_replace import replace_file
 from agent.core.task_actions import SINK, _params
 
 LOGGER = logging.getLogger(__name__)
@@ -285,7 +285,7 @@ class CardScanRuntime:
             target = self.run_dir / f"{self.run_name}-partial.json"
             tmp = self.run_dir / f".{self.run_name}-partial.tmp"
             tmp.write_text(json.dumps(snap, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-            os.replace(tmp, target)
+            replace_file(tmp, target)
         except OSError:
             LOGGER.exception("CardScan periodic checkpoint failed")
 

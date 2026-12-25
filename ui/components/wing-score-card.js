@@ -131,7 +131,7 @@ export function scoreCardView(card, { title = "", source = "" } = {}) {
   const list = h("ol", { class: "wsc-list", "aria-label": "候选行动评分（从高到低）" }, rows.slice(0, TOP_ROWS));
   const rest = rows.slice(TOP_ROWS);
   const more = rest.length ? h("button", { class: "btn btn-small btn-text wsc-more", type: "button",
-    onclick: () => { list.append(...rest); more.remove(); } }, `显示其余 ${rest.length} 个候选`) : null;
+    onclick: () => { list.append(...rest); more.remove(); } }, `+${rest.length}`) : null;
   return h("div", { class: "wsc" },
     title ? h("div", { class: "wsc-title", text: title }) : null,
     source ? h("div", { class: "muted small", text: source }) : null,
@@ -178,12 +178,12 @@ export async function loadWingRecap(version = 0) {
   return cachedRecap;
 }
 
-export const SCORE_NOTE = "只读：显示每周各按钮的打分（单位：主属性 +1）；不改变决策，未读到的读数标「未读」。";
+export const SCORE_NOTE = "每周各按钮的打分（单位：主属性 +1）";
 
 /** Body of the 「本周评分卡」 fold on the W.I.N.G. tab (the fold header is the panel's; this is its content). */
 export function scoreCardSection(state, { items = null } = {}) {
   const list = items || scoreCardItems(state);
-  if (!list.length) return h("div", { class: "wsc-section" }, emptyState({ title: "还没有评分记录" }));
+  if (!list.length) return h("div", { class: "wsc-section" }, emptyState({ title: "暂无评分记录" }));
   const holder = h("div", {});
   let current = items ? list.length - 1 : 0;
   const tabs = list.length > 1 ? h("div", { class: `segmented wsc-tabs${list.length > 5 ? " is-many" : ""}`, role: "group", "aria-label": "周次" }) : null;

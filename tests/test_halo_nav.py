@@ -275,6 +275,44 @@ class SetupTests(unittest.TestCase):
         back["picker"].update(filter="絞り込み", chosen=[1, 1])
         self.assertEqual(rt.decide("BookPicker", back).intent, "halo_picker_decide")
 
+    def ranked(self, *titles):
+        queue = [{**self.PLAN, "title": t, "eval": e} for t, e in titles]
+        rt = nav.WingNavRuntime(options=nav.RunOptions(input_enabled=True, mode="start", halo_route="dig",
+                                                       halo_book="rank", halo_book_queue=queue))
+        self.assertEqual(rt.decide("BookSelect", {"book": EMPTY}).intent, "halo_book_slot1")
+        return rt
+
+    def test_ranked_books_move_on_when_one_cannot_be_brought(self):
+        rt = self.ranked(("甲", 700), ("乙", 999), ("丙", 650))      # 甲 grey, 乙 not listed
+        page = self.picker(grey=[(0, 0)])
+        self.assertEqual(rt.decide("BookPicker", page).intent, "halo_picker_tile_1_0")
+        self.assertEqual([(e["title"], e["why"]) for e in rt.log if e.get("event") == "halo_book_skipped"],
+                         [("甲", "blocked"), ("乙", "not_visible")])
+        shown = {**self.picker(grey=[(0, 0)], selected=[(1, 0)]), "picker_detail": self.detail("丙")}
+        self.assertEqual(rt.decide("BookPicker", shown).intent, "halo_picker_decide")
+        filled = {**EMPTY, "slot1": "filled", "stats": {k: self.PLAN[k] for k in ("vo", "da", "vi", "me")}}
+        self.assertEqual(rt.decide("BookSelect", {"book": filled}).intent, "halo_book_decide")
+        rt = self.ranked(("甲", 700), ("乙", 999))
+        self.assertEqual(rt.decide("BookPicker", page).reason, "rank_books_unusable")
+
+    def test_ranked_book_outside_the_filtered_list_gets_its_own_filter(self):
+        rt = self.ranked(("【光】浅倉透", 655), ("【海】樋口円香", 645))
+        page = self.picker()
+        page["picker"]["filter"] = "絞り込み"
+        d = rt.decide("BookPicker", page)
+        self.assertEqual((d.intent, d.detail["given"]), ("halo_book_filter_open", "透"))
+        rt._book_filter.phase = "applied"           # 透's list: her book is grey (she is in the team)
+        listed = self.picker({(r, c): 655 if (r, c) == (0, 0) else None for r in range(3) for c in range(5)}, grey=[(0, 0)])
+        listed["picker"]["filter"] = "絞り込みON"
+        d = rt.decide("BookPicker", listed)
+        self.assertEqual((d.intent, d.detail["given"], rt._book_filter.stale), ("halo_book_filter_open", "円香", True))
+
+    def test_ranked_book_option(self):
+        for bad in ({"halo_book": "rank"}, {"halo_book": "auto", "halo_book_queue": [dict(self.PLAN)]},
+                    {"halo_book": "rank", "halo_book_queue": []}, {"halo_book": "rank", "halo_book_queue": [{"title": "x"}]}):
+            with self.assertRaises(ValueError):
+                nav.RunOptions(halo_route="dig", **bad)
+
     def test_book_filter_refusals(self):
         rt = self.target_fresh()
         d0 = rt.decide("BookFilter", {"book_filter": {"count": 509, "items": []}})
@@ -446,8 +484,9 @@ class HubTests(unittest.TestCase):
         d = rt.decide("AbandonDialog", {"abandon_hold_hint": True, "abandon_button": True})
         self.assertEqual(d.intent, "giveup_hold")
         other = runtime()
-        self.assertEqual(other.decide("AbandonDialog", {"abandon_hold_hint": True, "abandon_button": True}).reason,
-                         "abandon_dialog_not_automated")       # a dialog this run did not open
+        d = other.decide("AbandonDialog", {"abandon_hold_hint": True, "abandon_button": True,
+                                           "dismiss": [443, 471, 40, 14]})
+        self.assertEqual(d.intent, "dialog_dismiss")           # a dialog this run did not open
 
     def test_hub_button_must_read(self):
         self.assertEqual(runtime().decide("HaloHub", hub(season=1, hub_button=None)).reason, "halo_hub_button_unread")

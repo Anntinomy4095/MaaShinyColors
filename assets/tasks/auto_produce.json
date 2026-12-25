@@ -5,7 +5,7 @@
             "label": "W.I.N.G.",
             "entry": "SC.Produce.Entry",
             "default_check": false,
-            "description": "按所选 P 偶像和编队打一局：W.I.N.G.（True End 或各季晋级线）或 say \"Halo\"（掘书线，每次 1 局），在「Produce」页上方选剧本。有进行中的一局先核对 P 偶像与编队，一致才接着打，否则停止；没有就开新局。消耗：每局体力 30，局数按「次数」（默认 1 局）。选推荐编队时开新局会改写所选ユニット。不用钻石和付费道具。在「Produce」页开始，普通任务队列不运行。",
+            "description": "按所选 P 偶像和编队打一局 W.I.N.G. 或 say \"Halo\"；有进行中的一局时接着打。选推荐编队时改写所选ユニット。消耗：每局体力 30。在「Produce」页开始，普通任务队列不运行。",
             "option": [
                 "Produce剧本",
                 "Halo带书",
@@ -57,7 +57,7 @@
         "Produce剧本": {
             "type": "select",
             "label": "剧本",
-            "description": "W.I.N.G. 或 say \"Halo\"。say \"Halo\" 沿用这里的 P 偶像与编队，按「路线」打，每次 1 局。",
+            "description": "say \"Halo\" 沿用这里的 P 偶像与编队，每次 1 局。",
             "default_case": "W.I.N.G.",
             "cases": [
                 {
@@ -85,7 +85,7 @@
         "Halo带书": {
             "type": "select",
             "label": "带书",
-            "description": "开局时放 1 本ノウハウブック：游戏的おまかせ編成、最新設定履歴、游戏内プリセット1/2，或ノウハウ页「设为 Halo 带书」的那本。",
+            "description": "开局时带入的 1 本ノウハウブック。",
             "default_case": "おまかせ編成",
             "cases": [
                 {
@@ -137,13 +137,23 @@
                             }
                         }
                     }
+                },
+                {
+                    "name": "按目标自动",
+                    "pipeline_override": {
+                        "SC.Produce.Config.Halo.Book": {
+                            "attach": {
+                                "halo_book": "rank"
+                            }
+                        }
+                    }
                 }
             ]
         },
         "Produce编队方式": {
             "type": "select",
             "label": "编队",
-            "description": "编队来源：指定ユニット（可开「自动查找编队」），或推荐编队（Maa 从持有卡选 P 卡、S 卡和 Guest，开新局时改写所选ユニット）。开始后核对 P 和编队，不符就停止。",
+            "description": "指定ユニット：用游戏内编队。推荐编队：Maa 从持有卡选出 S 卡和 Guest，开新局时改写所选ユニット。",
             "default_case": "指定编队",
             "cases": [
                 {
@@ -171,7 +181,7 @@
         "Produce编队槽位": {
             "type": "select",
             "label": "ユニット",
-            "description": "ユニット1–20（默认ユニット1）。推荐编队时这个ユニット会被改写。",
+            "description": "开新局使用的ユニット；推荐编队会改写它。",
             "default_case": "unit1",
             "cases": [
                 {
@@ -379,7 +389,7 @@
         "Produce找编队": {
             "type": "switch",
             "label": "自动查找编队",
-            "description": "指定ユニット时：开新局在ユニット1–20 里找含此 P 的编队（有上次读到的编队时找同一套），找不到就停止。推荐编队时不用。",
+            "description": "开新局时在ユニット 1–20 里找含此 P 偶像的编队。",
             "default_case": "No",
             "cases": [
                 {
@@ -407,7 +417,7 @@
         "ProduceP卡": {
             "type": "input",
             "label": "P 偶像",
-            "description": "必选，从持有 P 卡中选；推荐编队按这张 P 卡配 S 卡和 Guest。开局前核对编队最左格。",
+            "description": "培育的 P 偶像。",
             "inputs": [
                 {
                     "name": "card",
@@ -429,7 +439,7 @@
         "ProduceS卡1": {
             "type": "input",
             "label": "S 卡 1",
-            "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+            "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
             "inputs": [
                 {
                     "name": "card",
@@ -451,7 +461,7 @@
         "ProduceS卡2": {
             "type": "input",
             "label": "S 卡 2",
-            "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+            "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
             "inputs": [
                 {
                     "name": "card",
@@ -473,7 +483,7 @@
         "ProduceS卡3": {
             "type": "input",
             "label": "S 卡 3",
-            "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+            "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
             "inputs": [
                 {
                     "name": "card",
@@ -495,7 +505,7 @@
         "ProduceS卡4": {
             "type": "input",
             "label": "S 卡 4",
-            "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+            "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
             "inputs": [
                 {
                     "name": "card",
@@ -517,7 +527,7 @@
         "Produce客串": {
             "type": "input",
             "label": "Guest",
-            "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+            "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
             "inputs": [
                 {
                     "name": "card",
@@ -539,7 +549,7 @@
         "Produce主属性": {
             "type": "select",
             "label": "主属性",
-            "description": "课程、试镜与编队推荐都按它安排。自动选择：跟随 P 偶像特长（Vocal→Vo、Dance→Da、Visual→Vi）。",
+            "description": "课程、试镜与编队推荐都按它安排。自动选择：推荐编队比较 Vo、Da、Vi，指定编队跟随 P 偶像特长。",
             "default_case": "自动",
             "cases": [
                 {
@@ -587,7 +597,7 @@
         "Produce难度": {
             "type": "select",
             "label": "难度",
-            "description": "开新局时生效；True End 需要 Middle 或 Master。接着打进行中的一局时沿用原难度（继续窗口显示的难度不同则停止）。",
+            "description": "开新局时生效。True End 需要 Middle 或 Master。",
             "default_case": "Middle",
             "cases": [
                 {
@@ -625,7 +635,7 @@
         "Produce目标": {
             "type": "select",
             "label": "目标",
-            "description": "True End（默认）：按各季粉丝目标安排试镜，第 4 季冲到 50 万粉丝并争取 W.I.N.G. 优胜。各季晋级线：每季只追到晋级所需粉丝，第 4 季不追 50 万。周常 3 次用独立任务「Auto Produce·周常」。",
+            "description": "True End：第 4 季达到 50 万粉丝并取得 W.I.N.G. 优胜。各季晋级线：每季只追到晋级所需粉丝。",
             "default_case": "True End",
             "cases": [
                 {
@@ -653,7 +663,7 @@
         "Produce次数": {
             "type": "select",
             "label": "次数",
-            "description": "连续打几局，每局消耗体力 30。2 局以上需开启「读取后自动确认」；每局结束读新书，读到目标缺的条目就停。",
+            "description": "连续打的局数，每局消耗体力 30。2 局以上需开启「读取后确认」；读到目标缺的条目时提前结束。",
             "default_case": "1",
             "cases": [
                 {
@@ -711,7 +721,7 @@
         "Produce休息阈值": {
             "type": "select",
             "label": "失败率上限",
-            "description": "失败率（トラブル率）达到此值的课程和工作不选，改为休息、试镜或低失败率的工作。默认 10%。",
+            "description": "失败率（トラブル率）达到此值的课程和工作不选。",
             "default_case": "10%",
             "cases": [
                 {
@@ -759,7 +769,7 @@
         "Produce低分兜底": {
             "type": "select",
             "label": "低收益时的选择",
-            "description": "最高分的课程/工作不到无 S 卡主属性课的 60% 时生效：无 S 卡训练（默认；失败率达到阈值、已到上限或不如休息时改休息）/ 休息 / 选择最高分行动。最高分已是休息或试镜时照常执行。",
+            "description": "最高分的课程或工作不到无 S 卡主属性课的 60% 时，本周改做的行动。",
             "default_case": "主属性课",
             "cases": [
                 {
@@ -797,7 +807,7 @@
         "ProduceSP加点": {
             "type": "select",
             "label": "SP 使用策略",
-            "description": "技能优先（默认）：P 卡技能与上限 → 主力 S 卡技能 → 主属性上限 → 其他 S 卡技能 → 被动。上限优先：主属性上限排到 S 卡技能前。暂不使用：SP 留着不用。手动设置：需要加点时停止运行，由你操作。",
+            "description": "学习技能和提升上限的先后顺序。",
             "default_case": "技能优先",
             "cases": [
                 {
@@ -849,7 +859,7 @@
         "Produce上限余量": {
             "type": "select",
             "label": "上限学习阈值",
-            "description": "主属性离上限不超过此值时，SP 先提升主属性上限，再学主力 S 卡技能（无成长预测时只在此范围内学上限）。默认 100。",
+            "description": "主属性离上限不超过此值时，SP 先用于提升上限。",
             "default_case": "100",
             "cases": [
                 {
@@ -897,7 +907,7 @@
         "Produce约定": {
             "type": "select",
             "label": "约定处理",
-            "description": "事件里的约定（「約束」）照常接受。中立（默认）：约定的课程只加一点分，其他行动照常评分。优先守约：约定的课程优先于其他课程与营业，需要的试镜仍优先。",
+            "description": "事件里约定的课程排在什么位置。",
             "default_case": "中立",
             "cases": [
                 {
@@ -925,7 +935,7 @@
         "Produce限定试镜S1": {
             "type": "switch",
             "label": "S1 限定试镜（+4万）",
-            "description": "强化周第 1 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+            "description": "第 1 季已达标且胜率足够时，最终周参加限定试镜。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -953,7 +963,7 @@
         "Produce限定试镜S2": {
             "type": "switch",
             "label": "S2 限定试镜（+10万）",
-            "description": "强化周第 2 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+            "description": "第 2 季已达标且胜率足够时，最终周参加限定试镜。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -981,7 +991,7 @@
         "Produce限定试镜S3": {
             "type": "switch",
             "label": "S3 限定试镜（+5万）",
-            "description": "强化周第 3 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+            "description": "第 3 季已达标且胜率足够时，最终周参加限定试镜。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -1009,7 +1019,7 @@
         "Produce限定试镜S4": {
             "type": "switch",
             "label": "S4 限定试镜（+25万）",
-            "description": "强化周第 4 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+            "description": "第 4 季已达标且胜率足够时，最终周参加限定试镜。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -1037,7 +1047,7 @@
         "Produce试镜出牌": {
             "type": "select",
             "label": "出牌方式",
-            "description": "工具策略（默认）：Maa 逐手出牌。游戏 Auto：预计合格率达到 Auto 门槛的普通试镜交给游戏 Auto；准决赛与决赛需要第 1 名，仍由 Maa 出牌。",
+            "description": "普通试镜由 Maa 逐手出牌，或交给游戏 Auto。",
             "default_case": "自研策略",
             "cases": [
                 {
@@ -1065,7 +1075,7 @@
         "Produce出牌风格": {
             "type": "select",
             "label": "出牌目标",
-            "description": "用于 Maa 自己出牌的试镜。主攻流行 1 位（默认）：预计能拿下流行 1 位的 Top Appeal 时优先攻击该审查员，拿稳后按期望星数出牌。平衡：不偏向某位审查员，每手按期望星数选择出牌与审查员。",
+            "description": "Maa 出牌时优先攻击哪位审查员。",
             "default_case": "稳拿第一",
             "cases": [
                 {
@@ -1093,7 +1103,7 @@
         "Produce事件选项": {
             "type": "select",
             "label": "事件默认选项",
-            "description": "コミュ出现选项时选这一项（默认第 1 项）；有「約束」选项时先接受约定。该事件没有这一项时停止。",
+            "description": "事件出现选项时选这一项；有「約束」选项时先接受约定。",
             "default_case": "第 1 项",
             "cases": [
                 {
@@ -1149,7 +1159,7 @@
         "Produce大富豪": {
             "type": "select",
             "label": "开局前大富豪",
-            "description": "开新局前从首页玩一局大富豪（每回合 パス），获得育成加成。自动：推荐编队评分偏低时才玩；指定ユニット没有评分，不玩。不消耗体力。",
+            "description": "开新局前从首页玩一局大富豪，获得育成加成。自动：推荐编队评分偏低时才玩。",
             "default_case": "自动",
             "cases": [
                 {
@@ -1187,7 +1197,7 @@
         "Produce改游戏设置": {
             "type": "switch",
             "label": "自动改游戏设置",
-            "description": "开：第一次到 Produce 主页时把 オプション 的「未読イベント早送り解除」「警告ポップアップ」改为 OFF 并保存，之后保持；已是 OFF 不改，读数不符即停止。",
+            "description": "把オプション的「未読イベント早送り解除」「警告ポップアップ」改为 OFF。",
             "default_case": "No",
             "cases": [
                 {
@@ -1405,7 +1415,7 @@
         "Produce终局清空SP": {
             "type": "switch",
             "label": "结束前使用剩余 SP",
-            "description": "W.I.N.G. 准决赛/决赛前最后一次加点时，剩余 SP 用于上限（主属性优先，其次其他属性与 Me）和可满足条件的被动。默认关：剩余 SP 结束时作废。SP 使用策略为暂不使用或手动设置时不生效。",
+            "description": "W.I.N.G. 准决赛和决赛前，把剩余 SP 用于上限和被动。",
             "default_case": "No",
             "cases": [
                 {
@@ -1433,7 +1443,7 @@
         "Produce报酬读取": {
             "type": "switch",
             "label": "读取结算奖励",
-            "description": "「獲得報酬」页：读取 Exスキル，再逐本点开ノウハウブック读取详情（只读点击），结果写入结算摘要。",
+            "description": "在「獲得報酬」页读取 Exスキル和ノウハウブック的内容，写入结算摘要。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -1461,7 +1471,7 @@
         "Produce保护Lv5书": {
             "type": "switch",
             "label": "自动锁定 Lv5 书（暂不可用）",
-            "description": "暂不可用：游戏里的锁定（「保護」）按钮尚未实机核对，Maa 不会点击。结算摘要会列出含 Lv.5 的书，请在游戏里锁定。Maa 从不点「売却」。",
+            "description": "暂不可用：由「自动锁定新书」取代。",
             "default_case": "No",
             "cases": [
                 {
@@ -1516,8 +1526,8 @@
         },
         "Produce报酬后OK": {
             "type": "switch",
-            "label": "读取后自动确认",
-            "description": "开（默认）：读取完成后按「獲得報酬」页的 OK，回首页再读新书的全部词条，同步到ノウハウ页；读取不完整时停在该页。关：停在该页，由你锁定或出售后按 OK。",
+            "label": "读取后确认",
+            "description": "读取完成后按「獲得報酬」页的 OK 并回到首页。关：停在该页，由你按 OK。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -1545,7 +1555,7 @@
         "Produce自动锁书": {
             "type": "switch",
             "label": "自动锁定新书",
-            "description": "W.I.N.G. 回到首页后读新书：想要的条目在书库中同等或更高 Lv 不足 3 本时锁定（「保護」）。锁定结果不确定将停止。",
+            "description": "目标条目在书库里不足 3 本时，锁定（「保護」）新书。",
             "default_case": "No",
             "cases": [
                 {
@@ -1573,7 +1583,7 @@
         "Produce自动卖书": {
             "type": "switch",
             "label": "自动卖书",
-            "description": "按「卖书策略」卖出新书，换取マニー；卖出后无法找回。已锁定、有マーク或详情未读完的书不卖。确认框待采样：目前只列出要卖的书，不点击。",
+            "description": "目前只列出可卖的新书，不会卖出。",
             "default_case": "No",
             "cases": [
                 {
@@ -1601,7 +1611,7 @@
         "Produce卖书策略": {
             "type": "select",
             "label": "卖书策略",
-            "description": "只卖没用的书：没有想要的条目，其余条目书库里都有同等或更高 Lv。库存够 3 本 / 有 1 本：想要的条目书库里已有这么多本同等或更高 Lv，其余条目同上。",
+            "description": "哪些新书算可卖。",
             "default_case": "只卖没用的书",
             "cases": [
                 {

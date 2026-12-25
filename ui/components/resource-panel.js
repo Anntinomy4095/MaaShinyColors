@@ -1,32 +1,37 @@
-// 资源 tab (redesign 2026-10-08): summary first, details on demand.
-//   1. 需要核对 — pending / uncertain spend ledger entries (only when there are any).
-//   2. Summary strip — マニー / Fes 参加权 / 体力 / 铜训练券: value, max, freshness (stale > 1 day gets a warning dot).
-//   3. Fold cards with counts in the header: 道具, プロデュースアイテム (icon tiles, count overlay; 未观测 never 0),
-//      持有卡牌 (resource-cards.js: 需要你确认 queue, status chips, paged thumbnail grid), 最近运行读数.
+// 资源 tab (0.2, 2026-12-24): one page, top to bottom:
+//   1. 提醒 (notice-card.js) — 消耗待核对 and 待确认 cards; 查看 opens the record list below it, 确认 the 待确认 list.
+//   2. 持有数量 — マニー / Fes 参加权 / 体力 / ジュエル in four equal columns, with one 更新.
+//   3. 持有卡牌 — resource-cards.js: P/S, search, 筛选, unit switch, one paged screen of cards; 扫描 and ⋯ in its head.
+//   4. one list card — W.I.N.G. 推荐支援, 最近运行读数, 卡牌数据. The wide layout uses the same page with more columns.
 // Every value shown was observed (engine readings or the offline scan files); nothing is inferred or zero-filled.
 // Owned cards are saved after an explicit tap (确认 / 保存 here, 确定 in the reviewed bulk dialogs) or — at the user's
 // request (2026-10-08b) — automatically for high-confidence readings, once per newly loaded scan file, never over a value
 // the user set, with undo (resource-cards.js autoApplyPlan / undoAuto). All go through persistOwned() — the one save
 // call site in this file. Icons: one look for the page — the pinned in-game tile wherever one exists, in the same square
 // well (resIcon); the line / glyph plates remain only as the fallback for packaged builds without private assets.
-import { h, jaText, clear, formatNumber, formatTime } from "./dom.js";
-import { statusPill, toast, foldSection, sectionDeck, openConfirm } from "./common.js";
-import { taskName, NEVER_USE_ITEMS } from "./display.js";
+import { h, symBtn, jaText, clear, formatNumber, formatTime, relativeTime } from "./dom.js";
+import { toast, foldSection, openConfirm } from "./common.js";
+import { taskName, NEVER_USE_ITEMS, RESOURCE_TASK } from "./display.js";
 import { gameDay } from "./store.js";
 import { outcomeText } from "./outcomes.js";
-import { ledgerKey, openLedger } from "./acks.js";
-import { itemIcon, itemSpec, anyCardArt, readingItemKey, gameAssets, P_ITEM_NAMES } from "./game-assets.js";
+import { ledgerKey, openLedger, openNotes } from "./acks.js";
+import { noticeCard } from "./notice-card.js";
+import { liveStartProblems } from "./daily-panel.js";
+import { lastReadSummary, openResourceUpdate } from "./resource-update.js";
+import { flip } from "./motion.js";
+import { itemIcon, itemSpec, readingItemKey, gameAssets, badgeIcon, attrIconKey, P_ITEM_NAMES } from "./game-assets.js";
 import { cleanScan, openInventoryImport } from "./team-import.js";
-import { loadLevelScan, cleanLevelScan, openLevelImport } from "./team-levels-import.js";
+import { loadLevelScan, cleanLevelScan } from "./team-levels-import.js";
 import { ownedCards, saveOwnedCards, normalizeOwned } from "./team-store.js";
 import { ownedFingerprint } from "./team-proposal.js";
 import { cardScanGate, gateTitle, openCardScanConfirm, cardScanProgress, cardScanResultNote } from "./card-scan.js";
 import { scanSuffix, bumpScanVersion } from "./scan-version.js";
-import { cardLibraryModel, cardLibrarySummary, cardLibraryView } from "./card-library.js";
-import { cardEntries, cardsView, unrecognisedTiles, loadDeclined, freshness, STALE_NOTE, loadAuto, saveAuto, autoApplyPlan, undoAuto, forgetAuto, lastBatch } from "./resource-cards.js";
+import { cardLibraryView } from "./card-library.js";
+import { cardEntries, cardsView, cardTile, openEntry, needsDecision, unrecognisedTiles, loadDeclined, freshness, STALE_NOTE, loadAuto, saveAuto, autoApplyPlan, undoAuto, forgetAuto, lastBatch } from "./resource-cards.js";
 
 const KIND_LABEL = { shop: "商店", training: "训练", grade: "Grade", match: "Match", business: "营业", mission_status: "每日任务", diagnostics: "诊断" };
-const STYLE_HREF = "styles/resource-inventory.css";
+// the ⋯ menu measures itself when it opens, so its stylesheet is loaded with the page's own
+const STYLE_HREFS = ["styles/resource-inventory.css", "styles/task-add.css"];
 
 export function recommendationPool(cache, owned) {
   if (cache?.state !== "done" || cache.owned_fingerprint !== ownedFingerprint(owned)) return [];
@@ -37,20 +42,19 @@ export function recommendationPool(cache, owned) {
   })).filter(row => row.active.length || row.guest.length);
 }
 
-function recommendationPoolView(rows, owned) {
-  const card = (id) => {
-    const art = anyCardArt(id);
-    const detail = owned.details?.[id] || {};
-    const level = [Number.isInteger(detail.level) ? `Lv${detail.level}` : "",
-      Number.isInteger(detail.limit_break) ? `${detail.limit_break}凸` : ""].filter(Boolean).join(" · ");
-    return h("li", { class: "res-team-card" }, art?.src ? h("img", { src: art.src, alt: "", width: "32", height: "32", decoding: "async", loading: "lazy" }) : null,
-      h("span", {}, jaText(art ? `${art.idol || art.idolEn || ""}【${art.title || id}】` : id),
-        level ? h("span", { class: "muted small", text: ` ${level}` }) : null));
-  };
-  const group = (text, ids) => h("div", {}, h("span", { class: "muted small", text }), h("ul", {}, ids.map(card)));
-  const colors = rows.map(({ color, active, guest }) => h("div", { class: "res-team-color" },
-    h("strong", { text: color }), group("出战", active), group("Guest", guest)));
-  return h("div", { class: "res-team-pool" }, colors);
+/** 出战 and Guest are different slots, so each is its own part with its own count. */
+export const POOL_PARTS = [["active", "出战"], ["guest", "Guest"]];
+export const poolCount = (rows, part) => new Set(rows.flatMap((row) => row[part])).size;
+
+/** One part per slot, one row per attribute, the same tiles as the list; a tap opens the card. */
+function recommendationPoolView(rows, entries, onOpen) {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  return h("div", { class: "pool" }, POOL_PARTS.filter(([part]) => poolCount(rows, part)).map(([part, label]) =>
+    h("div", { role: "group", "aria-label": label, dataset: { pool: part } },
+      h("div", { class: "row pool-head" }, h("b", {}, label), h("span", { class: "dim push" }, `${poolCount(rows, part)} 张`)),
+      rows.filter((row) => row[part].length).map((row) => h("div", { class: "pool-row", role: "group", "aria-label": row.color },
+        h("span", { class: "pool-attr" }, badgeIcon(attrIconKey(row.color.toLowerCase()), { size: 18, decorative: true }), row.color),
+        h("div", { class: "rc-grid" }, row[part].filter((id) => byId.has(id)).map((id) => cardTile(byId.get(id), { onOpen }))))))));
 }
 
 /**
@@ -212,8 +216,8 @@ export async function loadHoldings() {
 }
 
 function ensureStyles() {
-  if (typeof document === "undefined" || document.querySelector(`link[href="${STYLE_HREF}"]`)) return;
-  document.head.append(h("link", { rel: "stylesheet", href: STYLE_HREF }));
+  if (typeof document === "undefined") return;
+  for (const href of STYLE_HREFS) if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h("link", { rel: "stylesheet", href }));
 }
 
 /** "1,234" below 10 000, then "1.2万" / "3.4亿" (tile overlay; the exact value is in the tile title). */
@@ -274,25 +278,29 @@ export function summaryValues(state, rows) {
   });
 }
 
-function freshLine(at, now) {
-  const f = freshness(at, now);
-  if (!f.text) return h("span", { class: "fresh", text: "—" });
-  return h("span", { class: `fresh${f.stale ? " is-stale" : ""}`, title: `${f.title}${f.stale ? STALE_NOTE : ""}` }, f.text);
+const hasCount = (v) => v.count !== null && v.count !== undefined;
+
+/** One counter of 持有数量: icon, value, name. The exact value, time and source are in the title. */
+export function statCard(value, now, state = null) {
+  const observed = hasCount(value);
+  const note = value.note ? `（${value.note}）` : "";
+  const title = observed ? `${value.label} ${formatNumber(value.count)}${value.max != null ? ` / ${formatNumber(value.max)}` : ""}${note}\n${formatTime(value.observedAt)} · ${value.source || "来源未知"}`
+    : `${value.label}：尚未读取${note}`;   // the page shows 「—」 (UI conciseness pass 2026-12-16); never 0
+  return h("div", { class: `stat${observed ? "" : " is-missing"}`, title, dataset: { item: value.id } },
+    resIcon(state, value.id, { size: 28, spec: value.spec }),
+    observed ? h("span", { class: "val num stat-num" }, value.count >= 1e8 ? compactNumber(value.count) : formatNumber(value.count), value.max != null ? h("small", {}, `/${formatNumber(value.max)}`) : null)
+      : h("span", { class: "val stat-num" }, "—"),
+    h("span", { class: "dim" }, jaText(value.label)));
 }
 
-export function statCard(value, now, state = null) {
-  const observed = value.count !== null && value.count !== undefined;
-  const note = value.note ? `（${value.note}：只显示数量）` : "";
-  const title = observed ? `${value.label} ${formatNumber(value.count)}${value.max != null ? ` / ${formatNumber(value.max)}` : ""}${note}\n${formatTime(value.observedAt)} · ${value.source || "来源未知"}`
-    : `${value.label}：尚未读取${note}`;
-  return h("div", { class: `stat-card${observed ? "" : " is-missing"}`, title, dataset: { item: value.id } },
-    h("span", { class: "stat-icon" }, resIcon(state, value.id, { size: 32, spec: value.spec })),
-    h("span", { class: "stat-main" },
-      h("span", { class: "stat-label" }, jaText(value.label), value.note ? h("span", { class: "stat-note", text: value.note }) : null),
-      observed
-        ? h("span", { class: "stat-num num" }, formatNumber(value.count), value.max != null ? h("span", { class: "stat-max", text: ` / ${formatNumber(value.max)}` }) : null)
-        : h("span", { class: "stat-num stat-none", text: "尚未读取" })),
-    observed ? freshLine(value.observedAt, now) : null);
+function stocksSection(state, summary, now, { onUpdate } = {}) {
+  const read = lastReadSummary(summary.map((v) => ({ count: v.count, at: v.observedAt })), now);
+  return h("section", { class: "stocks", "aria-label": "持有数量", dataset: { key: "stocks" } },
+    h("div", { class: "row" }, h("h2", {}, "持有数量"),
+      h("span", { class: `dim num push${read.stale ? " is-stale" : ""}`, title: read.at ? `${formatTime(read.at)}${read.stale ? STALE_NOTE : ""}` : null }, read.text),
+      symBtn("refresh", "", "更新", "res-update", () => onUpdate?.())),
+    h("div", { class: "quad" }, summary.map((v) => statCard(v, now, state))),
+    extraReadings(state, now));
 }
 
 /**
@@ -309,11 +317,9 @@ export function visibleExtraReadings(state, now = Date.now()) {
 function extraReadings(state, now) {
   const list = visibleExtraReadings(state, now);
   if (!list.length) return null;
-  return h("ul", { class: "extra-readings" }, list.slice(0, 4).map((r) => h("li", { title: `${formatTime(r.observed_at)} · ${r.source || ""}` },
-    readingItemKey(r) && gameAssets().items[iconKeyFor(readingItemKey(r))] ? resIcon(state, readingItemKey(r), { size: 20 }) : null,   // game tiles only
-    h("span", { class: "muted" }, jaText(r.label || r.key)),
-    h("span", { class: "num" }, `${formatNumber(r.value)}${r.max != null ? ` / ${formatNumber(r.max)}` : ""}`),
-    freshLine(r.observed_at, now))));
+  return h("ul", { class: "extra-readings num" }, list.slice(0, 4).map((r) => h("li", { title: `${formatTime(r.observed_at)} · ${r.source || ""}` },
+    h("span", { class: "dim" }, jaText(r.label || r.key)), ` ${formatNumber(r.value)}${r.max != null ? `/${formatNumber(r.max)}` : ""}`,
+    h("span", { class: "dim" }, ` ${relativeTime(r.observed_at, now)}`))));
 }
 
 // ------------------------------------------------------------------------------------------------ item tiles
@@ -334,22 +340,24 @@ function holdingIcon(row, size = 32) {
 /** Full text for an item: name, exact value, when and where it was observed (tile title + the detail line). */
 export function holdingDetail(row, now = Date.now()) {
   const observed = row.count !== null && row.count !== undefined;
-  if (!observed) return `${row.label}：尚未读取${row.indicatorOnly ? "（不使用）" : ""}`;
+  if (!observed) return `${row.label}：尚未读取${row.indicatorOnly ? " · 不使用" : ""}`;
   const f = freshness(row.observedAt, now);
   const conf = row.confidence != null ? ` · 置信 ${Math.round(row.confidence * 100)}%` : "";
   const value = `${formatNumber(row.count)}${row.max != null ? ` / ${formatNumber(row.max)}` : ""}${row.plus != null ? ` +${formatNumber(row.plus)}` : ""}`;
-  return `${row.label}：${value}${row.indicatorOnly ? "（不使用）" : ""} · ${f.text || "时间未知"}${f.title ? `（${f.title}）` : ""} · ${row.frame ? row.frame.split("/").pop() : row.source || "来源未知"}${conf}`;
+  return `${row.label}：${value}${row.indicatorOnly ? " · 不使用" : ""} · ${f.text || "时间未知"}${f.title ? `（${f.title}）` : ""} · ${row.frame ? row.frame.split("/").pop() : row.source || "来源未知"}${conf}`;
 }
 
-/** Icon tile: icon, count overlay (compact), name; 未观测 greyed (never 0). Click shows the source line. */
+/**
+ * Icon tile: icon, count overlay (compact), name; 未观测 greyed and 「—」 (never 0). Click shows the source line.
+ * Never-used items (indicatorOnly) are muted (`is-indicator`); 「不使用」 is in the title, not the name (UI conciseness pass 2026-12-16).
+ */
 export function holdingTile(row, { onPick, now = Date.now() } = {}) {
   const observed = row.count !== null && row.count !== undefined;
-  const mark = row.indicatorOnly && !row.label.includes("不使用");
-  const label = mark ? (/）$/.test(row.label) ? row.label.replace(/）$/, " · 不使用）") : `${row.label}（不使用）`) : row.label;   // no 「（…）（不使用）」
+  const label = row.label;
   return h("button", { type: "button", class: `item-tile${observed ? "" : " is-missing"}${row.indicatorOnly ? " is-indicator" : ""}`,
     title: holdingDetail(row, now), dataset: { item: row.id, focusKey: `item-${row.id}` }, onclick: () => onPick?.(row) },
   h("span", { class: "item-tile-icon" }, holdingIcon(row)),
-  h("span", { class: `item-tile-count num${observed ? "" : " is-none"}`, text: observed ? compactNumber(row.count) : "尚未读取" }),
+  h("span", { class: `item-tile-count num${observed ? "" : " is-none"}`, text: observed ? compactNumber(row.count) : "—" }),
   h("span", { class: "item-tile-name" }, jaText(label)));
 }
 
@@ -359,66 +367,76 @@ export function tileOrder(rows) {
   return rows.map((r, i) => [r, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([r]) => r);
 }
 
-function itemGrid(rows, now) {
-  const detail = h("p", { class: "item-detail muted small", role: "status" });   // filled when a tile is clicked
-  const grid = h("div", { class: "item-grid", role: "list" },
-    tileOrder(rows).map((row) => holdingTile(row, { now, onPick: (r) => { detail.replaceChildren(jaText(holdingDetail(r, now))); } })));
-  return [grid, detail];
-}
-
 // 「扫描持有卡」: the self-scrolling アイドル一覧 scan, launched by the HOST (cards.scan.start) after the
 // page's own confirmation dialog. Gate, confirmation, progress and result text live in card-scan.js; this file only places them.
 // A finished scan's import files are re-read here (refreshHoldings) and then follow the normal auto-accept flow; the page
-// never writes the owned list from the scan directly (the reviewed 「导入 Lv/凸」 dialogs and the auto-accept flow are the only savers).
+// never writes the owned list from the scan directly (the reviewed 「导入持有卡牌」 dialog, the per-card 确认 and the auto-accept flow are the only savers).
 export { cardScanGate };
 
-function holdingsFooter(scan, hostScan, { onReload, onCardScan, onCardScanStop, dev = false } = {}) {
-  const note = cardScanResultNote(hostScan);
-  const control = scan.running
-    ? cardScanProgress(hostScan, { onStop: onCardScanStop })
-    : [h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "holdings-card-scan", cardScan: scan.ready ? "ready" : scan.blocker ? "blocked" : "pending" },
-        disabled: scan.ready ? null : "", title: gateTitle(scan, dev), "aria-label": `扫描持有卡：${scan.label}`,
-        onclick: () => { if (scan.ready) onCardScan?.(); } }, scan.label)];
-  return h("div", { class: "holdings-footer" },
-    h("div", { class: "holdings-actions" },
-      h("button", { type: "button", class: "btn btn-text btn-small", dataset: { focusKey: "holdings-reload" }, title: "重新读取本机的识别结果文件",
-        onclick: () => onReload?.() }, "重新读取"),
-      h("span", { class: "grow" }),
-      control),
-    note);
+function scanControl(scan, dev, onCardScan) {
+  const el = symBtn("scan", "", scan.label, "holdings-card-scan", () => { if (scan.ready) onCardScan?.(); }, { disabled: !scan.ready, title: gateTitle(scan, dev) });
+  el.dataset.cardScan = scan.ready ? "ready" : scan.blocker ? "blocked" : "pending";
+  return el;
 }
 
+/** The scan part of the 持有卡牌 head: last scan date, the button (or the running scan's progress) and the last result. */
+function scanParts(scan, hostScan, scannedAt, { onCardScan, onCardScanStop, dev = false, now } = {}) {
+  const day = scannedAt ? formatTime(scannedAt) : "";
+  return {
+    date: scan.running || !scannedAt ? "" : relativeTime(scannedAt, now), title: day ? `上次扫描：${day}` : null,
+    note: cardScanResultNote(hostScan),
+    progress: scan.running ? cardScanProgress(hostScan, { onStop: onCardScanStop }) : null,
+    control: scan.running ? null : scanControl(scan, dev, onCardScan),
+  };
+}
+
+/** Newest time among the scan files, or null. */
+function scanTime(holdings) {
+  return [holdings?.levelScan?.generatedAt, holdings?.cardScan?.generatedAt].filter((at) => iso(at)).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
+}
+
+let recordsOpen = false;   // 消耗核对 opened from the notice; closed again when nothing is left
+
 /**
- * Holdings body: summary strip, 道具 / プロデュースアイテム fold cards (icon tiles) and the 持有卡牌 fold card.
- * `onImport` / `onImportLevels` open the reviewed bulk dialogs (nothing saved without 确定); `onCommit(nextOwned)` saves
- * one card after the user's own 确认 / 保存 tap; `onDeclined` re-renders after 忽略此识别.
+ * The page (scroll root). `onImport` opens the reviewed bulk dialog (nothing saved without 确定); `onCommit(nextOwned, ids)`
+ * saves after the user's own 确认 / 保存 tap; `onDeclined` re-renders after 忽略此识别; `recent` / `library` = the panel's rows
+ * of the last list card. `actions` carries the notice's 已核对 / 关闭.
  */
-export function holdingsView(state, holdings, { onImport, onImportLevels, onReload, onCardScan, onCardScanStop, onCommit, onDeclined, onUndoAuto, now = Date.now(), after = [] } = {}) {
-  const rows = holdingRows(state, holdings?.itemScan);
-  const summary = summaryValues(state, rows);
+export function holdingsView(state, holdings, { actions = {}, onImport, onReload, onCardScan, onCardScanStop, onCommit, onDeclined, onUndoAuto, onUpdate, now = Date.now(), recent = null, library = null } = {}) {
+  const summary = summaryValues(state, holdingRows(state, holdings?.itemScan));
   const owned = state ? ownedCards(state) : { p: [], s: [] };
   const auto = loadAuto();
   const entries = cardEntries(owned, { cardScan: holdings?.cardScan, levelScan: holdings?.levelScan, declined: loadDeclined(), auto: auto.cards });
-  const autoBatch = lastBatch(owned, auto);
-  const pending = entries.filter((e) => e.status === "pending" || e.status === "conflict").length;
-  const scan = cardScanGate(state?.policy, state?.host);
-  const kinds = { s: entries.filter((e) => e.kind === "s").length, p: entries.filter((e) => e.kind === "p").length };
-  const pool = recommendationPool(state?.host?.team_propose?.cache, owned);
+  const card = { owned, onCommit, onDeclined, onUndoAuto, now };
+  const cards = cardsView(entries, { ...card, onReload, onBulkOwned: onImport, autoBatch: lastBatch(owned, auto), wide: Boolean(state?.wide),
+    rejected: unrecognisedTiles({ cardScan: holdings?.cardScan, levelScan: holdings?.levelScan }), hasCardScan: Boolean(holdings?.cardScan?.cards?.length),
+    scan: scanParts(cardScanGate(state?.policy, state?.host), state?.host?.card_scan, scanTime(holdings), { onCardScan, onCardScanStop, dev: state?.prefs?.developer === true, now }) });
 
-  // readings, items, cards (+ `after`); the wide layout lists the folds beside a 概览 of the rest (render below)
-  return h("div", { class: "holdings" },
-    h("div", { class: "stat-strip" }, summary.map((v) => statCard(v, now, state))),
-    extraReadings(state, now),
-    // 2026-12-03 user: the 道具 / プロデュースアイテム lists were mostly 未读取 — removed; the summary strip keeps what tasks read
-    foldSection({ key: "res-cards", title: "持有卡牌", count: entries.length || null, defaultOpen: true,
-      summary: h("span", { class: "fold-summary-tags" },
-        entries.length ? h("span", { class: "muted small", text: `P ${kinds.p} · S ${kinds.s}` }) : null,
-        pending ? h("span", { class: "dot-text tone-accent small" }, h("span", { class: "dot", "aria-hidden": "true" }), `待确认 ${pending}`) : null),
-      children: cardsView(entries, { owned, now, rejected: unrecognisedTiles({ cardScan: holdings?.cardScan, levelScan: holdings?.levelScan }), hasCardScan: Boolean(holdings?.cardScan?.cards?.length), hasLevelScan: Boolean(holdings?.levelScan?.cards?.length), onCommit, onDeclined, onUndoAuto, autoBatch, onBulkOwned: onImport, onBulkLevels: onImportLevels,
-        footer: holdingsFooter(scan, state?.host?.card_scan, { onReload, onCardScan, onCardScanStop, dev: state?.prefs?.developer === true }) }) }),
-    pool.length ? foldSection({ key: "res-team-pool", title: "W.I.N.G. 推荐支援", defaultOpen: true,
-      children: () => recommendationPoolView(pool, owned) }) : null,
-    after);
+  // 提醒: the same lines (key + text) as 主页, so a closed line is closed on both pages
+  const flagged = openLedger(state || {});
+  const waiting = entries.filter(needsDecision).length;
+  const notes = openNotes(state || {}, [flagged.length ? { key: "ledger", text: `${flagged.length} 条消耗记录待核对` } : null,
+    waiting ? { key: "cards", text: `${waiting} 张卡待确认` } : null].filter(Boolean), gameDay(new Date(now)));
+  if (!flagged.length) recordsOpen = false;
+  const records = recordsSection(state, actions, flagged, now);
+  const showRecords = () => {
+    recordsOpen = !recordsOpen;
+    const change = () => { records.hidden = !recordsOpen; };
+    if (records.isConnected) flip(records.parentElement, change); else change();
+  };
+  const notice = noticeCard(notes.map((note) => (note.key === "ledger"
+    ? { tone: "warn", kind: "核对", text: note.text, action: { label: "查看", focusKey: "goto-ledger", onclick: showRecords } }
+    : { tone: "violet", kind: "卡牌", text: note.text, action: { label: "确认", focusKey: "goto-cards", onclick: () => { cards.showPending(); cards.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); } } })),
+  { onClose: () => { recordsOpen = false; actions.closeNotes?.(notes); } });
+
+  const pool = recommendationPool(state?.host?.team_propose?.cache, owned);
+  const folds = [
+    pool.length ? foldSection({ key: "res-team-pool", title: "W.I.N.G. 推荐支援", summary: POOL_PARTS.filter(([part]) => poolCount(pool, part)).map(([part, label]) => `${label} ${poolCount(pool, part)}`).join(" · "),
+      children: () => recommendationPoolView(pool, entries, (entry) => openEntry(entry, card)) }) : null,
+    recent, library].filter(Boolean);
+  return h("div", { class: "panel-scroll page res-scroll", dataset: { scrollKey: "resources" } }, notice, records,
+    stocksSection(state, summary, now, { onUpdate }), cards,
+    folds.length ? h("section", { class: "shelf fold-card", dataset: { key: "folds" } }, folds) : null);
 }
 
 /**
@@ -475,15 +493,6 @@ export function importOwnedCards(state, actions, rerender, open = openInventoryI
   });
 }
 
-/** Opens the reviewed Lv/凸 import (team-levels-import.js); details are saved only after its 确定. */
-export function importOwnedLevels(state, actions, rerender, open = openLevelImport) {
-  const owned = ownedCards(state);
-  return open({
-    owned,
-    onApply: (details) => persistOwned(state, actions, { ...owned, details }, rerender),
-  });
-}
-
 // 最近运行读数 (2026-10-26 role-play D12): Chinese names for the engine's reading fields (run_control.readings). A field
 // without a name here is left out rather than shown as an English key; state words go through READING_STATE / outcomeText.
 const READING_LABEL = {
@@ -529,30 +538,28 @@ export function splitLedger(flagged, nowMs, freshMs = LEDGER_FRESH_MS) {
 }
 
 function ledgerRow(state, actions, l) {
-  return h("li", { class: `ledger-item ledger-${l.status}` },
-    statusPill(l.status === "uncertain" ? "uncertain" : "failed", l.status === "uncertain" ? "不确定" : "待核对"),
-    h("div", { class: "grow" }, h("div", {}, jaText(taskName(state, l.task))),
-      h("div", { class: "muted small" }, jaText(`${formatTime(l.ts)} · ${l.note || ""}`))),
+  const at = Date.parse(l.ts || "");
+  return h("li", { class: "row spent-row" },
+    h("div", {}, h("b", {}, jaText(taskName(state, l.task))), h("span", { class: "dim" }, jaText(l.note || (l.status === "uncertain" ? "结果不确定" : "待核对")))),
+    h("span", { class: "dim num push", title: formatTime(l.ts) }, Number.isFinite(at) ? relativeTime(l.ts, state.now ? Date.parse(state.now) || Date.now() : Date.now()) : "—"),
     // the same 已核对 as 主页 / 任务 (acks.js): hides the entry, nothing is retried
-    h("button", { class: "btn btn-small", type: "button", title: "已在游戏里核对：隐藏这条记录", dataset: { focusKey: `ack-ledger-${ledgerKey(l)}` },
+    h("button", { class: "btn btn-small", type: "button", dataset: { focusKey: `ack-ledger-${ledgerKey(l)}` },
       onclick: () => actions.ackLedger(ledgerKey(l)) }, "已核对"));
 }
 
-function ledgerCallout(state, actions) {
-  const flagged = openLedger(state);
+/** 消耗核对: the open spend records, older than a day folded; shown from the notice's 查看. */
+function recordsSection(state, actions, flagged, now) {
   if (!flagged.length) return null;
-  const nowMs = state.now && !Number.isNaN(Date.parse(state.now)) ? Date.parse(state.now) : Date.now();
-  const { recent, older } = splitLedger(flagged, nowMs);
-  const ackAll = () => openConfirm({ title: `${flagged.length} 条消耗记录都已核对？`, lines: ["只隐藏这些提醒，不重试任何操作。"], confirmText: "全部已核对" })
+  const { recent, older } = splitLedger(flagged, now);
+  const ackAll = () => openConfirm({ title: `${flagged.length} 条消耗记录都已核对？`, lines: [], confirmText: "全部已核对" })
     .then((yes) => { if (yes) actions.ackLedgerMany(flagged.map(ledgerKey)); });
-  return h("section", { class: "attention-card", "aria-label": "需要核对的消耗" },
-    h("div", { class: "attention-card-head" }, h("span", { class: "dot", "aria-hidden": "true" }),
-      h("span", { class: "attention-card-title", text: `消耗待核对 ${flagged.length} 条` }),
-      flagged.length > 1 ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: "ack-ledger-all" }, onclick: ackAll }, "全部已核对") : null),
-    recent.length ? h("ul", { class: "ledger" }, recent.map((l) => ledgerRow(state, actions, l))) : null,
-    older.length ? h("details", { class: "ledger-older", dataset: { openKey: "ledger-older" } },
-      h("summary", { class: "muted small", text: `更早 ${older.length} 条` }),
-      h("ul", { class: "ledger" }, older.map((l) => ledgerRow(state, actions, l)))) : null);
+  const list = (rows) => h("ul", { class: "book-list" }, rows.map((l) => ledgerRow(state, actions, l)));
+  return h("section", { class: "shelf spent", "aria-label": "消耗核对", hidden: recordsOpen ? null : "", dataset: { key: "spent" } },
+    h("div", { class: "row" }, h("h2", {}, "消耗核对"), h("span", { class: "dim num" }, String(flagged.length)),
+      flagged.length > 1 ? symBtn("check", "push", "全部已核对", "ack-ledger-all", ackAll) : null),
+    list(recent.length ? recent : older),
+    recent.length && older.length ? h("details", { class: "rest", dataset: { openKey: "ledger-older" } },
+      h("summary", {}, `更早 ${older.length} 条`), list(older)) : null);
 }
 
 /**
@@ -589,47 +596,33 @@ class ResourcePanel extends Base {
     const now = state.now && !Number.isNaN(Date.parse(state.now)) ? Date.parse(state.now) : Date.now();
     const rerender = () => this.render();
 
-    const recent = (state.runReadings || []).slice(-8).reverse();
-    // Card data and recent readings follow 持有卡牌 in its group (the right column when wide). 预算 removed 2026-10-28.
-    const after = [
-      foldSection({ key: "res-card-library", title: "卡牌数据", defaultOpen: !cardLibraryModel(state.host).last,
-        summary: h("span", { class: "muted small", text: cardLibrarySummary(cardLibraryModel(state.host)) }),
-        children: () => cardLibraryView(state, actions) }),
-      recent.length ? foldSection({ key: "res-recent", title: "最近运行读数", count: recent.length, defaultOpen: false,
-        children: h("ul", { class: "ledger" }, recent.map((r) => h("li", { class: "ledger-item" },
-          h("div", {}, h("div", {}, jaText(`${r.task ? taskName(state, r.task) : "运行"} · ${KIND_LABEL[r.kind] || r.kind}`)),
-            h("div", { class: "muted small" }, jaText(`${r.ts ? formatTime(r.ts) : "—"} · ${readingFacts(r.readings)}`)))))) }) : null,
-    ];
-    const holdings = holdingsView(state, holdingsCache || { itemScan: cleanItemScan(null), cardScan: cleanScan(null), levelScan: cleanLevelScan(null) }, {
-      now, after,
+    const runs = (state.runReadings || []).slice(-8).reverse();
+    const recent = runs.length ? foldSection({ key: "res-recent", title: "最近运行读数", summary: `${runs.length} 次`,
+      children: () => h("ul", { class: "book-list" }, runs.map((r) => h("li", { class: "row spent-row" },
+        h("div", {}, h("b", {}, jaText(r.task ? taskName(state, r.task) : KIND_LABEL[r.kind] || r.kind || "运行")), h("span", { class: "dim num" }, jaText(readingFacts(r.readings)))),
+        h("span", { class: "dim num push", title: r.ts ? formatTime(r.ts) : null }, r.ts ? relativeTime(r.ts, now) : "—")))) }) : null;
+    // app.js openUpdateSection("resources", "res-card-library") scrolls here (设置 → 更新, the update notice)
+    const library = h("div", { class: "library-row", dataset: { fold: "res-card-library", key: "library" } }, cardLibraryView(state, actions, { title: "卡牌数据" }));
+    const startScan = () => openCardScanConfirm({
+      onConfirm: (options) => actions.cardScanStart?.(options),
+      libraryMissing: !gameAssets().cards.length && !gameAssets().pCards.length,
+      pendingResume: state.host?.card_scan?.pending_resume || null,
+    });
+    const gate = cardScanGate(state.policy, state.host);
+    const reload = () => loadHoldings().then((fresh) => { autoApplyHoldings(this._data.state, this._data.actions, fresh, rerender); rerender(); });
+    this.append(holdingsView(state, holdingsCache || { itemScan: cleanItemScan(null), cardScan: cleanScan(null), levelScan: cleanLevelScan(null) }, {
+      actions, now, recent, library,
       onImport: () => importOwnedCards(state, actions, rerender),
-      onImportLevels: () => importOwnedLevels(state, actions, rerender),
       onCommit: (next, ids) => persistOwned(state, actions, next, rerender, { userIds: ids || null }),
       onDeclined: rerender,
       onUndoAuto: (ids) => undoAutoApplied(state, actions, ids, rerender),
-      onReload: () => loadHoldings().then((fresh) => { autoApplyHoldings(this._data.state, this._data.actions, fresh, rerender); rerender(); }),
-      onCardScan: () => openCardScanConfirm({
-        onConfirm: (options) => actions.cardScanStart?.(options),
-        libraryMissing: !gameAssets().cards.length && !gameAssets().pCards.length,
-        pendingResume: state.host?.card_scan?.pending_resume || null,
-      }),
+      onReload: reload,
+      onCardScan: startScan,
       onCardScanStop: () => actions.cardScanStop?.(),
-    });
-
-    if (state.wide) {
-      // 双栏: the readings become a 概览 section beside 道具 / 持有卡牌 / 卡资料 (same views, common.js sectionDeck);
-      // 消耗待核对 stays above the list (what needs the player comes first).
-      const parts = [...holdings.children];
-      const overview = foldSection({ key: "res-overview", title: "概览", defaultOpen: true,
-        children: h("div", { class: "res-overview" }, parts.filter((p) => !p.matches("details.fold"))) });
-      this.append(h("div", { class: "panel-scroll res-scroll", dataset: { scrollKey: "resources" } },
-        ledgerCallout(state, actions),
-        sectionDeck([overview, ...parts.filter((p) => p.matches("details.fold"))], { key: "resources", label: "资源分组" })));
-      return;
-    }
-    this.append(h("div", { class: "panel-scroll res-scroll", dataset: { scrollKey: "resources" } },
-      ledgerCallout(state, actions),
-      holdings));
+      onUpdate: () => openResourceUpdate({ now, counters: summaryValues(state, holdingRows(state, holdingsCache?.itemScan)).map((v) => ({ ...v, at: v.observedAt })),
+        onRead: () => actions.startRun(RESOURCE_TASK), readBlocked: state.run?.active ? "正在运行" : liveStartProblems(state)[0] || "",
+        onScan: startScan, scanBlocked: gate.ready ? "" : gate.title, onReload: reload }),
+    }));
   }
 }
 if (globalThis.customElements && !globalThis.customElements.get("sc-resource-panel")) {

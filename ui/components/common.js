@@ -1,5 +1,5 @@
 // Shared small components: StatusPill (dot + text), EmptyState, HelpTip, Toast, PanelErrorBoundary, Section.
-import { h, icon, clear, nextId, append, jaText } from "./dom.js";
+import { h, glyph, icon, clear, nextId, append, jaText } from "./dom.js";
 
 /** Task status semantics. Tone names map to design tokens in app.css. */
 export const STATUS = {
@@ -17,7 +17,7 @@ export const STATUS = {
 
 export const STATUS_HINT = {
   uncertain: "结果不确定，请在游戏中核对",
-  guard_refused: "未执行：画面与任务不符，未点击",
+  guard_refused: "未执行：画面与任务不符",
   takeover: "未知画面（弹窗等），已停止：处理后回到首页再开始",
   failed: "失败：详情见「日志」",
 };
@@ -43,6 +43,9 @@ export function statusPill(status, label) {
   if (label) el.setAttribute("label", label);
   return el;
 }
+
+/** 列表里的结果：成功只画勾，其余写明状态。 */
+export const statusMark = (status) => (status === "succeeded" ? h("span", { class: "mark-ok", role: "img", title: STATUS.succeeded.label, "aria-label": STATUS.succeeded.label }, glyph("check", { size: 14 })) : statusPill(status));
 
 /** EmptyState: tells the user what is missing and what to do next (quiet text, no illustration). */
 export function emptyState({ title, body, action = null }) {
@@ -91,7 +94,7 @@ export function toast(message, tone = "neutral", options = {}) {
   const actions = options.actions || (options.action ? [options.action] : []);   // options.actions: several buttons (撤销 + 改名)
   const action = actions.length > 0;
   const item = h("div", { class: `toast tone-${tone}${action || options.dismissible ? " has-action" : ""}` }, h("span", { text: message }));
-  const lifetime = action ? 8000 : 3200;
+  const lifetime = options.lifetime || (action ? 8000 : 3200);
   let gone = false;
   const dismiss = () => {
     if (gone) return;
@@ -111,6 +114,7 @@ export function toast(message, tone = "neutral", options = {}) {
   }
   toastHost.append(item);
   if (!options.dismissible) setTimeout(dismiss, lifetime);
+  return dismiss;
 }
 
 /**
@@ -213,6 +217,17 @@ export function foldSection({ key, title, count = null, summary = null, tone = n
   return el;
 }
 
+/** 同一页的折叠只展开一个（details[name]），页面不会越拉越长。已记住多个展开时保留第一个。 */
+export function oneOpen(folds, name) {
+  let open = false;
+  for (const el of folds) {
+    if (!el?.dataset?.fold) continue;
+    if (el.getAttribute("open") !== null) { if (open) el.removeAttribute("open"); open = true; }
+    el.setAttribute("name", `fold-${name}`);
+  }
+  return folds;
+}
+
 const DECK_KEY = "sc-ui-deck";
 
 /**
@@ -310,8 +325,8 @@ export function factLine(items, { label = null } = {}) {
 
 /** Section ribbon (the game's dark slate 「✦ アイドル」 label): a short heading inside a page, optional trailing node. */
 export function ribbon(text, extra = null) {
-  return h("div", { class: "ribbon-row" }, h("span", { class: "ribbon" }, h("span", { class: "ribbon-star", "aria-hidden": "true", text: "✦" }),
-    h("span", { text })), extra ? h("span", { class: "ribbon-extra" }, extra) : null);
+  return h("div", { class: "ribbon-row" }, h("span", { class: "ribbon" }, h("span", { text })),
+    extra ? h("span", { class: "ribbon-extra" }, extra) : null);
 }
 
 /** Small slate tag (the game's 「期限」「達成度」 pills). */
@@ -325,26 +340,6 @@ export function meter(done, total) {
   const bar = h("span", { class: `meter${total && done >= total ? " is-done" : ""}`, "aria-hidden": "true" }, h("span", { class: "meter-fill" }));
   if (bar.firstChild.style) bar.firstChild.style.width = `${Math.round(ratio * 100)}%`;
   return bar;
-}
-
-/**
- * AttentionCard with rows: `items` = [{ text, tone, action: { label, onclick, focusKey, title } }]. Shows at most `max`
- * rows and a quiet 「还有 N 条」 line; returns null when there is nothing (never an empty box).
- */
-export function attentionCard({ title, items, max = 3, label = null, moreText = null }) {
-  if (!items?.length) return null;
-  const shown = items.slice(0, max);
-  return h("section", { class: "attention-card", "aria-label": label || title },
-    h("div", { class: "attention-card-head" }, h("span", { class: "dot", "aria-hidden": "true" }),
-      h("span", { class: "attention-card-title", text: title })),
-    h("ul", { class: "attention-rows" }, shown.map((item) => h("li", { class: `attention-row tone-${item.tone || "accent"}` },
-      h("span", { class: "dot", "aria-hidden": "true" }),
-      h("span", { class: "attention-row-text" }, typeof item.text === "string" ? jaText(item.text) : item.text),
-      item.action ? h("button", { class: "btn btn-small btn-text", type: "button", title: item.action.title || null,
-        dataset: item.action.focusKey ? { focusKey: item.action.focusKey } : null, onclick: item.action.onclick }, item.action.label) : null,
-      item.close ? h("button", { class: "icon-btn attention-close", type: "button", "aria-label": "关闭", title: item.close.title || "关闭",
-        dataset: item.close.focusKey ? { focusKey: item.close.focusKey } : null, onclick: item.close.onclick }, icon("close", { size: 16 })) : null))),
-    items.length > max ? h("p", { class: "attention-more muted small", text: moreText || `还有 ${items.length - max} 条` }) : null);
 }
 
 /** Quiet heading for a group of rows inside a card (replaces the old ruled `.section` title). */

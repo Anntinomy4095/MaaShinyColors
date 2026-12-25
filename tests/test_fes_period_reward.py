@@ -29,7 +29,7 @@ class FesPeriodRewardContractTests(unittest.TestCase):
         self.assertEqual(close["target"], list(action.rect))
         self.assertEqual(close["on_error"], ["SC.Common.FailTask"])
         self.assertEqual(nodes[PREFIX + "Guard"]["all_of"],
-                         [PREFIX + suffix for suffix in ("Title", "Body", "Ok", "FesTitle")])
+                         [PREFIX + suffix for suffix in ("Panel", "Title", "Body", "Ok", "FesTitle")])
         self.assertIn(PREFIX + "Guard", nodes["SC.Popup.CloseKnown"]["any_of"])
         self.assertIn(PREFIX + "Close", nodes["SC.Popup.CloseKnown"]["next"])
         self.assertEqual(nodes[PREFIX + "Settled"]["any_of"][:2], ["SC.Nav.FesMain.Guard", "SC.Loading.Present"])

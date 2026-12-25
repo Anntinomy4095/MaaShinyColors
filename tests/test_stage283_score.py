@@ -4,7 +4,7 @@ from io import StringIO
 import unittest
 from unittest.mock import patch
 
-from agent.core.stage283_score import Rules, best_plays, flush_draws, parse_hand
+from agent.core.stage283_score import Rules, best_plays, flush_draws, parse_hand, score_selection
 from tools import stage283_advisor
 
 
@@ -140,6 +140,110 @@ class HandTests(unittest.TestCase):
                     stage283_advisor.main(["--hand", "S5 L5", "--insight", insight])
                 self.assertEqual(stopped.exception.code, 2)
                 self.assertIn(expected, error.getvalue())
+
+    def test_counter_boundaries_event_order_and_gap_straight(self):
+        from agent.core import stage283_effects as ef, stage283_score as sc
+        def play(text, names, **battle):
+            opts, missing = ef.rule_options(names, battle=battle, confirm_left=2)
+            self.assertFalse(missing)
+            cards = parse_hand(text)
+            return sc.score_selection(cards, tuple(range(1, len(cards) + 1)), Rules(**opts))
+        high = ["経験の証", "控えめポテンシャル", "ミニマリスト"]
+        self.assertEqual(play("S2", high, draw_pile_count=30, experience=400).points, (12 + 90) * 26)
+        self.assertEqual(play("S2", high, draw_pile_count=31, experience=401).points, 12 + 93)
+        self.assertEqual(ef.rule_options(high, strict=False)[1], high)
+        self.assertEqual(play("S2r L2", ["シンメトリー", "SOL!LOQUY"]).points, (20 + 6 + 100) * 10)
+        self.assertEqual(play("S2 L4 N6 S8 O10", ["間を埋めるアドリブ"]).role, "straight")
+        self.assertNotEqual(play("S2 L4 N7 S8 O10", ["間を埋めるアドリブ"]).role, "straight")
+        self.assertEqual(play("S2 S4 S6 S8 S10", ["間を埋めるアドリブ"]).role, "flush")
+        self.assertEqual(play("S2 L2", ["アンコール"], turn=1, scored_roles=["pair"]).points, 48)
+        self.assertEqual(play("S2 L2", ["アンコール"], turn=2, scored_roles=["pair"]).points, Decimal("67.2"))
+        facts = dict(segment_mental_damage=12, library_shortfall=3, library_cards_with_bonus=9)
+        self.assertEqual(play("S2", ["くじけない気持ち"], **facts).technique, 24)
+        self.assertEqual(play("S2", ["ふたつの共鳴", "アンコール"], turn=1).points, 6)
+        self.assertEqual(play("S2", ["ふたつの共鳴", "アンコール", "シンメトリー",
+                                      "重要な一歩目", "カーテンコールの奇跡"], turn=1).points, 232)
+
+    def test_twenty_card_retention_and_confirm_cli(self):
+        from agent.core import stage283_score as sc, stage283_effects as ef
+        hand = parse_hand("SA SK LK NK SQ LQ O10 S10 N8 S7 L7 N7 S6 L6 O5 S4 L4 O4 N4 S2")
+        names = ["センスの急成長", "ポジション：太陽と新星", "２８３の絆", "ブレないテクニック", "重要な一歩目"]
+        rules = Rules(stage_multiplier=Decimal(6), **ef.rule_options(names)[0])
+        for slots, expected in [((16, 17, 18, 19), 35100), ((2, 3, 4, 5, 6), 29040)]:
+            self.assertEqual(sc.score_selection(hand, slots, rules).points, expected)
+            hand = tuple(c for i, c in enumerate(hand, 1) if i not in slots)
+        with patch("sys.stdout", new=StringIO()) as out:
+            stage283_advisor.main(["--hand", "S2", "--confirms-left", "1", "--insight", "カーテンコールの奇跡",
+                                   "--insight", "経験の証", "--draw-pile-count", "2"])
+        self.assertIn("36", out.getvalue())
+
+    def test_newly_modelled_retained_and_conditional_insights(self):
+        from decimal import Decimal
+        from agent.core import stage283_effects as ef
+        from agent.core.stage283_score import score_selection
+
+        # ２８３の絆: +6 sense per retained 2/8/3 card
+        opts, um = ef.rule_options(["２８３の絆"], strict=False)
+        self.assertEqual(um, [])
+        hand = parse_hand("S10 L10 O2 N8 S3")
+        play = score_selection(hand, (1, 2), Rules(**opts))
+        self.assertEqual((play.role, play.sense), ("pair", Decimal(20)))  # base 2 + 3*6
+
+        # シンメトリー: +50 technique per scoring card matching the previous scoring card's rank
+        opts, um = ef.rule_options(["シンメトリー"], strict=False)
+        self.assertEqual(um, [])
+        play = score_selection(parse_hand("S5 L5 O5"), (1, 2, 3), Rules(**opts))
+        self.assertEqual((play.role, play.technique), ("three_kind", 60 + 15 + 100))
+
+        # カーテンコールの奇跡: ×2 only on last turn
+        opts_last, um = ef.rule_options(["カーテンコールの奇跡"], confirm_left=1, strict=False)
+        opts_early, _ = ef.rule_options(["カーテンコールの奇跡"], confirm_left=3, strict=False)
+        self.assertEqual(um, [])
+        base_pair = score_selection(parse_hand("S5 L5"), (1, 2), Rules(**opts_early))
+        last_pair = score_selection(parse_hand("S5 L5"), (1, 2), Rules(**opts_last))
+        self.assertEqual(last_pair.sense, base_pair.sense * 2)
+
+        # フルポジション: ×1.8 when scoring cards cover S/L/O/N
+        opts, um = ef.rule_options(["フルポジション"], strict=False)
+        self.assertEqual(um, [])
+        p_yes = score_selection(parse_hand("S2 L3 O4 N5 S6"), (1, 2, 3, 4, 5), Rules(**opts))
+        p_no = score_selection(parse_hand("S2 S3 O4 N5 S6"), (1, 2, 3, 4, 5), Rules(**opts))
+        self.assertEqual(p_yes.sense, Decimal("7.2"))
+        self.assertEqual(p_no.sense, Decimal(4))
+
+        # 溢れる星と月: ×1.8 when all retained cards are S/L (non-empty)
+        opts, um = ef.rule_options(["溢れる星と月"], strict=False)
+        self.assertEqual(um, [])
+        r_yes = score_selection(parse_hand("O5 N5 S2 L3"), (1, 2), Rules(**opts))
+        r_no = score_selection(parse_hand("O5 N5 S2 O3"), (1, 2), Rules(**opts))
+        self.assertEqual(r_yes.sense, Decimal("3.6"))
+        self.assertEqual(r_no.sense, Decimal(2))
+
+        # ふたつの共鳴: sense × (☆2 owned count × 0.5)
+        opts, um = ef.rule_options(["ふたつの共鳴", "重要な一歩目", "２８３の絆"], owned_count=3, strict=False)
+        self.assertEqual(um, [])
+        self.assertEqual([e for e in opts["turn_effects"] if e.op == "multiply_sense"][0].value, Decimal("1.0"))
+        opts3, um3 = ef.rule_options(["ふたつの共鳴", "重要な一歩目", "２８３の絆", "シンメトリー"], owned_count=4, strict=False)
+        self.assertEqual(um3, [])
+        self.assertEqual([e for e in opts3["turn_effects"] if e.op == "multiply_sense"][0].value, Decimal("1.5"))
+        _, um_zero = ef.rule_options(["ふたつの共鳴"], owned_count=1, strict=False)
+        self.assertEqual(um_zero, ["ふたつの共鳴"])
+        _, um_incomplete = ef.rule_options(["ふたつの共鳴"], owned_count=3, strict=False)
+        self.assertEqual(um_incomplete, ["ふたつの共鳴"])
+
+    def test_forced_slots_and_same_rank_linked_constraints(self):
+        hand = parse_hand("S9 L9 O5 N4 S2")
+        # forced_slots requires slot 5 (S2) in every legal play.
+        self.assertIsNone(score_selection(hand, (1, 2), Rules(forced_slots=(5,))))
+        forced_best = best_plays(hand, Rules(forced_slots=(5,)), limit=1)[0]
+        self.assertIn(5, forced_best.selected)
+        # same_rank_linked forbids picking only one of the two 9s (slots 1 and 2).
+        self.assertIsNone(score_selection(hand, (1, 3), Rules(same_rank_linked=True)))
+        linked = score_selection(hand, (1, 2), Rules(same_rank_linked=True))
+        self.assertIsNotNone(linked)
+        self.assertEqual(linked.role, "pair")
+        linked_best = best_plays(hand, Rules(same_rank_linked=True), limit=3)
+        self.assertTrue(all((1 in p.selected) == (2 in p.selected) for p in linked_best))
 
 
 if __name__ == "__main__":

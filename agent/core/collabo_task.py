@@ -28,6 +28,7 @@ import dataclasses
 import json
 import re
 
+from agent.core import ocr_memo
 from agent.core import task_common as tc
 
 SPEND_ACTION = "collabo-tension-decide"
@@ -311,11 +312,10 @@ class Reader:
             context = getattr(self.vision, "context", None)
             if context is None:
                 return self.vision.text(image, box, threshold) or ""
-            from maa.pipeline import JOCR, JRecognitionType
-            detail = context.run_recognition_direct(JRecognitionType.OCR, JOCR(expected=[".+"], roi=tuple(box),
-                                                                                  threshold=threshold), image)
-            rows = [r for r in (getattr(detail, "all_results", None) or []) if detail is not None
-                    and isinstance(r.text, str) and r.text.strip() and float(r.score) >= threshold]
+            from maa.pipeline import JOCR
+            rows = [r for r in ocr_memo.results(context, JOCR(expected=[".+"], roi=tuple(box), threshold=threshold),
+                                                image)
+                    if isinstance(r.text, str) and r.text.strip() and float(r.score) >= threshold]
             rows.sort(key=lambda r: (round((r.box[1] + r.box[3] / 2) / 12), r.box[0]))
             return tc.normalize_text("".join(r.text for r in rows)) or ""
         except Exception:

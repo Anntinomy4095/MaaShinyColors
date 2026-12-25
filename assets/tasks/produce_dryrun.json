@@ -5,7 +5,7 @@
             "label": "Produce 策略空跑（无操作）",
             "entry": "SC.Produce.DryRun",
             "default_check": false,
-            "description": "用内置样例运行一次可解释决策，不截图、不点击。",
+            "description": "用内置样例运行一次决策。",
             "option": [
                 "Produce策略"
             ]

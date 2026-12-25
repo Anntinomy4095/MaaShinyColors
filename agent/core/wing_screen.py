@@ -250,6 +250,22 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", "", text or "")
 
 
+# Screens left by their キャンセル / 閉じる button (wing_nav._decide_dismiss); AbandonDialog reads it too.
+DISMISS_SCREENS = ("MinigameMenu", "UnitEditDialog", "FesDetailPopup", "IdolPickerConfirm", "UnknownDialog")
+DISMISS_SIZE = (40, 14)
+
+
+def dismiss_box(texts) -> list[int] | None:
+    """The middle of the one キャンセル label (else the one 閉じる label) among OCR ``texts``; None when unread or ambiguous."""
+    for word in ("キャンセル", "閉じる"):
+        boxes = [b for t, b in texts if _clean(t) == word]
+        if boxes:
+            x, y, w, h = (int(v) for v in boxes[0])
+            bw, bh = min(w, DISMISS_SIZE[0]), min(h, DISMISS_SIZE[1])
+            return [x + (w - bw) // 2, y + (h - bh) // 2, bw, bh] if len(boxes) == 1 else None
+    return None
+
+
 def parse_int(text: str) -> int | None:
     m = _NUMBER.match(_clean(text))
     if not m:
@@ -1011,24 +1027,11 @@ ROOM_CLOVER_BAND = (395, 65)            # y, height above/at the tab top where t
 
 
 def room_portraits(image) -> list[int] | None:
-    """Support idols present per room (0..3): portrait blobs in the strip under each tab. The strip background is
-    one flat colour per room; a portrait is a run of >=18 columns that differ from it. None without pixels."""
-    if image is None:
-        return None
-    import numpy as np
-    a = np.asarray(image)[:, :, :3].astype(int)
-    y, h = ROOM_PORTRAIT_BAND
-    out = []
-    for x, w in ROOM_SLOT_X:
-        strip = a[y:y + h, x + 6:x + w - 6]
-        flat = strip.reshape(-1, 3)
-        colours, counts = np.unique(flat, axis=0, return_counts=True)
-        bg = colours[counts.argmax()]
-        diff = np.abs(strip - bg).sum(axis=2) > 60
-        cols = np.nonzero(diff.sum(axis=0) >= 10)[0]
-        blobs = [c for c in _clusters(cols, min_width=17, gap=2)]
-        out.append(min(len(blobs), 3))
-    return out
+    """Support counts in Schedule room order. None without pixels."""
+    from agent.core.wing_support_id import room_avatar_circles
+
+    circles = room_avatar_circles(image)
+    return [len(room) for room in circles] if circles is not None else None
 
 
 def room_clovers(image) -> list[bool] | None:
@@ -1036,21 +1039,22 @@ def room_clovers(image) -> list[bool] | None:
     if image is None:
         return None
     import numpy as np
-    a = np.asarray(image)[:, :, :3].astype(int)
     y, h = ROOM_CLOVER_BAND
+    band = np.asarray(image)[y:y + h, :, :3].astype(int)
     out = []
     for x, _ in ROOM_SLOT_X:
-        sub = a[y:y + h, max(0, x - 12):x + 58]
+        sub = band[:, max(0, x - 12):x + 58]
         # Clover green is (16–20, ~193, 20–40); the raised 雑誌の撮影 tab icon/border is (~40, ~202, ~40): R < 30.
         green = (sub[..., 0] < 30) & (sub[..., 1] > 160) & (sub[..., 2] < 70)
         out.append(bool(green.sum() >= 90))
     return out
 
 
-def room_details(texts: Texts, image) -> list[dict]:
+def room_details(texts: Texts, image, *, portraits: Sequence[int] | None = None) -> list[dict]:
     """Per room slot (fixed W.I.N.G. order): ``level`` (Lv.N; 「MAX」 -> "MAX"), ``excellent`` (the 「Excellent!!」
     badge of the room), ``supports`` (portraits under the tab) and ``promise`` (約束 clover). Unread -> None."""
-    portraits = room_portraits(image)
+    if portraits is None:
+        portraits = room_portraits(image)
     clovers = room_clovers(image)
     out = []
     for i, ((rid, *_), (x, w)) in enumerate(zip(ROOMS, ROOM_SLOT_X)):
@@ -1220,6 +1224,7 @@ def parse_reward_ex(texts: Texts, image=None) -> list[dict]:
     """獲得報酬 Exスキル tab: one entry per row, anchored on the idol-name text (x = icon x + ~178); the skill name is
     the line below. ``tier`` / ``target`` come from pixels and stay None when unclear. The list scrolls: the collector
     merges entries over frames."""
+    from agent.core.idol_names import resolve_idol
     out = []
     for text, (x, y, w, h) in sorted(texts, key=lambda tb: (tb[1][1], tb[1][0])):
         col = next((c for c in EX_COLUMNS if EX_NAME_DX[0] <= x - c <= EX_NAME_DX[1]), None)
@@ -1233,7 +1238,7 @@ def parse_reward_ex(texts: Texts, image=None) -> list[dict]:
         if not EX_NAME_END.search(name):
             continue
         top = y - 7
-        out.append({"name": name, "idol": _clean(text), "tier": ex_icon_tier(image, col, top),
+        out.append({"name": name, "idol": resolve_idol(_clean(text)), "tier": ex_icon_tier(image, col, top),
                     "target": ex_badge_target(image, col, top)})
     return out
 
@@ -1574,16 +1579,17 @@ def read_batch_c(screen: str, T, frame: Frame) -> dict:
     return out
 
 
-def read_picker(image) -> dict:
+def read_picker(image, filtered: bool = False) -> dict:
     """Picker grid at its current scroll position: accepted card tiles (``card_inventory`` ``idol_list``), the grid
-    offset and the scrollbar thumb (list top = offset 184 / thumb 191). Unreadable -> empty values."""
+    offset and the scrollbar thumb (list top = offset 184 / thumb 191). Unreadable -> empty values. ``filtered``
+    (絞り込みON): a list that fits the screen shows one full-length thumb, which otherwise means loading."""
     out = {"picker_tiles": None, "picker_offset": None, "picker_thumb_top": None, "picker_at_bottom": None,
            "picker_scrollbar": None}
     if image is None:
         return out
     import numpy as np
     from PIL import Image
-    from agent.core import card_list_scan, wing_unit_check
+    from agent.core import card_list_scan, wing_unit_check, wing_team_edit as wte
     index = wing_unit_check.card_index()
     rgb = np.asarray(image)[:, :, :3].astype("uint8")
     bar = card_list_scan.read_scrollbar(rgb)
@@ -1591,11 +1597,17 @@ def read_picker(image) -> dict:
     # 2026-10-14 scroll scan (wing_team_edit.picker_step): end of list / still loading come from the same scrollbar.
     out["picker_at_bottom"] = bar.at_bottom if bar.status == "ok" else None
     out["picker_scrollbar"] = bar.status
+    short = filtered and bar.status == "loading"
+    if short:
+        if card_list_scan.card_thumbnails_loading(rgb):
+            return out
+        out["picker_scrollbar"], out["picker_thumb_top"] = "none", None
     if index is None:
         return out
     from agent.core import card_inventory as ci
     try:
-        result = ci.recognise(Image.fromarray(rgb), index, "idol_list")
+        hint = {"y_hint": wte.GRID_TOP_OFFSET, "y_only": True} if short else {}
+        result = ci.recognise(Image.fromarray(rgb), index, "idol_list", **hint)
     except ValueError:
         return out
     out["picker_offset"] = result.get("offset")
@@ -1743,7 +1755,12 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         out[SCHEDULE_STATIC_KEY] = {"header": {k: out[k] for k in ("season", "weeks_left", "fans_left")},
                                     "status": copy.deepcopy(status), "promise": out["promise"],
                                     "reused": static is not None}
-        details = room_details(T("SC.Wing.Read.Schedule.RoomBand"), frame.image)
+        # Count and identify supports from the same portrait detections.
+        from agent.core.wing_support_id import room_avatar_signatures
+
+        signatures = room_avatar_signatures(frame.image) if frame.image is not None else None
+        portraits = [len(room) for room in signatures] if signatures is not None else None
+        details = room_details(T("SC.Wing.Read.Schedule.RoomBand"), frame.image, portraits=portraits)
         out["room_details"] = details
         for room in rooms:          # attach to the label-read rooms (level from the band reader when unread)
             d = next((x for x in details if x["id"] == room["id"]), None)
@@ -1756,9 +1773,7 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         out["room_excellent"] = [d["excellent"] for d in details]
         out["room_promise"] = [d["promise"] for d in details] if details[0]["promise"] is not None else None
         out["trouble_rate"] = parse_int(" ".join(t for t, _ in T("SC.Wing.Read.Schedule.Trouble")))
-        # 2026-10-12 support identity (agent/core/wing_support_id.py): one face signature per support per room.
-        from agent.core import wing_support_id as wsi
-        out["room_avatar_sigs"] = wsi.room_avatar_signatures(frame.image) if frame.image is not None else None
+        out["room_avatar_sigs"] = signatures
     elif screen in ("AuditionTab", "AuditionLocked"):   # 2026-10-09: the 出場条件 overlay leaves the panel readable
         out.update(read_status(evaluator, frame, STATUS_NODES[screen]))
         panel = T("SC.Wing.Read.Audition.Panel")
@@ -1842,11 +1857,15 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
     elif screen == "IdolPicker":        # team edit picker (agent/core/wing_team_edit.py)
         from agent.core import wing_team_edit as wte
         out["picker_kind"] = wte.picker_kind(T("SC.Wing.Read.IdolPicker.Title"))
-        out.update(read_picker(frame.image))
         from agent.core import picker_sort as ps    # 2026-10-14: sort header (key / direction / filter)
         out["picker_header"] = ps.parse_header(T("SC.Wing.Read.IdolPicker.SortKey"),
                                                T("SC.Wing.Read.IdolPicker.Direction"),
                                                T("SC.Wing.Read.IdolPicker.FilterText")).to_dict()
+        out.update(read_picker(frame.image, out["picker_header"]["filter_off"] is False))
+    elif screen == "TeamFilter":        # 絞り込み popup over the picker (wing_team_edit.filter_step)
+        from agent.core import halo_screen
+        out["team_filter"] = halo_screen.parse_book_filter(T("SC.Wing.Read.Halo.FilterCount"),
+                                                           T("SC.Wing.Read.Halo.FilterContent"), frame.image)
     elif screen == "PickerSort":        # 並び替え popup over the picker (agent/core/picker_sort.py)
         from agent.core import picker_sort as ps
         out["sort_popup_items"] = [[t, [int(v) for v in b]] for t, b in T("SC.Wing.Read.PickerSort.Popup")]
@@ -1881,6 +1900,9 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
     elif screen == "AbandonDialog":     # say "Halo" give-up (wing_nav._decide_abandon): hint + button on this frame
         out["abandon_hold_hint"] = any("長押し" in _clean(t) for t, _ in T("SC.Wing.Read.Abandon.Hold"))
         out["abandon_button"] = any(_clean(t) == "諦める" for t, _ in T("SC.Wing.Read.Abandon.Button"))
+        out["dismiss"] = dismiss_box(T("SC.Wing.Read.Dismiss"))
+    elif screen in DISMISS_SCREENS:
+        out["dismiss"] = dismiss_box(T("SC.Wing.Read.Dismiss"))
     elif screen == "Options":           # オプション → プロデュース設定 rows (agent/core/wing_options.py)
         from agent.core import wing_options as wo
         rows = T("SC.Wing.Read.Options.List")

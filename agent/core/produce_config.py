@@ -310,16 +310,12 @@ def auto_team_plan(team: Mapping[str, Any], owned: Mapping[str, Any] | None = No
     if not owned or not owned.get("s") or not owned.get("p"):
         return {**base, "reason": "owned_cards_unknown"}
     stat = team.get("primary_stat")
-    # 推荐编队: ``p_card == "auto"`` (or ``pick_p``) = Maa picks the P card too; with 主属性 「自动」 each P
-    # card is scored with its own specialty and the plan's ``primary`` is the winning team's.
+    # 推荐编队: ``p_card == "auto"`` (or ``pick_p``) = Maa picks the P card too. 主属性 「自动」 compares the
+    # Vo / Da / Vi teams, also for the player's P, and the plan's ``primary`` is the winning team's.
     pick = team.get("pick_p") is True or team.get("p_card") == "auto"
-    if pick and stat == "auto":
+    if stat == "auto" and (pick or team.get("p_card")):
         stat_arg = "auto"
-        stat = "Vo"
-    elif stat == "auto" and team.get("p_card"):
-        # 推荐编队 with the player's P (2026-10-14 user): 主属性 「自动」 = that P card's specialty
-        stat = card_specialty(team["p_card"]) or (primary if primary in PRIMARY_STATS else "Vo")
-        stat_arg = stat
+        stat = (None if pick else card_specialty(team["p_card"])) or (primary if primary in PRIMARY_STATS else "Vo")
     else:
         stat = stat if stat in PRIMARY_STATS else (primary if primary in PRIMARY_STATS else "Vo")
         stat_arg = stat
@@ -537,7 +533,7 @@ LAUNCH_OPTION_KEYS = ("unit_search", "sp_mode", "minigame", "settings_fix", "sce
 # runs the dig route only (「默认不要强fes线 只做掘书线」).
 SCENARIOS = ("wing", "halo")
 HALO_ROUTE = "dig"
-HALO_BOOKS = ("auto", "history", "preset1", "preset2", "target")   # = agent/core/wing_nav.HALO_BOOKS
+HALO_BOOKS = ("auto", "history", "preset1", "preset2", "target", "rank")   # = agent/core/wing_nav.HALO_BOOKS
 SP_MODES = ("auto", "skip", "handover")
 
 
@@ -637,7 +633,9 @@ class ProduceConfig:
         resolved = stat if stat != "auto" else card_specialty(attach.get("p_card") or None)
         # A card known to the local manifest without a single main specialty (Balanced) needs an explicit choice; an
         # unknown card (no local manifest, e.g. a clean install) keeps the Vo default and the UI says so.
-        if resolved is None and goal != "weekly_count" and card_info_known(attach.get("p_card")):
+        # 推荐编队 compares the three attributes: tools/ui_wing.py sets the adopted team's one.
+        if resolved is None and goal != "weekly_count" and attach.get("team_mode") != "auto" \
+                and card_info_known(attach.get("p_card")):
             raise ValueError("主属性「自动」无法从这张 P 卡判断（特长为均衡或未知），请在主属性里选 Vo/Da/Vi")
         data["caps"].update(max_runs=runs, max_stamina=STAMINA_PER_RUN * runs)
         if goal == "weekly_count":

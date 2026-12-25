@@ -7,9 +7,11 @@ takes spend authority from them. Anything that is not a clean int/short string i
 """
 from __future__ import annotations
 
+import datetime as _dt
 import logging
 import re
 
+from agent.core import business_task as bt
 from agent.core import reading_store as rs
 
 LOGGER = logging.getLogger(__name__)
@@ -70,6 +72,40 @@ def _fes(report):
     return [("resource.fes_rights", {"count": pair[0], "max": pair[1]}, 1000)]
 
 
+def _iso_after(observed_at, seconds):
+    """ISO timestamp ``seconds`` after ``observed_at``, or None when inputs are missing/invalid."""
+    if seconds is None or not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds < 0:
+        return None
+    stamp = rs._parse(observed_at)
+    if stamp is None:
+        return None
+    return (stamp + _dt.timedelta(seconds=int(seconds))).isoformat()
+
+
+def _business_entry(state, remaining_s=None, duration_s=None, observed_at=None):
+    value = {"state": state}
+    if type(remaining_s) is int and remaining_s >= 0:
+        value["remaining_s"] = remaining_s
+        ends_at = _iso_after(observed_at, remaining_s)
+        if ends_at is not None:
+            value["ends_at"] = ends_at
+    if type(duration_s) is int and duration_s > 0:
+        value["duration_s"] = duration_s
+    return value
+
+
+def business_hint(value, observed_at=None):
+    """Home 「営業」 button read (agent.core.home_business): completed or running with remaining_s."""
+    if not isinstance(value, dict):
+        return None
+    state = value.get("state")
+    if state == "completed":
+        return _business_entry("completed", 0, None, observed_at)
+    if state == "running" and _int(value.get("remaining_s"), 24 * 3600) is not None:
+        return _business_entry("running", value["remaining_s"], None, observed_at)
+    return None
+
+
 def resources(report):
     out = []
     for name, item in (report.get("items") or {}).items() if isinstance(report.get("items"), dict) else ():
@@ -89,6 +125,9 @@ def resources(report):
         out.append(("gacha.home", gacha, None))
     if isinstance(report.get("event"), dict) and report["event"].get("collabo") is True:
         out.append(("event.collabo", {"seen": True}, None))   # Home banner read (agent.core.home_event): positive only
+    biz = business_hint(report.get("business"), report.get("observed_at"))
+    if biz is not None:
+        out.append(("business.status", biz, None))
     return out
 
 
@@ -215,8 +254,57 @@ def owned_levels(report, store, observed_at, source):
     return recorded
 
 
+def business(report):
+    """Extract ``business.status`` (remaining time / completed / tea_time / empty) from a Business task report."""
+    observed_at = report.get("observed_at")
+    outcome = report.get("outcome")
+    if outcome in ("collected_and_redispatched", "collected_and_dispatched"):
+        hours = (report.get("config") or {}).get("duration_hours") if isinstance(report.get("config"), dict) else None
+        if type(hours) is int and hours in bt.BUSINESSES.values():
+            secs = hours * 3600
+            return [("business.status", _business_entry("running", secs, secs, observed_at), None)]
+    last_top = None
+    last_home_text = None
+    for decision in _decisions(report):
+        if isinstance(decision.get("kinds"), list):
+            last_top = decision
+        if decision.get("stage") == "Home" and isinstance(decision.get("button_text"), str):
+            last_home_text = decision["button_text"]
+    if last_top is not None:
+        kinds = last_top["kinds"]
+        texts = last_top.get("texts") if isinstance(last_top.get("texts"), list) else []
+        if "completed" in kinds:
+            return [("business.status", _business_entry("completed", 0, None, observed_at), None)]
+        best = None
+        for idx, kind in enumerate(kinds):
+            if kind == "tea_time":
+                continue
+            slot_texts = texts[idx] if idx < len(texts) else []
+            secs = bt.parse_remaining_seconds(slot_texts)
+            if secs is None:
+                continue
+            joined = "".join(str(t) for t in (slot_texts if isinstance(slot_texts, list) else [slot_texts]))
+            duration_s = next((h * 3600 for name, h in bt.BUSINESSES.items() if name in joined), None)
+            if best is None or secs < best[0]:
+                best = (secs, duration_s)
+        if best is not None:
+            return [("business.status", _business_entry("running", best[0], best[1], observed_at), None)]
+        if "tea_time" in kinds:
+            mins = bt.tea_time_left_minutes(texts)
+            secs = mins * 60 if mins is not None else None
+            return [("business.status", _business_entry("tea_time", secs, None, observed_at), None)]
+        if kinds and "empty" in kinds and all(k in ("empty", "locked") for k in kinds):
+            return [("business.status", {"state": "empty"}, None)]
+    if last_home_text is not None:
+        secs = bt.parse_remaining_seconds([last_home_text])
+        if secs is not None:
+            return [("business.status", _business_entry("running", secs, None, observed_at), None)]
+    return []
+
+
 EXTRACTORS = {"resources": resources, "shop": shop, "training": training, "grade": lambda r: _fes(r), "match": match,
-              "mission_status": mission_status, "present": present, "wing": wing, "knowhow_scan": knowhow_scan}
+              "mission_status": mission_status, "present": present, "wing": wing, "knowhow_scan": knowhow_scan,
+              "business": business}
 
 
 class ReportTap:
@@ -237,10 +325,11 @@ class ReportTap:
             extractor = EXTRACTORS.get(kind)
             if extractor is None:
                 return
+            effective = report if observed_at is not None else {**report, "observed_at": self.store.now().isoformat()}
             source = report.get("source") if kind == "resources" and isinstance(report.get("source"), str) \
                 else f"{self.source_prefix}:{kind}"
-            for key, value, confidence in extractor(report):
-                if self.store.record(key, value, source=source, observed_at=observed_at, confidence_pm=confidence):
+            for key, value, confidence in extractor(effective):
+                if self.store.record(key, value, source=source, observed_at=effective["observed_at"], confidence_pm=confidence):
                     self.recorded += 1
         except Exception:
             self.errors += 1

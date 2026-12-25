@@ -23,6 +23,12 @@ internal static class UiHostErrorLog
         catch (Exception exception) { Write(repoRoot, source, exception); return false; }
     }
 
+    /// <summary>Raises an event so that a failing listener is logged and never stops the sender or the other listeners.</summary>
+    internal static void Raise(string repoRoot, string source, Action? listeners)
+    {
+        foreach (var listener in listeners?.GetInvocationList() ?? []) { Guard(repoRoot, source, (Action)listener); }
+    }
+
     /// <summary>Self-tests that crash their own pages write beside their report, not into the user's issue log.</summary>
     internal static string? SelfTestRoot { get; set; }
 

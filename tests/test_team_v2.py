@@ -57,6 +57,17 @@ class TeamV2Tests(unittest.TestCase):
         self.assertNotIn(HAZUKI, result["recommendation"]["active"])
         self.assertEqual(result["input_budget"], 0)
 
+    def test_auto_attribute_of_a_fixed_p_equals_the_best_single_one(self):
+        # A small shared shortlist must not lose the better colour
+        from dataclasses import replace
+        rating = lambda strategies, limit: search(  # noqa: E731
+            self.cards, self.owned, (P[0],), growth=self.growth, config=replace(self.cfg, strategies=strategies),
+            exact_limit=limit)["recommendation"]
+        alone = {s: rating((s,), 2)["ProxyTERating"] for s in ("VO", "DA", "VI")}
+        got = rating(("DA", "VI", "VO"), 2)
+        self.assertEqual(got["ProxyTERating"], max(alone.values()))
+        self.assertEqual(alone[got["strategy"]["strategy"].split("_")[0]], got["ProxyTERating"])
+
     def test_four_distinct_starters_still_required(self):
         reduced = {k: own for k, own in self.owned.items() if k != S[3]}
         result = search(self.cards, reduced, P, growth=self.growth, config=self.cfg)

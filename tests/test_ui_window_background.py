@@ -39,8 +39,8 @@ class WindowBackgroundTests(unittest.TestCase):
             "const old = m.windowView({ host: {} }, actions);"
             "console.log(JSON.stringify({ text: view.textContent, old: old.textContent }));")
         self.assertIn("后台运行", out["text"])
-        self.assertIn("现在隐藏", out["text"])
-        self.assertEqual(out["old"], "后台运行现在隐藏")   # the fold summary says 需要更新程序; the controls are disabled
+        self.assertIn("隐藏", out["text"])
+        self.assertEqual(out["old"], "后台运行")   # disabled; 隐藏 only shows while 后台运行 is on
 
     def test_app_sends_only_the_window_command(self):
         app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")

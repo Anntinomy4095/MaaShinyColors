@@ -87,6 +87,14 @@
 
 .chibi-switch:hover, .chibi-switch:focus-visible { background: var(--sc-surface-2); }
 
+.chibi-settings.chibi-picker,
+.chibi-settings.chibi-dressup {
+  border: 1px solid var(--card-line);
+  border-radius: var(--card-radius);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-pop);
+}
+
 .chibi-settings.chibi-picker {
   width: min(240px, calc(100vw - 8px));
   padding: var(--sp-2);
@@ -105,7 +113,7 @@
   min-width: 0;
   padding: 3px 0;
   border: 1px solid var(--sc-line);
-  border-radius: var(--r-s);
+  border-radius: var(--r-m);
   background: var(--sc-surface);
   color: var(--sc-text);
   font: inherit;
@@ -115,7 +123,12 @@
 }
 
 .chibi-avatar:hover, .chibi-avatar:focus-visible { background: var(--sc-surface-2); }
-.chibi-avatar[aria-pressed="true"] { border-color: var(--sc-primary-strong); }
+.chibi-avatar[aria-pressed="true"] {
+  border-color: var(--sc-primary);
+  background: var(--sc-primary-tint);
+  color: var(--sc-primary-text);
+  font-weight: 700;
+}
 .chibi-avatar-art { width: 52px; height: 52px; max-width: 100%; }
 .chibi-avatar-art img { max-width: 100%; object-fit: contain; }
 
@@ -128,3 +141,236 @@
 
 .chibi-page-previous .icon { transform: rotate(90deg); }
 .chibi-page-next .icon { transform: rotate(-90deg); }
+
+.chibi-settings.chibi-dressup {
+  width: min(286px, calc(100vw - 12px));
+  max-height: min(440px, calc(100vh - 16px));
+  padding: var(--sp-2);
+  overflow: hidden;
+}
+
+.chibi-settings.chibi-dressup:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.chibi-dressup-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.chibi-dressup-title {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--sc-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chibi-dressup-actions {
+  display: inline-flex;
+  gap: var(--sp-1);
+  flex: none;
+}
+
+.chibi-dressup-tabs {
+  flex: none;
+}
+
+.chibi-dressup-tabs .segment {
+  min-height: 26px;
+  font-size: var(--fs-12);
+}
+
+.chibi-dressup-notice {
+  flex: none;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-tag);
+  background: var(--st-warning-tint);
+  color: var(--st-warning-text);
+  font-size: var(--fs-11);
+}
+
+.chibi-dressup-toolbar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chibi-dressup-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.chibi-dressup-pager {
+  flex: none;
+  margin-top: 0;
+}
+
+.chibi-scope-bar .segment,
+.chibi-acc-cats .segment {
+  position: relative;
+  min-height: 24px;
+  font-size: var(--fs-11);
+  gap: 3px;
+}
+
+.chibi-cat-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sc-primary);
+}
+
+.chibi-subchar-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.chibi-subchar-name {
+  min-width: 0;
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--sc-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chibi-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chibi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--sc-line);
+  border-radius: var(--r-m);
+  background: var(--sc-surface);
+  color: var(--sc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chibi-card:hover:not(:disabled),
+.chibi-card:focus-visible:not(:disabled) {
+  background: var(--sc-surface-2);
+}
+
+.chibi-card.is-on {
+  border-color: var(--sc-primary);
+  background: var(--sc-primary-tint);
+  color: var(--sc-primary-text);
+  font-weight: 700;
+}
+
+.chibi-card:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  background: var(--sc-surface-2);
+}
+
+.chibi-card-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 64px;
+  border-radius: var(--r-s);
+  background: var(--sc-surface-2);
+  overflow: hidden;
+}
+
+.chibi-card-art.is-square {
+  height: 56px;
+}
+
+.chibi-card-art img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.chibi-card-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 4px;
+  border-radius: var(--r-tag);
+  font-size: var(--fs-11);
+  line-height: 15px;
+  font-weight: 700;
+}
+
+.chibi-card-badge.is-fes {
+  background: var(--tone-violet-bg);
+  color: var(--tone-violet-fg);
+}
+
+.chibi-card-badge.is-lock {
+  background: var(--sc-surface);
+  color: var(--sc-text-2);
+  border: 1px solid var(--sc-line);
+}
+
+.chibi-card-label {
+  width: 100%;
+  font-size: var(--fs-11);
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chibi-acc-own {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chibi-subhead {
+  flex: none;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  color: var(--sc-text-2);
+  letter-spacing: .04em;
+}
+
+.chibi-acc-chips {
+  gap: 4px;
+}
+
+.chibi-acc-chips .chip {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-11);
+}
+
+.chibi-empty {
+  font-size: var(--fs-11);
+  color: var(--sc-text-2);
+  padding: var(--sp-2) 0;
+  text-align: center;
+}
+
+.chibi-empty-inline {
+  font-size: var(--fs-11);
+  color: var(--sc-text-2);
+}

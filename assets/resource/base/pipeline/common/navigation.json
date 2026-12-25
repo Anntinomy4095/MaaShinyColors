@@ -391,6 +391,9 @@
     "SC.Nav.BackOne": {
         "recognition": "Or",
         "any_of": [
+            "SC.Nav.FesTicketResult.Guard",
+            "SC.Nav.FesTicketConfirm.Guard",
+            "SC.Nav.FesTicketDialog.Guard",
             "SC.Nav.MatchSkip.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.ShopList.Guard",
@@ -421,6 +424,10 @@
             "SC.Nav.CollaboEvent.Guard",
             "SC.Nav.CollaboDifficulty.Guard",
             "SC.Nav.CollaboUnit.Guard",
+            "SC.Nav.Stage283Picker.Guard",
+            "SC.Nav.Stage283Unit.Guard",
+            "SC.Nav.Stage283Select.Guard",
+            "SC.Nav.Stage283Top.Guard",
             "SC.Common.Stop.ProduceInProgress",
             "SC.Common.Stop.BusinessReport",
             "SC.Common.Stop.GradeLive",
@@ -431,6 +438,9 @@
         "pre_delay": 0,
         "post_delay": 0,
         "next": [
+            "SC.Nav.FesTicketResult.Close",
+            "SC.Nav.FesTicketConfirm.Cancel",
+            "SC.Nav.FesTicketDialog.Cancel",
             "SC.Nav.MatchSkip.Cancel",
             "SC.Nav.Mission.Back",
             "SC.Nav.ShopList.Back",
@@ -461,6 +471,10 @@
             "SC.Nav.CollaboEvent.Back",
             "SC.Nav.CollaboDifficulty.Back",
             "SC.Nav.CollaboUnit.Back",
+            "SC.Nav.Stage283Picker.Back",
+            "SC.Nav.Stage283Unit.Back",
+            "SC.Nav.Stage283Select.Back",
+            "SC.Nav.Stage283Top.Back",
             "SC.Common.Stop.ProduceInProgress",
             "SC.Common.Stop.BusinessReport",
             "SC.Common.Stop.GradeLive",
@@ -471,6 +485,51 @@
         ],
         "on_error": [
             "SC.Common.FailTask"
+        ]
+    },
+    "SC.Nav.UnknownPage.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackUndimmed",
+            "SC.Common.Color.BackArrow"
+        ]
+    },
+    "SC.Nav.UnknownPage.Back": {
+        "doc": "误触进入的未收录页面：只在回首页流程最后使用，有左下返回键就点一次，再按新画面继续。",
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackUndimmed",
+            "SC.Common.Color.BackArrow"
+        ],
+        "action": "Click",
+        "target": [
+            20,
+            628,
+            74,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 1000,
+        "max_hit": 4,
+        "timeout": 15000,
+        "next": [
+            "SC.Nav.UnknownPage.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "未收录的页面：点左下返回。"
+        }
+    },
+    "SC.Nav.UnknownPage.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Popup.CloseKnown",
+            "SC.Common.Color.BackUndimmed"
         ]
     },
     "SC.Nav.NotHandled": {
@@ -529,6 +588,149 @@
         "recognition": "Or",
         "any_of": [
             "SC.Nav.MatchMain.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.FesTicketResult.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Result.Undimmed",
+            "SC.FesTicket.Result.Title",
+            "SC.FesTicket.Result.Body",
+            "SC.FesTicket.Result.CloseLabel"
+        ]
+    },
+    "SC.Nav.FesTicketResult.Close": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Result.Undimmed",
+            "SC.FesTicket.Result.Title",
+            "SC.FesTicket.Result.Body",
+            "SC.FesTicket.Result.CloseLabel"
+        ],
+        "action": "Click",
+        "target": [
+            566,
+            476,
+            92,
+            25
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.FesTicketResult.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「使用結果」。"
+        }
+    },
+    "SC.Nav.FesTicketResult.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.FesTicketConfirm.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Confirm.Undimmed",
+            "SC.FesTicket.Confirm.Title",
+            "SC.FesTicket.Confirm.Body",
+            "SC.FesTicket.Confirm.UseLabel"
+        ]
+    },
+    "SC.Nav.FesTicketConfirm.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Confirm.Undimmed",
+            "SC.FesTicket.Confirm.Title",
+            "SC.FesTicket.Confirm.Body",
+            "SC.FesTicket.Confirm.UseLabel"
+        ],
+        "action": "Click",
+        "target": [
+            470,
+            500,
+            88,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.FesTicketConfirm.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「使用確認」（非消费）。"
+        }
+    },
+    "SC.Nav.FesTicketConfirm.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.FesTicket.Dialog.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Nav.FesTicketDialog.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Dialog.Undimmed",
+            "SC.FesTicket.Dialog.Title",
+            "SC.FesTicket.Dialog.CancelLabel",
+            "SC.FesTicket.Dialog.UseLabel"
+        ]
+    },
+    "SC.Nav.FesTicketDialog.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Dialog.Undimmed",
+            "SC.FesTicket.Dialog.Title",
+            "SC.FesTicket.Dialog.CancelLabel",
+            "SC.FesTicket.Dialog.UseLabel"
+        ],
+        "action": "Click",
+        "target": [
+            470,
+            606,
+            140,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.Nav.FesTicketDialog.Settled"
+        ],
+        "on_error": [
+            "SC.Common.FailTask"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「フェス参加権回復」（非消费）。"
+        }
+    },
+    "SC.Nav.FesTicketDialog.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchSkip.Guard",
             "SC.Loading.Present"
         ],
         "pre_delay": 0,

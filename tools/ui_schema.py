@@ -77,18 +77,18 @@ UI_ONLY_OPTIONS = {
     # 2026-12-15 (over-defensive audit): was a developer-only Yes/No switch; a "No" saved in developer mode stayed hidden
     # after leaving it and every Shop run only read the list. Ticking Shop is the consent, like the other tasks.
     "商店兑换": {"label": "兑换", "default_case": "Yes", "cases": ("Yes",),
-                 "description": "固定开启：勾选任务即同意。消耗：マニー（只买所选的本日限定商品）。"},
+                 "description": "消耗：マニー。"},
     # 2026-11-27 user: the switch meant nothing; ticking the task is the consent (ticket and count are the task's
     # 训练券 / 训练数量 options), so it is fixed to Yes and hidden like Collabo使用Pass.
     "训练使用铜券": {"label": "使用训练券", "default_case": "Yes", "cases": ("Yes",),
-                     "description": "固定开启：勾选任务即同意。消耗：所选训练券×数量。"},
+                     "description": "消耗：所选训练券×数量。"},
     # 2026-12-02 user: the sampling-period 「Match只采样」 is gone; ticking Match is the consent (fixed on, hidden).
     "Match使用参加权": {"label": "使用 Fes 参加权", "default_case": "Yes", "cases": ("Yes",),
-                        "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。"},
+                        "description": "消耗：Fes 参加权，每场 1。"},
     # 2026-12-15 (issue #2, 0.1.13): fixed on like the other tasks — ticking Grade Fes is the consent. The old default
     # "No" was lost whenever the panel re-ticked the task by itself (new game day), so the run had no spend grant.
     "Grade使用参加权": {"label": "使用 Fes 参加权", "default_case": "Yes", "cases": ("Yes",),
-                        "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每局 1（五倍消耗时 5）。"},
+                        "description": "消耗：Fes 参加权，每局 1（五倍消耗时 5）。"},
     # 2026-10-12 (user): one run = one W.I.N.G.; resume an in-progress run, otherwise start one (stamina 30), at most
     # one Produce per run. 2026-10-13 (user): this saved setting itself is the stamina consent (no extra start dialog;
     # the page still sends confirmed:true and the host re-derives the spend flag from the saved profile). Renamed from
@@ -97,19 +97,27 @@ UI_ONLY_OPTIONS = {
     # saved "No" is migrated away (_migrate_options; the host and the page drop an unknown case the same way). An
     # in-progress Produce is continued only after the P idol / team check (tools/ui_wing.py ``verify_resume``).
     "Produce可开新局": {"label": "没有进行中就开新局", "default_case": "Yes", "cases": ("Yes",),
-                        "description": "有进行中的一局：核对 P 偶像与编队，一致才接着打，否则停止。没有：开新局。"
-                                       "消耗：每局体力 30（按「プロデュース開始」），局数按「次数」。"},
+                        "description": "有进行中的一局时接着打，没有就开新局。消耗：每局体力 30。"},
     # 2026-11-19 user: ticking the task is the consent (like W.I.N.G.), so the switch is fixed to Yes and hidden.
     "Collabo使用Pass": {"label": "使用 Pass", "default_case": "Yes", "cases": ("Yes",),
-                       "description": "固定开启：勾选任务即同意。消耗：每局コラボフェスパス 1。"},
+                       "description": "消耗：每局コラボフェスパス 1。"},
     # 2026-11-21 user: ticking the task is the consent (like Collabo, W.I.N.G.), so the switch is fixed to Yes and hidden.
     "Auto开始消耗体力": {"label": "开始 Auto", "default_case": "Yes", "cases": ("Yes",),
-                         "description": "固定开启：勾选任务即同意。消耗：体力 30×次数。"},
+                         "description": "消耗：体力 30×次数。"},
     # 2026-10-13: No = the next run checks the P card only and re-reads the unit (the user changed
     # the S/Guest of that unit in the game since Maa's last 编队快照). Never an authority; tools/ui_wing.py reads it.
     "Produce核对上次编队": {"label": "核对上次读到的 S/Guest", "default_case": "Yes",
-                            "description": "开：开局前按上次读到的编队核对 S/Guest，不符就停。关：只核对 P，本次重新读取编队。"},
+                            "description": "关：只核对 P，并重新读取编队。"},
 }
+# 2026-12-25 (user: 「直接让用户排任务」): Produce as ordinary rows of the 任务 list. Each is a run of its own (supervised_wing /
+# supervised_stage283) that ui/app.js starts at its place in the list, set up on 「培育」; they never enter a run config.
+OWN_RUN_TASKS = (
+    {"name": "WingRun", "label": "W.I.N.G.", "own_run": "wing", "options": ("培育局数",)},
+    {"name": "HaloRun", "label": 'say "Halo"', "own_run": "halo", "options": ()},
+    {"name": "Stage283Run", "label": "283 Stage", "own_run": "stage283", "options": ("培育局数",)},
+)
+OWN_RUN_OPTIONS = {"培育局数": {"label": "局数", "description": "连续打的局数。消耗：每局自然体力 30。", "default_case": "1",
+                                "cases": ("1", "2", "3", "4", "5")}}
 # UI-only options that are not spend switches, appended to the task's options in this order.
 UI_ONLY_TASK_OPTIONS = {"AutoProduce": ("Produce核对上次编队",)}
 
@@ -199,6 +207,15 @@ def export_schema(interface_path=INTERFACE_PATH, table_path=ACTION_TABLE):
             add_ui_only(task, key)
         _require(key in task["options"] and spend_option["when"] in {c["name"] for c in options[key]["cases"]},
                  f"任务 {task['name']} 的消耗开关无效: {key}")
+    for item in OWN_RUN_TASKS:
+        _require(item["name"] not in interface.tasks, f"UI 任务与 interface 冲突: {item['name']}")
+        tasks.append({"name": item["name"], "label": item["label"], "description": "", "entry": None, "default_check": False,
+                      "options": list(item["options"]),
+                      "ui": {"spend_flag": None, "spend_action": None, "spend_option": None, "migrated": True, "own_run": item["own_run"]}})
+    for key, meta in OWN_RUN_OPTIONS.items():
+        _require(key not in interface.options, f"UI 选项与 interface 冲突: {key}")
+        options[key] = {"key": key, "type": "select", "label": meta["label"], "description": meta["description"],
+                        "default_case": meta["default_case"], "cases": [{"name": c} for c in meta["cases"]], "ui_only": True}
     presets = []
     for name, preset in interface.presets.items():
         presets.append({
@@ -390,6 +407,8 @@ def _profile_to_run_config(schema, profile):
         name = item.get("name")
         _require(name in tasks_by_name and name not in seen, f"未知或重复任务: {name}")
         seen.add(name)
+        if tasks_by_name[name]["ui"].get("own_run"):
+            continue
         chosen = item.get("option") or {}
         _require(isinstance(chosen, dict), f"选项必须为对象: {name}")
         option = {}

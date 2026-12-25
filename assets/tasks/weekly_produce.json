@@ -5,7 +5,7 @@
             "label": "Auto Produce（周常）",
             "entry": "SC.WeeklyProduce.Entry",
             "default_check": false,
-            "description": "用游戏「オートスケジュール」的「オート1」开 Auto。オート1 每次进入都是空的：Maa 按所选剧本、编队、育成方針与带书设定，不带道具；再设回数与「ループする」、核对体力后按「プロデュース開始」。消耗：体力 30×次数；开ループ时体力与リカバリーソーダ共 750。读数不符或画面未采样都停止。",
+            "description": "用游戏「オート1」按所选剧本、编队、育成方針与带书开始 Auto。消耗：体力 30×次数；开ループ时体力与リカバリーソーダ共 750。",
             "option": [
                 "Auto核对剧本",
                 "Auto编队来源",
@@ -147,7 +147,7 @@
         "Auto使用スキップ": {
             "type": "switch",
             "label": "用スキップ完成（验证后再开）",
-            "description": "开：按「スキップ」（每日 5 次）而不是「プロデュース開始」。スキップ的消耗尚未验证，默认关。",
+            "description": "用「スキップ」（每日 5 次）代替「プロデュース開始」。消耗尚未验证。",
             "default_case": "No",
             "cases": [
                 {
@@ -175,7 +175,7 @@
         "Auto核对剧本": {
             "type": "select",
             "label": "剧本",
-            "description": "オート1 的剧本。S.T.E.P. 带 3 本ノウハウブック，其他剧本不带书。按目标词条：按ノウハウ页的目标，选 Auto 能拿到缺少词条的剧本；没有则 W.I.N.G.。",
+            "description": "按目标词条：选 Auto 能拿到缺少词条的剧本，没有则 W.I.N.G.。",
             "default_case": "W.I.N.G.",
             "cases": [
                 {
@@ -243,7 +243,7 @@
         "Auto编队来源": {
             "type": "select",
             "label": "编队",
-            "description": "自动编队：先把 Maa 选的 P、4 张 S 与嘉宾写入下面的ユニット（覆盖原队伍），不消耗。指定ユニット：用ユニット现有队伍。",
+            "description": "自动编队：把 Maa 选的 P、S 与 Guest 写入下面的ユニット。指定ユニット：用现有编队。",
             "default_case": "自动编队",
             "cases": [
                 {
@@ -271,7 +271,7 @@
         "Auto编队": {
             "type": "select",
             "label": "ユニット",
-            "description": "Auto 用的ユニット（1–20）。自动编队会改写它。",
+            "description": "Auto 使用的ユニット。",
             "default_case": "ユニット1",
             "cases": [
                 {
@@ -479,7 +479,7 @@
         "Auto带书": {
             "type": "select",
             "label": "带书",
-            "description": "S.T.E.P. 带的 3 本：最近設定履歴、游戏里的プリセット1/2，或ノウハウ页保存的三本（只在选书第一屏找）。",
+            "description": "S.T.E.P. 带入的 3 本ノウハウブック。",
             "default_case": "最近設定履歴",
             "cases": [
                 {
@@ -521,13 +521,23 @@
                             }
                         }
                     }
+                },
+                {
+                    "name": "按目标自动",
+                    "pipeline_override": {
+                        "SC.WeeklyProduce.Config.Books": {
+                            "attach": {
+                                "books": "rank"
+                            }
+                        }
+                    }
                 }
             ]
         },
         "Auto育成方針": {
             "type": "select",
             "label": "育成方針",
-            "description": "自动：按 P 卡的特长；Balanced 或读不出时保持游戏里的方針。",
+            "description": "自动：按 P 卡的特长选择。",
             "default_case": "自动",
             "cases": [
                 {

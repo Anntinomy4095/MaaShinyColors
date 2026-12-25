@@ -137,7 +137,7 @@ class RecoveryTicketTests(unittest.TestCase):
         short = fa.plan(alloc(("GradeFes", "MatchSkip"), match_mode="fixed", match_count=20, match_recovery=True,
                               match_recovery_cap=1, grade_runs=2), (19, 20), ON)
         self.assertIn("over_allocated", short.warnings)
-        self.assertNotIn("recovery_not_implemented", short.errors)
+        self.assertEqual(short.errors, ())
 
     def test_config_fields(self):
         config = mt.MatchConfig.from_params({"use_recovery_tickets": True, "recovery_cap": 3})
@@ -258,8 +258,8 @@ class ProfilePreflightTests(unittest.TestCase):
         self.assertNotEqual(ui_schema.fes_preflight(self.schema, profile, observed=(20, 20)).status, "refused")
         from tools import run_tasks
         item = profile["tasks"][1]
-        self.assertIn("fes-recovery-use", run_tasks.item_spend_actions(item))
-        self.assertNotIn("fes-recovery-use", run_tasks.item_spend_actions("MatchSkip"))
+        self.assertIn("fes-ticket-use", run_tasks.item_spend_actions(item))
+        self.assertNotIn("fes-ticket-use", run_tasks.item_spend_actions("MatchSkip"))
 
     def test_match_first_and_over_capacity_profiles_still_run(self):
         # 2026-12-15 (user): never refused and never reordered; list order = run order

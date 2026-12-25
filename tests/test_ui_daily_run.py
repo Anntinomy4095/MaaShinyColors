@@ -59,15 +59,15 @@ async function attempt({fail = false, blocked = false, single = false, taskStatu
     throw new Error(command);
   }};
   const start = new Function('env', `const {store, bridge, schema, PROFILE_VERSION, PREFS_KEY, formatTime,
-    saveLocal, toast, singleTaskState, dailyRunState, WING_TASK, wingBlockers, startBlockers, devMode, wingOnly,
-    profileToRunConfig, profileSpendFlags, liveProblems, saveAcks, startNotice, gameDay, taskInQueue, openConfirm} = env;
+    saveLocal, toast, singleTaskState, dailyRunState, WING_TASK, wingBlockers, startBlockers, devMode, devRunMode, wingOnly,
+    profileToRunConfig, profileSpendFlags, liveProblems, saveAcks, startNotice, gameDay, taskInQueue, openConfirm, autoRuns, autoBookPrefs, isOwnRun} = env;
     ${persistSource}; return (${startSource});`)({
       store, bridge, schema, PROFILE_VERSION: S.PROFILE_VERSION, PREFS_KEY: 'prefs', formatTime: () => 'now',
       saveLocal() {}, toast: text => messages.push(text), ...D,
       profileToRunConfig: S.profileToRunConfig, profileSpendFlags: S.profileSpendFlags,
       liveProblems: () => blocked ? ['游戏窗口未连接'] : [], saveAcks() {},
       // the same-day warning (startNotice) has its own tests; here it has nothing to say
-      startNotice: () => ({lines: []}), gameDay: () => '2026-10-28', taskInQueue: () => true, openConfirm: async () => true,
+      startNotice: () => ({lines: []}), gameDay: () => '2026-10-28', taskInQueue: () => true, openConfirm: async () => true, autoRuns: () => [], autoBookPrefs: async () => ({}), isOwnRun: () => false,
     });
   const pending = start(single ? 'Training' : null);
   await new Promise(resolve => setImmediate(resolve));
@@ -129,12 +129,11 @@ console.log(JSON.stringify({fresh: await attempt(), failed: await attempt({fail:
             "const payload = { version: 1, summary: { rank: 'B+' }, recommendation: { auto_action: 'delete' },"
             " reward_missing: ['book_2', 'book_1_protect', 'ex_skills', 'BAD CODE'] };"
             "const clean = cleanEndPayload(payload);"
-            "console.log(JSON.stringify({ missing: clean.rewardMissing, auto: clean.autoAction,"
+            "console.log(JSON.stringify({ missing: clean.rewardMissing,"
             " texts: clean.rewardMissing.map(missingText),"
             " result: cleanEndResult({ written_at: '2026-10-11T10:00:00+09:00', payload }) !== null,"
             " noStamp: cleanEndResult({ payload }) }));")
         self.assertEqual(out["missing"], ["book_2", "book_1_protect", "ex_skills"])
-        self.assertIsNone(out["auto"])
         self.assertEqual(out["texts"][0], "第 2 本ノウハウブック")
         self.assertIn("保護", out["texts"][1])
         self.assertTrue(out["result"])

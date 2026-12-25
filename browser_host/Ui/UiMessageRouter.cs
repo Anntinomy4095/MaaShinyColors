@@ -86,6 +86,8 @@ internal sealed class UiMessageRouter
         accepted |= _knowhowScan?.RequestStop() ?? false;
         accepted |= CardLibrary?.RequestStop() ?? false;
         accepted |= ExternalStop?.Invoke() ?? false;
+        // 283 Stage 半自动 (read-only worker): 紧急停止 ends it until the panel asks again.
+        if (kind == "emergency") { accepted |= Stage283Stop?.Invoke() ?? false; }
         return accepted;
     }
 
@@ -100,6 +102,25 @@ internal sealed class UiMessageRouter
     internal Func<bool, bool?>? GameAudio { get; set; }
     internal UiGameData? GameData { get; set; }
     internal UiCardLibrary? CardLibrary { get; set; }
+    /// <summary>
+    /// v0.2 283 Stage 半自动 (game host only; read-only, never game input). Stage283Watch: the page shows (true) or left
+    /// (false) 「Produce → 283 Stage」, returns the applied state. Stage283Overlay: 高亮框 on/off (saved in the host prefs),
+    /// returns the applied state. Stage283Status: status.update.stage283. Stage283Stop: 紧急停止 fan-out. Stage283Override:
+    /// one stage283.override.* correction (the host alone writes dev_assets/private/stage283/overrides.json), returns the
+    /// file's rev and null, or a refusal. Null elsewhere.
+    /// </summary>
+    internal Func<bool, bool?>? Stage283Watch { get; set; }
+    internal Func<bool, bool?>? Stage283Overlay { get; set; }
+    /// <summary>stage283.strategy.set: 目标 / 风格 / 牌型偏好 for the advice (saved in the host prefs); null when refused.</summary>
+    internal Func<string, string, string?, JsonObject?>? Stage283Strategy { get; set; }
+    internal Func<JsonObject>? Stage283Status { get; set; }
+    internal Func<bool>? Stage283Stop { get; set; }
+    internal Action? Stage283RunStarted { get; set; }
+    internal Func<(string Goal, string Style, string RoleTarget)>? Stage283StrategyGet { get; set; }
+    internal Func<string, JsonElement, (int Rev, string? Error)>? Stage283Override { get; set; }
+    internal UiStage283Preview? Stage283Preview { get; set; }
+    /// <summary>带书 「读取画面」 (game window only).</summary>
+    internal UiTeamScreen? TeamScreen { get; set; }
     /// <summary>Copies newer repo ui/game-assets modules to the served ui folder (status.update game_assets).</summary>
     internal UiGameAssetSync? AssetSync { get; set; }
 
@@ -120,6 +141,8 @@ internal sealed class UiMessageRouter
     internal Func<string, string?>? WindowLayout { get; set; }
     /// <summary>Current panel side (right / left / detached) for status.update.window_layout (null without a game window).</summary>
     internal Func<string>? PanelSide { get; set; }
+    /// <summary>CSS px the docked panel starts below the window's top (its resize edge; 0 maximized or detached): the page's header is that much shorter.</summary>
+    internal Func<int>? PanelTopInset { get; set; }
 
     /// <summary>Events for the page (status.update / log.append); the panel host posts them to the UI core only.</summary>
     internal event Action<string>? EventReady;
@@ -133,12 +156,18 @@ internal sealed class UiMessageRouter
         catch (Exception exception) { Fault?.Invoke(source, exception); }
     }
 
+    /// <summary>The window is about to close: running work ends, nothing new starts.</summary>
+    internal bool Closing { get; set; }
+
+    private static readonly HashSet<string> Starts = new(StringComparer.Ordinal)
+    { "run.start", "cards.scan.start", "knowhow.scan.start", "cards.library.update", "cards.library.resume", "team.propose", "stage283.team.preview", "storage.clean" };
+
     internal bool StatusSubscribed { get; private set; }
     internal bool LogSubscribed { get; private set; }
     internal RunAudit? LastRun { get; private set; }
     internal IReadOnlyList<Decision> Decisions => _decisions;
 
-    /// <summary>Returns the reply JSON, or null when the message is dropped without a reply (wrong origin / unparseable).</summary>
+    /// <summary>Returns the immediate reply, or null for a dropped message or a deferred preview reply.</summary>
     internal string? Handle(string? source, string? json)
     {
         if (source is null || !string.Equals(source, _protocol.SourceUri, StringComparison.Ordinal))
@@ -168,6 +197,7 @@ internal sealed class UiMessageRouter
             var parameters = message.GetProperty("params");
             var paramsError = _protocol.Validate(parameters, _protocol.CommandParams(command), "params");
             if (paramsError is not null) { return Reply(source, id, command, null, "参数无效：" + paramsError); }
+            if (Closing && Starts.Contains(command)) { return Reply(source, id, command, null, "程序正在关闭"); }
             try { return Dispatch(source, id, command, parameters); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
             { return Reply(source, id, command, null, "处理失败：" + exception.GetType().Name); }
@@ -179,7 +209,36 @@ internal sealed class UiMessageRouter
         }
     }
 
-    private string Dispatch(string source, string id, string command, JsonElement parameters)
+    private async Task ReplyTeamScreen(UiTeamScreen reader, string source, string id)
+    {
+        const string command = "team.read_screen";
+        var (cards, error) = await reader.ReadAsync();
+        EventReady?.Invoke(Reply(source, id, command, cards is null ? null : new JsonObject { ["cards"] = cards }, error));
+    }
+
+    private async Task ReplyStage283Preview(UiStage283Preview advisor, string source, string id, UiStage283Preview.Request request)
+    {
+        const string command = "stage283.team.preview";
+        string reply;
+        try
+        {
+            var owned = _profiles.Load()["prefs"]?["owned_cards"] as JsonObject;
+            var result = await advisor.PreviewAsync(owned, request);
+            if (!JsonNode.DeepEquals(owned, _profiles.Load()["prefs"]?["owned_cards"]))
+            {
+                advisor.Cancel();
+                reply = Reply(source, id, command, null, "持有卡已更新，请重新预览");
+            }
+            else { reply = Reply(source, id, command, new JsonObject { ["preview"] = result }, null); }
+        }
+        catch (OperationCanceledException) { reply = Reply(source, id, command, null, "推荐已取消或超时"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+            or JsonException or System.ComponentModel.Win32Exception)
+        { reply = Reply(source, id, command, null, "推荐计算失败，请重试"); }
+        EventReady?.Invoke(reply);
+    }
+
+    private string? Dispatch(string source, string id, string command, JsonElement parameters)
     {
         switch (command)
         {
@@ -219,12 +278,12 @@ internal sealed class UiMessageRouter
                 {
                     if (_engine is null)
                     {
-                        EmitLog("info", "preview", "界面预览：未连接游戏，任务不会启动。");
-                        EmitLog("info", "preview", "状态与日志均为预览数据。");
+                        EmitLog("info", "preview", "界面预览，未连接游戏");
+                        EmitLog("debug", "preview", "状态与日志均为预览数据");
                     }
                     else
                     {
-                        if (_hostStatus is null) { EmitLog("info", "preview", "界面预览：未连接游戏；开发者选项中可离线回放。"); }
+                        if (_hostStatus is null) { EmitLog("info", "preview", "界面预览，未连接游戏"); }
                         Emit("run.history", new JsonObject { ["runs"] = new JsonArray(_engine.History.Select(item => (JsonNode)item.DeepClone()).ToArray()) });
                     }
                 }
@@ -283,8 +342,62 @@ internal sealed class UiMessageRouter
                 var libraryPaused = CardLibrary?.RequestPause() ?? false;
                 EmitStatus();
                 return Reply(source, id, command, new JsonObject { ["paused"] = libraryPaused }, null);
+            case "stage283.watch":
+                if (Stage283Watch is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
+                var watching = Stage283Watch(parameters.GetProperty("active").GetBoolean());
+                EmitStatus();
+                return watching is bool active
+                    ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["active"] = active }, null)
+                    : Reply(source, id, command, null, "283 Stage 识别不可用。");
+            case "stage283.overlay.set":
+                if (Stage283Overlay is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
+                var overlay = Stage283Overlay(parameters.GetProperty("enabled").GetBoolean());
+                EmitStatus();
+                return overlay is bool shown
+                    ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["enabled"] = shown }, null)
+                    : Reply(source, id, command, null, "高亮框不可用。");
+            case "stage283.strategy.set":
+                if (Stage283Strategy is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
+                var roleTargetParam = parameters.TryGetProperty("role_target", out var rtElem) && rtElem.ValueKind == JsonValueKind.String
+                    ? rtElem.GetString() : null;
+                var strategy = Stage283Strategy(parameters.GetProperty("goal").GetString()!, parameters.GetProperty("style").GetString()!, roleTargetParam);
+                EmitStatus();
+                return strategy is not null
+                    ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["strategy"] = strategy }, null)
+                    : Reply(source, id, command, null, "策略无法保存。");
+            case "stage283.override.insight":
+            case "stage283.override.insight_order":
+            case "stage283.override.stage_rules":
+            case "stage283.override.card_mark":
+            case "stage283.override.clear":
+                if (Stage283Override is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
+                var (overrideRev, overrideError) = Stage283Override(command, parameters);
+                EmitStatus();
+                return overrideError is null
+                    ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["rev"] = overrideRev }, null)
+                    : Reply(source, id, command, null, overrideError);
+            case "stage283.team.preview":
+                if (Stage283Preview is null) { return Reply(source, id, command, null, "需更新程序后才能预览自动编队。"); }
+                var pStat = parameters.TryGetProperty("stat", out var pStatEl) && pStatEl.ValueKind == JsonValueKind.String
+                    ? pStatEl.GetString()! : "auto";
+                var pSlot = parameters.TryGetProperty("slot", out var pSlotEl) && pSlotEl.TryGetInt32(out var slotNum)
+                    ? slotNum : 1;
+                var pRole = parameters.TryGetProperty("role_target", out var pRoleEl) && pRoleEl.ValueKind == JsonValueKind.String
+                    ? pRoleEl.GetString()! : (Stage283StrategyGet?.Invoke().RoleTarget ?? "auto");
+                var pChosen = parameters.TryGetProperty("p_card", out var pCardEl) && pCardEl.ValueKind == JsonValueKind.String
+                    && UiStage283Preview.IsPCard(pCardEl.GetString()) ? pCardEl.GetString() : null;
+                long? pReqId = parameters.TryGetProperty("req_id", out var pReqEl) && pReqEl.TryGetInt64(out var reqNum)
+                    ? reqNum : null;
+                var pPick = parameters.TryGetProperty("pick", out var pPickEl) ? UiStage283Preview.Pick(JsonNode.Parse(pPickEl.GetRawText())) : null;
+                _ = ReplyStage283Preview(Stage283Preview, source, id, new(pStat, pSlot, pRole, pReqId, pChosen, pPick,
+                    CardIdList(parameters, "lock"), CardIdList(parameters, "exclude")));
+                return null;
+            case "team.read_screen":
+                if (TeamScreen is null) { return Reply(source, id, command, null, "需要在游戏窗口中使用。"); }
+                _ = ReplyTeamScreen(TeamScreen, source, id);
+                return null;
             case "team.propose":
-                if (_teamPropose is null) { return Reply(source, id, command, null, "需要更新程序后才能重新生成推荐。"); }
+                if (_teamPropose is null) { return Reply(source, id, command, null, "需更新程序后才能重新生成推荐。"); }
                 var proposeP = parameters.GetProperty("p_card").GetString()!;
                 var proposePrimary = parameters.GetProperty("primary").GetString()!;
                 var proposeEngine = parameters.TryGetProperty("engine", out var engineValue) ? engineValue.GetString() : null;
@@ -359,7 +472,7 @@ internal sealed class UiMessageRouter
                     ? Reply(source, id, command, new JsonObject { ["accepted"] = true, ["panel_side"] = appliedSide }, null)
                     : Reply(source, id, command, null, "面板位置不可用。");
             case "app.support":
-                if (Support is null) { return Reply(source, id, command, null, "需要更新程序。"); }
+                if (Support is null) { return Reply(source, id, command, null, "需更新程序。"); }
                 try
                 {
                     var (supportResult, supportError) = Support.Handle(parameters.GetProperty("op").GetString()!, parameters);
@@ -386,6 +499,9 @@ internal sealed class UiMessageRouter
         if (_knowhowScan?.Active == true) { return Reply(source, id, command, null, "正在扫描ノウハウ，请等它结束或先停止。"); }
         var config = parameters.GetProperty("config");
         var requested = JsonNode.Parse(config.GetProperty("tasks").GetRawText())!.AsArray();
+        // Stage283Auto is supervised-only (outside schema.json), so it must branch before _profiles.Sanitize.
+        if (parameters.GetProperty("mode").GetString() == UiEngineSupervisor.Stage283Mode)
+        { return StartStage283(source, id, command, parameters, requested); }
         var clean = _profiles.Sanitize(new JsonObject { ["schema_version"] = 1, ["tasks"] = requested.DeepClone() })["tasks"]?.AsArray() ?? new JsonArray();
         if (!SameTasks(requested, clean)) { return Reply(source, id, command, null, "运行配置含未知任务、选项或分支。"); }
         double? timeout = config.TryGetProperty("task_timeout_s", out var t) ? t.GetDouble() : null;
@@ -407,6 +523,80 @@ internal sealed class UiMessageRouter
     }
 
     internal const string WingSpendFlag = "allow_produce_spend";
+    internal const string Stage283SpendFlag = "allow_stage283_spend";
+
+    /// <summary>
+    /// run.start supervised_stage283 (v0.2): starts one supervised Stage283Auto run against the game host session.
+    /// Allows spending 30 natural stamina to start a new run only when the page explicitly sends allow_stage283_spend.
+    /// </summary>
+    private string StartStage283(string source, string id, string command, JsonElement parameters, JsonArray requested)
+    {
+        if (_hostStatus is null) { return Reply(source, id, command, null, "283 Stage 只能在游戏窗口中运行。"); }
+        if (!(parameters.TryGetProperty("confirmed", out var confirmed) && confirmed.ValueKind == JsonValueKind.True))
+        { return Reply(source, id, command, null, "283 Stage 需要开始前确认。"); }
+        if (requested.Count != 1 || requested[0] is not JsonObject single
+            || (string?)single["name"] != UiEngineSupervisor.Stage283Task
+            || single["enabled"]?.GetValue<bool>() != true
+            || (single["option"] is JsonObject opt && opt.Count > 0))
+        { return Reply(source, id, command, null, "283 Stage 需要单独运行，且不接受任务选项。"); }
+        if (_wingBlocker?.Invoke() is string blocker) { return Reply(source, id, command, null, "无法开始 283 Stage：" + CardScanRefusalText(blocker)); }
+        var session = _sessionPath?.Invoke();
+        if (session is null) { return Reply(source, id, command, null, "游戏画面尚未就绪，请稍后再试。"); }
+        var pageFlags = LastRun!.PageFlags;
+        if (pageFlags.Any(f => f != Stage283SpendFlag))
+        { return Reply(source, id, command, null, "283 Stage 不接受其他消耗选项。"); }
+        var allowSpend = pageFlags.Contains(Stage283SpendFlag);
+        var prefs = _profiles.Load()["prefs"];
+        var saved = prefs?["stage283_auto"] as JsonObject;
+        var owned = prefs?["owned_cards"] as JsonObject;
+        var stage283Auto = new JsonObject();
+        if (saved?["slot"] is JsonValue slotValue && slotValue.TryGetValue<int>(out var slot) && slot is >= 1 and <= 10)
+        { stage283Auto["slot"] = slot; }
+        if (saved?["stat"] is JsonValue statValue && statValue.TryGetValue<string>(out var stat) && stat is "auto" or "Vo" or "Da" or "Vi")
+        { stage283Auto["stat"] = stat; }
+        if (saved?["team"] is JsonValue teamValue && teamValue.TryGetValue<string>(out var team) && team is "auto" or "unit")
+        { stage283Auto["team"] = team; }
+        if (saved?["team"]?.ToString() == "auto" && saved["p"] is JsonValue pValue && pValue.TryGetValue<string>(out var pCard)
+            && UiStage283Preview.IsPCard(pCard))
+        { stage283Auto["p"] = pCard; }
+        if (saved?["team"]?.ToString() == "auto" && UiStage283Preview.Pick(saved["pick"]) is { } picked) { stage283Auto["pick"] = picked; }
+        if (saved?["runs"] is JsonValue runsValue && runsValue.TryGetValue<int>(out var runs) && runs is >= 1 and <= 5)
+        { stage283Auto["runs"] = runs; }
+        // 定时: an entry has its own 局数
+        if (parameters.TryGetProperty("stage283_runs", out var timedRuns)) { stage283Auto["runs"] = timedRuns.GetInt32(); }
+        if (saved?["route"] is JsonValue routeValue && routeValue.TryGetValue<int>(out var route) && route is >= 0 and <= 4)
+        { stage283Auto["route"] = route; }
+        if (saved?["groups"] is JsonArray savedGroups) { stage283Auto["groups"] = savedGroups.DeepClone(); }
+        if (Stage283StrategyGet?.Invoke() is var (goal, style, roleTarget))
+        {
+            if (goal is "success" or "great") { stage283Auto["goal"] = goal; }
+            if (style is "safe" or "balanced" or "bold") { stage283Auto["style"] = style; }
+            if (roleTarget is "auto" or "flush" or "full_house" or "straight") { stage283Auto["role_target"] = roleTarget; }
+        }
+        if (!allowSpend) { Stage283TakeoverTeam(stage283Auto); }
+        if (stage283Auto["team"]?.GetValue<string>() == "auto")
+        {
+            if (Stage283Preview?.Attach(stage283Auto, owned) != true)
+            { return Reply(source, id, command, null, "自动编队预览已失效，请重新预览"); }
+        }
+        Stage283RunStarted?.Invoke();
+        var clean = new JsonArray(new JsonObject { ["name"] = UiEngineSupervisor.Stage283Task, ["enabled"] = true });
+        var runId = _engine!.Start(UiEngineSupervisor.Stage283Mode, clean, null, session, null,
+            allowStage283Spend: allowSpend, stage283Auto: stage283Auto,
+            ownedCards: owned);
+        return Reply(source, id, command, new JsonObject { ["run_id"] = runId }, null);
+    }
+
+    /// <summary>
+    /// Without the spend flag the run can only take over the run in progress (辅助模式 → 托管模式, 2026-12-24): its team is
+    /// already fixed, whoever built it, so no 自动编队 preview is needed and the units are never edited.
+    /// </summary>
+    internal static void Stage283TakeoverTeam(JsonObject options)
+    {
+        options["team"] = "unit";
+        options.Remove("p");
+        options.Remove("pick");
+    }
 
     /// <summary>
     /// run.start supervised_wing: only the AutoProduce row enabled, confirmed:true (2026-10-13: the page no longer
@@ -512,7 +702,7 @@ internal sealed class UiMessageRouter
                         if (later is not null) { EmitLog("warn", "run", "扫描未开始：" + CardScanRefusalText(later)); }
                     }, () => CardLibrary?.IconsReady == true))   // images suffice; card details keep downloading
                 {
-                    EmitLog("info", "run", "先下载卡图（新装约 5 分钟），完成后自动开始扫描。");
+                    EmitLog("info", "run", "先下载卡图，约 5 分钟，完成后自动扫描");
                     return Reply(source, id, command, new JsonObject { ["accepted"] = true, ["after_card_library"] = true }, null);
                 }
                 if (CardLibrary?.AssetsMissing == true)
@@ -640,7 +830,7 @@ internal sealed class UiMessageRouter
     /// </summary>
     private string StorageCommand(string source, string id, string command, JsonElement parameters)
     {
-        if (Storage is null) { return Reply(source, id, command, null, "需要更新程序后才能管理存储。"); }
+        if (Storage is null) { return Reply(source, id, command, null, "需更新程序后才能管理存储。"); }
         switch (command)
         {
             case "storage.status":
@@ -698,6 +888,7 @@ internal sealed class UiMessageRouter
     /// <summary>Called by the panel host timer on the UI thread.</summary>
     internal void Tick()
     {
+        if (Closing) { _afterCardRefresh.Clear(); }
         if (_afterCardRefresh.Count > 0)
         {
             var due = _afterCardRefresh.Where(item => CardLibrary?.Running != true || item.Ready()).ToArray();
@@ -764,8 +955,11 @@ internal sealed class UiMessageRouter
             if (_cardScan is not null) { Part("card_scan", _cardScan.Status); }
             if (_knowhowScan is not null) { Part("knowhow_scan", _knowhowScan.Status); }
             Part("run_live", () => _liveStatus?.Read());
+            Part("engine_run", () => _engine?.Current());
             if (_teamPropose is not null) { Part("team_propose", _teamPropose.Status); }
             if (CardLibrary is not null) { Part("card_library", CardLibrary.Status); }
+            if (Stage283Status is not null) { Part("stage283", Stage283Status); }
+            status["team_screen"] = TeamScreen is not null;
             if (AssetSync is not null) { Part("game_assets", AssetSync.Status); }
             if (Storage is not null)
             {
@@ -779,7 +973,7 @@ internal sealed class UiMessageRouter
             }
             if (Support is not null) { Part("support", Support.Snapshot); }
             if (Startup is not null) { Part("startup_check", Startup.Snapshot); }
-            if (PanelSide is not null) { status["window_layout"] = new JsonObject { ["panel_side"] = PanelSide(), ["supported"] = true }; }
+            if (PanelSide is not null) { status["window_layout"] = new JsonObject { ["panel_side"] = PanelSide(), ["supported"] = true, ["top_inset"] = PanelTopInset?.Invoke() ?? 0 }; }
             if (_devTools is not null)
             {
                 foreach (var (key, value) in _devTools.Status()) { status[key] = value?.DeepClone(); }

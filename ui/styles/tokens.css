@@ -1,8 +1,8 @@
-/* Design tokens. 2026-10-09: Shiny Colors × minimal.
-   Pale lavender paper, white rounded panels with a soft shadow, slate-violet ink, one pink for "do / selected",
-   orange only for "needs you", glossy pastel badges for icons, dark slate ribbons for section labels.
-   Project-chosen values read off native screenshots (not official colours). Gradients, larger radii and shadows exist
-   ONLY as the tokens below; component CSS references them (tests/test_ui_static.py). WCAG AA pairs are asserted there. */
+/* Design tokens, v0.2 (0.1 history). Flat Shiny Colors × minimal:
+   lavender paper, white cards with a hairline and a soft shadow, slate ink, one pink for "do / selected", orange only for
+   "needs you". Four layers: surface / text / brand / status + attribute, then shape, space, motion and type scales.
+   Colours, gradients, larger radii and shadows exist ONLY here; page CSS references them (tests/test_ui_static.py, which
+   also asserts the WCAG AA pairs). Each colour has a light value here and a dark value in the two dark blocks below. */
 
 @font-face {
   font-family: "M PLUS Rounded 1c";
@@ -13,18 +13,44 @@
 
 :root {
   color-scheme: light;
+  /* ---- surface: page, paper, cards, wells, lines ----
+     --sc-bg / --sc-canvas / --sc-border / --sc-text(-2) / --sc-warning / --sc-surface and the umbrella tones stay equal to
+     the host chrome palette (browser_host UiShellForm.ShellPalette, tests/test_ui_host_guards.py) so the 44 px header row
+     and the status bar painted by the host match the page; the panel body uses --sc-paper. */
   --sc-bg: #FAF8F4;
+  --sc-paper: #F5F1F6;
   --sc-surface: #FFFFFF;
   --sc-surface-2: #F3EEF4;
+  --sc-canvas: #F3F1EC;
   --sc-border: #E6E2DA;
+  --sc-line: #DDD4E2;
+  --sc-line-strong: #B7A9BE;
   --sc-control: #8E7E96;
+  --card-bg: var(--sc-surface);
+  --card-line: var(--sc-line);
+  --card-radius: var(--r-l);
+  --card-pad: var(--sp-3);
+  --sc-umbrella-fill: #FFFFFF;
+  --sc-umbrella-line: #7D838B;
+  --sc-umbrella-rib: #A3A9B1;
+  --sc-umbrella-handle: #5B6470;
+  --sc-umbrella-shine: #D5DDE4;
+
+  /* ---- text: primary / secondary / muted, ink on ribbons ---- */
   --sc-text: #24232B;
   --sc-text-2: #6E6B76;
+  --sc-muted: #8A8496;
+  --sc-ribbon: #6A5D6E;
+  --sc-on-ribbon: #FFFFFF;
+
+  /* ---- brand: the one "do / selected" colour (primary buttons, selected tabs/segments, switches) ---- */
   --sc-primary: #E0438A;
   --sc-primary-strong: #C42876;
   --sc-primary-text: #B42A68;
   --sc-primary-tint: #FDEAF3;
   --sc-on-primary: #FFFFFF;
+
+  /* ---- status + attribute ---- */
   --sc-accent: #D96A24;
   --sc-accent-text: #A34C17;
   --sc-success: #2F8E6B;
@@ -33,56 +59,70 @@
   --sc-danger-strong: #B23733;
   --sc-on-danger: #FFFFFF;
   --sc-uncertain: #7A62C0;
-  --sc-muted: #8A8496;
-  --sc-canvas: #F3F1EC;
-  /* Panel page background (lavender paper). --sc-bg / --sc-canvas / --sc-border / --sc-text(-2) / --sc-warning / --sc-surface
-     stay equal to the host chrome palette (browser_host UiShellForm, tests/test_ui_host_guards.py) so the 44 px header row
-     and the status bar painted by the host match the page; the panel body uses this paper. */
-  --sc-paper: #F5F1F6;
-  /* Dark slate ribbon / tag (the game's 「期限」「✦ アイドル」 labels) and the lavender sparkle ✦. */
-  --sc-ribbon: #6A5D6E;
-  /* Card outlines and dotted rules: the game's mauve hairline (#D6CEDE on white bars, #9C8CA4 on panels). */
-  --sc-line: #DDD4E2;
-  --sc-line-strong: #B7A9BE;
-  --sc-on-ribbon: #FFFFFF;
-  --sc-sparkle: #C9B6DA;
-
-  /* Umbrella tones: the host chrome palette (UiShellForm.ShellPalette) mirrors them. */
-  --sc-umbrella-fill: #FFFFFF;
-  --sc-umbrella-line: #7D838B;
-  --sc-umbrella-rib: #A3A9B1;
-  --sc-umbrella-handle: #5B6470;
-  --sc-umbrella-shine: #D5DDE4;
-  /* Badge tones: soft tint (bg, plain fills) + ink (fg) + a two-stop glossy gradient for icon badges (white glyph). */
-  --tone-pink-bg: #FCE8F1; --tone-pink-fg: #C0457A;
+  /* one status family for badges, strips and counts; warning is the orange "needs you" accent */
+  --st-success: var(--sc-success);
+  --st-warning: var(--sc-accent);
+  --st-warning-text: var(--sc-accent-text);
+  --st-danger: var(--sc-danger);
+  --st-success-tint: color-mix(in srgb, var(--sc-success) 15%, transparent);
+  --st-warning-tint: color-mix(in srgb, var(--sc-accent) 15%, transparent);
+  --st-danger-tint: color-mix(in srgb, var(--sc-danger) 15%, transparent);
+  --st-warning-line: color-mix(in srgb, var(--sc-accent) 55%, var(--sc-line));
+  /* ink on any solid colour fill (status disc, attribute label, kind header): light white, dark near-black */
+  --st-on: var(--sc-on-danger);
+  /* Vo / Da / Vi / Me: one colour on every page (not the brand pink) */
+  --attr-vo: #D9475C; --attr-da: #2F7FD6; --attr-vi: #C98210; --attr-me: #8A5CD6;
+  /* icon badge tones: soft tint + ink, and the two-stop plate behind white task glyphs */
   --tone-sky-bg: #E4F0FB; --tone-sky-fg: #2F77B6;
   --tone-violet-bg: #EEE9FA; --tone-violet-fg: #7454B6;
-  --tone-mint-bg: #E2F4ED; --tone-mint-fg: #2D876A;
   --tone-amber-bg: #FBF0DC; --tone-amber-fg: #A2680F;
-  --tone-gray-bg: #EFEDF3; --tone-gray-fg: #66636E;
   --grad-pink: linear-gradient(160deg, #FF9CC9 0%, #EC5A9C 100%);
   --grad-sky: linear-gradient(160deg, #94CCFF 0%, #4A8FE2 100%);
   --grad-violet: linear-gradient(160deg, #C9AEFF 0%, #8467DB 100%);
   --grad-mint: linear-gradient(160deg, #8FE3C4 0%, #34A87F 100%);
   --grad-amber: linear-gradient(160deg, #FFD587 0%, #EE9A2C 100%);
+  --grad-wheel: linear-gradient(transparent, rgb(0 0 0 / .8) 40%, transparent 40%, transparent 60%, rgb(0 0 0 / .8) 60%, transparent);   /* mask of the time wheel */
   --grad-gray: linear-gradient(160deg, #CFCAD9 0%, #8E87A0 100%);
-  --gloss: linear-gradient(180deg, rgb(255 255 255 / .55) 0%, rgb(255 255 255 / .12) 55%, rgb(255 255 255 / 0) 56%);
-  --badge-ring: #FFFFFF;
   --badge-glyph: #FFFFFF;
-  /* Buttons: pink primary (every stop keeps white text >= 4.5:1), white→lavender secondary, panel wash. */
-  --grad-primary: linear-gradient(180deg, #D33682 0%, #C42876 100%);
-  --grad-button: linear-gradient(180deg, #FBFBFF 0%, #E4E5F8 100%);
-  --grad-hero: linear-gradient(180deg, #FFFFFF 0%, #FFFFFF 60%, #F8F3F9 100%);
-  --grad-meter: linear-gradient(180deg, #FFC6DD 0%, #F678B2 40%, #EE489C 100%);
-  --grad-meter-done: linear-gradient(90deg, #6FCBA4 0%, #2F8E6B 100%);
-  /* Card rarity frames and 凸 stars (资源 tab, 2026-10-08): frame colours are non-text decoration (>= 3:1 on surface). */
+  --task-badge-bg: linear-gradient(180deg, #FFFFFF 0%, #ECEEF6 100%); --task-badge-ink: #5A6592; --task-badge-ring: rgba(74, 86, 140, .16);
+  /* card rarity frames and 凸 stars (资源): non-text decoration, >= 3:1 on surface */
   --rar-ur: #B44D9C; --rar-ssr: #B57A0C; --rar-sr: #6F8296; --rar-r: #A06A3C; --rar-n: #8C877F;
   --lb-on: #F2B91E; --lb-max: #B98AF5; --lb-off: rgb(255 255 255 / .35); --card-bar: rgb(20 19 26 / .72); --on-card-bar: #FFFFFF;
+  /* 283 Stage: the game's own position colours, measured from the rank glyphs (ステラ / ルーナ / ソール / ノヴァ), stars, hand-card face. --s283-edge is how much
+     of the position colour edges a card; --s283-head-fill / -ink how a 心得 kind header is drawn (light: solid + white ink;
+     dark: a tint with kind-coloured ink). */
+  --s283-s: #FF54A0; --s283-l: #0E8AFF; --s283-o: #FF9000; --s283-n: #BC3EE0;
+  --s283-gold: #F5B821; --s283-star: #FFD34D;
+  --s283-card: var(--sc-surface); --s283-card-off: #D6D3DC;
+  --s283-edge: 0%; --s283-head-fill: 100%; --s283-head-ink: 0%;
 
+  /* ---- 0.2 定稿：粉→紫→蓝只用于页签细线、进度条与页面顶部的淡底色；其余 ---- */
+  --well: color-mix(in srgb, var(--sc-surface-2) 62%, var(--sc-surface));
+  --shine-1: #E9629E; --shine-2: #A274DE; --shine-3: #55A5E4;
+  --grad-shine: linear-gradient(90deg, var(--shine-1), var(--shine-2) 50%, var(--shine-3));
+  --grad-page: linear-gradient(transparent, var(--sc-paper) 220px), linear-gradient(90deg, color-mix(in srgb, var(--shine-1) 8%, var(--sc-paper)), color-mix(in srgb, var(--shine-2) 7%, var(--sc-paper)) 50%, color-mix(in srgb, var(--shine-3) 10%, var(--sc-paper)));
+  --grad-head: linear-gradient(100deg, color-mix(in srgb, var(--shine-1) 12%, transparent), color-mix(in srgb, var(--shine-2) 9%, transparent) 55%, color-mix(in srgb, var(--shine-3) 13%, transparent));
+  --grad-rainbow: linear-gradient(90deg, #D8478B, #8A63D2 50%, #3F8FD6);
+  --grad-glint: linear-gradient(90deg, transparent, rgb(255 255 255 / 75%), transparent);
+  --grad-dig: repeating-linear-gradient(-45deg, var(--tone-sky-fg) 0 4px, color-mix(in srgb, var(--tone-sky-fg) 45%, transparent) 4px 7px);
+  --grad-cardback: repeating-linear-gradient(45deg, var(--sc-surface-2) 0 4px, var(--sc-line) 4px 6px);
+  --mask-right: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+  --sc-gold: #A9730A;
+  /* 组合代表色（组合切换按钮）与 CoMETIK 图标的墨色 */
+  --unit-0: #F2A100; --unit-1: #953998; --unit-2: #FA8333; --unit-3: #E43B80; --unit-4: #E71212; --unit-5: #324787; --unit-6: #1C8971; --unit-7: #5B4A44; --unit-ink: #2A211E;
+  /* 283 心得稀有度：1 至 3 星 */
+  --medal-star-1: #77839B; --medal-star-2: #C27F00; --medal-star-3: #A94FC4;
+
+  /* ---- shape: --r-tag for chips / tags / state labels / banners, --r-bar for meters, --r-pill only for true circles,
+     switches and count badges ---- */
   --r-s: 4px;
   --r-m: 8px;
+  --r-pop: 10px;
   --r-l: 12px;
+  --r-xl: 14px;
   --r-pill: 999px;
+  --r-tag: 5px;
+  --r-bar: 2px;
   --r-badge: 30%;
 
   --sp-1: 4px;
@@ -92,12 +132,16 @@
   --sp-5: 24px;
   --sp-6: 32px;
 
-  /* Soft card shadow (panels sit on the paper like the game's white windows), floating layers, buttons, badges. */
+  /* soft card shadow, floating layers (dialogs, popovers, toasts), the selected segment */
   --shadow-card: 0 1px 2px rgb(60 48 96 / .06), 0 2px 10px rgb(60 48 96 / .05);
   --shadow-pop: 0 10px 30px rgb(44 40 56 / .16), 0 1px 3px rgb(44 40 56 / .08);
   --shadow-btn: 0 1px 0 rgb(120 104 160 / .25);
-  --shadow-btn-primary: 0 2px 0 rgb(140 24 82 / .35), inset 0 1px 0 rgb(255 255 255 / .28);
-  --shadow-badge: 0 0 0 1.5px var(--badge-ring), 0 1px 3px rgb(60 40 96 / .30);
+  --shadow-lift: 0 1px 2px rgb(50 30 60 / 5%), 0 4px 14px rgb(50 30 60 / 8%);
+  --shadow-dialog: 0 2px 6px rgb(40 24 56 / 8%), 0 18px 48px rgb(40 24 56 / 22%);
+  --guide-dim: rgb(28 20 40 / 66%);
+  --shadow-menu: 0 1px 3px rgb(40 24 56 / 8%), 0 10px 28px rgb(40 24 56 / 18%);
+  --shadow-ring: 0 0 0 1px var(--sc-line-strong);
+  --shadow-focus: 0 0 0 3px var(--sc-primary-tint);
 
   --dur-fast: 120ms;
   --dur-med: 180ms;
@@ -108,6 +152,8 @@
   --font-heading: "M PLUS Rounded 1c", "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", sans-serif;
   --font-mono: Consolas, "Cascadia Mono", monospace;
 
+  /* the only font sizes (设置 → 外观 字号 shifts the whole scale below) */
+  --fs-10: 10px;
   --fs-11: 11px;
   --fs-12: 12px;
   --fs-13: 13px;
@@ -115,8 +161,10 @@
   --fs-16: 16px;
   --fs-18: 18px;
   --fs-22: 22px;
+  --fs-28: 28px;
 
   --header-h: 44px;
+  --header-inset: 0px;   /* set by app.js: how far the docked panel starts below the window top */
   --statusbar-h: 24px;
   --panel-w: 400px;
   --game-w: 1280px;
@@ -153,38 +201,38 @@
     --sc-line: #3B3442;
     --sc-line-strong: #5A5064;
     --sc-on-ribbon: #1B1722;
-    --sc-sparkle: #5E527A;
     --sc-umbrella-fill: #F4F6F8;
     --sc-umbrella-line: #C9CED4;
     --sc-umbrella-rib: #9AA1A9;
     --sc-umbrella-handle: #E6E8EB;
     --sc-umbrella-shine: #FFFFFF;
-    --tone-pink-bg: #3A2430; --tone-pink-fg: #F2A3C0;
     --tone-sky-bg: #1F2E3B; --tone-sky-fg: #8CC6F0;
     --tone-violet-bg: #2D2740; --tone-violet-fg: #BBA8EE;
-    --tone-mint-bg: #1D322A; --tone-mint-fg: #82D0AF;
     --tone-amber-bg: #352A19; --tone-amber-fg: #E3B66B;
-    --tone-gray-bg: #2C2B32; --tone-gray-fg: #B8B4BE;
     --grad-pink: linear-gradient(160deg, #E77FB0 0%, #B83E79 100%);
     --grad-sky: linear-gradient(160deg, #6FAEE8 0%, #2F68B4 100%);
     --grad-violet: linear-gradient(160deg, #A68BE6 0%, #6046B0 100%);
     --grad-mint: linear-gradient(160deg, #6CC7A5 0%, #237D5E 100%);
     --grad-amber: linear-gradient(160deg, #E8B866 0%, #B87316 100%);
     --grad-gray: linear-gradient(160deg, #8E879E 0%, #5C566B 100%);
-    --gloss: linear-gradient(180deg, rgb(255 255 255 / .30) 0%, rgb(255 255 255 / .06) 55%, rgb(255 255 255 / 0) 56%);
-    --badge-ring: rgb(255 255 255 / .38);
     --badge-glyph: #FFFFFF;
-    --grad-primary: linear-gradient(180deg, #F58FBE 0%, #F27BB0 100%);
-    --grad-button: linear-gradient(180deg, #2F2A38 0%, #26212E 100%);
-    --grad-hero: linear-gradient(180deg, #221E2B 0%, #221E2B 60%, #28222F 100%);
-    --grad-meter: linear-gradient(180deg, #F7A3C8 0%, #F27BB0 45%, #D9579A 100%);
-    --grad-meter-done: linear-gradient(90deg, #3E8E6A 0%, #5DB38C 100%);
+    --task-badge-bg: linear-gradient(180deg, #34334A 0%, #2A2939 100%); --task-badge-ink: #B6BEE0; --task-badge-ring: rgba(255, 255, 255, .07);
     --rar-ur: #E08BCB; --rar-ssr: #E3B350; --rar-sr: #A3B3C4; --rar-r: #C99A6E; --rar-n: #7A7680;
+    --attr-vo: #F0828F; --attr-da: #7DB4F0; --attr-vi: #E8B457; --attr-me: #B596F2;
+    --s283-s: #FF54A0; --s283-l: #0E8AFF; --s283-o: #FF9000; --s283-n: #BC3EE0;
+    --s283-gold: #F2C14E; --s283-star: #F2C14E;
+    --s283-card: #2A2630; --s283-card-off: #3A3641;
+    --s283-edge: 55%; --s283-head-fill: 26%; --s283-head-ink: 100%;
     --shadow-card: 0 1px 2px rgb(0 0 0 / .35);
     --shadow-pop: 0 10px 30px rgb(0 0 0 / .5), 0 1px 3px rgb(0 0 0 / .4);
     --shadow-btn: 0 1px 0 rgb(0 0 0 / .35);
-    --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
-    --shadow-badge: 0 0 0 1.5px var(--badge-ring), 0 1px 2px rgb(0 0 0 / .45);
+    --shine-1: #F27BB0; --shine-2: #B08CF0; --shine-3: #6FB8F2;
+    --sc-gold: #C48A1E;
+    --unit-1: #C07AC3; --unit-5: #7E93DA; --unit-7: #A99A93; --unit-ink: #D8CCC6;
+    --shadow-lift: 0 4px 14px rgb(0 0 0 / 28%);
+    --shadow-dialog: 0 18px 48px rgb(0 0 0 / 55%);
+    --guide-dim: rgb(0 0 0 / 72%);
+    --shadow-menu: 0 18px 48px rgb(0 0 0 / 55%);
   }
 }
 
@@ -217,38 +265,38 @@
   --sc-line: #3B3442;
   --sc-line-strong: #5A5064;
   --sc-on-ribbon: #1B1722;
-  --sc-sparkle: #5E527A;
   --sc-umbrella-fill: #F4F6F8;
   --sc-umbrella-line: #C9CED4;
   --sc-umbrella-rib: #9AA1A9;
   --sc-umbrella-handle: #E6E8EB;
   --sc-umbrella-shine: #FFFFFF;
-  --tone-pink-bg: #3A2430; --tone-pink-fg: #F2A3C0;
   --tone-sky-bg: #1F2E3B; --tone-sky-fg: #8CC6F0;
   --tone-violet-bg: #2D2740; --tone-violet-fg: #BBA8EE;
-  --tone-mint-bg: #1D322A; --tone-mint-fg: #82D0AF;
   --tone-amber-bg: #352A19; --tone-amber-fg: #E3B66B;
-  --tone-gray-bg: #2C2B32; --tone-gray-fg: #B8B4BE;
   --grad-pink: linear-gradient(160deg, #E77FB0 0%, #B83E79 100%);
   --grad-sky: linear-gradient(160deg, #6FAEE8 0%, #2F68B4 100%);
   --grad-violet: linear-gradient(160deg, #A68BE6 0%, #6046B0 100%);
   --grad-mint: linear-gradient(160deg, #6CC7A5 0%, #237D5E 100%);
   --grad-amber: linear-gradient(160deg, #E8B866 0%, #B87316 100%);
   --grad-gray: linear-gradient(160deg, #8E879E 0%, #5C566B 100%);
-  --gloss: linear-gradient(180deg, rgb(255 255 255 / .30) 0%, rgb(255 255 255 / .06) 55%, rgb(255 255 255 / 0) 56%);
-  --badge-ring: rgb(255 255 255 / .38);
   --badge-glyph: #FFFFFF;
-  --grad-primary: linear-gradient(180deg, #F58FBE 0%, #F27BB0 100%);
-  --grad-button: linear-gradient(180deg, #2F2A38 0%, #26212E 100%);
-  --grad-hero: linear-gradient(180deg, #221E2B 0%, #221E2B 60%, #28222F 100%);
-  --grad-meter: linear-gradient(180deg, #F7A3C8 0%, #F27BB0 45%, #D9579A 100%);
-  --grad-meter-done: linear-gradient(90deg, #3E8E6A 0%, #5DB38C 100%);
+  --task-badge-bg: linear-gradient(180deg, #34334A 0%, #2A2939 100%); --task-badge-ink: #B6BEE0; --task-badge-ring: rgba(255, 255, 255, .07);
   --rar-ur: #E08BCB; --rar-ssr: #E3B350; --rar-sr: #A3B3C4; --rar-r: #C99A6E; --rar-n: #7A7680;
+  --attr-vo: #F0828F; --attr-da: #7DB4F0; --attr-vi: #E8B457; --attr-me: #B596F2;
+  --s283-s: #FF54A0; --s283-l: #0E8AFF; --s283-o: #FF9000; --s283-n: #BC3EE0;
+  --s283-gold: #F2C14E; --s283-star: #F2C14E;
+  --s283-card: #2A2630; --s283-card-off: #3A3641;
+  --s283-edge: 55%; --s283-head-fill: 26%; --s283-head-ink: 100%;
   --shadow-card: 0 1px 2px rgb(0 0 0 / .35);
   --shadow-pop: 0 10px 30px rgb(0 0 0 / .5), 0 1px 3px rgb(0 0 0 / .4);
   --shadow-btn: 0 1px 0 rgb(0 0 0 / .35);
-  --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
-  --shadow-badge: 0 0 0 1.5px var(--badge-ring), 0 1px 2px rgb(0 0 0 / .45);
+  --shine-1: #F27BB0; --shine-2: #B08CF0; --shine-3: #6FB8F2;
+  --sc-gold: #C48A1E;
+  --unit-1: #C07AC3; --unit-5: #7E93DA; --unit-7: #A99A93; --unit-ink: #D8CCC6;
+  --shadow-lift: 0 4px 14px rgb(0 0 0 / 28%);
+  --shadow-dialog: 0 18px 48px rgb(0 0 0 / 55%);
+  --guide-dim: rgb(0 0 0 / 72%);
+  --shadow-menu: 0 18px 48px rgb(0 0 0 / 55%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -264,71 +312,47 @@
    are asserted in tests/test_ui_static.py. */
 :root[data-accent="sky"] {
   --sc-primary: #2E7BD0; --sc-primary-strong: #1D63B4; --sc-primary-text: #1C5EA8; --sc-primary-tint: #E6F0FB; --sc-on-primary: #FFFFFF;
-  --grad-primary: linear-gradient(180deg, #2670C2 0%, #1D63B4 100%);
-  --grad-meter: linear-gradient(180deg, #BFDCFA 0%, #6AA9EC 40%, #2E7BD0 100%);
-  --shadow-btn-primary: 0 2px 0 rgb(20 64 128 / .35), inset 0 1px 0 rgb(255 255 255 / .28);
 }
 :root[data-accent="violet"] {
   --sc-primary: #8B5CD6; --sc-primary-strong: #6D42B8; --sc-primary-text: #6941AE; --sc-primary-tint: #F0EAFB; --sc-on-primary: #FFFFFF;
-  --grad-primary: linear-gradient(180deg, #7A4DC8 0%, #6D42B8 100%);
-  --grad-meter: linear-gradient(180deg, #DCCBFF 0%, #A787EE 40%, #8B5CD6 100%);
-  --shadow-btn-primary: 0 2px 0 rgb(76 40 140 / .35), inset 0 1px 0 rgb(255 255 255 / .28);
 }
 :root[data-accent="teal"] {
   --sc-primary: #1A8FA0; --sc-primary-strong: #147585; --sc-primary-text: #126F7E; --sc-primary-tint: #E1F3F5; --sc-on-primary: #FFFFFF;
-  --grad-primary: linear-gradient(180deg, #178293 0%, #147585 100%);
-  --grad-meter: linear-gradient(180deg, #B4E6EC 0%, #5BC0CF 40%, #1A8FA0 100%);
-  --shadow-btn-primary: 0 2px 0 rgb(12 84 96 / .35), inset 0 1px 0 rgb(255 255 255 / .28);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-accent="sky"]:not([data-theme="light"]) {
     --sc-primary: #7DB7F0; --sc-primary-strong: #7DB7F0; --sc-primary-text: #9CC9F4; --sc-primary-tint: #1D2B3A; --sc-on-primary: #101826;
-    --grad-primary: linear-gradient(180deg, #94C5F4 0%, #7DB7F0 100%);
-    --grad-meter: linear-gradient(180deg, #A9D0F7 0%, #7DB7F0 45%, #5A98DA 100%);
-    --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
   }
   :root[data-accent="violet"]:not([data-theme="light"]) {
     --sc-primary: #B89DF2; --sc-primary-strong: #B89DF2; --sc-primary-text: #C8B4F6; --sc-primary-tint: #2C2440; --sc-on-primary: #17121F;
-    --grad-primary: linear-gradient(180deg, #C6B0F6 0%, #B89DF2 100%);
-    --grad-meter: linear-gradient(180deg, #D2C1F8 0%, #B89DF2 45%, #9677DE 100%);
-    --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
   }
   :root[data-accent="teal"]:not([data-theme="light"]) {
     --sc-primary: #5FC5D5; --sc-primary-strong: #5FC5D5; --sc-primary-text: #84D4E1; --sc-primary-tint: #17313A; --sc-on-primary: #0E1E22;
-    --grad-primary: linear-gradient(180deg, #79CFDD 0%, #5FC5D5 100%);
-    --grad-meter: linear-gradient(180deg, #9BDCE6 0%, #5FC5D5 45%, #3AA3B4 100%);
-    --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
   }
 }
 :root[data-theme="dark"][data-accent="sky"] {
   --sc-primary: #7DB7F0; --sc-primary-strong: #7DB7F0; --sc-primary-text: #9CC9F4; --sc-primary-tint: #1D2B3A; --sc-on-primary: #101826;
-  --grad-primary: linear-gradient(180deg, #94C5F4 0%, #7DB7F0 100%);
-  --grad-meter: linear-gradient(180deg, #A9D0F7 0%, #7DB7F0 45%, #5A98DA 100%);
-  --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
 }
 :root[data-theme="dark"][data-accent="violet"] {
   --sc-primary: #B89DF2; --sc-primary-strong: #B89DF2; --sc-primary-text: #C8B4F6; --sc-primary-tint: #2C2440; --sc-on-primary: #17121F;
-  --grad-primary: linear-gradient(180deg, #C6B0F6 0%, #B89DF2 100%);
-  --grad-meter: linear-gradient(180deg, #D2C1F8 0%, #B89DF2 45%, #9677DE 100%);
-  --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
 }
 :root[data-theme="dark"][data-accent="teal"] {
   --sc-primary: #5FC5D5; --sc-primary-strong: #5FC5D5; --sc-primary-text: #84D4E1; --sc-primary-tint: #17313A; --sc-on-primary: #0E1E22;
-  --grad-primary: linear-gradient(180deg, #79CFDD 0%, #5FC5D5 100%);
-  --grad-meter: linear-gradient(180deg, #9BDCE6 0%, #5FC5D5 45%, #3AA3B4 100%);
-  --shadow-btn-primary: 0 2px 0 rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .3);
 }
 
 /* 主题色 swatches in the picker always show their own colour, whatever accent is active. */
 :root { --swatch-pink: #E0438A; --swatch-sky: #2E7BD0; --swatch-violet: #8B5CD6; --swatch-teal: #1A8FA0; }
 
 /* 字号: every text size is a --fs token; 小 / 大 / 特大 shift the whole scale. */
-:root[data-font="small"] { --fs-11: 10px; --fs-12: 11px; --fs-13: 12px; --fs-14: 13px; --fs-16: 15px; --fs-18: 17px; --fs-22: 20px; }
-:root[data-font="large"] { --fs-11: 12px; --fs-12: 13px; --fs-13: 14px; --fs-14: 15px; --fs-16: 17px; --fs-18: 20px; --fs-22: 24px; }
-:root[data-font="xlarge"] { --fs-11: 13px; --fs-12: 14px; --fs-13: 15px; --fs-14: 16px; --fs-16: 18px; --fs-18: 21px; --fs-22: 26px; }
+:root[data-font="small"] { --fs-10: 9px; --fs-11: 10px; --fs-12: 11px; --fs-13: 12px; --fs-14: 13px; --fs-16: 15px; --fs-18: 17px; --fs-22: 20px; --fs-28: 26px; }
+:root[data-font="large"] { --fs-10: 11px; --fs-11: 12px; --fs-12: 13px; --fs-13: 14px; --fs-14: 15px; --fs-16: 17px; --fs-18: 20px; --fs-22: 24px; --fs-28: 30px; }
+:root[data-font="xlarge"] { --fs-10: 12px; --fs-11: 13px; --fs-12: 14px; --fs-13: 15px; --fs-14: 16px; --fs-16: 18px; --fs-18: 21px; --fs-22: 26px; --fs-28: 32px; }
 
 /* 紧凑: tighter spacing scale so a narrow panel shows more rows. */
 :root[data-density="compact"] { --sp-1: 3px; --sp-2: 6px; --sp-3: 8px; --sp-4: 12px; --sp-5: 18px; --sp-6: 24px; }
 
 /* 减少动画 (also on whenever the system asks for reduced motion, see above and app.css). */
 :root[data-motion="reduce"] { --dur-fast: 0ms; --dur-med: 0ms; }
+
+/* 生日行：左侧取偶像代表色（--c1 / --c2 由 ui/components/home-panel.js 设置） */
+.bday { --grad-bday: linear-gradient(100deg, color-mix(in srgb, var(--c1, var(--shine-1)) 16%, var(--card-bg)), color-mix(in srgb, var(--c2, var(--c1, var(--shine-1))) 10%, var(--card-bg)) 55%, var(--card-bg)); }

@@ -47,24 +47,33 @@
             "フェス"
         ]
     },
+    "SC.Popup.FesPeriodReward.Panel": {
+        "doc": "2026-12-23: colour of the dialog at its OK button, checked before the OCR.",
+        "recognition": "ColorMatch", "roi": [493, 582, 100, 52], "lower": [225, 40, 100], "upper": [255, 130, 185],
+        "count": 1040, "method": 4, "connected": false
+    },
     "SC.Popup.FesPeriodReward.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Popup.FesPeriodReward.Title",
-            "SC.Popup.FesPeriodReward.Body",
-            "SC.Popup.FesPeriodReward.Ok",
-            "SC.Popup.FesPeriodReward.FesTitle"
-        ]
-    },
-    "SC.Popup.FesPeriodReward.Close": {
-        "enabled": false,
-        "recognition": "And",
-        "all_of": [
+            "SC.Popup.FesPeriodReward.Panel",
             "SC.Popup.FesPeriodReward.Title",
             "SC.Popup.FesPeriodReward.Body",
             "SC.Popup.FesPeriodReward.Ok",
             "SC.Popup.FesPeriodReward.FesTitle"
         ],
+        "box_index": 1
+    },
+    "SC.Popup.FesPeriodReward.Close": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Popup.FesPeriodReward.Panel",
+            "SC.Popup.FesPeriodReward.Title",
+            "SC.Popup.FesPeriodReward.Body",
+            "SC.Popup.FesPeriodReward.Ok",
+            "SC.Popup.FesPeriodReward.FesTitle"
+        ],
+        "box_index": 1,
         "action": "Click",
         "target": [
             470,

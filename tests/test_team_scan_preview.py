@@ -65,6 +65,53 @@ class ScanPreviewTests(unittest.TestCase):
             self.assertEqual(status["shortlist"], shortlist_from_cores(CORES, OWNED["s"]))
             self.assertTrue(cache.read("1040010010", "Vi")["optimal"])
 
+    def test_the_chosen_p_team_is_stored_once_and_answers_the_request(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile.json"
+            option = {"ProduceP卡": "1040010010", "Produce主属性": "自动", "Produce目标": "只过季门槛"}
+            profile.write_text(json.dumps({"tasks": [{"name": "AutoProduce", "option": option}]}), encoding="utf-8")
+            self.assertEqual(atp.profile_request(profile), ("1040010010", "auto", "fans"))
+            cache = TeamCache("box", Path(tmp) / "cache")
+            found = {"engine": "team_v2", "optimal": False, "alternatives": [],
+                     "proposal": {"p_card": "1040010010", "s_cards": [A, B, C, D], "guest": E}}
+            with patch.object(atp, "propose", return_value=found) as propose, patch.object(atp, "load_features"):
+                self.assertTrue(team_precompute.chosen_p_team(profile, OWNED, cache, CORES, {}))
+                self.assertFalse(team_precompute.chosen_p_team(profile, OWNED, cache, CORES, {}))
+                propose.assert_called_once()
+                self.assertEqual(propose.call_args.kwargs["goal"], "fans")
+            args = SimpleNamespace(p_card="1040010010", requested_p_card=None, primary="auto", quick=False,
+                                   exhaustive=False, lock=[], exclude=[], goal="fans")
+            self.assertEqual(atp.read_cache(cache, args)["proposal"], found["proposal"])
+            args.goal = "true_end"
+            self.assertIsNone(atp.read_cache(cache, args))
+            args.goal, args.exclude = "fans", [E]
+            self.assertIsNone(atp.read_cache(cache, args))
+
+    def test_a_quick_result_is_replaced_only_by_a_better_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile.json"
+            option = {"ProduceP卡": "1040010010", "Produce主属性": "Vo"}
+            profile.write_text(json.dumps({"tasks": [{"name": "AutoProduce", "option": option}]}), encoding="utf-8")
+
+            def found(score):
+                return {"engine": "team_v2", "proposal": {"p_card": "1040010010", "guest": str(score)},
+                        "summary": {"ProxyTERating": score}}
+            for wide, kept in ((70, 80), (90, 90)):
+                cache = TeamCache(f"box{wide}", Path(tmp) / "cache")
+                atp.store_result(cache, "1040010010", "Vo", "true_end", found(80))
+                with patch.object(atp, "propose", return_value=found(wide)) as propose, patch.object(atp, "load_features"):
+                    self.assertTrue(team_precompute.chosen_p_team(profile, OWNED, cache, CORES, {}))
+                    self.assertTrue(propose.call_args.kwargs["recommender"]["thorough"])
+                    self.assertFalse(team_precompute.chosen_p_team(profile, OWNED, cache, CORES, {}))
+                self.assertEqual(cache.read("1040010010", "Vo")["summary"]["ProxyTERating"], kept)
+
+    def test_no_team_is_not_stored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = TeamCache("box", Path(tmp))
+            self.assertFalse(atp.store_result(cache, "1040010010", "Vo", "true_end", {"engine": "team_v2", "proposal": None}))
+            self.assertFalse(atp.store_result(cache, "auto", "Vo", "true_end", {"engine": "team_v2", "proposal": {"p_card": "1"}}))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -120,7 +120,8 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(nav.WHEEL_INTENTS, {"picker_scroll_down": -60, "picker_scroll_up": 60,
                                              "options_scroll_down": -60,    # + オプション read pass
                                              "halo_book_filter_scroll_down": -120,   # 選書 絞り込み
-                                             "halo_book_filter_scroll_up": 120})
+                                             "halo_book_filter_scroll_up": 120,
+                                             **wte.FILTER_WHEEL})                    # 编队 絞り込み
         self.assertTrue(nav.TARGETS["unit_page_next"][1])
         with self.assertRaises(ValueError):
             nav.RunOptions(mode="attach", team_edit=True)
@@ -229,7 +230,7 @@ class RuntimeFlowTest(unittest.TestCase):
         bad = runtime({**TEAM, "guest": "2040020010"})
         self.assertEqual(bad.decide("UnitSelect", unit(full())).reason, "team_rules_violated")
         off = nav.WingNavRuntime(options=nav.RunOptions(mode="start"))
-        self.assertEqual(off.decide("IdolPicker", {}).reason, "team_edit_not_automated")
+        self.assertEqual(off.decide("IdolPicker", {}).intent, "unit_back")          # opened by a stray tap
 
 
 S_NEW = ["2040180020", "2040080140", "2040120010", "2040130010"]       # the unit's current (wrong) support cards
@@ -374,9 +375,14 @@ class PickerScanTest(unittest.TestCase):
         import json
         table = json.loads((ROOT / "assets/input/pipeline_actions.json").read_text(encoding="utf-8"))
         rows = {a["id"]: a for a in table["actions"] if a["id"].startswith("wing-picker-") and a["id"] != "wing-picker-confirm-ok"}
-        self.assertEqual(len(rows), len(wte.PICKER_INTENTS) + len(wte.SORT_POPUP_INTENTS))   # + 並び替え
+        self.assertEqual(len(rows), len(wte.PICKER_INTENTS) + len(wte.SORT_POPUP_INTENTS)     # + 並び替え
+                         + len(wte.FILTER_INTENTS))                                      # + 絞り込み
         enabled = {i for i, a in rows.items() if a["enabled"]}
-        self.assertEqual(enabled, {nav.action_id(i) for i in SHIPPED_INTENTS})
+        # The 絞り込み rows are recorded taps (captures-20261221-111312Z); the feature itself stays off until
+        # RunOptions.picker_filter is set (supervised run first).
+        self.assertEqual(enabled, {nav.action_id(i) for i in SHIPPED_INTENTS}
+                         | {nav.action_id(i) for i in wte.FILTER_INTENTS.values()})
+        self.assertFalse(nav.RunOptions().picker_filter)
         self.assertEqual(rows["wing-picker-scroll-down"]["wheel"], -60)
         self.assertEqual(rows["wing-picker-scroll-up"]["wheel"], 60)
 
@@ -405,10 +411,11 @@ class SameIdolConfirmTest(unittest.TestCase):
         self.assertEqual(rt.memory.team_edit["done"], {"S1": TEAM["S"][0]})
 
     def test_confirm_stops_outside_its_slot_or_twice(self):
-        self.assertEqual(nav.WingNavRuntime().decide("IdolPickerConfirm", {}).reason, "team_edit_not_automated")
+        box = {"dismiss": [443, 471, 40, 14]}
+        self.assertEqual(nav.WingNavRuntime().decide("IdolPickerConfirm", box).intent, "dialog_dismiss")
         rt = self.rt
         rt.decide("UnitSelect", unit(self.cards))
-        self.assertEqual(rt.decide("IdolPickerConfirm", {}).reason, "team_edit_confirm_unexpected")   # no tile yet
+        self.assertEqual(rt.decide("IdolPickerConfirm", box).intent, "dialog_dismiss")   # no tile yet: キャンセル
         rt.decide("IdolPicker", frame([tile("r1c1", TEAM["S"][0]), tile("r1c2", TEAM["S"][3])]))
         self.assertEqual(rt.decide("IdolPickerConfirm", {}).intent, "picker_confirm_ok")
         self.assertEqual(rt.decide("IdolPickerConfirm", {}).reason, "team_edit_confirm_repeat")

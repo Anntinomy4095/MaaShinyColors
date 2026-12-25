@@ -39,6 +39,7 @@ import re
 import time
 
 from agent.core import business_task as bt
+from agent.core import ocr_memo
 from agent.core import task_common as tc
 from agent.core import task_custom
 
@@ -55,6 +56,9 @@ OBSERVE_POPUPS = ("SC.Popup.Reward.Guard", "SC.Popup.MissionCompleted.Guard")  #
 # Error dialogs (通信エラー / エラーコード: 1012) appear centred over the dimmed screen; their title and body lie here.
 ERROR_BOX = [340, 110, 600, 380]
 ERROR_WORDS = ("エラー", "1012")
+# A modal dialog dims the whole screen. While the ← key area is still white nothing covers the page, so the error area
+# is not read (2026-12-25: that OCR ran on every poll, the largest cost of a business run).
+NOT_DIMMED = "SC.Common.Color.BackUndimmed"
 REPORT_GUARD = "SC.Business.Report.Guard"
 # B6f: the paged WORK REPORT's last screen (live 2026-10-03 20:51): same title / CLEAR! / 総獲得 labels, ‹ › page arrows,
 # page dots, no 「Touch to Next」 and a pink 「次へ」 button (business-report-next-page) that closes the report.
@@ -210,8 +214,10 @@ class BusinessRuntime(task_custom.TaskRuntime):
         self.dispatch_seconds, self.dispatch_sample_seconds = dispatch_seconds, dispatch_sample_seconds
         self.dispatch_return_seconds = dispatch_return_seconds
         self.bulk_observe_seconds = bulk_observe_seconds
+        self._error_reading = None
 
     def started(self, run):
+        self._error_reading = None
         if run.config.mode == "bulk_default":
             # In the daily mode earlier uncertain results only warn (panel); this run
             # decides from the business top it observes. The sampling modes keep their per-day evidence rules.
@@ -294,10 +300,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
         return tuple(out)
 
     def dialog_texts(self, context, image):
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         param = JOCR(expected=[".+"], roi=tuple(DIALOG_BOX), threshold=0.3)
-        detail = context.run_recognition_direct(JRecognitionType.OCR, param, image)
-        results = (getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(context, param, image)
         return [r.text for r in results if isinstance(r.text, str) and r.text.strip()][:12]
 
     def _maybe_save(self, run, image, now):
@@ -313,10 +318,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
 
     def card_texts(self, context, image, box):
         """Every OCR line (any score >= 0.3) inside one slot card; used only to EXCLUDE a slot from ``empty``."""
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         param = JOCR(expected=[".+"], roi=tuple(box), threshold=0.3)
-        detail = context.run_recognition_direct(JRecognitionType.OCR, param, image)
-        results = (getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(context, param, image)
         return [r.text for r in results if isinstance(r.text, str) and r.text.strip()]
 
     def slot_kinds(self, context, vision, image):
@@ -346,12 +350,23 @@ class BusinessRuntime(task_custom.TaskRuntime):
             values[key] = text if key == "business" else bt.report_number(text)
         return values
 
+    def _frame_error(self, context, image):
+        """Error, SelectWait and ChangeWait inspect the same dialog in one Pipeline round."""
+        seq = self.capture_number()
+        if seq is not None and self._error_reading is not None and self._error_reading[0] == seq:
+            return self._error_reading[1]
+        text = self.error_text(context, image)
+        self._error_reading = (seq, text) if seq is not None else None
+        return text
+
     def error_text(self, context, image):
         """Text of an error dialog (エラー / 1012) inside ERROR_BOX, or None. Detection only; never a target."""
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
+        undimmed = context.run_recognition(NOT_DIMMED, image)
+        if getattr(undimmed, "hit", None) is True:
+            return None
         param = JOCR(expected=[".+"], roi=tuple(ERROR_BOX), threshold=0.3)
-        detail = context.run_recognition_direct(JRecognitionType.OCR, param, image)
-        results = (getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(context, param, image)
         texts = [r.text for r in results if isinstance(r.text, str)]
         hits = [t for t in texts if any(word in t.replace(" ", "") for word in ERROR_WORDS)]
         return " / ".join(hits)[:120] if hits else None
@@ -607,7 +622,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if stage == "error":
             if run.phase not in POST_OPEN_PHASES:
                 return False
-            text = self.error_text(context, image)
+            text = self._frame_error(context, image)
             if text is None:
                 return False
             self._save(run, image)
@@ -1135,7 +1150,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
         slots = self.select_slots(vision, image, expected_slots=expected_slots)
         try:
             forbidden = bt.dialog_forbidden(" ".join(f"{s['name']} {s['duration']}" for s in slots).split())
-            error = self.error_text(context, image)
+            error = self._frame_error(context, image)
         except Exception:
             forbidden, error = [], None
         all_forbidden = forbidden + (["error_dialog"] if error else [])
@@ -1189,7 +1204,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
             duration = " ".join(self.box_texts(vision, image, CHANGE_DURATION_BOX))
             gift_num = " ".join(self.box_texts(vision, image, CHANGE_GIFT_NUM_BOX))
             bonus = " ".join(self.box_texts(vision, image, CHANGE_BONUS_BOX))
-            error = self.error_text(context, image)
+            error = self._frame_error(context, image)
         except Exception:
             business, duration, gift_num, bonus, error = "", "", "", "", None
         gift_text = tc.normalize_text(gift_num).replace(" ", "")
@@ -1390,10 +1405,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
 
     def box_rows(self, vision, image, box, threshold=0.3):
         """OCR rows ``{"text", "box"}`` (score >= threshold) inside ``box``; evidence reading, lenient on purpose."""
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         param = JOCR(expected=[".+"], roi=tuple(box), threshold=threshold)
-        detail = vision.context.run_recognition_direct(JRecognitionType.OCR, param, image)
-        results = (getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(vision.context, param, image)
         return [{"text": r.text, "box": list(r.box)} for r in results if isinstance(r.text, str) and r.text.strip()]
 
     def box_texts(self, vision, image, box, threshold=0.3):

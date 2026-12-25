@@ -5,7 +5,7 @@
             "label": "S 卡训练",
             "entry": "SC.Training.Entry",
             "default_check": true,
-            "description": "消耗：所选训练券 × 数量（默认铜券 ×1）。按卡身份在训练列表定位，核对券种、张数与预览经验后开始，再核验库存减少与等级或经验增长。未选卡取当前排序第一张可训练的 S 卡。",
+            "description": "用所选训练券训练 S 卡。消耗：所选训练券 × 数量。",
             "option": [
                 "训练卡",
                 "训练券",
@@ -17,7 +17,7 @@
         "训练卡": {
             "type": "input",
             "label": "训练哪张 S 卡",
-            "description": "从「持有卡牌」选一张 S 卡；未选则取训练列表当前排序第一张可训练的 S 卡。识别不唯一或卡不在列表中就停止，不换别的卡。",
+            "description": "未选时训练列表里第一张可训练的 S 卡。",
             "inputs": [
                 {
                     "name": "card",
@@ -39,7 +39,7 @@
         "训练券": {
             "type": "select",
             "label": "训练券",
-            "description": "铜、银或金训练券（不用 Lv.50 チケット）。",
+            "description": "训练使用的券。",
             "default_case": "ブロンズトレーニングチケット",
             "cases": [
                 {

@@ -1,14 +1,15 @@
 import { h, icon } from "./dom.js?v=8";
 import { ensureStyles } from "./task-add.js";
 import { createChibiPicker } from "./chibi-picker.js";
+import { createChibiDressup } from "./chibi-dressup.js";
 
 const MINUTE = 60_000;
 const MIN_WAIT = 25 * MINUTE;
 const MAX_WAIT = 55 * MINUTE;
 const DRAG_THRESHOLD = 5;
-const loadActor = async (doc, random, selectedKey) => {
-  const { createChibiActor } = await import("./chibi-actor.js?v=8");
-  return createChibiActor(doc, random, selectedKey);
+const loadActor = async (doc, random, selectedKey, wardrobe) => {
+  const { createChibiActor } = await import("./chibi-actor.js?v=13");
+  return createChibiActor(doc, random, selectedKey, wardrobe);
 };
 
 function switchControl(label, toggle) {
@@ -30,15 +31,33 @@ function mountVisitor(area, doc, actor, random, { close, change, hide, reduce })
     class: "chibi-control", type: "button", title: label, "aria-label": label, ...attrs,
   }, icon(glyph));
   const swap = control("切换偶像", "swap", { popovertarget: "chibi-picker", "aria-expanded": "false" });
+  const dress = control("自由换装", "dress", { popovertarget: "chibi-dressup", "aria-expanded": "false" });
   const gear = control("访客设置", "gear", { popovertarget: "chibi-settings", "aria-expanded": "false" });
   const dismiss = control("关闭偶像访客", "close", { onclick: close });
-  const controls = h("div", { class: "chibi-controls" }, swap, gear, dismiss);
+  const controls = h("div", { class: "chibi-controls" }, swap, dress, gear, dismiss);
   const motion = switchControl("减少动画", reduce);
   const menu = h("div", { class: "task-menu chibi-settings", id: "chibi-settings", popover: "auto",
     role: "group", "aria-label": "访客设置" });
   motion.setAttribute("autofocus", "");
   menu.append(motion, switchControl("不再显示", hide));
   const picker = createChibiPicker(change);
+  async function applyWardrobe(selection) {
+    if (typeof actor.setWardrobe !== "function") return change(actor.key, selection);
+    dress.disabled = true;
+    try {
+      return await actor.setWardrobe(selection);
+    } finally {
+      syncDressButton();
+      dressup.sync(actor);
+      placeMenu(dressup.panel, dress);
+    }
+  }
+  const dressup = createChibiDressup(applyWardrobe, random, () => placeMenu(dressup.panel, dress));
+  function syncDressButton() {
+    const allowed = actor.mixAllowed !== false;
+    dress.disabled = !allowed;
+    dress.title = allowed ? "自由换装" : "该角色不支持换装";
+  }
   function placeMenu(panel, button) {
     if (!panel.matches(":popover-open")) return;
     const anchor = button.getBoundingClientRect();
@@ -61,9 +80,18 @@ function mountVisitor(area, doc, actor, random, { close, change, hide, reduce })
       placeMenu(picker.panel, swap);
     }
   });
+  dressup.panel.addEventListener("toggle", event => {
+    const open = event.newState === "open";
+    dress.setAttribute("aria-expanded", String(open));
+    if (open) {
+      dressup.show(actor);
+      placeMenu(dressup.panel, dress);
+    }
+  });
   sprite.append(actor.canvas);
-  root.append(sprite, controls, menu, picker.panel);
+  root.append(sprite, controls, menu, picker.panel, dressup.panel);
   doc.body.append(root);
+  syncDressButton();
 
   let x, y, drag, dragged = false;
   function place(nextX = x, nextY = y) {
@@ -83,6 +111,7 @@ function mountVisitor(area, doc, actor, random, { close, change, hide, reduce })
     root.style.top = `${y}px`;
     placeMenu(menu, gear);
     placeMenu(picker.panel, swap);
+    placeMenu(dressup.panel, dress);
   }
   sprite.addEventListener("pointerdown", event => {
     if (drag || !event.isPrimary || event.button !== 0) return;
@@ -118,11 +147,17 @@ function mountVisitor(area, doc, actor, random, { close, change, hide, reduce })
       motion.setAttribute("aria-checked", String(value));
       motion.classList.toggle("is-on", value);
     },
-    loading(value) { swap.disabled = value; },
+    loading(value) {
+      swap.disabled = value;
+      dress.disabled = value || actor.mixAllowed === false;
+    },
     replace(next) {
       actor.destroy();
       actor = next;
       sprite.replaceChildren(actor.canvas);
+      syncDressButton();
+      dressup.sync(actor);
+      placeMenu(dressup.panel, dress);
     },
     destroy() {
       observer.disconnect();
@@ -167,15 +202,15 @@ export function createChibiVisitor(area, {
     remaining = 0;
     return showActor();
   }
-  async function showActor(selectedKey) {
-    if (!running || doc.hidden || loading || (selectedKey && selectedKey === active?.key)) return;
+  async function showActor(selectedKey, wardrobe = null) {
+    if (!running || doc.hidden || loading || (selectedKey && !wardrobe && selectedKey === active?.key)) return;
     const pending = generation;
     const current = active;
     loading = true;
     current?.loading(true);
     let actor;
     try {
-      actor = await openActor(doc, random, selectedKey);
+      actor = wardrobe ? await openActor(doc, random, selectedKey, wardrobe) : await openActor(doc, random, selectedKey);
       if (pending !== generation) { actor?.destroy(); return; }
       if (!actor) { if (!current) stop(); return; }
       if (current) current.replace(actor);

@@ -77,6 +77,42 @@ EMPTY_TEXT = re.compile(r"未選択|営業先選択|先選択")
 # this state ended with error 1012, so Tea Time is recognised positively but never pressed: ``tea_time_wait``.
 TEA_TIME_TEXT = re.compile(r"ティータイム|TeaTime|TEATIME|Teatime")
 TEA_TIME_LEFT = re.compile(r"(?:(\d{1,2})時間)?\s*(\d{1,2})分")
+_REMAIN_TRANS = str.maketrans("０１２３４５６７８９：", "0123456789:")
+_REMAIN_COLON = re.compile(r"あと\s*(\d{1,2})\s*:\s*(\d{2})")
+_REMAIN_HM = re.compile(r"(?:あと|残り)\s*(\d{1,2})\s*時間(?:\s*(\d{1,2})\s*分)?")
+_REMAIN_M = re.compile(r"(?:あと|残り)\s*(\d{1,2})\s*分")
+
+
+def parse_remaining_seconds(texts) -> int | None:
+    """Parse remaining business seconds from OCR lines (e.g. ``あと7:15``, ``あと11時間59分``, ``残り 45分``).
+
+    Ignores static ``所要時間`` lines. Joins adjacent lines so two-line button/card OCR still matches.
+    """
+    if isinstance(texts, str):
+        lines = [texts]
+    else:
+        lines = [str(t) for t in (texts or ()) if t is not None and str(t).strip()]
+    filtered = [line.translate(_REMAIN_TRANS).strip() for line in lines if "所要時間" not in str(line)]
+    if not filtered:
+        return None
+    candidates = filtered + [" ".join(filtered)]
+    for text in candidates:
+        m = _REMAIN_COLON.search(text)
+        if m:
+            h, mi = int(m.group(1)), int(m.group(2))
+            if 0 <= h <= 24 and 0 <= mi <= 59:
+                return h * 3600 + mi * 60
+        m = _REMAIN_HM.search(text)
+        if m:
+            h, mi = int(m.group(1)), int(m.group(2) or 0)
+            if 0 <= h <= 24 and 0 <= mi <= 59:
+                return h * 3600 + mi * 60
+        m = _REMAIN_M.search(text)
+        if m:
+            mi = int(m.group(1))
+            if 0 <= mi <= 59:
+                return mi * 60
+    return None
 
 # B6e bulk_default (~19:30: press the lower-right buttons to collect and re-dispatch).
 # One run: 一括完了 at most once, each WORK REPORT closed with 「Touch to Next」 (at most BULK_MAX_REPORTS), 一括営業 at

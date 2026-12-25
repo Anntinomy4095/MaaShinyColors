@@ -371,7 +371,12 @@ internal static partial class UiSelfTest
             KindMake("knowhow/inventory.json", oldAge), KindMake("wing-ui/memory.json", oldAge), KindMake("wing-spend-ledger.json", oldAge),
             KindMake("readings/readings.json", oldAge), KindMake("resource_native/x.bin", oldAge), KindMake("models/m.onnx", oldAge),
             KindMake("shinycolorsdb/x.json", oldAge), KindMake("run_logs/host-spend-2026-10-02.jsonl", oldAge), KindMake("daily_shop/2026-10-13.json", oldAge),
+            KindMake("translation/sc-text/story.sqlite", oldAge), KindMake("translation/.sctranslation-download.zip", oldAge),
+            KindMake("stage283/session.json", oldAge),
         };
+        checks.Add(P, "translation_library_protected", UiStorage.IsProtected("translation/sc-text/common.csv")
+            && UiStorage.IsProtected("translation/sc-text/story.sqlite"));
+        checks.Add(P, "stage283_session_protected", UiStorage.IsProtected("stage283/session.json"));
         var kindStorage = new UiStorage(kindRoot, () => null, () => (false, UiStorage.DefaultDays), (_, _) => true);
         var kindScan = kindStorage.ScanNow();
         JsonNode KindRow(JsonObject scanned, string key) => scanned["kinds"]!.AsArray().First(c => (string?)c!["key"] == key)!;

@@ -240,7 +240,7 @@ def combine_reports(parts: list[tuple[str, dict]]) -> dict:
             for k, v in rep[key].items():
                 merged[k] = merged.get(k, 0) + v
         out[key] = merged
-    for key in ("confusions", "intents", "unguarded", "crashes", "decision_points", "frames"):
+    for key in ("confusions", "intents", "unguarded", "detours", "crashes", "decision_points", "frames"):
         out[key] = [{"segment": seg, **row} for seg, rep in parts for row in rep[key]]
     targets: dict = {}
     clicks = clean = 0
@@ -304,7 +304,7 @@ def replay_doc(doc: dict, backend_name: str = "boxes", limit: int | None = None)
     intents = collections.Counter()
     refusals = collections.Counter()
     stops = collections.Counter()
-    unguarded = []
+    unguarded, detours = [], []          # detours: exits (← / キャンセル) from pages the run did not ask for
     for sample in samples:
         seq = sample["seq"]
         frame = wsc.Frame(sample["texts"], lambda p=sample["file"]: load_rgb(p), key=sample["file"].name)
@@ -375,7 +375,9 @@ def replay_doc(doc: dict, backend_name: str = "boxes", limit: int | None = None)
                 intents[(result.screen, decision.intent)] += 1
                 if sent:
                     raise RuntimeError("input was sent during offline replay")
-                if not accepts(label, result.screen, doc):
+                if decision.reason == "detour":
+                    detours.append({"seq": seq, "label": label, "screen": result.screen, "intent": decision.intent})
+                elif not accepts(label, result.screen, doc):
                     unguarded.append({"seq": seq, "label": label, "screen": result.screen, "intent": decision.intent})
             elif decision.action == "stop":
                 stops[decision.reason] += 1
@@ -411,6 +413,7 @@ def replay_doc(doc: dict, backend_name: str = "boxes", limit: int | None = None)
         "act_gate": dict(refusals),
         "stops": dict(stops),
         "unguarded": unguarded,
+        "detours": detours,
         "crashes": crashes,
         "decision_points": points,
         "stack_summary": [{"screen": a, "action": b, "reason": c, "count": n} for (a, b, c), n in stack.most_common()],

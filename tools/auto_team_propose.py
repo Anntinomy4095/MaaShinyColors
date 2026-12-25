@@ -51,6 +51,39 @@ def load_owned(path: Path) -> dict:
     return owned
 
 
+def profile_goal(path: Path) -> str:
+    """The W.I.N.G. 培养目标 of a UI profile (AutoProduce 「Produce目标」): "fans" for 「只过季门槛」, else "true_end"."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    for task in (data.get("tasks") if isinstance(data, dict) else None) or ():
+        if isinstance(task, dict) and task.get("name") == "AutoProduce":
+            return "fans" if (task.get("option") or {}).get("Produce目标") in ("只过季门槛", "粉丝") else "true_end"
+    return "true_end"
+
+
+def profile_request(path: Path) -> tuple[str, str, str] | None:
+    """(P card, 主属性, goal) of the W.I.N.G. page's request for this profile, or None without a P card."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    for task in (data.get("tasks") if isinstance(data, dict) else None) or ():
+        if isinstance(task, dict) and task.get("name") == "AutoProduce":
+            option = task.get("option") or {}
+            p_card, primary = str(option.get("ProduceP卡") or ""), option.get("Produce主属性")
+            if len(p_card) == 10 and p_card.isdigit() and p_card[0] == "1":
+                return p_card, primary if primary in pc.PRIMARY_STATS else "auto", profile_goal(path)
+    return None
+
+
+def halo_team(owned: dict, p_card: str | None, index=None, lock=(), exclude=(), recognised: bool = False) -> dict | None:
+    """The say "Halo" team of the same P card (agent/core/halo_team.py): {proposal, card_tags} or None."""
+    if not p_card:
+        return None
+    from agent.core import halo_team as ht
+    from agent.core import team_recommend as tr
+    if recognised:
+        owned, _ = tr.with_recognised_levels(owned)
+    cards = (index.prepare()["library"] if index is not None else tr.load_library())["cards"]
+    return ht.choose(owned, cards, p_card, lock=lock, exclude=exclude)
+
+
 def load_features(path: Path | None, manifest: Path | None = MANIFEST) -> dict:
     features: dict = {}
     if manifest is not None and Path(manifest).is_file():
@@ -140,9 +173,9 @@ def owned_fingerprint(owned: dict) -> str:
 
 
 def propose(owned: dict, features: dict, primary: str, recommender: dict | None = None, p_card: str | None = None,
-            engine: str = "v2", lock: list | tuple = (), exclude: list | tuple = ()) -> dict:
+            engine: str = "v2", lock: list | tuple = (), exclude: list | tuple = (), goal: str = "true_end") -> dict:
     """``p_card`` = a P card id (only its teams), "auto" (推荐编队: Maa picks the P card) or None (legacy: best of the
-    first owned P cards). ``primary`` = Vo / Da / Vi, or "auto" with ``p_card="auto"`` (each P card's specialty).
+    first owned P cards). ``primary`` = Vo / Da / Vi, or "auto" (the Vo / Da / Vi teams are compared).
     ``lock`` / ``exclude`` (2026-12-05 锁定 / 排除, wiki ids): v2 engine constraints; an illegal lock gives
     ``constraint_error`` {code, cards} and no proposal."""
     team = {"mode": "auto", "primary_stat": primary, **({"p_card": p_card} if p_card else {})}
@@ -150,7 +183,8 @@ def propose(owned: dict, features: dict, primary: str, recommender: dict | None 
         engine = "v2"
         recommender = {**(recommender or {}), "lock": list(lock), "exclude": list(exclude)}
     if engine != "old":
-        recommender = {**(recommender or {}), "engine": engine}
+        recommender = {**(recommender or {}), "engine": engine, **({"goal": goal} if goal != "true_end" else {})}
+    index = (recommender or {}).get("index")
     plan = pc.auto_team_plan(team, owned, features=features, recommender=recommender)
     if owned.get("source"):
         plan.setdefault("notes", []).insert(0, f"持有卡来源：{owned['source']}")
@@ -168,13 +202,19 @@ def propose(owned: dict, features: dict, primary: str, recommender: dict | None 
                  "risk": v2.get("risk"),
                  "data_gaps": v2.get("data_gaps") or [], "learn_plan": v2.get("learn_plan") or [],
                  "measures": v2.get("measures") or {}, "timing": v2.get("timing") or {},
-                 "cores": v2.get("cores") or {},
+                 "cores": v2.get("cores") or {}, "estimated_cards": v2.get("estimated_cards") or [],
                  "alternatives": v2_alternatives(v2, plan.get("candidates") or [], plan.get("proposal"),
                                                  plan.get("primary", primary))}
+    if p_card not in (None, "auto") and plan.get("proposal"):
+        assumed = ((recommender or {}).get("assume") or {}).get("recognised_levels") is True
+        halo = halo_team(owned, plan["proposal"].get("p_card"), index, lock, exclude, assumed)
+        extra["halo"] = halo                                # None: no legal team, the W.I.N.G. one is used
     return {"version": 1, "generated_by": "tools/auto_team_propose.py",
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "owned_digest": digest,
             "owned_fingerprint": owned_fingerprint(owned),
-            "requested_p_card": p_card or None, "requested_primary": primary,
+            "requested_p_card": p_card or None, "requested_primary": primary, "requested_goal": goal,
+            # the attributes this result searched; a v2 「自动」 result without all three is out of date (UI)
+            "compared_primaries": list(pc.PRIMARY_STATS) if v2 and primary == "auto" else [],
             "primary": plan.get("primary", primary), "status": plan.get("status"), "reason": plan["reason"],
             "confidence": plan.get("confidence"), "reasons": plan.get("reasons", []), "proposal": plan.get("proposal"),
             "engine": plan.get("engine"), "fallback_reason": plan.get("fallback_reason"),
@@ -223,19 +263,31 @@ def read_cache(cache, args) -> dict | None:
     import time as _time
     from agent.core.team_cache import satisfies
     started = _time.perf_counter()
-    hit = cache.read(args.p_card, args.primary) if args.p_card not in (None, "auto") else None
+    hit = cache.read(args.p_card, args.primary, args.goal) if args.p_card not in (None, "auto") else None
     if hit is not None and args.requested_p_card == "auto" and args.p_card != "auto":
         hit = None                                   # a refinement of 推荐编队 always computes
     if hit is None or not satisfies(hit, args.lock, args.exclude) or args.quick or args.exhaustive:
         return None
     # The UI can adopt any alternative, so a matching main team alone cannot satisfy the request.
     if (args.lock or args.exclude) and any(not satisfies(alt, args.lock, args.exclude)
-                                           for alt in hit.get("alternatives") or ()):
+                                           for alt in (*(hit.get("alternatives") or ()), hit.get("halo") or hit)):
         return None
     return {**hit, "requested_p_card": args.p_card, "requested_primary": args.primary,
             "lock": list(args.lock), "exclude": list(args.exclude),
             "cache": {"hit": True, "fingerprint": cache.fp, "read_ms": round((_time.perf_counter() - started) * 1000, 1)},
             "timing": {**(hit.get("timing") or {}), "cache_read_ms": round((_time.perf_counter() - started) * 1000, 1)}}
+
+
+def store_result(cache, p_card: str | None, primary: str, goal: str, result: dict) -> bool:
+    """Keep a usable team of a fixed P for the next request. It goes stale with the cache fingerprint:
+    owned cards, Lv/凸, library, settings or model version."""
+    if p_card in (None, "auto") or result.get("engine") != "team_v2" or not result.get("proposal"):
+        return False
+    try:
+        cache.write(p_card, primary, result, goal)
+    except OSError:
+        return False                                 # the result itself is still shown
+    return True
 
 
 def card_list(text: str) -> list[str]:
@@ -260,7 +312,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "user details; labelled RECOGNISED_NOT_USER_CONFIRMED (an assumption)")
     parser.add_argument("--features", type=Path)
     parser.add_argument("--primary", choices=(*pc.PRIMARY_STATS, "auto"), default="Vo",
-                        help="主属性; auto (with --p-card): the P card's own specialty")
+                        help="主属性; auto (with --p-card): compare the Vo / Da / Vi teams")
+    parser.add_argument("--goal", choices=("profile", "true_end", "fans"), default="profile",
+                        help="培养目标；profile（默认）：读 --owned 档案里的「Produce目标」")
     parser.add_argument("--p-card", help="fix the P card (10-digit id): only teams for this P are proposed; "
                                          "auto = 推荐编队, Maa picks the P card among the owned ones")
     parser.add_argument("--engine", choices=("old", "v2"), default="v2",
@@ -309,6 +363,8 @@ def main(argv=None, *, index=None, out_file: Path | None = None) -> int:
         owned = {**owned_from_snapshot(args.owned_snapshot), "source": f"snapshot manifest {args.owned_snapshot.name}"}
     else:
         owned = load_owned(args.owned)
+    if args.goal == "profile":
+        args.goal = profile_goal(args.owned) if args.owned else "true_end"
     assume = {"lb4_cap": args.assume_lb4_cap, "p_te_eligible": args.assume_p_te,
               "recognised_levels": args.use_recognised_levels}
     recommender = {"assume": assume, **({"progress": print_progress} if args.progress else {}),
@@ -325,10 +381,10 @@ def main(argv=None, *, index=None, out_file: Path | None = None) -> int:
             recommender = {**recommender, "cores": cores}
     if result is None:
         result = propose(owned, load_features(args.features, manifest), args.primary, recommender=recommender,
-                         p_card=args.p_card, engine=args.engine, lock=args.lock, exclude=args.exclude)
-        if cache is not None and args.p_card not in (None, "auto") and not (args.lock or args.exclude) \
-                and result.get("engine") == "team_v2" and result.get("optimal") and not args.quick:
-            cache.write(args.p_card, args.primary, result)
+                         p_card=args.p_card, engine=args.engine, lock=args.lock, exclude=args.exclude,
+                         goal=args.goal)
+        if cache is not None and not args.quick and not (args.lock or args.exclude):
+            store_result(cache, args.p_card, args.primary, args.goal, result)
     # 精算 (host, 2026-12-05): the exact search for the shown P keeps the original request in the output
     if args.requested_p_card and (args.requested_p_card == "auto" or len(args.requested_p_card) == 10):
         result = {**result, "requested_p_card": args.requested_p_card}

@@ -24,6 +24,7 @@ class FakeText extends FakeNode {
 class FakeFragment extends FakeNode { constructor() { super("#fragment"); } }
 class FakeElement extends FakeNode {
   constructor(tag) { super(tag.toUpperCase()); this.tagName = this.nodeName; this.attributes = {}; this.dataset = {}; this.listeners = {}; }
+  get style() { return this.styles ||= {}; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
   removeAttribute(name) { delete this.attributes[name]; }

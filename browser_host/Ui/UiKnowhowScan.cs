@@ -215,9 +215,9 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         _scanAll = LibraryMode(mode);
         Log("info", mode switch
         {
-            "scan" => resume ? "正在接续本轮书库扫描。" : "书库扫描已开始：沿用上次未完成扫描中已读的书，自动分段完成。",
-            "newest" => "补读新书已开始：按所持数读新书；书库未读全时接着上次扫描读。请不要触碰游戏画面。",
-            _ => "ノウハウ校准已开始：只滚轮测步长、打开 ≤2 本书，不改排序；请不要触碰游戏画面。",
+            "scan" => resume ? "接着上次的进度扫描" : "开始扫描书库",
+            "newest" => "开始补读新书",
+            _ => "开始校准",
         });
         return null;
     }
@@ -233,7 +233,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
             _continueAtMs = null;
             if (_last is not null) { _last["outcome"] = "stopped"; _last["reason"] = reason; }
             _finishedSeq++;
-            Log("info", "扫描全库已停止，已读结果保留。");
+            Log("info", "已停止，已读结果保留");
             return true;
         }
         var run = _run;
@@ -244,12 +244,12 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
             run.StopReason = reason;
             try { using var _ = new FileStream(run.Launch.StopPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            { Log("error", "无法写入停止文件；宽限期后将终止扫描进程，结果不确定。"); }
-            Log("warn", reason switch
+            { Log("error", "停止请求写入失败，稍后强制终止，结果不确定"); }
+            Log(reason == "user_stop" ? "info" : "warn", reason switch
             {
-                "user_stop" => "正在停止扫描ノウハウ：回到首页后结束。",
-                "manual_game_input" => "游戏被手动操作，扫描已暂停；已读结果保留。",
-                _ => "扫描ノウハウ超出预定时长，已请求停止。",
+                "user_stop" => "正在停止，回到首页后结束",
+                "manual_game_input" => "游戏被手动操作，扫描已暂停，已读结果保留",
+                _ => "扫描超时，正在停止",
             });
         }
         return true;
@@ -266,7 +266,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
                 _scanAll = false;
                 _scanId = _resumeActivity = null;
                 if (_last is not null) { _last["outcome"] = "stopped"; _last["reason"] = refusal; }
-                Log("warn", "扫描全库已暂停：" + refusal);
+                Log("warn", "扫描已暂停，可在书库页继续");
             }
         }
         var run = _run;
@@ -300,7 +300,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
             run.KilledMs = now;
             try { run.Process.Kill(entireProcessTree: true); }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
-            if (first) { Log("error", "扫描ノウハウ进程未在宽限期内停止，已终止；结果不确定，请核对游戏画面（排序可能需手动恢复）。"); }
+            if (first) { Log("error", "扫描程序未响应，已强制终止；游戏内书库的排序可能需要手动恢复"); }
         }
     }
 
@@ -474,7 +474,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
             if (_resumeActivity is not null)
             {
                 _continueAtMs = _clockMs() + 31_000;
-                Log("info", $"已读取 {result["books_read"]} 本，继续扫描全库。");
+                Log("info", $"已读取 {result["books_read"]} 本，继续扫描");
                 return;
             }
         }
@@ -485,13 +485,13 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         if (_resumeActivity is null) { _scanId = null; }
         Log(outcome is "calibrated" or "scanned" or "newest_read" or "library_up_to_date" ? "info" : "warn", outcome switch
         {
-            "calibrated" => "ノウハウ校准完成：步长与帧已保存（私有目录 " + (string?)result["frames_folder"] + "）。",
-            "scanned" => "扫描ノウハウ完成，书库已更新。",
-            "newest_read" => "新书已读入书库。",
-            "library_up_to_date" => "书库已是最新，没有新书。",
-            "needs_full_scan" => $"所持数与书库对不上（{result["reason"]}）：请读取书库。",
-            "partial" => $"扫描ノウハウ只完成一部分（{result["reason"]}）；已读部分标为部分扫描。",
-            _ => $"扫描ノウハウ未完成（{outcome}：{result["reason"]}）。",
+            "calibrated" => "校准完成",
+            "scanned" => "扫描完成，书库已更新",
+            "newest_read" => "新书已读入书库",
+            "library_up_to_date" => "没有新书",
+            "needs_full_scan" => "书本数量与书库不符，需要重新扫描书库",
+            "partial" => "只扫描了一部分，已读的书已保存",
+            _ => "扫描未完成",
         });
     }
 
@@ -608,6 +608,16 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
         UiHostErrorLog.Guard(_repoRoot, "knowhow_scan.output", () => Output?.Invoke("log.append",
             new JsonObject { ["level"] = level, ["kind"] = "knowhow_scan", ["text"] = text, ["task"] = TaskName }));
 
+    /// <summary>Ends the child without waiting (the window is closing); the next <see cref="Tick"/> records the scan as uncertain.</summary>
+    internal void End()
+    {
+        if (_run is not { Finalized: false, Process: { } process } run) { return; }
+        run.Killed = true;
+        run.KilledMs = _clockMs();
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+    }
+
     public void Dispose()
     {
         _scanAll = false;
@@ -619,7 +629,7 @@ internal sealed partial class UiKnowhowScanSupervisor : IUiKnowhowScan, IDisposa
             try
             {
                 RequestStop("user_stop");
-                if (!process.WaitForExit(_limits.EmergencyWaitMs)) { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
+                if (!process.WaitForExit(run.Killed ? _limits.KillWaitMs : _limits.EmergencyWaitMs)) { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
             }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             process.Dispose();

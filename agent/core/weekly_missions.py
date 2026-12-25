@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from agent.core import mission_status
+from agent.core.file_replace import replace_file
 
 JST = _dt.timezone(_dt.timedelta(hours=9), "JST")
 RESET_WEEKDAY = 6          # Sunday
@@ -243,7 +244,7 @@ def save_status(status: WeeklyProduceStatus, path: Path = STORE_PATH) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"version": 1, "status": status.to_dict()}, ensure_ascii=False, indent=1),
                    encoding="utf-8")
-    tmp.replace(path)
+    replace_file(tmp, path)
 
 
 def load_status(path: Path = STORE_PATH) -> WeeklyProduceStatus | None:

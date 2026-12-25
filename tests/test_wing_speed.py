@@ -197,11 +197,44 @@ class SettleTests(unittest.TestCase):
 
     def test_every_click_node_ends_with_the_settle_guard_and_has_no_pre_delay(self):
         nodes = wsc.load_nodes()
-        clicks = {k: v for k, v in nodes.items() if k.startswith("SC.Wing.Click.")}
+        clicks = {k: v for k, v in nodes.items() if k.startswith("SC.Wing.Click.") and not k.endswith((".skip_tap", ".skip_one"))}
         self.assertTrue(clicks)
         for name, node in clicks.items():
             self.assertEqual(node["all_of"][-1], "SC.Wing.State.Settled", name)
             self.assertEqual(node.get("pre_delay"), 0, name)
+
+    def test_post_action_polling_keeps_progress_and_expected_screen_guards(self):
+        nodes = wsc.load_nodes()
+        self.assertEqual(nodes["SC.Wing.After.Hub"]["all_of"],
+                         ["SC.Wing.State.Progress", "SC.Wing.Expect.Hub"])
+        self.assertEqual(nodes["SC.Wing.Click.Hub.hub_schedule"]["rate_limit"], 250)
+        self.assertEqual(nodes["SC.Wing.Click.Hub.hub_schedule"]["post_delay"], 200)
+        for name, node in nodes.items():
+            if not name.startswith("SC.Wing.Click."):
+                continue
+            if name.rsplit(".", 1)[1] in (*wcu.nav.CONSUMING_INTENTS, "live_appeal_timing"):
+                self.assertNotIn("rate_limit", node)
+
+
+class TransitionWaitTests(unittest.TestCase):
+    def test_only_recognised_read_only_transitions_use_the_shorter_wait(self):
+        nodes = wsc.load_nodes()
+        for screen in wcu.nav.FAST_TRANSITIONS:
+            on = nodes["SC.Wing.On." + screen]
+            self.assertEqual((on["action"], on["pre_delay"], on["post_delay"]), ("DoNothing", 0, 250))
+            self.assertEqual(on["next"], ["SC.Wing.Nav.Loop"])
+        self.assertEqual(nodes["SC.Wing.On.Commu"]["post_delay"], 500)
+        self.assertEqual(nodes["SC.Wing.Hold.Live"]["post_delay"], 500)
+
+    def test_faster_loading_polls_keep_the_nominal_stall_budget(self):
+        nav = wcu.nav
+        runtime = nav.WingNavRuntime()
+        runtime.begin()
+        # Loading still has a nominal two-minute budget: it now takes twice as many polls.
+        for _ in range(480):
+            self.assertTrue(runtime.active_for("Loading", is_wait=True))
+        self.assertFalse(runtime.active_for("Loading", is_wait=True))
+        self.assertEqual(runtime.finished, "wait_stalled")
 
 
 class SpendLedgerReadTests(unittest.TestCase):
@@ -276,6 +309,35 @@ class RoiOcrBackendTests(unittest.TestCase):
         self.assertEqual(wcu.RoiOcrBackend(inner, cache, "d2").ocr({"roi": [0, 0, 1280, 720]}, None),
                          [("Ready", (600, 480, 80, 20))])
         self.assertEqual(len(inner.calls), 3)
+
+    def test_roi_reuse_requires_exact_crop_and_same_settings(self):
+        from collections import OrderedDict
+
+        inner = self.Inner()
+        session = wcu.WingSession(backend_factory=lambda _: inner)
+        base = image(1)
+        region = {"roi": [10, 10, 30, 30]}
+        base_read = session.backend(None, "a").ocr(region, wcu.frame_of(base))
+        outside = base.copy()
+        outside[100, 100, :] = 2
+        second = session.backend(None, "b")
+        self.assertEqual(second.ocr(region, wcu.frame_of(outside)), base_read)
+        self.assertEqual(len(inner.calls), 1)
+
+        inside = outside.copy()
+        inside[25, 25, :] = 2
+        second.ocr(region, wcu.frame_of(inside))
+        second.ocr({**region, "only_rec": True}, wcu.frame_of(inside))
+        second.ocr({**region, "threshold": 0.6}, wcu.frame_of(inside))
+        second.ocr({**region, "replace": [["Vo", "Vocal"]]}, wcu.frame_of(inside))
+        self.assertEqual(len(inner.calls), 5)
+
+        missing = mock.Mock()
+        missing.ocr.side_effect = [[], base_read]
+        backend = wcu.RoiOcrBackend(missing, {}, "c", roi_cache=OrderedDict())
+        self.assertEqual(backend.ocr(region, wcu.frame_of(base)), [])
+        self.assertEqual(backend.ocr(region, wcu.frame_of(base)), base_read)
+        self.assertEqual(missing.ocr.call_count, 2)
 
     def test_an_alias_answers_only_while_the_frame_has_no_ocr_of_its_own(self):
         inner, cache = self.Inner(), {"c1": [("SP:20", (100, 200, 73, 20))]}

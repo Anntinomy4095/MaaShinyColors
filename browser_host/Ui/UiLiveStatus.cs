@@ -66,7 +66,7 @@ internal sealed class UiLiveStatusReader
         if (root["version"] is not JsonValue version || !version.TryGetValue<int>(out var v) || v != 1) { return null; }
         if (root["run_id"] is not JsonValue runId || !runId.TryGetValue<string>(out var id) || id.Length is 0 or > 64) { return null; }
         var allowed = new[] { "version", "run_id", "state", "outcome", "outcome_text", "started_at", "updated_at", "elapsed_s",
-            "tasks", "current", "step", "progress", "clicks", "last_frame_at", "wing" };
+            "tasks", "current", "step", "progress", "clicks", "last_frame_at", "wing", "stage283" };
         var clean = new JsonObject();
         foreach (var key in allowed)
         {

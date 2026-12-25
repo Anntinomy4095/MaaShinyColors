@@ -782,27 +782,34 @@ class UiTests(unittest.TestCase):
     def test_panel_registered_and_display_only(self):
         app = (UI / "app.js").read_text(encoding="utf-8")
         self.assertIn('knowhow: "sc-knowhow-panel",', app)
-        self.assertIn('import "./components/knowhow-panel.js";', app)
-        self.assertIn('{ key: "knowhow", label: "ノウハウ" }', (UI / "components" / "header.js").read_text(encoding="utf-8"))
+        self.assertIn('from "./components/knowhow-panel.js";', app)
+        self.assertIn('{ key: "knowhow", label: "书库" }', (UI / "components" / "header.js").read_text(encoding="utf-8"))
         panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
         self.assertIn('customElements.define("sc-knowhow-panel", KnowhowPanel);', panel)
-        # No sell advice: the old 「可考虑出售」 title is gone; 整理复核 facts carry REVIEW_NOTE instead.
+        # No sell advice: the old 「可考虑出售」 title is gone; 整理复核 shows facts only.
         self.assertNotIn("SELL_TITLE", panel)
         self.assertNotIn("可考虑出售", panel)
         self.assertNotIn("sell_candidates", panel)
-        self.assertIn("REVIEW_NOTE", panel)
         # 2026-10-12: the scan button asks the host for the supervised KnowhowScan through app actions,
         # gated like 「扫描持有卡」 (knowhow-scan.js); the panel itself sends no bridge request.
         self.assertIn('SCAN_STATUS = "需要先读取书库"', panel)
         self.assertIn("knowhowScanGate(state?.policy, state?.host)", panel)
-        for forbidden in ("bridge.request", ".request(", "startRun", "setOption", "allow_spend", "run.start"):
-            self.assertNotIn(forbidden, panel)
-        # setTab = navigation only (编队未设置 → Produce page)
-        self.assertEqual(set(re.findall(r"actions\??\.(\w+)", panel)), {"setPref", "setTab", "knowhowScanStart", "knowhowScanStop"})
+        # every module of the page: no request, no run; only the shell (knowhow-panel.js) holds the store actions
+        for name in ("panel", "library", "compare", "goals", "bring", "workflow", "ui", "rules", "plan", "views"):
+            text = (UI / "components" / f"knowhow-{name}.js").read_text(encoding="utf-8")
+            for forbidden in ("bridge.request", ".request(", "startRun", "setOption", "allow_spend", "run.start", "SELL_TITLE", "可考虑出售", "sell_candidates"):
+                self.assertNotIn(forbidden, text, name)
+            if name != "panel":
+                self.assertNotRegex(text, r"\bactions\b", name)
+        # setTab = navigation only (去采集 → Produce page); closeNotes = close the reminders of the day
+        self.assertEqual(set(re.findall(r"actions\??\.(\w+)", panel)), {"setPref", "setTab", "closeNotes", "readTeamScreen", "knowhowScanStart", "knowhowScanStop"})
+        self.assertEqual(set(re.findall(r'setPref\("(\w+)"', panel)), {"knowhow_wanted", "halo_book", "auto_step_books"})
         css = (UI / "styles" / "knowhow.css").read_text(encoding="utf-8")
         tokens = (UI / "styles" / "tokens.css").read_text(encoding="utf-8")
+        local_defs = set(re.findall(r"(--[\w-]+)\s*:", css))
         for name in set(re.findall(r"var\((--[\w-]+)", css)):
-            self.assertIn(name + ":", tokens, name)
+            if name not in local_defs:
+                self.assertIn(name + ":", tokens, name)
 
     def test_wing_reward_books_reach_the_page(self):
         # 2026-10-12: the W.I.N.G. 獲得報酬 ingest also writes ui/game-assets/knowhow.js, and the host copies it after a

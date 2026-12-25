@@ -34,13 +34,12 @@ SPENDING_NODES = {"SC.Shop.Confirm.Exchange", "SC.Training.Confirm.Start", "SC.G
                   "SC.Grade.Rehearsal4.Easy", "SC.Grade.Rehearsal4.Normal",
                   "SC.Grade.Rehearsal4.Hard", "SC.Grade.Rehearsal4.VeryHard",
                   "SC.Match.Skip.Start", "SC.WeeklyProduce.Dialog.Start", "SC.WeeklyProduce.Recovery.Start",
-                  "SC.Match.Play.LiveStart", "SC.Collabo.Do.Tension",
-                  "SC.Match.Recovery.Use", "SC.Grade.Recovery.Use"}   # 2026-12-23 one Fes ticket
+                  "SC.Match.Play.LiveStart", "SC.Collabo.Do.Tension", "SC.FesTicket.Confirm.Use"}
 ALL_SPEND = ("shop-exchange-confirm", "training-start", "grade-tension-confirm", "match-skip-confirm",
              "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard",
              "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard",
              "grade-rehearsal4-very-hard", "weekly-auto-start", "weekly-auto-soda-start",
-             "match-play-live-start", "collabo-tension-decide", "fes-recovery-use")
+             "match-play-live-start", "collabo-tension-decide", "fes-ticket-use")
 
 V24 = "dev_assets/private/nav-v24-game-start-rep-20261002-frames/"
 V25 = "dev_assets/private/nav-v25-reward-ack-20261002-frames/"
@@ -230,6 +229,54 @@ class LauncherExecutionTests(unittest.TestCase):
         results = launcher.execute_plan(self.plans("SC.A.Entry", "SC.B.Entry", "SC.C.Entry"), tasker)
         self.assertEqual([e for e, _ in tasker.posted], ["SC.A.Entry", "SC.B.Entry", "SC.C.Entry"])
         self.assertEqual([r["status"] for r in results], ["succeeded", "failed", "succeeded"])
+
+    def retry_run(self, attempts, home="ok", clicks=((), ()), reason="unknown_screen", name="Shop"):
+        """One task whose attempts end as ``attempts``; ``clicks``: live clicks sent by each attempt."""
+        history, sink_items, posted = [], [], []
+
+        class Tasker(FakeTasker):
+            def post_task(self, entry, override):
+                posted.append(entry)
+                if entry == "SC.Common.GoHome":
+                    return FakeJob(home == "ok")
+                n = posted.count(entry) - 1
+                history.extend(clicks[n])
+                if attempts[n] != "ok":
+                    sink_items.append({"kind": "shop", "outcome": "stopped", "reason": reason})
+                return FakeJob(attempts[n] == "ok")
+
+        class Sink:
+            def drain(self):
+                out = list(sink_items)
+                sink_items.clear()
+                return out
+
+        plans = [launcher.TaskPlan(name, "SC.X.Entry", {}), launcher.TaskPlan("Training", "SC.Common.GoHome", {})][:1]
+        results = launcher.execute_plan(
+            plans, Tasker({}), sink=Sink(), retry=lambda plan, entry: launcher.page_retry_reason(plan.name, entry),
+            observer=lambda before=None: {"n": len(history)} if before is None else {"live_clicks": history[before["n"]:]})
+        self.assertEqual(len(results), 1)
+        return results[0], posted
+
+    def test_a_task_lost_on_a_wrong_page_runs_once_more_from_home(self):
+        nav, spend = {"action": "nav-back", "result": "sent"}, {"action": "shop-exchange-confirm", "result": "sent", "spend": True}
+        entry, posted = self.retry_run(["fail", "ok"], clicks=((nav,), (nav, spend)))
+        self.assertEqual(posted, ["SC.X.Entry", "SC.Common.GoHome", "SC.X.Entry"])
+        self.assertEqual((entry["status"], entry["first_attempt"]["status"]), ("succeeded", "failed"))
+        self.assertEqual(entry["first_attempt"]["retry_reason"], "unknown_screen")
+        self.assertEqual(entry["live_clicks"], [nav, nav, spend])
+        entry, posted = self.retry_run(["fail", "fail"])                        # only once
+        self.assertEqual((entry["status"], len(posted)), ("failed", 3))
+        entry, posted = self.retry_run(["fail"], home="fail")                   # home not reached: the first result stands
+        self.assertEqual((entry["status"], posted), ("failed", ["SC.X.Entry", "SC.Common.GoHome"]))
+        self.assertNotIn("first_attempt", entry)
+        for kw in ({"clicks": ((spend,),)}, {"reason": "result_uncertain"}, {"reason": "config_invalid"},
+                   {"reason": "maintenance"}, {"reason": "sold_out"}, {"name": "Wing"}):
+            with self.subTest(kw):
+                self.assertEqual(self.retry_run(["fail"], **kw)[1], ["SC.X.Entry"])
+        # 283 Stage takes over the Produce its first attempt started; no trip home in between.
+        entry, posted = self.retry_run(["fail", "ok"], clicks=((spend,), (nav,)), reason="stuck:unknown", name="Stage283Auto")
+        self.assertEqual((entry["status"], posted), ("succeeded", ["SC.X.Entry", "SC.X.Entry"]))
 
     def test_startup_failure_and_global_blockers_cascade_skip_remaining_tasks(self):
         tasker = FakeTasker({"SC.Startup.Entry": "fail", "SC.Shop.Entry": "ok", "SC.Training.Entry": "ok"})

@@ -46,12 +46,21 @@ internal static class GameDisplay
     internal static double FitScale(Size client, int minPanelPx, double chrome = 1) =>
         Math.Min(client.Height / BaseHeightFor(chrome), (double)(client.Width - minPanelPx) / Canvas.Width);
 
-    /// <summary>Clamps to [MinScale, MaxScale] and snaps values within 0.2 % of 1 to exactly 1 (1:1 pixels, no resampling).</summary>
+    /// <summary>Displayed game widths offered in the footer's size list (16:9); 1280 is the default (1:1).</summary>
+    internal static readonly int[] PresetWidths = [960, 1120, 1280, 1440, 1600, 1920, 2560];
+    internal const int DefaultWidth = 1280;
+    internal static double ScaleOf(int width) => width / (double)Canvas.Width;
+
+    /// <summary>
+    /// Clamps to [MinScale, MaxScale] and snaps values within 0.002 of a listed size to exactly that size: 1:1 stays free of
+    /// resampling, and rounding the header and footer to whole pixels does not turn 1440 × 810 into 1441 × 810.
+    /// </summary>
     internal static double Normalize(double scale)
     {
         if (double.IsNaN(scale)) { return 1; }
         scale = Math.Clamp(scale, MinScale, MaxScale);
-        return Math.Abs(scale - 1) < 0.002 ? 1 : scale;
+        foreach (var width in PresetWidths) { if (Math.Abs(scale - ScaleOf(width)) < 0.002) { return ScaleOf(width); } }
+        return scale;
     }
 
     /// <summary>Displayed size of the 1280x720 canvas at a scale.</summary>
@@ -78,6 +87,17 @@ internal static class GameDisplay
     {
         scale = Normalize(scale);
         return new(DisplaySize(scale).Width + panelPx, ColumnHeight(scale, chrome));
+    }
+
+    /// <summary>
+    /// Client size for a game shown <paramref name="width"/> px wide: the panel keeps <paramref name="panelPx"/>, narrowed
+    /// down to <paramref name="minPanelPx"/> when the work area is too small. Null when it does not fit.
+    /// </summary>
+    internal static Size? ClientForGame(int width, int panelPx, int minPanelPx, Size work, double chrome = 1)
+    {
+        var least = ClientFor(ScaleOf(width), minPanelPx, chrome);
+        return least.Width > work.Width || least.Height > work.Height ? null
+            : new Size(Math.Clamp(least.Width - minPanelPx + panelPx, least.Width, work.Width), least.Height);
     }
 
     /// <summary>
@@ -232,6 +252,22 @@ internal static class GameDisplay
                 && ToCanvas(new Point(-50, 99999), display) == new Point(0, 719));
         }
         check(ToCanvas(new Point(640, 360), new Size(1280, 720)) == new Point(640, 360));
+        // Footer size list: every size that fits comes out exact (docked right / left and detached, 100 / 125 / 150 %).
+        foreach (var factor in new[] { 1, 1.25, 1.5 })
+        {
+            foreach (var width in PresetWidths)
+            {
+                var least = (int)Math.Round(MinPanel * factor);
+                foreach (var (panelPx, detached) in new[] { (least, false), (least + 40, false), (0, true) })
+                {
+                    var size = ClientForGame(width, panelPx, detached ? 0 : least, new Size(9999, 9999), factor);
+                    check(size is { } client && Compute(client, Border, least, Buttons, true, factor, detached: detached).Game.Size == new Size(width, width * 9 / 16));
+                }
+            }
+        }
+        check(ClientForGame(1440, 400, MinPanel, new Size(1920, 1032)) == new Size(1840, ColumnHeight(1.125))
+            && ClientForGame(1440, 900, MinPanel, new Size(1920, 1032))!.Value.Width == 1920
+            && ClientForGame(1600, 400, MinPanel, new Size(1920, 1032)) is null && ClientForGame(1600, 0, 0, new Size(1920, 1032)) is not null);
         check(ToCanvas(new Point(800, 450), DisplaySize(1.25)) == new Point(640, 360));
         // A slightly short window still snaps to 1:1 (no resampling blur at the default size).
         check(Compute(new Size(1680, 787), Border, MinPanel, Buttons, true).Game.Size == new Size(1280, 720));

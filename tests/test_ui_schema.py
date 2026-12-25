@@ -33,8 +33,9 @@ class UiSchemaExportTests(unittest.TestCase):
         self.assertEqual((UI / "protocol.js").read_text(encoding="utf-8"), ui_schema.protocol_module())
 
     def test_all_tasks_and_options_parse(self):
-        self.assertEqual([t["name"] for t in self.schema["tasks"]], list(self.interface.tasks))
-        self.assertEqual(len(self.schema["tasks"]), 16)  # +CollaboFes; +PresentClaim/WeeklyCheck, +WeeklyProduce (10-08), +ResourceRead (10-26)
+        own = [t["name"] for t in ui_schema.OWN_RUN_TASKS]   # W.I.N.G. / Halo / 283 Stage: list rows with their own start
+        self.assertEqual([t["name"] for t in self.schema["tasks"]], [*self.interface.tasks, *own])
+        self.assertEqual(len(self.interface.tasks), 16)  # +CollaboFes; +PresentClaim/WeeklyCheck, +WeeklyProduce (10-08), +ResourceRead (10-26)
         interface_options = {k for k, o in self.schema["options"].items() if not o.get("ui_only")}
         self.assertEqual(interface_options, set(self.interface.options))
         # +12 Produce (2026-10-05 编队), +14 W.I.N.G. T.E., +1 プレゼント,
@@ -43,13 +44,13 @@ class UiSchemaExportTests(unittest.TestCase):
         # +营业收取后 (10-11: 再営業へ → 決定 / 只收取; already counted in 88 together with Produce找编队)
         self.assertEqual(len(interface_options), 115)  # −2 Match只采样 / Grade采样每日上限; # +1 Collabo满员时; +4 Collabo会场/局数/编队/等级; +3 Produce剧本/Halo路线/Halo带书, -1 Halo路线 (11-07); +3 Match推进/Match编队/Match失败重试; +2 Autoループ/Autoソーダ上限; −1 Auto核对ユニット名 (2026-10-30, Maa sets オート1); +1 Auto编队来源; −1 Auto设定オート1 (2026-10-30, always set); +3 Auto带书/育成方針/核对ユニット名 −1 Auto核对P偶像; +2 Auto设定オート1/Auto编队; +4 Produce限定试镜S1–S4; +visible Shop coin reserve; +Produce大富豪; +4 WeeklyProduce; +Produce改游戏设置; +3 新书锁定/卖书
         ui_only = {k for k, o in self.schema["options"].items() if o.get("ui_only")}
-        self.assertEqual(ui_only, set(ui_schema.UI_ONLY_OPTIONS))
+        self.assertEqual(ui_only, {*ui_schema.UI_ONLY_OPTIONS, *ui_schema.OWN_RUN_OPTIONS})
         self.assertFalse(ui_only & set(self.interface.options))
         for task in self.schema["tasks"]:
-            self.assertTrue(task["label"] and task["entry"].startswith("SC."), task["name"])
+            self.assertTrue(task["label"] and (task["name"] in own or task["entry"].startswith("SC.")), task["name"])
             for key in task["options"]:
                 self.assertIn(key, self.schema["options"], f"{task['name']} -> {key}")
-            self.assertEqual(set(task["ui"]), {"spend_flag", "spend_action", "spend_option", "migrated"})
+            self.assertEqual(set(task["ui"]), {"spend_flag", "spend_action", "spend_option", "migrated", *(["own_run"] if task["name"] in own else [])})
 
     def test_every_option_has_known_type_and_existing_default_case(self):
         for key, option in self.schema["options"].items():
@@ -125,6 +126,11 @@ class UiSchemaExportTests(unittest.TestCase):
         dev = {n for n, a in annotations["tasks"].items() if a.get("dev")}
         # 2026-10-11: 礼物箱 / 任务奖励 run by default, so they are visible (no longer developer-only)
         self.assertEqual(dev, {"Diagnostics", "ProduceDryRun", "WeeklyCheck"})  # Produce: settings visible, run unmigrated
+        # one task the engine does not run live refuses the whole run: the panel offers exactly the ones it does
+        offered = {t["name"] for t in self.schema["tasks"] if not t["ui"].get("own_run")
+                   and t["name"] not in dev and not annotations["tasks"].get(t["name"], {}).get("tab")}
+        self.assertLessEqual(offered, set(run_tasks.SEQUENCE_TASK_FAMILIES))
+        self.assertFalse(dev & set(run_tasks.SEQUENCE_TASK_FAMILIES))
         for key, note in annotations["options"].items():
             self.assertIn(key, self.schema["options"], key)
             names = {c["name"] for c in self.schema["options"][key]["cases"]}
@@ -271,7 +277,7 @@ console.log(JSON.stringify({
                                 text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {
-            "defaults": "再营业 · 12 小时", "short": "再营业 · 3 小时", "show": True, "hide": False,
+            "defaults": "续派 · 12 小时", "short": "续派 · 3 小时", "show": True, "hide": False,
         })
 
     def test_unmigrated_flags_match_annotations(self):

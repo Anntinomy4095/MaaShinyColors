@@ -148,7 +148,7 @@ class MinigameTests(unittest.TestCase):
         for screen in ("MinigameTop", "MinigameCourse", "MinigameGame", "MinigameGameEnd", "MinigameResult",
                        "MinigameRules"):
             self.assertEqual(rt.decide(screen, {}).reason, "minigame_not_automated", screen)
-        self.assertEqual(rt.decide("MinigameMenu", {}).reason, "minigame_not_automated")
+        self.assertEqual(rt.decide("MinigameMenu", {"dismiss": [443, 471, 40, 14]}).intent, "dialog_dismiss")
         attach = nav.WingNavRuntime(options=nav.RunOptions())
         attach.begin()
         self.assertEqual(attach.decide("Home", {"home_produce_label": True}).reason, "outside_produce")

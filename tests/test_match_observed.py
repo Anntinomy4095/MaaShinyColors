@@ -153,6 +153,88 @@ class ObservedPlannerTests(unittest.TestCase):
         result = MatchPlanRecognition(runtime, "plan").analyze(None, argv)
         self.assertEqual(tuple(result.box), tuple(mt.SLOT_PLUS[3]))
 
+    def test_dynamic_hold_partial_target_and_minus_overshoot_recovery(self):
+        from agent.core.match_observed import hold_ms_for, MAX_MINUS_TAPS
+
+        # Partial hold aims slightly under and stays within host HoldMinMs..HoldMaxMs
+        first_ms = hold_ms_for(15, clamp_at_cap=False)
+        self.assertTrue(350 <= first_ms < hold_ms_for(15, clamp_at_cap=True))
+
+        # 1) Partial target (count=15, available=20): holds dynamically, learns tick rate, finishes with ＋ taps
+        planner = ObservedSkipPlanner(mt.MatchConfig(stage="A1-S5", count=15, count_mode="fixed", sample_only=False))
+        bottom = self.scanned(planner)
+        d = planner.step(bottom)
+        self.assertEqual((d.kind, planner.last, planner.hold_ms), ("plus", "hold", first_ms))
+        at_8 = dataclasses.replace(bottom, cost=(8, 20),
+                                   rows=(*bottom.rows[:2], dataclasses.replace(bottom.rows[2], count=8)))
+        d2 = planner.step(at_8)
+        self.assertEqual((d2.kind, planner.last), ("plus", "hold"))
+        self.assertIsNotNone(planner.hold_rate_ms)
+        at_14 = dataclasses.replace(bottom, cost=(14, 20),
+                                    rows=(*bottom.rows[:2], dataclasses.replace(bottom.rows[2], count=14)))
+        d3 = planner.step(at_14)
+        self.assertEqual((d3.kind, planner.last, planner.pressed), ("plus", "plus", 15))
+        at_15 = dataclasses.replace(bottom, cost=(15, 20),
+                                    rows=(*bottom.rows[:2], dataclasses.replace(bottom.rows[2], count=15)))
+        self.assertEqual(planner.step(at_15).kind, "confirm")
+
+        # 2) Overshoot after hold (count=10, available=20, lands at 12): steps down with － (including wait retry)
+        over = ObservedSkipPlanner(mt.MatchConfig(stage="A1-S5", count=10, count_mode="fixed", sample_only=False))
+        bottom = self.scanned(over)
+        self.assertEqual((over.step(bottom).kind, over.last), ("plus", "hold"))
+        at_12 = dataclasses.replace(bottom, cost=(12, 20),
+                                    rows=(*bottom.rows[:2], dataclasses.replace(bottom.rows[2], count=12)))
+        d = over.step(at_12)
+        self.assertEqual((d.kind, d.slot, over.last, over.pressed, over.minus_taps), ("minus", 3, "minus", 11, 1))
+        self.assertTrue(over.hold_stalled)
+        # Tap not yet reflected -> wait instead of abort
+        self.assertEqual(over.step(at_12).kind, "wait")
+        at_11 = dataclasses.replace(bottom, cost=(11, 20),
+                                    rows=(*bottom.rows[:2], dataclasses.replace(bottom.rows[2], count=11)))
+        self.assertEqual((over.step(at_11).kind, over.pressed, over.minus_taps), ("minus", 10, 2))
+        at_10 = dataclasses.replace(bottom, cost=(10, 20),
+                                    rows=(*bottom.rows[:2], dataclasses.replace(bottom.rows[2], count=10)))
+        self.assertEqual(over.step(at_10).kind, "confirm")
+
+        # 3) Other row changed during overshoot -> still aborts
+        bad = ObservedSkipPlanner(mt.MatchConfig(stage="A1-S5", count=10, count_mode="fixed", sample_only=False))
+        bottom = self.scanned(bad)
+        bad.step(bottom)
+        dirty = dataclasses.replace(bottom, cost=(12, 20),
+                                    rows=(dataclasses.replace(bottom.rows[0], count=1),
+                                          bottom.rows[1], dataclasses.replace(bottom.rows[2], count=11)))
+        self.assertEqual(bad.step(dirty).outcome, "counter_mismatch")
+
+        # 4) Minus limit reached -> aborts
+        capped = ObservedSkipPlanner(mt.MatchConfig(stage="A1-S5", count=10, count_mode="fixed", sample_only=False))
+        bottom = self.scanned(capped)
+        capped.step(bottom)
+        capped.minus_taps = MAX_MINUS_TAPS
+        self.assertEqual(capped.step(at_12).notes, ("minus_limit_reached",))
+
+    def test_runtime_minus_box_returns_observed_minus_box(self):
+        from agent.core.match_custom import MatchRuntime, MatchPlanRecognition
+        runtime = MatchRuntime()
+        runtime.run = mt.MatchRun(mt.MatchConfig(stage="A1-S5", count=10, count_mode="fixed", sample_only=False), runtime.log)
+        runtime.started(runtime.run)
+        planner = runtime.run.planner
+        bottom = self.scanned(planner)
+        planner.step(bottom)
+        moved = dataclasses.replace(bottom.rows[2], count=12, minus_box=(417, 486, 22, 16))
+        overshot = dataclasses.replace(bottom, cost=(12, 20), rows=(*bottom.rows[:2], moved))
+        runtime.run.phase, runtime.run.rights = "planning", (20, 20)
+        argv = SimpleNamespace(image=np.zeros((720, 1280, 3), np.uint8), roi=(0, 0, 1280, 720),
+                               custom_recognition_param='{"step":"minus","slot":3}')
+        with patch("agent.core.match_scan.read_skip_page", return_value=overshot):
+            result = MatchPlanRecognition(runtime, "plan").analyze(SimpleNamespace(), argv)
+        self.assertEqual(tuple(result.box), (417, 486, 22, 16))
+
+    def test_skip_list_latest_planner_inherits_minus_and_hold_rate_defaults(self):
+        from agent.core import match_latest as ml
+        planner = ml.SkipListLatestPlanner(mt.MatchConfig(stage="latest", count=10, count_mode="fixed", sample_only=False))
+        self.assertIsNone(planner.hold_rate_ms)
+        self.assertEqual(planner.minus_taps, 0)
+
 
 class MatchReviewTests(unittest.TestCase):
     def runtime(self):

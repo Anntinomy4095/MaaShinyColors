@@ -3,8 +3,9 @@
 // status.update.game_data. Audio and clearing are separate capabilities; clearing requires clear_supported=true.
 // Nothing here reads cookies or cache content: the page never sees them, and clearing only deletes.
 import { h } from "./dom.js";
+import { setButton, setGroup, setLine } from "./settings-rows.js";
 
-export const NEED_HOST = "需要更新程序";
+export const NEED_HOST = "需更新程序";
 
 /** "1.2 GB" / "35 MB" / "—" (unknown). */
 export function formatBytes(n) {
@@ -85,20 +86,13 @@ export function openCacheClearConfirm({ onConfirm } = {}) {
 export function dataView(state, actions) {
   const model = gameDataModel(state.host);
   const blocker = gameDataBlocker(state, model);
-  const sizes = model.supported && (model.profileBytes !== null || model.cacheBytes !== null)
-    ? `游戏数据 ${formatBytes(model.profileBytes)} · 缓存 ${formatBytes(model.cacheBytes)}` : null;
-  const action = (label, hint, { focusKey, danger = false, onclick }) => h("button", {
-    type: "button", class: `btn${danger ? " btn-danger-quiet" : ""}`, disabled: blocker ? "" : null, title: blocker || hint,
-    dataset: { focusKey, gameData: focusKey }, onclick,
-  }, label);
-  return h("div", { class: "game-data" },
-    sizes ? h("p", { class: "muted small num", text: sizes }) : null,
-    h("div", { class: "btn-row game-data-actions" },
-      action("清理缓存", "不退出登录；游戏页会重新载入", { focusKey: "game-clear-cache", onclick: () => openCacheClearConfirm({ onConfirm: () => actions.gameClearCache?.() }) }),
-      action("清除登录信息", "清除登录状态，游戏将退出登录", { focusKey: "game-clear-login", danger: true,
-        onclick: () => openLoginClearConfirm({ onConfirm: () => actions.gameClearLogin?.() }) })),
-    blocker ? h("p", { class: "muted small", text: blocker }) : null,   // one line for both buttons
-    gameDataResult(model) ? h("p", { class: "small", role: "status", text: gameDataResult(model) }) : null);
+  const button = (label, hint, focusKey, onclick, tone = "") => setButton(label, focusKey, onclick, { tone, disabled: Boolean(blocker), title: blocker || hint, data: { gameData: focusKey } });
+  return setGroup("游戏数据", [
+    setLine("游戏缓存", button("清理", "不退出登录；游戏页会重新载入", "game-clear-cache", () => openCacheClearConfirm({ onConfirm: () => actions.gameClearCache?.() })),
+      { note: model.cacheBytes === null ? null : formatBytes(model.cacheBytes) }),
+    setLine("登录信息", button("清除", "清除登录状态，游戏将退出登录", "game-clear-login", () => openLoginClearConfirm({ onConfirm: () => actions.gameClearLogin?.() }), "danger")),
+    gameDataResult(model) ? h("p", { class: "set-status", role: "status", text: gameDataResult(model) }) : null,
+  ], { note: blocker || (model.profileBytes === null ? null : formatBytes(model.profileBytes)) });   // one reason for both buttons
 }
 
 /** 静音游戏 switch state for the 外观 card: {on, disabled, hint}. */

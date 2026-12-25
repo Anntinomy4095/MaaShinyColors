@@ -12,7 +12,7 @@ import math
 import re
 import unicodedata
 
-from agent.core import match_task as mt, task_common as tc
+from agent.core import match_stage_target as mst, match_task as mt, task_common as tc
 
 DEADLINE_BOX = (630, 35, 185, 36)
 AREA_HEADER = (22, 214, 200, 48)
@@ -100,7 +100,53 @@ def read_main(vision, image, observed_at, rights_text=None):
         achievement = vision.text(image, _shift(AREA_PERCENT, row), 0.75)
         name = re.fullmatch(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)", header or "")
         percent = re.fullmatch(r"達成率(100|[0-9]{1,2})%?", achievement or "")
-        areas.append(AreaObservation(row + 1, int(name[1]) if name else None, name[2] if name else None,
+        area, difficulty = (int(name[1]), name[2]) if name else (None, None)
+        if header == "エリアEXHard":
+            area, difficulty = mst.EX_AREA, "Hard"
+        areas.append(AreaObservation(row + 1, area, difficulty,
                                      int(percent[1]) if percent else None, header, achievement))
     return MainObservation(tc.image_digest(image), observed_at, rights,
                            parse_ranking_deadline(ranking_raw), ranking_raw, tuple(areas))
+
+
+class SkipHeaderCache:
+    """Reuse successful stage-header OCR only while its exact ROI pixels and reading parameters match.
+
+    Entries are local to one Match run; dynamic counts, cost and rights always delegate to the reader.
+    Each location retains only its latest successful pixels, bounded to sixteen header locations.
+    """
+    def __init__(self):
+        self.entries = {}
+
+    def bind(self, vision):
+        cache = self
+
+        class HeaderVision:
+            def __getattr__(self, name):
+                return getattr(vision, name)
+
+            def number(self, image, crop, kind, pattern, cutoff=128, unanimous=False):
+                options = {}
+                if cutoff != 128:
+                    options["cutoff"] = cutoff
+                if unanimous:
+                    options["unanimous"] = unanimous
+                if pattern != mt.HEADER_PATTERN.pattern or kind != "light" or unanimous:
+                    return vision.number(image, crop, kind, pattern, **options)
+                x, y, w, h = crop
+                patch = image[y:y + h, x:x + w]
+                key = (tuple(crop), kind, pattern, cutoff, unanimous)
+                pixels = (patch.shape, patch.dtype.str, patch.tobytes())
+                previous = cache.entries.get(key)
+                if previous is not None and previous[0] == pixels:
+                    return previous[1]
+                value = vision.number(image, crop, kind, pattern, **options)
+                if mt.parse_header(value) is not None:
+                    if key not in cache.entries and len(cache.entries) >= 16:
+                        del cache.entries[next(iter(cache.entries))]
+                    cache.entries[key] = (pixels, value)
+                else:
+                    cache.entries.pop(key, None)
+                return value
+
+        return HeaderVision()

@@ -28,10 +28,9 @@ class ReadTeamRules(unittest.TestCase):
         self.assertEqual(rt._decide_week("Hub", {}).intent, "hub_unit_check")
         self.assertEqual(rt._decide_week("Hub", {}).intent, "hub_schedule")
         self.assertEqual(nav.RULES["BookmarkDialog"].intent, "bookmark_cancel")
-        # 2026-10-14: a decision (RunOptions.picker_sort); a popup the run did not open still stops
+        # 2026-10-14: a decision (RunOptions.picker_sort); a popup the run did not open is closed by 決定
         self.assertEqual(nav.RULES["PickerSort"].kind, "decide")
-        self.assertEqual(nav.WingNavRuntime(options=nav.RunOptions()).decide("PickerSort", {}).reason,
-                         "picker_sort_not_automated")
+        self.assertEqual(nav.WingNavRuntime(options=nav.RunOptions()).decide("PickerSort", {}).reason, "detour")
         self.assertIn("schedule_support_skills", nav.screen_intents("Schedule"))
         off = nav.WingNavRuntime(options=nav.RunOptions())
         self.assertEqual(off._decide_week("Hub", {}).intent, "hub_schedule")

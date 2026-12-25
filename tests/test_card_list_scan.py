@@ -134,6 +134,7 @@ class CandidateTests(unittest.TestCase):
         self.assertTrue(all(r.get("unconfirmed") and r["confidence"] < 0.7 for k, r in rows.items() if k != "2040010010"))
 
 
+@unittest.skipUnless(F.present(), "需要一覧原生帧与首页/アイドル页帧")
 class NativeReaderTests(unittest.TestCase):
     def test_loading_after_a_wheel_keeps_the_measured_position(self):
         virtual = F.VirtualList(F.S_TOP, F.S_ROWS)

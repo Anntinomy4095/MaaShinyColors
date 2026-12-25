@@ -7,7 +7,7 @@
 // Rarity / idol / specialty filters and search (space-separated words; Simplified names and aliases via name-fold.js).
 // Tiles show the specialty tag (Vo/Da/Vi/…) from the wiki list; support skill / stamina-recovery tags appear when the
 // local manifest carries `tags` (not in the wiki list pages today).
-import { h, icon } from "./dom.js";
+import { h, icon, glyph } from "./dom.js";
 import { gameAssets, idolNumber, badgeIcon, attrIconKey, cardArt } from "./game-assets.js";
 import { openGridPicker, pickerButton } from "./card-picker.js";
 import { idolWords, specialtyWords } from "./name-fold.js";
@@ -35,12 +35,12 @@ export function slotBlock(cardId, slot, used = {}) {
 }
 const SPECIALTY_SHORT = { Vocal: "Vo", Dance: "Da", Visual: "Vi", Mental: "Me", Balanced: "均衡" };
 // No local card list yet: the player's way out is in the app (资源 → 卡牌数据 → 下载卡牌数据), never a command line.
-const NO_LIST = "还没有卡牌数据：先在「资源」页的「卡牌数据」下载";
+const NO_LIST = "缺少卡牌数据：在「资源 → 卡牌数据」下载";
 const noOwned = (manual) => `持有卡牌为空：先在「资源」页扫描持有卡${manual ? "，或点「编辑持有卡牌」手动标记" : ""}`;
 
 /** A footer button that closes the dialog first, then runs `go` (opening 资源 from inside a modal). */
 function leaveButton(label, go) {
-  return h("button", { class: "btn btn-small btn-text", type: "button", onclick: (e) => { e.target.closest("dialog")?.close(); e.target.closest("dialog")?.remove(); go(); } }, label);
+  return h("button", { class: "btn btn-small btn-text", type: "button", onclick: (e) => { e.target.closest("dialog")?.close(); e.target.closest("dialog")?.remove(); go(); } }, label, glyph("next", { size: 14 }));
 }
 
 /** "Dance (Vocal)" -> "Da(Vo)", "Vocal & Visual" -> "Vo&Vi", "Balanced" -> "均衡". */
@@ -104,7 +104,7 @@ export function cardEntry(card, { selectable = true, lock = "", sub2 = "", tip =
 }
 
 const CLEAR_ENTRY = {
-  id: "", selectable: true, name: "不登记", sub: "留空", search: "", tip: "清空此格（未登记的格子开局前无法核对）",
+  id: "", selectable: true, name: "不登记", sub: "留空", search: "", tip: "清空此格",
   visual: () => h("span", { class: "card-img card-placeholder team-clear", "aria-hidden": "true" }, icon("close", { size: 20 })),
 };
 
@@ -147,7 +147,7 @@ export function openOwnedPicker({ kind, owned = new Set(), onApply, onImport = n
     title: kind === "P" ? "我的 P 卡" : "我的 S 卡", entries: all.map((c) => cardEntry(c)), multi: true, initial: [...owned],
     filters: all.length ? cardFilters(all) : [], bulk: all.length > 0, searchPlaceholder: "搜索偶像 / 卡名 / 特长", className: "team-dialog",
     emptyText: all.length ? "没有匹配的卡牌" : NO_LIST,
-    foot: h("span", { class: "card-cost item-note" }, all.length ? "勾选持有的卡，或导入识别结果" : "没有卡牌数据",
+    foot: h("span", { class: "card-cost item-note" }, all.length ? "" : "没有卡牌数据",
       all.length && onImport ? leaveButton("导入识别结果", onImport) : null,
       !all.length && goResources ? leaveButton("去资源页下载", goResources) : null),
     countText: (chosen) => `已标记 ${chosen.size} / 共 ${all.length}`,
@@ -158,18 +158,16 @@ export function openOwnedPicker({ kind, owned = new Set(), onApply, onImport = n
 // ---------------------------------------------------------------- Training task: the S card to train
 // Option 「训练卡」 (input, annotations control "card_picker"): a wiki id of an S card in 「持有卡牌」 (= confirmed: auto-accepted
 // readings or the user's confirmation), or "" = default: the first trainable S card of the training list in its current sort.
-export const TRAINING_DEFAULT = "列表第一张";
-const UNCALIBRATED_TIP = "未校准：运行时按卡名核对";
-const TRAINING_NOTE = "标「未校准」的卡运行时按卡名核对";
+export const TRAINING_DEFAULT = "自动选卡";
+const TRAINING_DEFAULT_TIP = "训练列表里第一张可训练的 S 卡";
 
 /**
- * What to tell the player about the chosen training card on its task row (pure): 未校准 (the manifest's `calibrated` flag,
- * known only while the card list is installed) and 不在持有卡牌 (only when that list is not empty; an empty one has its own hint).
+ * What to tell the player about the chosen training card on its task row (pure): 不在持有卡牌, only when that list is not
+ * empty (an empty one has its own hint). 2026-12-23 user: the calibration tag and note are gone (no player action follows).
  */
-export function trainingCardWarnings(value, { art = null, owned = [] } = {}) {
+export function trainingCardWarnings(value, { owned = [] } = {}) {
   if (!value) return [];
   const out = [];
-  if (art && art.calibrated !== true) out.push({ key: "uncalibrated", text: UNCALIBRATED_TIP });
   if (owned.length && !owned.includes(value)) out.push({ key: "unowned", text: "所选卡不在持有卡牌中，请重新选择" });
   return out;
 }
@@ -178,7 +176,7 @@ export function trainingCardWarnings(value, { art = null, owned = [] } = {}) {
 export function trainingCardButton(value, { id, disabled, focusKey, labelledBy, onclick }) {
   const art = value ? cardArt(value) : null;
   const text = !value ? TRAINING_DEFAULT : art ? `${art.idol || art.idolEn || value}${art.title ? ` 【${art.title}】` : ""}` : value;
-  return pickerButton({ id, disabled, focusKey, labelledBy, onclick, lead: thumb(art, 32), text, title: value || TRAINING_DEFAULT });
+  return pickerButton({ id, disabled, focusKey, labelledBy, onclick, lead: thumb(art, 32), text, title: value ? text : TRAINING_DEFAULT_TIP });
 }
 
 /** Picker over the confirmed S cards; the first tile is the empty choice. `onSelect(id)` receives "" for the default. */
@@ -186,8 +184,6 @@ export function openTrainingCardPicker(state, { value, onSelect, goResources = n
   const owned = ownedCards(state);
   return openTeamCardPicker({
     kind: "S", slotLabel: "训练卡", slot: "any", title: "训练卡牌", value: value || "", owned: new Set(owned.s), goResources, onSelect,
-    mark: (card) => (card.calibrated ? null : { flag: "未校准", flagTip: UNCALIBRATED_TIP }),
-    clear: { name: "默认", sub: "列表第一张可训练", tip: `${TRAINING_DEFAULT}：按当前排序，选择列表顶部第一张可训练的 S 卡` },
-    foot: cardsOf("S").length ? h("span", { class: "item-note muted small", text: TRAINING_NOTE }) : null,
+    clear: { name: TRAINING_DEFAULT, sub: "默认", tip: TRAINING_DEFAULT_TIP },
   });
 }

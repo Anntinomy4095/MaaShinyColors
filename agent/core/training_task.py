@@ -286,16 +286,24 @@ def default_name_reasons(name_text):
     return []
 
 
-def identity_reasons(config, name_text, expected=None):
+def symbol_fit(name_text, expected, others):
+    """The read name is ``expected`` apart from its symbols, and no other card's name (``others``) fits the reading."""
+    key = name_key(expected)
+    return tc.symbols_misread(name_key(name_text), key) and not any(
+        name_key(other) != key and tc.symbols_misread(name_key(name_text), name_key(other)) for other in others)
+
+
+def identity_reasons(config, name_text, expected=None, others=None):
     """Reasons the card name read on a detail/confirm frame is not the target card (empty = same card). ``expected``
     is the name the list step bound (the located card's name; default mode has no name before the list); without it
-    the configured card name is used. No known name at all -> ``card_name_unbound`` (never confirmed)."""
+    the configured card name is used. No known name at all -> ``card_name_unbound`` (never confirmed). ``others`` (the
+    names of all other cards) also accepts a reading that differs only in symbols (``symbol_fit``)."""
     expected = expected or config.card
     if not expected:
         return ["card_name_unbound"]
     if not name_text:
         return ["card_name_unreadable"]
-    if name_key(name_text) != name_key(expected):
+    if name_key(name_text) != name_key(expected) and not (others and symbol_fit(name_text, expected, others)):
         return ["identity_mismatch"]
     return []
 
@@ -355,7 +363,7 @@ class TrainingRun(tc.TaskRun):
         self.after = None
         self.result_kind = None
         self.list_search = None      # training_select.ListSearch, created on the first list frame
-        self.list_frame = None       # (image digest, Decision, action) of the last evaluated list frame
+        self.list_frame = None       # (capture key, Decision, action) of the last evaluated list frame
         self.identity_frame = None   # (image digest, reasons) of the last card-name check
         self.list_unreadable = 0
         self.list_settle = None      # (offset, grid digest, status) of the previous list reading (settle check)

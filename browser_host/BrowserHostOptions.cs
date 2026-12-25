@@ -25,7 +25,8 @@ internal sealed record BrowserHostOptions(
     bool OmitBackgroundArguments = false,
     bool EnableProduceExplore = false,
     bool LegacySettingsPanel = false,
-    bool UiPanel = false)
+    bool UiPanel = false,
+    bool TranslateGame = false)
 {
     public const string DefaultWindowTitle = "MaaShinyColors BrowserHost";
     public const string OfflineWindowTitle = "MaaShinyColors OfflineHarness";
@@ -62,6 +63,7 @@ internal sealed record BrowserHostOptions(
         var enableProduceExplore = false;
         var legacySettingsPanel = false;
         var uiPanel = false;
+        var translateGame = false;
 
         for (var index = 0; index < args.Length; index++)
         {
@@ -89,6 +91,9 @@ internal sealed record BrowserHostOptions(
                     break;
                 case "--composition-game":
                     compositionGame = true;
+                    break;
+                case "--immersive-translation":
+                    translateGame = true;
                     break;
                 case "--enable-supervised-daily":
                     enableSupervisedDaily = true;
@@ -198,10 +203,12 @@ internal sealed record BrowserHostOptions(
         { throw new ArgumentException("旧设置面板只适用于 Composition 游戏宿主。"); }
         if (uiPanel && !compositionDemo)
         { throw new ArgumentException("--ui-panel 只用于自有 Composition 测试页（游戏宿主默认已使用新界面）。"); }
+        if (translateGame && (!compositionGame || legacySettingsPanel))
+        { throw new ArgumentException("沉浸翻译需要使用新版面板的游戏宿主。"); }
         return new BrowserHostOptions(
             startUri, userDataFolder, offlineDemo, browserDemo, bridgeSession,
             compositionDemo, enableLocalInput, compositionGame, supervisedNavigation, enableSupervisedDaily, enableSupervisedTraining, enableSupervisedScroll, enableTrainingSelectionLoop, trainingSelectionResolution, trainingSelectionResolutionSha256, enableRepeatableNavigation, enableSupervisedShop, enableSupervisedGrade, enablePipelineInput, backgroundKeepalive,
-            EnableProduceExplore: enableProduceExplore, LegacySettingsPanel: legacySettingsPanel, UiPanel: uiPanel);
+            EnableProduceExplore: enableProduceExplore, LegacySettingsPanel: legacySettingsPanel, UiPanel: uiPanel, TranslateGame: translateGame);
     }
 
     /// <summary>U4: the game host docks the new isolated UI panel unless --legacy-settings-panel is given.</summary>

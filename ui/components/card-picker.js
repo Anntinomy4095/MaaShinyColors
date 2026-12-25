@@ -43,7 +43,7 @@ export function searchEntries(entries, query) {
 
 /**
  * Generic modal grid. `entries` / `extra` items: { id, selectable, visual(): Node, name, sub, sub2, badge, tags, lock,
- * tip, search, section, flag }. `gridNote` is a quiet line under the tiles. `flag` is a short dashed tag beside the tags (e.g. 未校准). Single choice commits on 确定 / double-click (an entry id may be "" for 「不登记」); multi
+ * tip, search, section, flag }. `gridNote` is a quiet line under the tiles. `flag` is a short dashed tag beside the tags. Single choice commits on 确定 / double-click (an entry id may be "" for 「不登记」); multi
  * toggles and commits the chosen id Set. Optional: `scopeLabels` ([entries only, entries + extra]); `filters`
  * [{ label, options: [[value, text]], value, test(entry, value) }] shown as pills, or an in-place list when long (value
  * "" = no filter);

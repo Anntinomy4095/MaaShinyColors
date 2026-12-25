@@ -269,7 +269,7 @@ def attach_config(config: dict) -> dict:
         option = item.get("option") if isinstance(item, dict) else None
         if isinstance(option, dict):
             option["mode"] = "attach"
-            for key in ("unit_search", "minigame", "team_confirmed", "team_edit", "edit_only", "picker_sort"):   # start-only
+            for key in ("unit_search", "minigame", "team_confirmed", "team_edit", "edit_only", "picker_sort", "picker_filter"):   # start-only
                 option.pop(key, None)
     return out
 

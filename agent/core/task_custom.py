@@ -15,6 +15,7 @@ import re
 from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
+from agent.core import ocr_memo
 from agent.core import task_common as tc
 
 LOGGER = logging.getLogger(__name__)
@@ -34,11 +35,10 @@ class Vision:
         return bool(detail is not None and detail.hit)
 
     def _rec(self, pixels, pattern, threshold=NUM_THRESHOLD):
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         height, width = pixels.shape[:2]
         param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=threshold, only_rec=True)
-        detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, pixels)
-        results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(self.context, param, pixels)
         if len(results) != 1 or float(results[0].score) < threshold:
             return None, None
         text = re.sub(r"\s+", "", results[0].text or "")
@@ -53,25 +53,21 @@ class Vision:
                 if text is not None:
                     return text
             return None
-        reads = []
+        counts, best = {}, {}
+        total = len(tc.LEVEL_VARIANTS)
         for variant in tc.LEVEL_VARIANTS:
             pixels = tc.numeric_pixels(image, crop, kind, cutoff, variant)
             text, score = (None, None) if pixels is None else self._rec_loose(pixels, pattern)
-            reads.append((text, score or 0.0))
-        texts = {t for t, _ in reads}
-        best = max(s for _, s in reads)
-        if len(texts) == 1 and None not in texts and best >= NUM_THRESHOLD:
-            return next(iter(texts))
-        valid = [(t, s) for t, s in reads if t is not None]
-        if valid:
-            counts = {}
-            best_by = {}
-            for t, s in valid:
-                counts[t] = counts.get(t, 0) + 1
-                best_by[t] = max(best_by.get(t, 0.0), s)
-            top_t, top_n = max(counts.items(), key=lambda kv: (kv[1], best_by[kv[0]]))
-            if top_n >= 2 and top_n * 2 > len(tc.LEVEL_VARIANTS) and best_by[top_t] >= 0.90:
-                return top_t
+            if text is None:
+                continue
+            counts[text] = counts.get(text, 0) + 1
+            best[text] = max(best.get(text, 0.0), score or 0.0)
+            # Count every variant in the denominator, even those not run yet. Once a strict
+            # majority clears 0.90 no remaining vote can change it. Weaker reads still need all votes.
+            if counts[text] >= 2 and counts[text] * 2 > total and best[text] >= 0.90:
+                return text
+            if counts[text] == total and best[text] >= NUM_THRESHOLD:
+                return text
         return None
 
     def rec(self, pixels, pattern):
@@ -80,23 +76,28 @@ class Vision:
 
     def _rec_loose(self, pixels, pattern):
         """only_rec without the score threshold (unanimity decides); still a full-pattern match."""
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         height, width = pixels.shape[:2]
         param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=0.0, only_rec=True)
-        detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, pixels)
-        results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(self.context, param, pixels)
         if len(results) != 1:
             return None, None
         text = re.sub(r"\s+", "", results[0].text or "")
         return (text, float(results[0].score)) if re.fullmatch(pattern, text) else (None, None)
 
+    def rows(self, image, roi, threshold=0.3):
+        """Every OCR row inside ``roi`` as (text, [x, y, w, h])."""
+        from maa.pipeline import JOCR
+        param = JOCR(expected=[".+"], roi=tuple(roi), threshold=threshold)
+        return [(r.text, [int(v) for v in r.box]) for r in ocr_memo.results(self.context, param, image)
+                if isinstance(r.text, str) and r.text.strip()]
+
     def text(self, image, roi, threshold=DEFAULT_TEXT_THRESHOLD):
         """Japanese det+rec OCR inside one fixed box; keeps clean rows >= ``threshold`` inside box (+4 px margin)."""
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         param = JOCR(expected=[".+"], roi=tuple(roi), threshold=threshold)
-        detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, image)
         raw_rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
-                    for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
+                    for r in ocr_memo.results(self.context, param, image)]
         x, y, w, h = roi
         rows = [r for r in raw_rows
                 if isinstance(r["text"], str) and r["text"].strip() and r["score"] >= threshold
@@ -123,14 +124,30 @@ class TaskRuntime:
     SPEND_ACTION = None    # the one consuming table action of the task (None: never spends)
 
     def __init__(self, sink=None, authority=None, log_root=tc.LOG_ROOT, now=None, vision=Vision,
-                 sample_root=tc.SAMPLE_ROOT):
+                 sample_root=tc.SAMPLE_ROOT, capture_seq=None):
         self.sink, self.authority, self.vision = sink, authority, vision
         self.now = now or tc.utc_now
         self.log = tc.JsonlLog(self.KIND, log_root, self.now)
         self.sample_root = sample_root
+        self.capture_seq = capture_seq
         self.run = None
 
     # -- helpers
+    def capture_number(self):
+        if self.capture_seq is not None:
+            try:
+                seq = self.capture_seq()
+            except (AttributeError, RuntimeError):
+                seq = None
+            if type(seq) is int and seq > 0:
+                return seq
+        return None
+
+    def capture_key(self, image):
+        """Group the Pipeline's candidate checks for one capture. Evidence and spend checks still hash the image."""
+        seq = self.capture_number()
+        return ("capture", seq) if seq is not None else tc.image_digest(image)
+
     def can_spend(self):
         return (self.SPEND_ACTION is not None and self.authority is not None
                 and self.authority.can_spend(self.SPEND_ACTION))
@@ -231,14 +248,14 @@ class TaskRuntime:
         return self.authority.authorize(self.SPEND_ACTION, image, approver)
 
 
-def _hit(argv, detail):
-    roi = argv.roi
+def _hit(argv, detail, target=None):
+    roi = target if target is not None else argv.roi
     box = (int(roi[0]), int(roi[1]), max(1, int(roi[2])), max(1, int(roi[3]))) if roi is not None else (0, 0, 1, 1)
     return CustomRecognition.AnalyzeResult(box=box, detail=detail)
 
 
 class RuntimeRecognition(CustomRecognition):
-    """Maa custom recognition bound to ``runtime.<method>(context, image, params) -> bool``."""
+    """Maa custom recognition bound to ``runtime.<method>(context, image, params) -> bool`` (or the box of a dynamic target)."""
 
     def __init__(self, runtime, method):
         super().__init__()
@@ -254,7 +271,7 @@ class RuntimeRecognition(CustomRecognition):
             if run is not None:
                 run.note({"error": self.method, "detail": str(exc)[:160]})
             return None
-        return _hit(argv, {"method": self.method, **p}) if ok else None
+        return _hit(argv, {"method": self.method, **p}, ok if isinstance(ok, tuple) else None) if ok else None
 
 
 class RuntimeAction(CustomAction):

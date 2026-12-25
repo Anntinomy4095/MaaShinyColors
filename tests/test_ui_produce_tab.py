@@ -83,7 +83,7 @@ console.log(JSON.stringify({ run: enabled(wing.profile), only: D.wingOnly(wing),
         self.assertEqual(out["start"]["kind"], "start")
         self.assertTrue(out["start"]["disabled"])  # no P card chosen yet
         self.assertIn("体力 30", out["start"]["sub"])
-        self.assertIn("核对", out["start"]["tip"])   # 2026-10-24: the resume rule is the button tooltip
+        self.assertIn("接着打", out["start"]["tip"])   # 2026-10-24: the resume rule is the button tooltip
         self.assertEqual(out["start"]["main"], "W.I.N.G. · True End")
         self.assertEqual(out["daily"]["kind"], "busy")
         self.assertEqual(out["wingRun"]["kind"], "stop")
@@ -150,14 +150,15 @@ console.log(JSON.stringify({
   segBefore, drawerBefore, drawerAfter, soonAfter, picked, drawerClosedAgain,
 }));
 """, dom=True)
-        self.assertEqual([s["label"] for s in out["one"]], ["W.I.N.G.", "感謝祭", "G.R.A.D.", "Landing Point", "S.T.E.P.", 'say "Halo"'])
-        self.assertEqual([s["group"] for s in out["one"]], ["growth"] * 4 + ["special"] * 2)
+        self.assertEqual([s["label"] for s in out["one"]], ["W.I.N.G.", "感謝祭", "G.R.A.D.", "Landing Point", "S.T.E.P.", 'say "Halo"',
+                                                         "283 Stage"])
+        self.assertEqual([s["group"] for s in out["one"]], ["growth"] * 4 + ["special"] * 3)
         self.assertEqual([s["key"] for s in out["one"] if s["ready"]], ["wing"])
         self.assertEqual([s["key"] for s in out["one"] if s["current"]], ["wing"])
         self.assertEqual(out["one"][1]["title"], "ファン感謝祭：未开放")
         self.assertEqual(out["one"][0]["title"], "W.I.N.G.")
         self.assertEqual([s["key"] for s in out["two"] if s["current"]], ["step"])
-        self.assertEqual(out["segBefore"], ["W.I.N.G.", 'say "Halo"'])
+        self.assertEqual(out["segBefore"], ["W.I.N.G.", 'say "Halo"', "283 Stage"])   # v0.2: 283 Stage view (read-only)
         self.assertFalse(out["drawerBefore"])
         self.assertTrue(out["drawerAfter"])
         self.assertEqual(len(out["soonAfter"]), 4)
@@ -166,6 +167,12 @@ console.log(JSON.stringify({
         panel = (UI / "components" / "wing-panel.js").read_text(encoding="utf-8")
         self.assertIn("scenarioRail(state, entry, actions, running), summaryCard(", panel)
         self.assertNotIn('"wing-hero-name"', panel)   # the lit rail item names the scenario
+        # 2026-12-19: the summary card opens the 编队 group's P picker itself (no hidden P card, no fake click)
+        self.assertIn("openPPicker({ state, actions, group: row.group", panel)
+        self.assertNotIn("buildBody", panel)
+        self.assertNotIn(".click()", panel)
+        self.assertNotIn("team-p-card", (UI / "styles" / "wing-panel.css").read_text(encoding="utf-8"))
+        self.assertIn('"h-P 偶像与编队": "编队与局数"', panel)
 
 
     def test_halo_scenario(self):
@@ -204,7 +211,7 @@ console.log(JSON.stringify({
         self.assertNotIn("Produce剧本", out["shown"] + out["wingShown"])
         self.assertIn("Produce报酬读取", out["shown"])
         self.assertEqual((out["bar"]["main"], out["bar"]["sub"]), ('say "Halo"', "新局消耗：体力 30"))
-        self.assertNotIn("连跑需开启「读取后自动确认」", [e for b in out["blockers"] for e in b["errors"]])
+        self.assertNotIn("连跑需开启「读取后确认」", [e for b in out["blockers"] for e in b["errors"]])
         panel = (UI / "components" / "wing-panel.js").read_text(encoding="utf-8")
         self.assertIn("actions.setOption(WING_TASK, SCENARIO_OPTION", panel)
 
@@ -230,10 +237,10 @@ console.log(JSON.stringify({
         self.assertIn("带书 おまかせ", out["halo"])
         self.assertIn("True End", out["wing"])
         # no Halo item = the default goals (halo_policy.Goals()); S.T.E.P.-only items do not count
-        self.assertEqual(out["none"], {"text": "目标（默认）：施設効率相談 · 施設効率相談+ · チーム完成度 100%", "warn": False})
+        self.assertEqual(out["none"], {"text": "产出目标（默认）：施設効率相談 · 施設効率相談+ · チーム完成度 100%", "warn": False})
         self.assertEqual(out["step"], out["none"])
         self.assertEqual(out["bad"], out["none"])     # Halo items, none for the dig route: default goals
-        self.assertEqual(out["full"], {"text": "目标：施設効率相談 · 施設効率相談+ · チーム完成度 100% · 粉丝不超 10 万", "warn": False})
+        self.assertEqual(out["full"], {"text": "产出目标：施設効率相談 · 施設効率相談+ · チーム完成度 100% · 粉丝不超 10 万", "warn": False})
         self.assertEqual(out["half"], {"facility": False, "facilityPlus": False, "completion": 51, "fansCap": False})
 
     def test_halo_start_notice_only_without_a_supported_goal(self):
@@ -266,6 +273,38 @@ console.log(JSON.stringify({ normal: normal.textContent, dev: dev.textContent, a
         self.assertIn("开始", out["normal"])
         self.assertIn("开始", out["dev"])
         self.assertIn("停止", out["active"])
+
+    def test_low_frequency_groups_share_one_closed_advanced_fold(self):
+        # UI conciseness pass: P 偶像 / 编队 / 目标·主属性 / 局数 stay in their open folds; 行动与 SP, 试镜,
+        # 事件与道具 and 收尾与结算 move into one closed 「进阶设置」 fold (same options, same keys), without the wing-order list.
+        out = run_js("""
+globalThis.HTMLElement ??= class {}; globalThis.customElements ??= { define() {}, get() {} };
+const T = await import('./ui/components/task-panel.js');
+const P = await import('./ui/components/wing-panel.js');
+const task = schema.tasks.find((t) => t.name === 'AutoProduce');
+const entry = { name: 'AutoProduce', enabled: true, option: { 'ProduceSP加点': '上限优先', 'Produce约定': '优先守约' } };
+const st = state({ tasks: [entry] }, { expanded: [] });
+const plain = T.optionBody(st, {}, task, entry, false, { openFirst: 2 });
+const folds = T.optionBody(st, {}, task, entry, false, { openFirst: 2, advanced: { keep: P.PRODUCE_CORE_GROUPS, label: '进阶设置' } });
+const all = (n, out = []) => { out.push(n); (n.childNodes || []).forEach((k) => all(k, out)); return out; };
+const keysIn = (fold) => all(fold).map((n) => n.dataset?.focusKey).filter((k) => k && /^opt-AutoProduce-[^:]+$/.test(k)).map((k) => k.slice(15));
+console.log(JSON.stringify({
+  plain: plain.map((f) => f.dataset.fold), folds: folds.map((f) => f.dataset.fold),
+  open: folds.map((f) => f.getAttribute('open') !== null),
+  advKeys: keysIn(folds[folds.length - 1]), plainKeys: plain.slice(2).flatMap(keysIn),
+  subheads: all(folds[folds.length - 1]).filter((n) => (n.attributes?.class || '').includes('fold-subhead')).map((n) => n.textContent),
+  advHead: folds[folds.length - 1].childNodes[0].textContent }));
+""", dom=True)
+        self.assertEqual(out["plain"][2:], [f"task-AutoProduce-h-{h}" for h in ("行动与 SP", "试镜", "事件与道具", "收尾与结算")])
+        self.assertEqual(out["folds"], ["task-AutoProduce-h-培养目标", "task-AutoProduce-h-P 偶像与编队", "task-AutoProduce-advanced"])
+        self.assertEqual(out["open"], [True, True, False])
+        self.assertEqual(sorted(out["advKeys"]), sorted(out["plainKeys"]))      # every option is still there
+        self.assertEqual(out["subheads"][:4], ["行动与 SP", "试镜", "事件与道具", "收尾与结算"])
+        self.assertIn("进阶设置", out["advHead"])
+        self.assertIn("已改 2 项", out["advHead"])
+        wing = (UI / "components/wing-panel.js").read_text(encoding="utf-8")
+        self.assertNotIn("wing-order", (UI / "styles/wing-panel.css").read_text(encoding="utf-8"))
+        self.assertIn('advanced: { keep: PRODUCE_CORE_GROUPS, label: "进阶设置" }', wing)
 
 
 class CopyAuditTests(unittest.TestCase):
@@ -302,16 +341,39 @@ console.log(JSON.stringify({
         self.assertEqual(out["searchSummary"], "自动查找编队")
         self.assertEqual(out["folds"][0], "")
         self.assertIn("Middle", out["folds"][1])
-        self.assertIn("主攻流行 1 位", out["folds"][2])
+        self.assertIn("流行 1 位", out["folds"][2])
         self.assertFalse({"START_MODES", "startMode"} & set(out["exports"]))
-        # B: 出牌目标 labels and the note matching the scorer (no focus bonus = balanced, by expected stars)
-        self.assertEqual(out["styleLabels"], ["主攻流行 1 位", "平衡"])
+        # B: 出牌策略 labels and the note matching the scorer (no focus bonus = balanced, by expected stars)
+        self.assertEqual(out["styleLabels"], ["流行 1 位", "平衡"])
         self.assertIn("期望星数", out["styleNote"])
         self.assertIn("不追 50 万", out["goal"])
         self.assertIn("当前 99%", out["live"])
         self.assertEqual(sorted(out["inactiveSkip"]), sorted(["Produce上限余量", "Produce终局清空SP", "Produce保护Lv5书"]))
         self.assertEqual(out["inactiveAuto"], ["Produce保护Lv5书"])     # the 保護 target is unverified: never clicked
         self.assertEqual(out["primary"], ["本次：Vi", "选择 P 偶像后，跟随其特长决定。"])
+
+    def test_recommended_team_decides_the_auto_attribute(self):
+        """主属性「自动」 of 推荐编队: the adopted team's attribute; 指定编队 and Halo follow the P card."""
+        out = run_js("""
+const W = await import('./ui/components/wing-run.js');
+const P = await import('./ui/components/team-proposal.js');
+const s4 = ['2010010020', '2020020020', '2030030020', '2060060020'];
+const cards = { 'ProduceP卡': '1010010010', 'ProduceS卡1': s4[0], 'ProduceS卡2': s4[1], 'ProduceS卡3': s4[2], 'ProduceS卡4': s4[3], 'Produce客串': '2070070020' };
+const entry = (option) => ({ name: 'AutoProduce', enabled: true, option });
+const s = state({ tasks: [entry({})] });
+const rec = { ...cards, 'Produce编队方式': '自动编队' };
+const row = (option) => { const f = W.wingSummary(s, entry(option)).find((x) => x.key === 'stat');
+  return [f?.value, Boolean(f?.missing), W.runPrimaryLine(s, entry(option)), W.sectionSummary(s, entry(option), '培养目标').split(' · ').pop()]; };
+const before = row(rec);
+P.setTeamProposal({ version: 1, status: 'needs_confirmation', primary: 'Vi', requested_p_card: cards['ProduceP卡'], requested_primary: 'auto',
+  proposal: { p_card: cards['ProduceP卡'], s_cards: s4, guest: cards['Produce客串'] } });
+console.log(JSON.stringify({ before, adopted: row(rec), manual: row({ ...rec, 'Produce主属性': 'Da' }), unit: W.runPrimary(s, entry(cards)).compared,
+  halo: W.runPrimary(s, entry({ ...rec, 'Produce剧本': 'say "Halo"' })).compared }));
+""", dom=True)
+        self.assertEqual(out["before"], ["推荐后显示", False, "推荐编队时比较 Vo、Da、Vi 后选择。", "主属性自动"])
+        self.assertEqual(out["adopted"], ["Vi（自动）", False, "本次：Vi（比较 Vo、Da、Vi 后选择）", "Vi 自动"])
+        self.assertEqual(out["manual"][0], "Da")
+        self.assertEqual((out["unit"], out["halo"]), (False, False))
 
     def test_minigame_option_line(self):
         """「开局前大富豪」: 自动 reads the adopted 推荐编队's score; 指定ユニット has none (not played)."""

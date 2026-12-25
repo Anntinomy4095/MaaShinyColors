@@ -317,9 +317,14 @@ class ResourcePanelUiTests(unittest.TestCase):
             "const view = m.holdingsView(state, { itemScan: scan, cardScan: { cards: [{ id: '2040010010', score: 0.9, frames: 1 }], generatedAt: '' } }, {});"
             "const empty = m.holdingsView(state, { itemScan: m.cleanItemScan(null), cardScan: { cards: [] } }, {});"
             "const money = m.holdingTile(rows.find((r) => r.id === 'money'));"
+            "const find = (n, cls) => (n.attributes?.class || '').split(' ').includes(cls) ? n : (n.childNodes || []).map((c) => find(c, cls)).find(Boolean);"
+            "const blank = m.summaryValues(state, m.holdingRows(state, m.cleanItemScan(null))).filter((v) => v.count === null)"
+            " .map((v) => { const c = m.statCard(v, Date.now(), state); return [find(c, 'stat-num').textContent, c.getAttribute('title')]; });"
+            "const skip = m.holdingTile(rows.find((r) => r.id === 'skip_ticket'));"
             "console.log(JSON.stringify({ rows: rows.map((r) => [r.id, r.count, r.max, r.source]), text: view.textContent,"
             " emptyText: empty.textContent, ids: scan.items.map((i) => i.id), cards: Object.keys(scan.cards),"
-            " moneyTitle: money.getAttribute('title'), moneyText: money.textContent }));",
+            " moneyTitle: money.getAttribute('title'), moneyText: money.textContent, blank,"
+            " skipCount: find(skip, 'item-tile-count').textContent, skipTitle: skip.getAttribute('title') }));",
             {"scan": scan, "runs": runs})
         rows = {r[0]: r for r in out["rows"]}
         self.assertEqual(out["ids"], ["money", "p_secret_memo"])
@@ -329,16 +334,23 @@ class ResourcePanelUiTests(unittest.TestCase):
         self.assertEqual(rows["bronze_ticket"][1], 41)             # readings.items hook
         self.assertIsNone(rows["skip_ticket"][1])                  # invalid scan entry -> unobserved, not 0
         self.assertIsNone(rows["gold_ticket"][1])
-        self.assertIn("尚未读取", out["text"])
+        # UI conciseness pass: an unobserved value reads 「—」 with 尚未读取 in the tooltip — never 0
+        self.assertEqual(out["skipCount"], "—")
+        self.assertIn("尚未读取", out["skipTitle"])
         self.assertNotIn("秘密のメモ帳", out["text"])         # 2026-12-03 user: 道具 / プロデュースアイテム lists removed
         self.assertIn("frame-000001.png", out["moneyTitle"])        # source frame + time on the tile (and its detail line)
         self.assertIn("17,693,906", out["moneyTitle"])            # exact value in the title, compact on the tile
         self.assertIn("1769万", out["moneyText"])
         self.assertNotIn("—0", out["text"])
         self.assertNotIn("null", out["text"])
-        # Unobserved マニー / 体力 / ジュエル in the summary strip read 尚未读取, never 0. The account item tiles went with the
-        # 道具 lists (2026-12-03 user). The empty card list reads 「暂无卡牌」 (copy pass), so it does not repeat 尚未读取.
-        self.assertEqual(out["emptyText"].count("尚未读取"), 3)
+        # Unobserved summary counters read 「—」 (tooltip 尚未读取), never 0 (UI conciseness pass, ; was the
+        # text 尚未读取). The account item tiles went with the 道具 lists (2026-12-03 user). The empty card list reads 「暂无卡牌」.
+        self.assertEqual(len(out["blank"]), 3)                  # マニー / 体力 / ジュエル (Fes comes from the run reading)
+        for num, title in out["blank"]:
+            self.assertEqual(num, "—")
+            self.assertIn("尚未读取", title)
+        self.assertNotIn("尚未读取", out["emptyText"])
+        self.assertNotRegex(out["emptyText"], r"(?<![\d,.])0(?![\d,.万亿])")   # no bare 0 stands in for a missing value
         self.assertIn("暂无卡牌", out["emptyText"])
 
     def test_produce_items_get_wiki_names_and_crops_are_marked(self):
@@ -376,7 +388,9 @@ class ResourcePanelUiTests(unittest.TestCase):
         self.assertEqual(out["owned"], {"p": [], "s": []})
         self.assertEqual(out["sent"][0], "owned_cards")
         self.assertEqual(out["sent"][1]["s"], ["2040010010"])
-        self.assertIn("导入持有卡牌", out["text"])
+        # 2026-12-17 second-round pass: the bulk import lives in the toolbar ⋯ menu (rendered when opened), not inline
+        self.assertNotIn("导入持有卡牌", out["text"])
+        self.assertIn('{ label: "导入持有卡牌", onSelect: () => onBulkOwned?.() }', (ROOT / "ui/components/resource-cards.js").read_text(encoding="utf-8"))
         # The only path from the dialog to saving is team-import's onCommit (the 确定 button of openGridPicker).
         source = (ROOT / "ui/components/team-import.js").read_text(encoding="utf-8")
         self.assertIn("onCommit: (chosen) => onApply(", source)

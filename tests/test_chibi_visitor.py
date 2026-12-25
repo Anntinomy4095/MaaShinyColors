@@ -89,10 +89,13 @@ await arriving;
 
 const [root] = doc.body.childNodes;
 assert.deepEqual(root.style, { width: "148px", height: "168px", left: "186px", top: "106px" });
-const [sprite, controls, menu, picker] = root.childNodes;
-const [swap, gear, close] = controls.childNodes;
+const [sprite, controls, menu, picker, dressup] = root.childNodes;
+const [swap, dress, gear, close] = controls.childNodes;
 assert.equal(gear.getAttribute("popovertarget"), "chibi-settings");
 assert.equal(swap.getAttribute("popovertarget"), "chibi-picker");
+assert.equal(dress.getAttribute("popovertarget"), "chibi-dressup");
+assert.equal(dress.disabled, false);
+assert.ok(dressup);
 const pointerDown = () => sprite.listeners.pointerdown[0]({
   isPrimary: true, button: 0, pointerId: 1, clientX: 200, clientY: 110,
 });
@@ -136,10 +139,11 @@ const switching = tile.listeners.click[0]();
 assert.equal(exclude, "hiori");
 await tile.listeners.click[0]();
 assert.equal(starts, 2);
-const hiori = { ...actor, key: "hiori", canvas: doc.createElement("canvas") };
+const hiori = { ...actor, key: "hiori", mixAllowed: false, canvas: doc.createElement("canvas") };
 release(hiori);
 await switching;
 assert.equal(sprite.firstChild, hiori.canvas);
+assert.equal(dress.disabled, true);
 assert.deepEqual(root.style, beforeSwitch);
 assert.equal(destroyed, 1);
 assert.equal(hidden, 0);
@@ -167,6 +171,111 @@ const preview = timer();
 release(actor);
 await preview;
 assert.equal(doc.body.childNodes.length, 1);
+visitor.stop();
+"""
+        result = subprocess.run(["node", "--input-type=module", "-"], input=script, cwd=ROOT,
+                                capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_wardrobe_change_updates_in_place_without_destroying_actor(self):
+        script = """
+import assert from "node:assert/strict";
+import "./tests/fixtures/ui/fake_dom.mjs";
+import { createChibiVisitor } from "./ui/components/chibi-visitor.js";
+
+const doc = document;
+doc.addEventListener = () => {};
+doc.removeEventListener = () => {};
+const motion = { matches: false, addEventListener() {}, removeEventListener() {} };
+doc.defaultView = {
+  innerWidth: 500, innerHeight: 400,
+  matchMedia: () => motion,
+  ResizeObserver: class { observe() {} disconnect() {} },
+  addEventListener() {}, removeEventListener() {},
+};
+const proto = Object.getPrototypeOf(doc.body);
+Object.defineProperty(proto, "style", { get() { return this.styles ||= {}; } });
+proto.setPointerCapture = () => {};
+proto.getBoundingClientRect = () => ({ left: 100, top: 100, right: 126, bottom: 126 });
+proto.matches = () => false;
+proto.hidePopover = () => {};
+proto.remove = function () {
+  this.parentNode.childNodes = this.parentNode.childNodes.filter(child => child !== this);
+};
+
+const area = { ownerDocument: doc, getBoundingClientRect: () => ({ left: 0, top: 0, right: 500, bottom: 400 }) };
+const baseMeta = {
+  category: "casual", dressName: "【通常】", canHead: true, headReason: null, canBody: true, bodyReason: null,
+  headBackSlots: ["hair_B"], headFrontSlots: ["head", "hair_F"], accessories: [],
+};
+const altMeta = { ...baseMeta, dressName: "【私服1】" };
+const catalog = {
+  byCharacter: {
+    mano: {
+      key: "mano", name: "櫻木真乃", canMix: true,
+      outfits: [
+        { id: "mano:cb", character: "mano", characterName: "櫻木真乃", kind: "cb", category: "casual", categoryLabel: "私服", shortLabel: "通常私服", label: "通常私服", ...baseMeta },
+        { id: "mano:first-ssr-casual", character: "mano", characterName: "櫻木真乃", kind: "first-ssr-casual", category: "casual", categoryLabel: "私服", shortLabel: "私服1", label: "私服 · 私服1", ...altMeta },
+      ],
+    },
+  },
+  outfitsById: {},
+  allBodies: [],
+  allAccessories: [],
+  accessoriesById: {},
+};
+for (const o of catalog.byCharacter.mano.outfits) { catalog.outfitsById[o.id] = o; catalog.allBodies.push(o); }
+
+let destroyed = 0, opens = 0, setCalls = 0, scheduled;
+const actor = {
+  canvas: doc.createElement("canvas"),
+  key: "mano",
+  width: 148,
+  height: 168,
+  characters: [{ key: "mano", name: "櫻木真乃" }],
+  catalog,
+  mixAllowed: true,
+  wardrobe: { head: "mano:cb", body: "mano:cb", hiddenAccessories: [], overlayAccessories: [] },
+  async setWardrobe(sel) {
+    setCalls++;
+    this.wardrobe = sel;
+    return { ok: true, selection: sel };
+  },
+  portrait: async () => "data:image/png;base64,",
+  thumbOutfit: async () => "data:image/png;base64,",
+  thumbHead: async () => "data:image/png;base64,",
+  play() {},
+  react() {},
+  destroy() { destroyed++; },
+};
+
+const visitor = createChibiVisitor(area, {
+  random: () => 0.5,
+  schedule: (fn) => { scheduled = fn; return 1; },
+  cancel: () => {},
+  openActor: async () => { opens++; return actor; },
+});
+visitor.start({ preview: true });
+await scheduled();
+assert.equal(opens, 1);
+
+const [root] = doc.body.childNodes;
+const [, controls, , , dressup] = root.childNodes;
+const [, dressBtn] = controls.childNodes;
+dressup.matches = (sel) => sel === ":popover-open";
+dressup.listeners.toggle[0]({ newState: "open" });
+
+const cards = dressup.childNodes[4].firstChild.childNodes;
+assert.equal(cards.length, 2);
+cards[1].listeners.click[0]();
+await Promise.resolve();
+await Promise.resolve();
+
+assert.equal(setCalls, 1);
+assert.equal(opens, 1);
+assert.equal(destroyed, 0);
+assert.equal(dressBtn.disabled, false);
+assert.equal(actor.wardrobe.head, "mano:first-ssr-casual");
 visitor.stop();
 """
         result = subprocess.run(["node", "--input-type=module", "-"], input=script, cwd=ROOT,

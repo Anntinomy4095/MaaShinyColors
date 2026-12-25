@@ -7,7 +7,6 @@ import time
 import numpy as np
 
 from agent.core import fes_allocation as fa
-from agent.core.fes_ticket_flow import TicketFlow
 from agent.core import match_task as mt
 from agent.core import task_common as tc
 from agent.core import task_custom
@@ -23,9 +22,8 @@ CONFIG_NODES = ("SC.Match.Config.Stage", "SC.Match.Config.Count", "SC.Match.Conf
                 "SC.Match.Config.Recovery", "SC.Match.Config.RecoveryCap", "SC.Match.Config.Sample",
                 "SC.Match.Config.Play", "SC.Match.Config.Unit", "SC.Match.Config.Retries")
 DIALOG_GUARD = "SC.Nav.MatchSkip.Guard"
-# 2026-10-24: the Skip wheel waits 1 s instead of 5.2 s (that only respected the old host limit of 12 inputs per action and
-# minute; it is 30 now and a run sends at most 16 wheels). A list that may still coast is read only once two consecutive
-# captures show the same rows (native static dialogs: 0 changed pixels; frames after a wheel: ~77 %).
+# After a wheel, compare the rows before spending OCR time on the new list.
+# Native static dialogs: 0 changed pixels; frames after a wheel: ~77 %.
 LIST_REGION = (60, 180, 1180, 360)        # both stage columns, three rows, counts and ＋ (x, y, w, h)
 SETTLE_CHANGED_MAX = 0.002                # fraction of region pixels changed by > 24 levels
 SETTLE_FRAMES_MAX = 4                     # captures after one wheel before scroll_not_settled
@@ -85,7 +83,7 @@ def progress_candidate(scan, main):
             "main_frame_digest": main.frame_digest if main is not None else None}
 
 
-class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
+class MatchRuntime(task_custom.TaskRuntime):
     KIND = "match"
     RUN = mt.MatchRun
     CONFIG = mt.MatchConfig
@@ -101,6 +99,7 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
         self.progress, self.progress_reader = progress, progress_reader
         self.clock = clock
         self._cache = {}
+        self._header_cache = mr.SkipHeaderCache()
         tc.require(type(scan_sample) is bool, "Match 完整列表采样开关须为布尔值")
         # 2026-10-11: sample-only runs survey the whole skippable list by default (bounded wheel, zero selections).
         # It only changes sample_only; actual skip planning never reads this survey as progress proof.
@@ -109,8 +108,8 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
         self._play_cache, self._play_unsent, self._play_unsent_runs = (None, None), None, 0
 
     def started(self, run):
-        self.recovery = None
         self._cache = {}
+        self._header_cache = mr.SkipHeaderCache()
         self.play = None
         self._play_cache, self._play_unsent, self._play_unsent_runs = (None, None), None, 0
         self._observed_page = None
@@ -192,8 +191,8 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
                 self._play_ended(run, play)
 
     def play_decide(self, context, image):
-        digest = tc.image_digest(image)
-        if self._play_cache[0] == digest:
+        key = self.capture_key(image)
+        if self._play_cache[0] == key:
             return self._play_cache[1]
         run, play = self.run, self.play
         if self._play_unsent is not None:
@@ -203,7 +202,7 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
                 return mpl.Decision("none", "play_ended")
         state = play.snapshot()
         decision = play.step(mpl.Reader(self.vision(context)), image)
-        self._play_cache = (digest, decision)
+        self._play_cache = (key, decision)
         if decision.kind != "idle":
             run.note({"play": play.phase, "decision": decision.kind, "reason": decision.reason})
         if decision.kind in mpl.CLICK_NODES:
@@ -265,13 +264,13 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
         if key in self._cache:
             return self._cache[key]
         if isinstance(self.run.planner, ObservedSkipPlanner):
-            page = ms.read_skip_page(self.vision(context), image, self.clock())
+            page = ms.read_skip_page(self._header_cache.bind(self.vision(context)), image, self.clock())
             self._observed_page = page
             view = mt.DialogView(tuple(mt.Slot(index, True, row.stage, row.count, row.plus_enabled)
                                       for index, row in enumerate(page.rows, 1)), page.cost, page.thumb) if page else mt.DialogView(())
             self._cache = {key: view}
             return view
-        vision = self.vision(context)
+        vision = self._header_cache.bind(self.vision(context))
         slots = []
         for slot in mt.SLOTS:
             if not header_bar_present(image, slot):
@@ -290,17 +289,19 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
     def decision(self, context, image):
         """Share one decision across node probes; Changed/Hold discard it before the next observation."""
         run = self.run
-        key = ("decision", tc.image_digest(image))
+        key = ("decision", self.capture_key(image))
         if getattr(run, "_decision_key", None) == key:
             return run._decision
-        view = self.read_dialog(context, image)
         settle = getattr(run, "settle", None)
         state = settle.observe(image) if settle is not None else "settled"
-        if state in ("settled", "exhausted"):   # exhausted: read anyway; the planner's checks decide
-            run.settle = None
         if state == "moving":
             decision = mt.Decision("wait", notes=("scroll_settling",))
-        elif run.rights is None:
+            run.note({"scroll_settling": settle.frames, "decision": decision.to_dict()})
+            run._decision_key, run._decision = key, decision
+            return decision
+        run.settle = None   # exhausted: read anyway; the planner's checks decide
+        view = self.read_dialog(context, image)
+        if run.rights is None:
             decision = mt.Decision("abort", outcome="rights_unreadable", notes=("main_rights_not_observed",))
         elif view.cost is not None and view.cost[1] != run.rights[0]:
             decision = mt.Decision("abort", outcome="rights_changed_or_insufficient",
@@ -346,12 +347,11 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
         if run is None or run.phase not in ("planning", "aborting"):
             return False
         run._decision_key, run._decision = None, None
+        self._cache.clear()  # never carry the previous observation's count, cost or timestamp across captures
         return True
 
     # -- recognitions
     def extra_state(self, want, context, image, p):
-        if want == "recovery":
-            return self.ticket_step(context, image, p["step"])
         run = self.run
         if want == "pending_receipt":
             if run.phase != "awaiting_result" or not run.intent or not self.vision(context).hit("SC.Match.Result.Guard", image):
@@ -416,8 +416,8 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
         if run.phase != "planning":
             return False
         decision = self.decision(context, image)
-        if step == "plus":
-            if decision.kind != "plus" or decision.slot != p.get("slot"):
+        if step in ("plus", "minus"):
+            if decision.kind != step or decision.slot != p.get("slot"):
                 return False
             return True
         if step in ("scroll_down", "scroll_up"):
@@ -450,8 +450,7 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
             if not self.can_spend():
                 run.finish("skip_not_enabled", "needs_--allow-match-spend", *mt.plan_notes(run.config, rights))
                 return False
-            recovering = self.prepare_ticket(rights)
-            resolved = run.config if recovering else run.config.resolved(rights)
+            resolved = run.config.resolved(rights)
             if resolved is None:  # nothing left after the reserve (「全部用完」 or a fixed count): a normal no-op
                 played = self.play is not None and self.play.lives
                 # 2026-12-15: a skip with its own reason (参加权已用完 / 剩余参加权已保留), not 「无事可做」
@@ -464,7 +463,7 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
                 if run.config.count_mode == "fixed":   # 2026-12-15: fewer rights than the chosen count: skip what is there
                     run.notes.append(f"count_clamped_{run.config.count}_to_{resolved.count}")
                 run.config = run.planner.config = resolved
-            if not recovering and rights[0] - run.config.rights_reserve < run.config.count:
+            if rights[0] - run.config.rights_reserve < run.config.count:
                 run.finish("rights_insufficient", *mt.plan_notes(run.config, rights))
                 return False
             if failure := self._progress_failure(context, image):
@@ -536,7 +535,7 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
                 return False
             self.sample_settle = None
             # exhausted: read it anyway; the page overlap check decides whether it fits
-        page = ms.read_skip_page(self.vision(context), image, self.clock())
+        page = ms.read_skip_page(self._header_cache.bind(self.vision(context)), image, self.clock())
         if page is not None:
             run.note({"skip_page_observation": page.to_dict()})
             run.saver.save(image)  # retain the post-wheel frame even when coverage/resource checks refuse it
@@ -593,7 +592,7 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
         run.samples += 1
         vision = self.vision(context)
         run.dialog_hits += vision.hit(DIALOG_GUARD, image)
-        observation = ms.read_skip_page(vision, image, self.clock())
+        observation = ms.read_skip_page(self._header_cache.bind(vision), image, self.clock())
         if observation is not None:
             run.note({"skip_page_observation": observation.to_dict()})
         if run.samples < mt.SAMPLE_FRAMES:
@@ -762,10 +761,6 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
 
     def abort(self, context, p):
         run = self.run
-        if self.recovery is not None:
-            self.ticket_failure("ticket_timeout")
-            self.report()
-            return False
         play = self.play
         if run is not None and run.phase == "play" and play is not None and play.phase == "live" and play.lives:
             self._log({"event": "play_uncertain", **play.lives[-1], "reason": "unknown_or_unhandled_screen"})
@@ -782,23 +777,29 @@ class MatchRuntime(TicketFlow, task_custom.TaskRuntime):
 
 
 class MatchPlanRecognition(task_custom.RuntimeRecognition):
-    """Return the observed + glyph as the Pipeline Click's native recognition target."""
+    """Return the observed ＋ / － glyph as the Pipeline Click's native recognition target."""
     def analyze(self, context, argv):
         result = super().analyze(context, argv)
         params = tc.params(argv.custom_recognition_param)
-        if result is None or params.get("step") != "plus":
+        step = params.get("step")
+        if result is None or step not in ("plus", "minus"):
             return result
         slot = params["slot"]
         planner = self.runtime.run.planner
-        if isinstance(planner, ObservedSkipPlanner) and planner.last == "hold":
-            from agent.core.match_observed import HOLD_MS
-            stage = getattr(self.runtime.authority, "stage_hold", None)
-            refusal = stage(f"match-skip-plus-{slot}", HOLD_MS) if callable(stage) else "hold_host_unavailable"
-            self.runtime.run.note({"stage": "PlusHold", "slot": slot, "hold_ms": HOLD_MS, "refusal": refusal})
-            if refusal:
-                planner.hold_unavailable()
-        box = (planner.current_page.rows[slot - 1].plus_box if isinstance(planner, ObservedSkipPlanner)
-               else mt.SLOT_PLUS[slot])
+        if step == "plus":
+            if isinstance(planner, ObservedSkipPlanner) and planner.last == "hold":
+                from agent.core.match_observed import HOLD_MS
+                hold_ms = getattr(planner, "hold_ms", HOLD_MS)
+                stage = getattr(self.runtime.authority, "stage_hold", None)
+                refusal = stage(f"match-skip-plus-{slot}", hold_ms) if callable(stage) else "hold_host_unavailable"
+                self.runtime.run.note({"stage": "PlusHold", "slot": slot, "hold_ms": hold_ms, "refusal": refusal})
+                if refusal:
+                    planner.hold_unavailable()
+            box = (planner.current_page.rows[slot - 1].plus_box if isinstance(planner, ObservedSkipPlanner)
+                   else mt.SLOT_PLUS[slot])
+        else:
+            box = (planner.current_page.rows[slot - 1].minus_box if isinstance(planner, ObservedSkipPlanner)
+                   else mt.SLOT_MINUS[slot])
         return task_custom.CustomRecognition.AnalyzeResult(box=tuple(box), detail=result.detail)
 
 

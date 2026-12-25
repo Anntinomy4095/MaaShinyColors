@@ -52,6 +52,7 @@ _ROW_HEADER_Y, _ROW_COUNT_Y, _ROW_PLUS_Y = (192, 319, 447), (250, 375, 503), (25
 SLOT_HEADER = {s: [70 + 566 * ((s - 1) % 2), _ROW_HEADER_Y[(s - 1) // 2], 300, 28] for s in SLOTS}
 SLOT_COUNT = {s: [462 + 566 * ((s - 1) % 2), _ROW_COUNT_Y[(s - 1) // 2], 90, 28] for s in SLOTS}
 SLOT_PLUS = {s: [575 + 565 * ((s - 1) % 2), _ROW_PLUS_Y[(s - 1) // 2], 20, 16] for s in SLOTS}  # pink "+" glyph
+SLOT_MINUS = {s: [417 + 566 * ((s - 1) % 2), _ROW_PLUS_Y[(s - 1) // 2] - 1, 22, 16] for s in SLOTS}  # "-" circle
 SLOT_BAR = {s: (x + 4, y + 6) for s, (x, y, _, _) in SLOT_HEADER.items()}                      # blue header bar pixel
 COST_FIELD = [1068, 614, 140, 36]                                                             # dark "0 / 20"
 REVIEW_GUARD = "SC.Match.Review.Guard"
@@ -59,7 +60,7 @@ REVIEW_HEADER = [393, 191, 310, 28]
 REVIEW_COUNT = [735, 254, 110, 38]
 REVIEW_COST = [1060, 610, 148, 46]
 SCROLLBAR_X, SCROLLBAR_TOP, SCROLLBAR_BOTTOM = 1198, 193, 561
-HEADER_PATTERN = re.compile(r"エリア([0-9]{1,2})ステージ([0-9]{1,3})")
+HEADER_PATTERN = re.compile(r"エリア([0-9]{1,2}|EX)ステージ([0-9]{1,3})")
 
 # "played": the play part used the rights it was allowed (match_play) and nothing was left to skip.
 SUCCESS_OUTCOMES = frozenset({"sampled", "skipped", "nothing_to_do", "played", "rights_used_up", "rights_reserved"})
@@ -67,7 +68,7 @@ LATEST_FAILURE_OUTCOMES = frozenset({"latest_progress_unreadable", "latest_frame
     "latest_area_overlap_missing", "latest_area_order_unreadable", "latest_area_boundary_changed",
     "latest_area_start_not_observed", "latest_area_end_not_observed", "latest_navigation_failed"})
 FAILURE_OUTCOMES = frozenset({"config_invalid", "recovery_policy_disabled", "recovery_cap_exceeds_policy",
-                              "recovery_failed", "skip_not_enabled", "rights_unreadable", "sample_dialog_unrecognised",
+                              "recovery_uncertain", "skip_not_enabled", "rights_unreadable", "sample_dialog_unrecognised",
                               "skip_open_no_effect", "dialog_unreadable", "counts_not_zero", "scroll_no_effect",
                               "list_end_not_reached", "stage_evidence_incomplete", "latest_not_skippable",
                               "stage_reward_unverified", "attribute_stage_unavailable", "latest_attribute_not_skippable",
@@ -167,7 +168,13 @@ def plan_notes(config, rights):
 def parse_header(text):
     """'エリア2ステージ5' (whitespace already removed) -> (2, 5); None otherwise."""
     match = HEADER_PATTERN.fullmatch(text or "")
-    return (int(match.group(1)), int(match.group(2))) if match else None
+    if not match:
+        return None
+    stage = int(match[2])
+    if match[1] == "EX":
+        return (mst.EX_AREA, stage) if stage in mst.EX_STAGES else None
+    area = int(match[1])
+    return (area, stage) if area != mst.EX_AREA else None
 
 
 @dataclasses.dataclass(frozen=True)

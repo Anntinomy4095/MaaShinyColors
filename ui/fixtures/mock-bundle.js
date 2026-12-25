@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.1.16",
-    "version": "0.1.16",
+    "title": "MaaShinyColors v0.2.0",
+    "version": "0.2.0",
     "interface_version": 2
   },
   "run_config": {
@@ -30,7 +30,7 @@ export const schema = {
     {
       "name": "Startup",
       "label": "启动到首页",
-      "description": "从标题画面或任意已知画面回到首页：等待加载，关闭已知弹窗（登录奖励、ミッション達成、公告等）。未知画面、消耗确认和错误弹窗不点击，以失败结束。",
+      "description": "从标题画面或已知画面回到首页，并关闭登录奖励、公告等弹窗。",
       "entry": "SC.Startup.Entry",
       "default_check": true,
       "options": [],
@@ -44,7 +44,7 @@ export const schema = {
     {
       "name": "Shop",
       "label": "マニー商店本日限定",
-      "description": "消耗：マニー。只看マニーショップ当天三张「本日限定」折扣卡，勾选的商品各买 1 个（默认只买 10 マニー 的跳过券与金训练券）。名称与价格须和当天目录一致，「交換確認」核对通过才兑换；对不上就不买。",
+      "description": "购买当天「本日限定」里勾选的商品，各 1 个。消耗：マニー。",
       "entry": "SC.Shop.Entry",
       "default_check": true,
       "options": [
@@ -91,7 +91,7 @@ export const schema = {
     {
       "name": "Training",
       "label": "S 卡训练",
-      "description": "消耗：所选训练券 × 数量（默认铜券 ×1）。按卡身份在训练列表定位，核对券种、张数与预览经验后开始，再核验库存减少与等级或经验增长。未选卡取当前排序第一张可训练的 S 卡。",
+      "description": "用所选训练券训练 S 卡。消耗：所选训练券 × 数量。",
       "entry": "SC.Training.Entry",
       "default_check": true,
       "options": [
@@ -113,7 +113,7 @@ export const schema = {
     {
       "name": "MatchSkip",
       "label": "Match Live",
-      "description": "先用所选编队打下一个未通关关卡推进（输了按设定重试），剩余 Fes 参加权跳过已通关的最新一关（与 Grade 共享，Grade 先打）。参加权每场后重新核对；结果不确定将暂停。",
+      "description": "先用所选编队打下一个未通关关卡，剩余 Fes 参加权跳过已通关的最新一关。与 Grade 共享参加权，Grade 先打。消耗：Fes 参加权。",
       "entry": "SC.Match.Entry",
       "default_check": true,
       "options": [
@@ -140,7 +140,7 @@ export const schema = {
     {
       "name": "CollaboFes",
       "label": "Collabo Fes",
-      "description": "从首页横幅进入 Collabo Fes，用所选编队打所选会场的 Hard。Live 中把自己的面板拖到第 2 位后出牌。消耗：每局コラボフェスパス 1；结果不确定将暂停。",
+      "description": "从首页横幅进入 Collabo Fes，用所选编队打所选会场的 Hard。消耗：每局コラボフェスパス 1。",
       "entry": "SC.Collabo.Entry",
       "default_check": false,
       "options": [
@@ -164,7 +164,7 @@ export const schema = {
     {
       "name": "GradeFes",
       "label": "Grade Fes／彩排",
-      "description": "按所选模式打设定的局数。消耗：1 个参加权/局。确认结算并回到 Fes 主页后才继续；结果不确定将暂停。",
+      "description": "按所选模式打设定的局数。消耗：每局 Fes 参加权 1。",
       "entry": "SC.Grade.Entry",
       "default_check": false,
       "options": [
@@ -193,7 +193,7 @@ export const schema = {
     {
       "name": "MissionStatus",
       "label": "每日任务进度（只读）",
-      "description": "打开ミッション的デイリー页，读取达成数与各行进度（a/b、受け取る），不领取，读完返回首页。",
+      "description": "读取每日任务的达成数与各行进度。",
       "entry": "SC.MissionStatus.Entry",
       "default_check": true,
       "options": [],
@@ -207,7 +207,7 @@ export const schema = {
     {
       "name": "ResourceRead",
       "label": "只读取资源",
-      "description": "在首页读取マニー、体力、Fes 参加权（ジュエル只显示）。只关已知弹窗，不点其他按钮；放在「启动到首页」之后运行。",
+      "description": "在首页读取マニー、体力和 Fes 参加权。",
       "entry": "SC.ResourceRead.Entry",
       "default_check": false,
       "options": [],
@@ -221,7 +221,7 @@ export const schema = {
     {
       "name": "MissionsClaim",
       "label": "每日任务奖励领取",
-      "description": "打开ミッション，デイリー和ウィークリー标签各读一次：有「受け取る」就按一次「一括受取」，核对奖励只有免费物品；再返回首页。领取不消耗资源；结果不确定将暂停，不重试。",
+      "description": "领取デイリー和ウィークリー任务奖励，并读取进度。",
       "entry": "SC.Missions.Entry",
       "default_check": true,
       "options": [
@@ -237,7 +237,7 @@ export const schema = {
     {
       "name": "Business",
       "label": "营业（收取并再营业）",
-      "description": "收取已完成的营业。再营业时核对游戏预填的营业、时长和编队。结果不确定将暂停。",
+      "description": "收取已完成的营业，可沿用游戏预填的编队再营业。",
       "entry": "SC.Business.Entry",
       "default_check": true,
       "options": [
@@ -258,7 +258,7 @@ export const schema = {
     {
       "name": "PresentClaim",
       "label": "礼物箱领取",
-      "description": "打开礼物箱，「一括受取」可按就按一次，不可按就跳过；按后以未领取件数减少或空箱核对，再返回首页。",
+      "description": "一键领取礼物箱。",
       "entry": "SC.Present.Entry",
       "default_check": true,
       "options": [
@@ -288,7 +288,7 @@ export const schema = {
     {
       "name": "AutoProduce",
       "label": "W.I.N.G.",
-      "description": "按所选 P 偶像和编队打一局：W.I.N.G.（True End 或各季晋级线）或 say \"Halo\"（掘书线，每次 1 局），在「Produce」页上方选剧本。有进行中的一局先核对 P 偶像与编队，一致才接着打，否则停止；没有就开新局。消耗：每局体力 30，局数按「次数」（默认 1 局）。选推荐编队时开新局会改写所选ユニット。不用钻石和付费道具。在「Produce」页开始，普通任务队列不运行。",
+      "description": "按所选 P 偶像和编队打一局 W.I.N.G. 或 say \"Halo\"；有进行中的一局时接着打。选推荐编队时改写所选ユニット。消耗：每局体力 30。在「Produce」页开始，普通任务队列不运行。",
       "entry": "SC.Produce.Entry",
       "default_check": false,
       "options": [
@@ -351,7 +351,7 @@ export const schema = {
     {
       "name": "WeeklyProduce",
       "label": "Auto Produce（周常）",
-      "description": "用游戏「オートスケジュール」的「オート1」开 Auto。オート1 每次进入都是空的：Maa 按所选剧本、编队、育成方針与带书设定，不带道具；再设回数与「ループする」、核对体力后按「プロデュース開始」。消耗：体力 30×次数；开ループ时体力与リカバリーソーダ共 750。读数不符或画面未采样都停止。",
+      "description": "用游戏「オート1」按所选剧本、编队、育成方針与带书开始 Auto。消耗：体力 30×次数；开ループ时体力与リカバリーソーダ共 750。",
       "entry": "SC.WeeklyProduce.Entry",
       "default_check": false,
       "options": [
@@ -379,7 +379,7 @@ export const schema = {
     {
       "name": "Diagnostics",
       "label": "诊断（只读）",
-      "description": "环境自检后截图一次，用已知画面守卫判断当前画面（标题、加载、首页、各白名单弹窗与页面），截图保存到 dev_assets/private/run_logs/diagnostics/。不发送任何输入。",
+      "description": "截图并识别当前画面，截图保存到 dev_assets/private/run_logs/diagnostics/。",
       "entry": "SC.Diagnostics.Entry",
       "default_check": false,
       "options": [],
@@ -393,7 +393,7 @@ export const schema = {
     {
       "name": "ProduceDryRun",
       "label": "Produce 策略空跑（无操作）",
-      "description": "用内置样例运行一次可解释决策，不截图、不点击。",
+      "description": "用内置样例运行一次决策。",
       "entry": "SC.Produce.DryRun",
       "default_check": false,
       "options": [
@@ -405,6 +405,55 @@ export const schema = {
         "spend_option": null,
         "migrated": true
       }
+    },
+    {
+      "name": "WingRun",
+      "label": "W.I.N.G.",
+      "description": "",
+      "entry": null,
+      "default_check": false,
+      "options": [
+        "培育局数"
+      ],
+      "ui": {
+        "spend_flag": null,
+        "spend_action": null,
+        "spend_option": null,
+        "migrated": true,
+        "own_run": "wing"
+      }
+    },
+    {
+      "name": "HaloRun",
+      "label": "say \"Halo\"",
+      "description": "",
+      "entry": null,
+      "default_check": false,
+      "options": [],
+      "ui": {
+        "spend_flag": null,
+        "spend_action": null,
+        "spend_option": null,
+        "migrated": true,
+        "own_run": "halo"
+      }
+    },
+    {
+      "name": "Stage283Run",
+      "label": "283 Stage",
+      "description": "",
+      "entry": null,
+      "default_check": false,
+      "options": [
+        "培育局数"
+      ],
+      "ui": {
+        "spend_flag": null,
+        "spend_action": null,
+        "spend_option": null,
+        "migrated": true,
+        "own_run": "stage283"
+      }
     }
   ],
   "options": {
@@ -412,7 +461,7 @@ export const schema = {
       "key": "商店余额保留",
       "type": "select",
       "label": "购买后保留マニー",
-      "description": "购买后余额不能低于此值；选「不保留」只检查余额够不够。默认保留 10 万。",
+      "description": "购买后至少保留的マニー。",
       "default_case": "10万",
       "cases": [
         {
@@ -433,7 +482,7 @@ export const schema = {
       "key": "商店跳过券",
       "type": "switch",
       "label": "スキップチケット",
-      "description": "本日限定折扣卡出现「スキップチケット」且价格正好 10 マニー时买 1 个（每天出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "10 マニー，每天出现。",
       "default_case": "Yes",
       "cases": [
         {
@@ -448,7 +497,7 @@ export const schema = {
       "key": "商店金训练券",
       "type": "switch",
       "label": "ゴールドトレーニングチケット",
-      "description": "本日限定折扣卡出现「ゴールドトレーニングチケット」且价格正好 10 マニー（98%OFF）时买 1 个（每天出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "10 マニー（98%OFF），每天出现。",
       "default_case": "Yes",
       "cases": [
         {
@@ -463,7 +512,7 @@ export const schema = {
       "key": "商店其他·ゴールドトレーニングチケット@283",
       "type": "switch",
       "label": "其他商品：ゴールドトレーニングチケット 283",
-      "description": "本日限定折扣卡出现「ゴールドトレーニングチケット」且价格正好 283 マニー（71%OFF）时买 1 个（每月 9/14/25 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "283 マニー（71%OFF），每月 9/14/25 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -478,7 +527,7 @@ export const schema = {
       "key": "商店其他·シルバートレーニングチケット@283",
       "type": "switch",
       "label": "其他商品：シルバートレーニングチケット 283",
-      "description": "本日限定折扣卡出现「シルバートレーニングチケット」且价格正好 283 マニー（43%OFF）时买 1 个（每月 2/12/21 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "283 マニー（43%OFF），每月 2/12/21 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -493,7 +542,7 @@ export const schema = {
       "key": "商店其他·始まりのメッセージカード@283",
       "type": "switch",
       "label": "其他商品：始まりのメッセージカード 283",
-      "description": "本日限定折扣卡出现「始まりのメッセージカード」且价格正好 283 マニー（97%OFF）时买 1 个（每月 3 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "283 マニー（97%OFF），每月 3 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -508,7 +557,7 @@ export const schema = {
       "key": "商店其他·モーニングコミュパン@283",
       "type": "switch",
       "label": "其他商品：モーニングコミュパン 283",
-      "description": "本日限定折扣卡出现「モーニングコミュパン」且价格正好 283 マニー（98%OFF）时买 1 个（每月 15 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "283 マニー（98%OFF），每月 15 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -523,7 +572,7 @@ export const schema = {
       "key": "商店其他·約束のトワレ@283",
       "type": "switch",
       "label": "其他商品：約束のトワレ 283",
-      "description": "本日限定折扣卡出现「約束のトワレ」且价格正好 283 マニー（97%OFF）时买 1 个（每月 29 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "283 マニー（97%OFF），每月 29 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -538,7 +587,7 @@ export const schema = {
       "key": "商店其他·秘密のメモ帳@50",
       "type": "switch",
       "label": "其他商品：秘密のメモ帳 50",
-      "description": "本日限定折扣卡出现「秘密のメモ帳」且价格正好 50 マニー（50%OFF）时买 1 个（每月 31 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "50 マニー（50%OFF），每月 31 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -553,7 +602,7 @@ export const schema = {
       "key": "商店其他·プチテンションアロマ(2個入り)@500",
       "type": "switch",
       "label": "其他商品：プチテンションアロマ(2個入り) 500",
-      "description": "本日限定折扣卡出现「プチテンションアロマ(2個入り)」且价格正好 500 マニー（50%OFF）时买 1 个（每月 6 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "500 マニー（50%OFF），每月 6 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -568,7 +617,7 @@ export const schema = {
       "key": "商店其他·流行雑誌@500",
       "type": "switch",
       "label": "其他商品：流行雑誌 500",
-      "description": "本日限定折扣卡出现「流行雑誌」且价格正好 500 マニー（50%OFF）时买 1 个（每月 8 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "500 マニー（50%OFF），每月 8 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -583,7 +632,7 @@ export const schema = {
       "key": "商店其他·ボーカル基礎知識本@500",
       "type": "switch",
       "label": "其他商品：ボーカル基礎知識本 500",
-      "description": "本日限定折扣卡出现「ボーカル基礎知識本」且价格正好 500 マニー（50%OFF）时买 1 个（每月 26 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "500 マニー（50%OFF），每月 26 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -598,7 +647,7 @@ export const schema = {
       "key": "商店其他·ダンス基礎知識本@500",
       "type": "switch",
       "label": "其他商品：ダンス基礎知識本 500",
-      "description": "本日限定折扣卡出现「ダンス基礎知識本」且价格正好 500 マニー（50%OFF）时买 1 个（每月 27 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "500 マニー（50%OFF），每月 27 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -613,7 +662,7 @@ export const schema = {
       "key": "商店其他·ビジュアル基礎知識本@500",
       "type": "switch",
       "label": "其他商品：ビジュアル基礎知識本 500",
-      "description": "本日限定折扣卡出现「ビジュアル基礎知識本」且价格正好 500 マニー（50%OFF）时买 1 个（每月 28 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "500 マニー（50%OFF），每月 28 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -628,7 +677,7 @@ export const schema = {
       "key": "商店其他·トラブル守り@1500",
       "type": "switch",
       "label": "其他商品：トラブル守り 1,500",
-      "description": "本日限定折扣卡出现「トラブル守り」且价格正好 1,500 マニー（50%OFF）时买 1 个（每月 5 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "1,500 マニー（50%OFF），每月 5 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -643,7 +692,7 @@ export const schema = {
       "key": "商店其他·約束のコロン@1500",
       "type": "switch",
       "label": "其他商品：約束のコロン 1,500",
-      "description": "本日限定折扣卡出现「約束のコロン」且价格正好 1,500 マニー（50%OFF）时买 1 个（每月 11 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "1,500 マニー（50%OFF），每月 11 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -658,7 +707,7 @@ export const schema = {
       "key": "商店其他·テンションアロマ(2個入り)@1500",
       "type": "switch",
       "label": "其他商品：テンションアロマ(2個入り) 1,500",
-      "description": "本日限定折扣卡出现「テンションアロマ(2個入り)」且价格正好 1,500 マニー（50%OFF）时买 1 个（每月 18 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "1,500 マニー（50%OFF），每月 18 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -673,7 +722,7 @@ export const schema = {
       "key": "商店其他·ヒーリングタルト(2個入り)@1500",
       "type": "switch",
       "label": "其他商品：ヒーリングタルト(2個入り) 1,500",
-      "description": "本日限定折扣卡出现「ヒーリングタルト(2個入り)」且价格正好 1,500 マニー（50%OFF）时买 1 个（每月 20 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "1,500 マニー（50%OFF），每月 20 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -688,7 +737,7 @@ export const schema = {
       "key": "商店其他·ヒーリングフルーツタルト(2個入り)@5000",
       "type": "switch",
       "label": "其他商品：ヒーリングフルーツタルト(2個入り) 5,000",
-      "description": "本日限定折扣卡出现「ヒーリングフルーツタルト(2個入り)」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 17/24/30 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 17/24/30 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -703,7 +752,7 @@ export const schema = {
       "key": "商店其他·予定変更付箋@5000",
       "type": "switch",
       "label": "其他商品：予定変更付箋 5,000",
-      "description": "本日限定折扣卡出现「予定変更付箋」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 23 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 23 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -718,7 +767,7 @@ export const schema = {
       "key": "商店其他·イルミネーションスターズのタオル@5000",
       "type": "switch",
       "label": "其他商品：イルミネーションスターズのタオル 5,000",
-      "description": "本日限定折扣卡出现「イルミネーションスターズのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 1 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 1 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -733,7 +782,7 @@ export const schema = {
       "key": "商店其他·アンティーカのタオル@5000",
       "type": "switch",
       "label": "其他商品：アンティーカのタオル 5,000",
-      "description": "本日限定折扣卡出现「アンティーカのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 4 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 4 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -748,7 +797,7 @@ export const schema = {
       "key": "商店其他·放課後クライマックスガールズのタオル@5000",
       "type": "switch",
       "label": "其他商品：放課後クライマックスガールズのタオル 5,000",
-      "description": "本日限定折扣卡出现「放課後クライマックスガールズのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 7 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 7 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -763,7 +812,7 @@ export const schema = {
       "key": "商店其他·アルストロメリアのタオル@5000",
       "type": "switch",
       "label": "其他商品：アルストロメリアのタオル 5,000",
-      "description": "本日限定折扣卡出现「アルストロメリアのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 10 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 10 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -778,7 +827,7 @@ export const schema = {
       "key": "商店其他·ストレイライトのタオル@5000",
       "type": "switch",
       "label": "其他商品：ストレイライトのタオル 5,000",
-      "description": "本日限定折扣卡出现「ストレイライトのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 13 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 13 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -793,7 +842,7 @@ export const schema = {
       "key": "商店其他·ノクチルのタオル@5000",
       "type": "switch",
       "label": "其他商品：ノクチルのタオル 5,000",
-      "description": "本日限定折扣卡出现「ノクチルのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 16 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 16 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -808,7 +857,7 @@ export const schema = {
       "key": "商店其他·シーズのタオル@5000",
       "type": "switch",
       "label": "其他商品：シーズのタオル 5,000",
-      "description": "本日限定折扣卡出现「シーズのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 19 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 19 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -823,7 +872,7 @@ export const schema = {
       "key": "商店其他·コメティックのタオル@5000",
       "type": "switch",
       "label": "其他商品：コメティックのタオル 5,000",
-      "description": "本日限定折扣卡出现「コメティックのタオル」且价格正好 5,000 マニー（50%OFF）时买 1 个（每月 22 日出现）；名称须与「交換確認」一致，价格不同或未出现就跳过。",
+      "description": "5,000 マニー（50%OFF），每月 22 日出现。",
       "default_case": "No",
       "cases": [
         {
@@ -838,7 +887,7 @@ export const schema = {
       "key": "训练卡",
       "type": "input",
       "label": "训练哪张 S 卡",
-      "description": "从「持有卡牌」选一张 S 卡；未选则取训练列表当前排序第一张可训练的 S 卡。识别不唯一或卡不在列表中就停止，不换别的卡。",
+      "description": "未选时训练列表里第一张可训练的 S 卡。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -855,7 +904,7 @@ export const schema = {
       "key": "训练券",
       "type": "select",
       "label": "训练券",
-      "description": "铜、银或金训练券（不用 Lv.50 チケット）。",
+      "description": "训练使用的券。",
       "default_case": "ブロンズトレーニングチケット",
       "cases": [
         {
@@ -912,7 +961,7 @@ export const schema = {
       "key": "Match推进",
       "type": "select",
       "label": "推进",
-      "description": "推进后跳过：先打下一个未通关关卡（ライブ開始，每场消耗：Fes 参加权 1），打不过或参加权用完再跳过。只跳过：不打关卡。",
+      "description": "推进后跳过：先打下一个未通关关卡，打不过或参加权用完后再跳过。只跳过：不打关卡。",
       "default_case": "推进后跳过",
       "cases": [
         {
@@ -927,7 +976,7 @@ export const schema = {
       "key": "Match编队",
       "type": "select",
       "label": "推进编队",
-      "description": "推进前切到这支フェスユニット；有空位时按「おまかせ編成」补满。",
+      "description": "推进用的フェスユニット；有空位时按「おまかせ編成」补满。",
       "default_case": "当前编队",
       "cases": [
         {
@@ -969,7 +1018,7 @@ export const schema = {
       "key": "Match失败重试",
       "type": "select",
       "label": "输了重试",
-      "description": "同一关输了再打几次（输了不扣参加权，每场后核对）；用完就停止推进。",
+      "description": "同一关输了再打的次数；输了不扣参加权。",
       "default_case": "3",
       "cases": [
         {
@@ -993,7 +1042,7 @@ export const schema = {
       "key": "Match关卡",
       "type": "select",
       "label": "跳过哪一关",
-      "description": "默认「最新」：取跳过列表里最靠后的一关（已开放但还没通关的关卡不能跳过，会用它前面最新的可跳过关）；也可指定一关，指定关不能跳过就停止。按奖励属性选关（最新 Vo/Da/Vi）仅开发者选项，奖励表未核实前会停止。",
+      "description": "跳过的关卡，须已通关。最新：跳过列表里最靠后的一关。",
       "default_case": "最新（全部关卡）",
       "cases": [
         {
@@ -1089,7 +1138,7 @@ export const schema = {
       "key": "Match次数",
       "type": "select",
       "label": "跳过次数（Fes 参加权分配）",
-      "description": "每次跳过消耗 1 个 Fes 参加权（与 Grade 共享）。「全部用完」= Match 页读到的参加权 − 保留，每批最多 20；同日 Grade 先打。选数字时参加权不够就停止，不自动减少。",
+      "description": "每次跳过消耗 1 个 Fes 参加权。全部用完：用到只剩「保留」的数量。",
       "default_case": "全部用完",
       "cases": [
         {
@@ -1161,7 +1210,7 @@ export const schema = {
       "key": "Match参加权保留",
       "type": "select",
       "label": "至少保留的フェス参加権",
-      "description": "跳过后至少剩下这么多参加权。",
+      "description": "跳过后至少保留的参加权。",
       "default_case": "0",
       "cases": [
         {
@@ -1230,7 +1279,7 @@ export const schema = {
       "key": "Match回复券",
       "type": "switch",
       "label": "参加权不足时使用回复券",
-      "description": "固定次数按缺口补充。用完剩余时，仅在无可用参加权时补 1 点。缺口至少 5 点用 5 点券，否则用 1 点券。Match 和 Grade 每轮合计最多 3 张。",
+      "description": "用「フェスエントリーチケット」补足，每张 1 参加权。Match 和 Grade 每轮合计最多 3 张。",
       "default_case": "No",
       "cases": [
         {
@@ -1245,7 +1294,7 @@ export const schema = {
       "key": "Match回复券上限",
       "type": "select",
       "label": "回复券每次最多",
-      "description": "每次运行最多使用几张回复券（只在上一项打开时有效）。",
+      "description": "每次运行最多使用的张数。",
       "default_case": "1",
       "cases": [
         {
@@ -1263,7 +1312,7 @@ export const schema = {
       "key": "Collabo会场",
       "type": "select",
       "label": "会场",
-      "description": "每局打这个会场。",
+      "description": "每局打的会场。",
       "default_case": "Vocal",
       "cases": [
         {
@@ -1284,7 +1333,7 @@ export const schema = {
       "key": "Collabo局数",
       "type": "select",
       "label": "局数",
-      "description": "全部用完：开始时的コラボフェスパス全部用掉（最多 6）。选局数：Pass 不够时回首页等恢复再打。",
+      "description": "全部用完：用掉现有的コラボフェスパス（最多 6）。选局数：Pass 不够时等恢复后再打。",
       "default_case": "全部用完",
       "cases": [
         {
@@ -1455,7 +1504,7 @@ export const schema = {
       "key": "Collabo满员时",
       "type": "select",
       "label": "满员换会场",
-      "description": "等待：只打所选会场，满员御礼时回首页等。改打：所选会场满员时打这个会场，所选会场重开后回去；两个会场的等级各自推。",
+      "description": "等待：在首页等会场重开。改打：先打另一个会场，重开后回到所选会场。",
       "default_case": "等待",
       "cases": [
         {
@@ -1479,7 +1528,7 @@ export const schema = {
       "key": "Grade模式",
       "type": "select",
       "label": "模式",
-      "description": "正式 Fes 和彩排共享参加权。彩排在选择难度时消耗参加权并开演。",
+      "description": "正式 Fes 和彩排共享参加权。",
       "default_case": "グレードフェス",
       "cases": [
         {
@@ -1494,7 +1543,7 @@ export const schema = {
       "key": "Grade难度",
       "type": "select",
       "label": "グレードフェス 难度",
-      "description": "得分倍率 Easy ×0.75 / Normal ×1.00 / Hard ×1.25；Very Hard 只在活动期间的彩排页出现，没有这个按钮时改用 Hard。",
+      "description": "得分倍率 Easy ×0.75 / Normal ×1.00 / Hard ×1.25。Very Hard 只在活动期间的彩排出现，平时改打 Hard。",
       "default_case": "Normal",
       "cases": [
         {
@@ -1515,7 +1564,7 @@ export const schema = {
       "key": "Grade每日次数",
       "type": "select",
       "label": "每日局数（所选模式）",
-      "description": "每次运行打的局数。参加权与 Match 共享，Grade 先用。关闭自动演出时只开一局，之后由你操作。",
+      "description": "每次运行打的局数。",
       "default_case": "1",
       "cases": [
         {
@@ -1584,7 +1633,7 @@ export const schema = {
       "key": "Grade编队",
       "type": "select",
       "label": "编队",
-      "description": "正式 Fes 开演前切到这支フェスユニット；当前编队不动。彩排使用游戏当前编队。",
+      "description": "正式 Fes 使用的フェスユニット；彩排使用游戏当前编队。",
       "default_case": "当前编队",
       "cases": [
         {
@@ -1656,7 +1705,7 @@ export const schema = {
       "key": "Grade参加权保留",
       "type": "select",
       "label": "至少保留的フェス参加権",
-      "description": "打完后至少剩下这么多参加权（与 Match 共享，使用数量与保留合计不超过 20）。",
+      "description": "打完后至少保留的参加权。",
       "default_case": "0",
       "cases": [
         {
@@ -1725,7 +1774,7 @@ export const schema = {
       "key": "Grade回复券",
       "type": "switch",
       "label": "参加权不足时使用回复券",
-      "description": "参加权为 0 时可用券。缺口至少 5 点用 5 点券，否则用 1 点券。Match 和 Grade 每轮合计最多 3 张。",
+      "description": "用「フェスエントリーチケット」补足，每张 1 参加权。Match 和 Grade 每轮合计最多 3 张。",
       "default_case": "No",
       "cases": [
         {
@@ -1740,7 +1789,7 @@ export const schema = {
       "key": "Grade回复券上限",
       "type": "select",
       "label": "回复券每次最多",
-      "description": "每次运行最多使用几张回复券（只在上一项打开时有效）。",
+      "description": "每次运行最多使用的张数。",
       "default_case": "1",
       "cases": [
         {
@@ -1758,7 +1807,7 @@ export const schema = {
       "key": "Grade自动演出",
       "type": "select",
       "label": "ライブ開始 后自动演出（实验）",
-      "description": "开启：自动选卡、选审查员、按时机条并结算。关闭：开演后提醒你接手并停止后续任务；本局已消耗参加权。",
+      "description": "开启：自动打完并结算。关闭：开演后由你操作，后续任务停止。",
       "default_case": "开启",
       "cases": [
         {
@@ -1773,7 +1822,7 @@ export const schema = {
       "key": "Grade倍速",
       "type": "select",
       "label": "演出中的倍速",
-      "description": "开启：显示「倍速OFF」时按一次。不改：不碰倍速按钮。",
+      "description": "开启：打开倍速。不改：保持游戏当前设置。",
       "default_case": "开启",
       "cases": [
         {
@@ -1788,7 +1837,7 @@ export const schema = {
       "key": "Grade五倍消耗",
       "type": "switch",
       "label": "五倍消耗（まとめて消費）",
-      "description": "开启：每局勾选「まとめて消費」，消耗 5 个参加权；局数仍是打的局数。参加权不足 5 个时不勾选、不打。",
+      "description": "每局勾选「まとめて消費」，消耗 5 个参加权。",
       "default_case": "No",
       "cases": [
         {
@@ -1803,7 +1852,7 @@ export const schema = {
       "key": "任务奖励领取",
       "type": "select",
       "label": "任务奖励领取",
-      "description": "一括（默认）：デイリー和ウィークリー奖励各一次领完，顺带读进度（最上方未完成的一行）。仅デイリー：不切换周常标签。单项：只领每日登录奖励（开发者）。",
+      "description": "领取的奖励范围。",
       "default_case": "开启（デイリー一括）",
       "cases": [
         {
@@ -1824,7 +1873,7 @@ export const schema = {
       "key": "营业收取后",
       "type": "select",
       "label": "收取后",
-      "description": "再营业沿用游戏预填的编队。只收取在领取奖励后返回。",
+      "description": "再营业：收取后用同一编队再次派出。只收取：领取奖励后返回。",
       "default_case": "再营业（默认）",
       "cases": [
         {
@@ -1839,7 +1888,7 @@ export const schema = {
       "key": "营业模式",
       "type": "select",
       "label": "营业模式",
-      "description": "bulk_default（默认）：一括完了 → WORK REPORT 逐份 Touch to Next → 一括営業 → 核验营业首页（无 CLEAR、无空槽、两键灰色）后返回首页；每个一括按钮每次最多 1 次，对话框/未知画面只采样不点击。sample：只进入营业首页采样并返回；sample_collect_one：在营业首页读槽位，只按第一个 CLEAR 槽位的「営業完了」一次（非消费，按前写 claim_intent），之后只读观察 ≤60 s 并存帧，出现 WORK REPORT（两帧读数一致）→ 记录 Exp/粉丝数并记为 claimed → 按「Touch to Next」一次 → 回到营业首页记录槽位并返回首页；该槽位不再 CLEAR 也记 claimed；否则 claim_uncertain（当天不重试）；任务开始时已是 WORK REPORT 也会接管（今天恰有一个不确定槽位时补记 claimed）；永不按一括完了；sample_dispatch_open：营业首页两帧都判定为空槽（无 CLEAR/営業完了、无计时/数字/营业名）时只点第一个空槽卡片一次，只读采样派出画面 ≤30 s 后按一次返回键（不可用则停止），不选择营业/队伍、不派出；collect_and_dispatch：收取已完成营业并派出 12 小时营业（已设计、未启用，当前以 needs_sampling 结束且不点击）。",
+      "description": "开发者：営業的运行方式。一括完了后按需一括営業，其余为采样用。",
       "default_case": "一括收放（默认）",
       "cases": [
         {
@@ -1863,7 +1912,7 @@ export const schema = {
       "key": "营业一括派出",
       "type": "select",
       "label": "一括営業（派出）",
-      "description": "默认关闭：只做一括完了与 WORK REPORT，空槽保留（collected_dispatch_disabled，成功）。“核对后派出”需同时填写“营业队伍”：按一次「一括営業」后只读取并核对确认画面（营业名、时长、队伍名、无ジュエル/スタミナ/差し入れ/ソーダ/回復），本版本永不按确认；未填队伍 → team_not_configured。游戏若不经确认直接派出 → dispatched_binding_unverified（失败，当天不重试）。一括営業 尚无实机样本，首次只在监督下使用。",
+      "description": "开发者：收取后对空槽一括営業。核对后派出需填写「营业队伍」，目前只核对确认画面，不派出。",
       "default_case": "关闭（只收取）",
       "cases": [
         {
@@ -1878,7 +1927,7 @@ export const schema = {
       "key": "营业队伍",
       "type": "input",
       "label": "营业队伍（偶像名）",
-      "description": "开发者：只用于空槽「一括営業」。确认画面必须出现的偶像名，用「、」或「/」分隔；留空不派出。再营业不需要填写。",
+      "description": "开发者：一括営業确认画面里的偶像名，用「、」分隔。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -1895,7 +1944,7 @@ export const schema = {
       "key": "营业槽位数",
       "type": "select",
       "label": "最多派出的空槽位数",
-      "description": "仅供“收取并派出（未启用）”设计使用；bulk_default 的一括営業 由游戏处理全部空槽，不使用此项。进行中的槽位永不覆盖；不会解锁槽位。",
+      "description": "开发者：派出的槽位数，目前未启用。",
       "default_case": "1",
       "cases": [
         {
@@ -1913,7 +1962,7 @@ export const schema = {
       "key": "营业内容",
       "type": "select",
       "label": "营业时长",
-      "description": "先在游戏里派出对应时长的营业。收取后沿用游戏预填的营业和编队。",
+      "description": "需先在游戏里派出过对应时长的营业。",
       "default_case": "雑誌インタビュー（12小时）",
       "cases": [
         {
@@ -1946,7 +1995,7 @@ export const schema = {
       "key": "Produce剧本",
       "type": "select",
       "label": "剧本",
-      "description": "W.I.N.G. 或 say \"Halo\"。say \"Halo\" 沿用这里的 P 偶像与编队，按「路线」打，每次 1 局。",
+      "description": "say \"Halo\" 沿用这里的 P 偶像与编队，每次 1 局。",
       "default_case": "W.I.N.G.",
       "cases": [
         {
@@ -1961,7 +2010,7 @@ export const schema = {
       "key": "Halo带书",
       "type": "select",
       "label": "带书",
-      "description": "开局时放 1 本ノウハウブック：游戏的おまかせ編成、最新設定履歴、游戏内プリセット1/2，或ノウハウ页「设为 Halo 带书」的那本。",
+      "description": "开局时带入的 1 本ノウハウブック。",
       "default_case": "おまかせ編成",
       "cases": [
         {
@@ -1978,6 +2027,9 @@ export const schema = {
         },
         {
           "name": "ノウハウ页指定"
+        },
+        {
+          "name": "按目标自动"
         }
       ]
     },
@@ -1985,7 +2037,7 @@ export const schema = {
       "key": "Produce编队方式",
       "type": "select",
       "label": "编队",
-      "description": "编队来源：指定ユニット（可开「自动查找编队」），或推荐编队（Maa 从持有卡选 P 卡、S 卡和 Guest，开新局时改写所选ユニット）。开始后核对 P 和编队，不符就停止。",
+      "description": "指定ユニット：用游戏内编队。推荐编队：Maa 从持有卡选出 S 卡和 Guest，开新局时改写所选ユニット。",
       "default_case": "指定编队",
       "cases": [
         {
@@ -2000,7 +2052,7 @@ export const schema = {
       "key": "Produce编队槽位",
       "type": "select",
       "label": "ユニット",
-      "description": "ユニット1–20（默认ユニット1）。推荐编队时这个ユニット会被改写。",
+      "description": "开新局使用的ユニット；推荐编队会改写它。",
       "default_case": "unit1",
       "cases": [
         {
@@ -2069,7 +2121,7 @@ export const schema = {
       "key": "Produce找编队",
       "type": "switch",
       "label": "自动查找编队",
-      "description": "指定ユニット时：开新局在ユニット1–20 里找含此 P 的编队（有上次读到的编队时找同一套），找不到就停止。推荐编队时不用。",
+      "description": "开新局时在ユニット 1–20 里找含此 P 偶像的编队。",
       "default_case": "No",
       "cases": [
         {
@@ -2084,7 +2136,7 @@ export const schema = {
       "key": "ProduceP卡",
       "type": "input",
       "label": "P 偶像",
-      "description": "必选，从持有 P 卡中选；推荐编队按这张 P 卡配 S 卡和 Guest。开局前核对编队最左格。",
+      "description": "培育的 P 偶像。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -2101,7 +2153,7 @@ export const schema = {
       "key": "ProduceS卡1",
       "type": "input",
       "label": "S 卡 1",
-      "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+      "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -2118,7 +2170,7 @@ export const schema = {
       "key": "ProduceS卡2",
       "type": "input",
       "label": "S 卡 2",
-      "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+      "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -2135,7 +2187,7 @@ export const schema = {
       "key": "ProduceS卡3",
       "type": "input",
       "label": "S 卡 3",
-      "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+      "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -2152,7 +2204,7 @@ export const schema = {
       "key": "ProduceS卡4",
       "type": "input",
       "label": "S 卡 4",
-      "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+      "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -2169,7 +2221,7 @@ export const schema = {
       "key": "Produce客串",
       "type": "input",
       "label": "Guest",
-      "description": "开发者：手动登记（留空不登记）。通常不用：首次运行读取游戏编队并存快照，之后按快照核对，以快照为准。",
+      "description": "开发者：手动登记。留空时使用游戏内读到的编队。",
       "default_case": "",
       "cases": [],
       "inputs": [
@@ -2186,7 +2238,7 @@ export const schema = {
       "key": "Produce主属性",
       "type": "select",
       "label": "主属性",
-      "description": "课程、试镜与编队推荐都按它安排。自动选择：跟随 P 偶像特长（Vocal→Vo、Dance→Da、Visual→Vi）。",
+      "description": "课程、试镜与编队推荐都按它安排。自动选择：推荐编队比较 Vo、Da、Vi，指定编队跟随 P 偶像特长。",
       "default_case": "自动",
       "cases": [
         {
@@ -2207,7 +2259,7 @@ export const schema = {
       "key": "Produce难度",
       "type": "select",
       "label": "难度",
-      "description": "开新局时生效；True End 需要 Middle 或 Master。接着打进行中的一局时沿用原难度（继续窗口显示的难度不同则停止）。",
+      "description": "开新局时生效。True End 需要 Middle 或 Master。",
       "default_case": "Middle",
       "cases": [
         {
@@ -2225,7 +2277,7 @@ export const schema = {
       "key": "Produce目标",
       "type": "select",
       "label": "目标",
-      "description": "True End（默认）：按各季粉丝目标安排试镜，第 4 季冲到 50 万粉丝并争取 W.I.N.G. 优胜。各季晋级线：每季只追到晋级所需粉丝，第 4 季不追 50 万。周常 3 次用独立任务「Auto Produce·周常」。",
+      "description": "True End：第 4 季达到 50 万粉丝并取得 W.I.N.G. 优胜。各季晋级线：每季只追到晋级所需粉丝。",
       "default_case": "True End",
       "cases": [
         {
@@ -2240,7 +2292,7 @@ export const schema = {
       "key": "Produce次数",
       "type": "select",
       "label": "次数",
-      "description": "连续打几局，每局消耗体力 30。2 局以上需开启「读取后自动确认」；每局结束读新书，读到目标缺的条目就停。",
+      "description": "连续打的局数，每局消耗体力 30。2 局以上需开启「读取后确认」；读到目标缺的条目时提前结束。",
       "default_case": "1",
       "cases": [
         {
@@ -2264,7 +2316,7 @@ export const schema = {
       "key": "Produce休息阈值",
       "type": "select",
       "label": "失败率上限",
-      "description": "失败率（トラブル率）达到此值的课程和工作不选，改为休息、试镜或低失败率的工作。默认 10%。",
+      "description": "失败率（トラブル率）达到此值的课程和工作不选。",
       "default_case": "10%",
       "cases": [
         {
@@ -2285,7 +2337,7 @@ export const schema = {
       "key": "Produce低分兜底",
       "type": "select",
       "label": "低收益时的选择",
-      "description": "最高分的课程/工作不到无 S 卡主属性课的 60% 时生效：无 S 卡训练（默认；失败率达到阈值、已到上限或不如休息时改休息）/ 休息 / 选择最高分行动。最高分已是休息或试镜时照常执行。",
+      "description": "最高分的课程或工作不到无 S 卡主属性课的 60% 时，本周改做的行动。",
       "default_case": "主属性课",
       "cases": [
         {
@@ -2303,7 +2355,7 @@ export const schema = {
       "key": "ProduceSP加点",
       "type": "select",
       "label": "SP 使用策略",
-      "description": "技能优先（默认）：P 卡技能与上限 → 主力 S 卡技能 → 主属性上限 → 其他 S 卡技能 → 被动。上限优先：主属性上限排到 S 卡技能前。暂不使用：SP 留着不用。手动设置：需要加点时停止运行，由你操作。",
+      "description": "学习技能和提升上限的先后顺序。",
       "default_case": "技能优先",
       "cases": [
         {
@@ -2324,7 +2376,7 @@ export const schema = {
       "key": "Produce上限余量",
       "type": "select",
       "label": "上限学习阈值",
-      "description": "主属性离上限不超过此值时，SP 先提升主属性上限，再学主力 S 卡技能（无成长预测时只在此范围内学上限）。默认 100。",
+      "description": "主属性离上限不超过此值时，SP 先用于提升上限。",
       "default_case": "100",
       "cases": [
         {
@@ -2345,7 +2397,7 @@ export const schema = {
       "key": "Produce约定",
       "type": "select",
       "label": "约定处理",
-      "description": "事件里的约定（「約束」）照常接受。中立（默认）：约定的课程只加一点分，其他行动照常评分。优先守约：约定的课程优先于其他课程与营业，需要的试镜仍优先。",
+      "description": "事件里约定的课程排在什么位置。",
       "default_case": "中立",
       "cases": [
         {
@@ -2360,7 +2412,7 @@ export const schema = {
       "key": "Produce限定试镜S1",
       "type": "switch",
       "label": "S1 限定试镜（+4万）",
-      "description": "强化周第 1 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+      "description": "第 1 季已达标且胜率足够时，最终周参加限定试镜。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2375,7 +2427,7 @@ export const schema = {
       "key": "Produce限定试镜S2",
       "type": "switch",
       "label": "S2 限定试镜（+10万）",
-      "description": "强化周第 2 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+      "description": "第 2 季已达标且胜率足够时，最终周参加限定试镜。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2390,7 +2442,7 @@ export const schema = {
       "key": "Produce限定试镜S3",
       "type": "switch",
       "label": "S3 限定试镜（+5万）",
-      "description": "强化周第 3 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+      "description": "第 3 季已达标且胜率足够时，最终周参加限定试镜。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2405,7 +2457,7 @@ export const schema = {
       "key": "Produce限定试镜S4",
       "type": "switch",
       "label": "S4 限定试镜（+25万）",
-      "description": "强化周第 4 季最终周的限定试镜。开（默认）：普通试镜已达本季目标、出场条件满足且胜率够时参加；不够就照常打普通试镜。关：不参加。",
+      "description": "第 4 季已达标且胜率足够时，最终周参加限定试镜。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2420,7 +2472,7 @@ export const schema = {
       "key": "Produce试镜出牌",
       "type": "select",
       "label": "出牌方式",
-      "description": "工具策略（默认）：Maa 逐手出牌。游戏 Auto：预计合格率达到 Auto 门槛的普通试镜交给游戏 Auto；准决赛与决赛需要第 1 名，仍由 Maa 出牌。",
+      "description": "普通试镜由 Maa 逐手出牌，或交给游戏 Auto。",
       "default_case": "自研策略",
       "cases": [
         {
@@ -2435,7 +2487,7 @@ export const schema = {
       "key": "Produce出牌风格",
       "type": "select",
       "label": "出牌目标",
-      "description": "用于 Maa 自己出牌的试镜。主攻流行 1 位（默认）：预计能拿下流行 1 位的 Top Appeal 时优先攻击该审查员，拿稳后按期望星数出牌。平衡：不偏向某位审查员，每手按期望星数选择出牌与审查员。",
+      "description": "Maa 出牌时优先攻击哪位审查员。",
       "default_case": "稳拿第一",
       "cases": [
         {
@@ -2450,7 +2502,7 @@ export const schema = {
       "key": "Produce事件选项",
       "type": "select",
       "label": "事件默认选项",
-      "description": "コミュ出现选项时选这一项（默认第 1 项）；有「約束」选项时先接受约定。该事件没有这一项时停止。",
+      "description": "事件出现选项时选这一项；有「約束」选项时先接受约定。",
       "default_case": "第 1 项",
       "cases": [
         {
@@ -2480,7 +2532,7 @@ export const schema = {
       "key": "Produce大富豪",
       "type": "select",
       "label": "开局前大富豪",
-      "description": "开新局前从首页玩一局大富豪（每回合 パス），获得育成加成。自动：推荐编队评分偏低时才玩；指定ユニット没有评分，不玩。不消耗体力。",
+      "description": "开新局前从首页玩一局大富豪，获得育成加成。自动：推荐编队评分偏低时才玩。",
       "default_case": "自动",
       "cases": [
         {
@@ -2498,7 +2550,7 @@ export const schema = {
       "key": "Produce改游戏设置",
       "type": "switch",
       "label": "自动改游戏设置",
-      "description": "开：第一次到 Produce 主页时把 オプション 的「未読イベント早送り解除」「警告ポップアップ」改为 OFF 并保存，之后保持；已是 OFF 不改，读数不符即停止。",
+      "description": "把オプション的「未読イベント早送り解除」「警告ポップアップ」改为 OFF。",
       "default_case": "No",
       "cases": [
         {
@@ -2603,7 +2655,7 @@ export const schema = {
       "key": "Produce终局清空SP",
       "type": "switch",
       "label": "结束前使用剩余 SP",
-      "description": "W.I.N.G. 准决赛/决赛前最后一次加点时，剩余 SP 用于上限（主属性优先，其次其他属性与 Me）和可满足条件的被动。默认关：剩余 SP 结束时作废。SP 使用策略为暂不使用或手动设置时不生效。",
+      "description": "W.I.N.G. 准决赛和决赛前，把剩余 SP 用于上限和被动。",
       "default_case": "No",
       "cases": [
         {
@@ -2618,7 +2670,7 @@ export const schema = {
       "key": "Produce报酬读取",
       "type": "switch",
       "label": "读取结算奖励",
-      "description": "「獲得報酬」页：读取 Exスキル，再逐本点开ノウハウブック读取详情（只读点击），结果写入结算摘要。",
+      "description": "在「獲得報酬」页读取 Exスキル和ノウハウブック的内容，写入结算摘要。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2633,7 +2685,7 @@ export const schema = {
       "key": "Produce保护Lv5书",
       "type": "switch",
       "label": "自动锁定 Lv5 书（暂不可用）",
-      "description": "暂不可用：游戏里的锁定（「保護」）按钮尚未实机核对，Maa 不会点击。结算摘要会列出含 Lv.5 的书，请在游戏里锁定。Maa 从不点「売却」。",
+      "description": "暂不可用：由「自动锁定新书」取代。",
       "default_case": "No",
       "cases": [
         {
@@ -2662,8 +2714,8 @@ export const schema = {
     "Produce报酬后OK": {
       "key": "Produce报酬后OK",
       "type": "switch",
-      "label": "读取后自动确认",
-      "description": "开（默认）：读取完成后按「獲得報酬」页的 OK，回首页再读新书的全部词条，同步到ノウハウ页；读取不完整时停在该页。关：停在该页，由你锁定或出售后按 OK。",
+      "label": "读取后确认",
+      "description": "读取完成后按「獲得報酬」页的 OK 并回到首页。关：停在该页，由你按 OK。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2678,7 +2730,7 @@ export const schema = {
       "key": "Produce自动锁书",
       "type": "switch",
       "label": "自动锁定新书",
-      "description": "W.I.N.G. 回到首页后读新书：想要的条目在书库中同等或更高 Lv 不足 3 本时锁定（「保護」）。锁定结果不确定将停止。",
+      "description": "目标条目在书库里不足 3 本时，锁定（「保護」）新书。",
       "default_case": "No",
       "cases": [
         {
@@ -2693,7 +2745,7 @@ export const schema = {
       "key": "Produce自动卖书",
       "type": "switch",
       "label": "自动卖书",
-      "description": "按「卖书策略」卖出新书，换取マニー；卖出后无法找回。已锁定、有マーク或详情未读完的书不卖。确认框待采样：目前只列出要卖的书，不点击。",
+      "description": "目前只列出可卖的新书，不会卖出。",
       "default_case": "No",
       "cases": [
         {
@@ -2708,7 +2760,7 @@ export const schema = {
       "key": "Produce卖书策略",
       "type": "select",
       "label": "卖书策略",
-      "description": "只卖没用的书：没有想要的条目，其余条目书库里都有同等或更高 Lv。库存够 3 本 / 有 1 本：想要的条目书库里已有这么多本同等或更高 Lv，其余条目同上。",
+      "description": "哪些新书算可卖。",
       "default_case": "只卖没用的书",
       "cases": [
         {
@@ -2783,7 +2835,7 @@ export const schema = {
       "key": "Auto使用スキップ",
       "type": "switch",
       "label": "用スキップ完成（验证后再开）",
-      "description": "开：按「スキップ」（每日 5 次）而不是「プロデュース開始」。スキップ的消耗尚未验证，默认关。",
+      "description": "用「スキップ」（每日 5 次）代替「プロデュース開始」。消耗尚未验证。",
       "default_case": "No",
       "cases": [
         {
@@ -2798,7 +2850,7 @@ export const schema = {
       "key": "Auto核对剧本",
       "type": "select",
       "label": "剧本",
-      "description": "オート1 的剧本。S.T.E.P. 带 3 本ノウハウブック，其他剧本不带书。按目标词条：按ノウハウ页的目标，选 Auto 能拿到缺少词条的剧本；没有则 W.I.N.G.。",
+      "description": "按目标词条：选 Auto 能拿到缺少词条的剧本，没有则 W.I.N.G.。",
       "default_case": "W.I.N.G.",
       "cases": [
         {
@@ -2825,7 +2877,7 @@ export const schema = {
       "key": "Auto编队来源",
       "type": "select",
       "label": "编队",
-      "description": "自动编队：先把 Maa 选的 P、4 张 S 与嘉宾写入下面的ユニット（覆盖原队伍），不消耗。指定ユニット：用ユニット现有队伍。",
+      "description": "自动编队：把 Maa 选的 P、S 与 Guest 写入下面的ユニット。指定ユニット：用现有编队。",
       "default_case": "自动编队",
       "cases": [
         {
@@ -2840,7 +2892,7 @@ export const schema = {
       "key": "Auto编队",
       "type": "select",
       "label": "ユニット",
-      "description": "Auto 用的ユニット（1–20）。自动编队会改写它。",
+      "description": "Auto 使用的ユニット。",
       "default_case": "ユニット1",
       "cases": [
         {
@@ -2909,7 +2961,7 @@ export const schema = {
       "key": "Auto带书",
       "type": "select",
       "label": "带书",
-      "description": "S.T.E.P. 带的 3 本：最近設定履歴、游戏里的プリセット1/2，或ノウハウ页保存的三本（只在选书第一屏找）。",
+      "description": "S.T.E.P. 带入的 3 本ノウハウブック。",
       "default_case": "最近設定履歴",
       "cases": [
         {
@@ -2923,6 +2975,9 @@ export const schema = {
         },
         {
           "name": "ノウハウ页指定"
+        },
+        {
+          "name": "按目标自动"
         }
       ]
     },
@@ -2930,7 +2985,7 @@ export const schema = {
       "key": "Auto育成方針",
       "type": "select",
       "label": "育成方針",
-      "description": "自动：按 P 卡的特长；Balanced 或读不出时保持游戏里的方針。",
+      "description": "自动：按 P 卡的特长选择。",
       "default_case": "自动",
       "cases": [
         {
@@ -2969,7 +3024,7 @@ export const schema = {
       "key": "商店兑换",
       "type": "switch",
       "label": "兑换",
-      "description": "固定开启：勾选任务即同意。消耗：マニー（只买所选的本日限定商品）。",
+      "description": "消耗：マニー。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2982,7 +3037,7 @@ export const schema = {
       "key": "训练使用铜券",
       "type": "switch",
       "label": "使用训练券",
-      "description": "固定开启：勾选任务即同意。消耗：所选训练券×数量。",
+      "description": "消耗：所选训练券×数量。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2995,7 +3050,7 @@ export const schema = {
       "key": "Match使用参加权",
       "type": "switch",
       "label": "使用 Fes 参加权",
-      "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。",
+      "description": "消耗：Fes 参加权，每场 1。",
       "default_case": "Yes",
       "cases": [
         {
@@ -3008,7 +3063,7 @@ export const schema = {
       "key": "Collabo使用Pass",
       "type": "switch",
       "label": "使用 Pass",
-      "description": "固定开启：勾选任务即同意。消耗：每局コラボフェスパス 1。",
+      "description": "消耗：每局コラボフェスパス 1。",
       "default_case": "Yes",
       "cases": [
         {
@@ -3021,7 +3076,7 @@ export const schema = {
       "key": "Grade使用参加权",
       "type": "switch",
       "label": "使用 Fes 参加权",
-      "description": "固定开启：勾选任务即同意。消耗：Fes 参加权，每局 1（五倍消耗时 5）。",
+      "description": "消耗：Fes 参加权，每局 1（五倍消耗时 5）。",
       "default_case": "Yes",
       "cases": [
         {
@@ -3034,7 +3089,7 @@ export const schema = {
       "key": "Produce核对上次编队",
       "type": "switch",
       "label": "核对上次读到的 S/Guest",
-      "description": "开：开局前按上次读到的编队核对 S/Guest，不符就停。关：只核对 P，本次重新读取编队。",
+      "description": "关：只核对 P，并重新读取编队。",
       "default_case": "Yes",
       "cases": [
         {
@@ -3050,7 +3105,7 @@ export const schema = {
       "key": "Produce可开新局",
       "type": "switch",
       "label": "没有进行中就开新局",
-      "description": "有进行中的一局：核对 P 偶像与编队，一致才接着打，否则停止。没有：开新局。消耗：每局体力 30（按「プロデュース開始」），局数按「次数」。",
+      "description": "有进行中的一局时接着打，没有就开新局。消耗：每局体力 30。",
       "default_case": "Yes",
       "cases": [
         {
@@ -3063,11 +3118,36 @@ export const schema = {
       "key": "Auto开始消耗体力",
       "type": "switch",
       "label": "开始 Auto",
-      "description": "固定开启：勾选任务即同意。消耗：体力 30×次数。",
+      "description": "消耗：体力 30×次数。",
       "default_case": "Yes",
       "cases": [
         {
           "name": "Yes"
+        }
+      ],
+      "ui_only": true
+    },
+    "培育局数": {
+      "key": "培育局数",
+      "type": "select",
+      "label": "局数",
+      "description": "连续打的局数。消耗：每局自然体力 30。",
+      "default_case": "1",
+      "cases": [
+        {
+          "name": "1"
+        },
+        {
+          "name": "2"
+        },
+        {
+          "name": "3"
+        },
+        {
+          "name": "4"
+        },
+        {
+          "name": "5"
         }
       ],
       "ui_only": true
@@ -3153,6 +3233,7 @@ export const demo = {
   "host": {
     "connected": true,
     "host": "ui_preview",
+    "team_screen": true,
     "hide_mode": "none",
     "frame_age_ms": 420,
     "capture_seq": 1024,
@@ -3255,6 +3336,294 @@ export const demo = {
       },
       "blocker": null,
       "last": null
+    },
+    "stage283": {
+      "type": "state",
+      "protocol": 1,
+      "screen": "battle_lesson",
+      "confidence": 0.93,
+      "in_stage283": true,
+      "battle": {
+        "turn": 2,
+        "turn_max": 5,
+        "confirm_left": 4,
+        "change_left": 2,
+        "target": {
+          "success": 600,
+          "great": 1000,
+          "current": 132,
+          "tier": "success"
+        },
+        "multiplier": {
+          "attr": "Vo",
+          "value": 2
+        },
+        "mental": 500,
+        "zone": "available",
+        "supports": [
+          {
+            "slot": 1,
+            "charge": 3,
+            "charge_max": 7,
+            "ready": false
+          },
+          {
+            "slot": 2,
+            "charge": 7,
+            "charge_max": 7,
+            "ready": true
+          }
+        ],
+        "hand": [
+          {
+            "index": 0,
+            "position": "S",
+            "rank": 10,
+            "selectable": true,
+            "marks": [],
+            "box": [
+              176,
+              468,
+              116,
+              168
+            ]
+          },
+          {
+            "index": 1,
+            "position": "L",
+            "rank": 4,
+            "selectable": true,
+            "marks": [],
+            "box": [
+              300,
+              468,
+              116,
+              168
+            ]
+          },
+          {
+            "index": 2,
+            "position": "O",
+            "rank": 10,
+            "selectable": true,
+            "marks": [
+              "+t"
+            ],
+            "box": [
+              424,
+              468,
+              116,
+              168
+            ]
+          },
+          {
+            "index": 3,
+            "position": "N",
+            "rank": 10,
+            "selectable": true,
+            "marks": [],
+            "box": [
+              548,
+              468,
+              116,
+              168
+            ]
+          },
+          {
+            "index": 4,
+            "position": "S",
+            "rank": 1,
+            "selectable": true,
+            "marks": [],
+            "box": [
+              672,
+              468,
+              116,
+              168
+            ]
+          },
+          {
+            "index": 5,
+            "position": "L",
+            "rank": 1,
+            "selectable": false,
+            "marks": [
+              "x"
+            ],
+            "box": [
+              796,
+              468,
+              116,
+              168
+            ]
+          }
+        ]
+      },
+      "session": {
+        "insights": [
+          "センスの芽生え",
+          "日課のトレーニング",
+          "合成示例心得"
+        ],
+        "stage_rules": {
+          "confirm_max": 5,
+          "confirm_exact": null
+        },
+        "insight_details": [
+          {
+            "name": "センスの芽生え",
+            "zh": "感性萌芽",
+            "stars": 1,
+            "kind": "sense",
+            "short": "感性+4"
+          },
+          {
+            "name": "日課のトレーニング",
+            "zh": "日常训练",
+            "stars": 1,
+            "kind": "technique",
+            "short": "技巧+30 · 结束时经验+100"
+          },
+          {
+            "name": "合成示例心得",
+            "zh": null,
+            "stars": null,
+            "kind": null,
+            "short": null
+          }
+        ],
+        "insight_max": 5,
+        "insight_count": 4,
+        "insight_choices": [
+          {
+            "name": "もっとリトライ！",
+            "zh": "再试一次！",
+            "stars": 3,
+            "kind": "special",
+            "short": "每张计分字母牌 再发动+1"
+          },
+          {
+            "name": "分景",
+            "zh": null,
+            "stars": 3,
+            "kind": "sense",
+            "short": "含两对时 感性×1.5"
+          },
+          {
+            "name": "ボーナスシナジー",
+            "zh": "加成协同",
+            "stars": 3,
+            "kind": "sense",
+            "short": "带加成的牌≥8时 感性×1.5"
+          },
+          {
+            "name": "シナジー共鳴",
+            "zh": "协同共鸣",
+            "stars": 3,
+            "kind": "sense",
+            "short": "含葫芦时 感性×1.8"
+          },
+          {
+            "name": "ふたつの共鳴",
+            "zh": "双重共鸣",
+            "stars": 3,
+            "kind": "sense",
+            "short": "每个☆2心得 感性倍率+0.5"
+          },
+          {
+            "name": "ダブルアピール",
+            "zh": "双重表现",
+            "stars": 3,
+            "kind": "special",
+            "short": "每张计分数字牌 再发动+1"
+          }
+        ],
+        "week": 3,
+        "season": 1
+      },
+      "advice": {
+        "kind": "play",
+        "cards": [
+          0,
+          2,
+          3,
+          4
+        ],
+        "role": "three_kind",
+        "expected": 528,
+        "after": {
+          "tier": "success",
+          "gap": 0
+        },
+        "zone": false,
+        "keep_changes": true,
+        "alternatives": [
+          {
+            "cards": [
+              0,
+              2,
+              3
+            ],
+            "role": "three_kind",
+            "expected": 402
+          },
+          {
+            "cards": [
+              1,
+              4
+            ],
+            "role": "high_card",
+            "expected": 40
+          }
+        ],
+        "highlight": [
+          [
+            176,
+            468,
+            116,
+            168
+          ],
+          [
+            424,
+            468,
+            116,
+            168
+          ],
+          [
+            548,
+            468,
+            116,
+            168
+          ],
+          [
+            672,
+            468,
+            116,
+            168
+          ]
+        ]
+      },
+      "override_rev": 0,
+      "missing": [],
+      "elapsed_ms": 140,
+      "supported": true,
+      "worker": "running",
+      "error": null,
+      "fatal_reason": null,
+      "watching": false,
+      "suspended": false,
+      "overlay": false,
+      "strategy": {
+        "goal": "great",
+        "style": "balanced"
+      },
+      "overrides": {
+        "version": 1,
+        "rev": 0,
+        "insights": null,
+        "stage_rules": {},
+        "cards": []
+      }
     }
   },
   "policy": {
@@ -3382,7 +3751,7 @@ export const demo = {
       "level": "info",
       "task": null,
       "kind": "run",
-      "text": "运行 demo-0003 开始：4 个任务"
+      "text": "开始日常，4 个任务"
     },
     {
       "seq": 2,
@@ -3390,7 +3759,7 @@ export const demo = {
       "level": "info",
       "task": "Startup",
       "kind": "task_start",
-      "text": "启动 开始"
+      "text": "开始"
     },
     {
       "seq": 3,
@@ -3406,7 +3775,7 @@ export const demo = {
       "level": "info",
       "task": "Startup",
       "kind": "task_end",
-      "text": "启动 成功：已到达首页"
+      "text": "结束：成功（已到达首页）"
     },
     {
       "seq": 5,
@@ -3414,7 +3783,7 @@ export const demo = {
       "level": "info",
       "task": "Shop",
       "kind": "task_start",
-      "text": "商店 开始"
+      "text": "开始"
     },
     {
       "seq": 6,
@@ -3429,8 +3798,8 @@ export const demo = {
       "ts": "2026-10-04T08:12:13+10:00",
       "level": "warn",
       "task": "Shop",
-      "kind": "refused",
-      "text": "点击被拒：实机未开放（未发送）"
+      "kind": "click",
+      "text": "点击 shop-offer-open-1：refused"
     },
     {
       "seq": 8,
@@ -3438,7 +3807,7 @@ export const demo = {
       "level": "info",
       "task": "Shop",
       "kind": "task_end",
-      "text": "商店 跳过：实机未开放"
+      "text": "结束：跳过（nothing_to_do）"
     },
     {
       "seq": 9,
@@ -3446,7 +3815,7 @@ export const demo = {
       "level": "info",
       "task": "MatchSkip",
       "kind": "task_start",
-      "text": "Match Live 开始（只采样）"
+      "text": "开始"
     },
     {
       "seq": 10,
@@ -3454,23 +3823,23 @@ export const demo = {
       "level": "info",
       "task": "MatchSkip",
       "kind": "reading",
-      "text": "Fes 参加权 14 / 20（合成）"
+      "text": "Fes 参加权 14 / 20"
     },
     {
       "seq": 11,
       "ts": "2026-10-04T08:12:25+10:00",
       "level": "warn",
       "task": "MatchSkip",
-      "kind": "uncertain",
-      "text": "采样不足，结果不确定（合成）"
+      "kind": "click",
+      "text": "点击 match-skip-confirm：sent"
     },
     {
       "seq": 12,
       "ts": "2026-10-04T08:12:25+10:00",
-      "level": "info",
+      "level": "warn",
       "task": "MatchSkip",
       "kind": "task_end",
-      "text": "Match Live 不确定"
+      "text": "结束：不确定"
     },
     {
       "seq": 13,
@@ -3478,7 +3847,7 @@ export const demo = {
       "level": "info",
       "task": "MissionStatus",
       "kind": "task_start",
-      "text": "每日任务 开始"
+      "text": "开始"
     },
     {
       "seq": 14,
@@ -3486,7 +3855,7 @@ export const demo = {
       "level": "info",
       "task": "MissionStatus",
       "kind": "reading",
-      "text": "任务达成 3 / 7（合成）"
+      "text": "任务达成 3 / 7"
     },
     {
       "seq": 15,
@@ -3494,15 +3863,15 @@ export const demo = {
       "level": "info",
       "task": "MissionStatus",
       "kind": "task_end",
-      "text": "每日任务 成功"
+      "text": "结束：成功"
     },
     {
       "seq": 16,
       "ts": "2026-10-04T08:12:32+10:00",
-      "level": "info",
+      "level": "error",
       "task": null,
       "kind": "run",
-      "text": "运行 demo-0003 结束：成功 2 · 跳过 1 · 不确定 1"
+      "text": "运行结束：有不确定的结果，请在游戏中核对"
     },
     {
       "seq": 17,
@@ -3510,7 +3879,7 @@ export const demo = {
       "level": "error",
       "task": null,
       "kind": "host",
-      "text": "画面尺寸变化，未点击（合成）"
+      "text": "画面尺寸已变化"
     }
   ],
   "readings": [
@@ -4401,7 +4770,7 @@ export const annotations = {
     },
     "CollaboFes": {
       "name": "Collabo Fes",
-      "blurb": "用 Pass 按会场和等级打 Live",
+      "blurb": "用 Pass 打所选会场",
       "layout": "flat",
       "spend": {
         "resource": "コラボフェスパス",
@@ -4441,7 +4810,7 @@ export const annotations = {
     },
     "Business": {
       "name": "营业",
-      "blurb": "收取营业，可沿用编队再营业"
+      "blurb": "收取营业，可沿用编队续派"
     },
     "PresentClaim": {
       "name": "礼物箱",
@@ -4475,6 +4844,18 @@ export const annotations = {
         ]
       }
     },
+    "WingRun": {
+      "name": "W.I.N.G.",
+      "blurb": "按「培育」页设置运行"
+    },
+    "HaloRun": {
+      "name": "say \"Halo\"",
+      "blurb": "按「培育」页设置运行"
+    },
+    "Stage283Run": {
+      "name": "283 Stage",
+      "blurb": "按「培育」页设置运行"
+    },
     "Diagnostics": {
       "name": "诊断",
       "dev": true
@@ -4489,8 +4870,7 @@ export const annotations = {
       "label": "跳过券 10マニー"
     },
     "商店余额保留": {
-      "label": "保留マニー",
-      "note": "购买后余额不低于此值才买；「不保留」只看余额是否够"
+      "label": "保留マニー"
     },
     "商店金训练券": {
       "label": "金训练券 10マニー"
@@ -4804,13 +5184,11 @@ export const annotations = {
     "商店兑换": {
       "label": "兑换",
       "hidden": true,
-      "note": "固定开启：勾选任务即同意。消耗：マニー（只买所选的本日限定商品）。"
+      "note": "消耗：マニー。"
     },
     "训练卡": {
       "label": "S 卡",
-      "control": "card_picker",
-      "note": "未选时训练列表第一张可训练的 S 卡；识别不唯一时停止",
-      "keep": "识别不唯一时停止"
+      "control": "card_picker"
     },
     "训练券": {
       "label": "训练券",
@@ -4837,7 +5215,7 @@ export const annotations = {
     "训练使用铜券": {
       "label": "使用训练券",
       "hidden": true,
-      "note": "固定开启：勾选任务即同意。消耗：所选训练券×数量。"
+      "note": "消耗：所选训练券×数量。"
     },
     "Match推进": {
       "label": "推进",
@@ -4861,8 +5239,7 @@ export const annotations = {
       "control": "segmented",
       "show_when": {
         "Match推进": "推进后跳过"
-      },
-      "note": "输了不扣参加权"
+      }
     },
     "Match关卡": {
       "label": "关卡",
@@ -4878,11 +5255,10 @@ export const annotations = {
       "custom_label": "自定义",
       "custom_default": "エリア1 ステージ1",
       "hints": {
-        "最新（全部关卡）": "跳过当前能跳过的最新一关（跳过列表里最靠后的一关）；列表没读完整或参加权不够时停止",
-        "最新Vo道具关卡": "奖励 ボーカル用ペンライト・手紙：关卡 1/4/13/16/19 中你已开放的最新一关；奖励表未核实前会停",
-        "最新Da道具关卡": "奖励 ダンス用ペンライト・手紙：关卡 2/5/14/17/20 中你已开放的最新一关；奖励表未核实前会停",
-        "最新Vi道具关卡": "奖励 ビジュアル用ペンライト・手紙：关卡 3/6/15/18/21 中你已开放的最新一关；奖励表未核实前会停",
-        "custom": "只跳过这一关；未开放或不能跳过时停止"
+        "最新（全部关卡）": "跳过列表里最靠后的一关",
+        "最新Vo道具关卡": "奖励 ボーカル用ペンライト・手紙：关卡 1/4/13/16/19 中你已开放的最新一关",
+        "最新Da道具关卡": "奖励 ダンス用ペンライト・手紙：关卡 2/5/14/17/20 中你已开放的最新一关",
+        "最新Vi道具关卡": "奖励 ビジュアル用ペンライト・手紙：关卡 3/6/15/18/21 中你已开放的最新一关"
       },
       "cases": {
         "最新Vo道具关卡": "最新 Vo",
@@ -4938,12 +5314,11 @@ export const annotations = {
         "1",
         "5",
         "10"
-      ],
-      "note": "跳过后至少保留的参加权；使用数量与保留合计不超过 20"
+      ]
     },
     "Match回复券": {
       "label": "参加权不足时用回复券",
-      "note": "固定次数按缺口补充。用完剩余时，仅在无可用参加权时补 1 点。缺口至少 5 点用 5 点券，否则用 1 点券。Match 和 Grade 每轮合计最多 3 张。"
+      "note": "消耗：回复券，Match 和 Grade 每轮合计最多 3 张。"
     },
     "Match回复券上限": {
       "label": "回复券每次最多",
@@ -4952,7 +5327,7 @@ export const annotations = {
     "Match使用参加权": {
       "label": "使用 Fes 参加权",
       "hidden": true,
-      "note": "固定开启：勾选任务即同意。消耗：Fes 参加权，每场 1。"
+      "note": "消耗：Fes 参加权，每场 1。"
     },
     "Collabo会场": {
       "label": "会场",
@@ -4966,8 +5341,7 @@ export const annotations = {
         "改打 Dance": "Dance",
         "改打 Visual": "Visual",
         "改打 Center": "Center"
-      },
-      "note": "不换：只打所选会场，满员御礼时回首页等。选一个会场：所选会场满员时打它，重开后回去；两个会场的等级各自推。"
+      }
     },
     "Collabo局数": {
       "label": "局数",
@@ -4985,7 +5359,7 @@ export const annotations = {
     "Collabo编队": {
       "label": "编队",
       "control": "unit_grid",
-      "note": "所选编队有空位时，不用 Pass、直接结束。"
+      "note": "所选编队有空位时不打，直接结束。"
     },
     "Collabo等级": {
       "label": "Hard 等级",
@@ -4998,18 +5372,17 @@ export const annotations = {
       ],
       "cases": {
         "自动推关": "自动"
-      },
-      "note": "自动：打已开放的最高等级，输过的等级不再打。"
+      }
     },
     "Collabo使用Pass": {
       "label": "使用 Pass",
       "hidden": true,
-      "note": "固定开启：勾选任务即同意。消耗：每局コラボフェスパス 1。"
+      "note": "消耗：每局コラボフェスパス 1。"
     },
     "Grade使用参加权": {
       "label": "使用 Fes 参加权",
       "hidden": true,
-      "note": "固定开启：勾选任务即同意。消耗：Fes 参加权，每局 1（五倍消耗时 5）。"
+      "note": "消耗：Fes 参加权，每局 1（五倍消耗时 5）。"
     },
     "Grade模式": {
       "label": "模式",
@@ -5031,7 +5404,7 @@ export const annotations = {
       "case_tags": {
         "Very Hard": {
           "text": "活动",
-          "title": "只在活动期间的彩排页出现；没有这个按钮时改用 Hard"
+          "title": "只在活动期间出现，平时改打 Hard"
         }
       }
     },
@@ -5047,8 +5420,7 @@ export const annotations = {
       ]
     },
     "Grade五倍消耗": {
-      "label": "五倍消耗",
-      "note": "每局消耗 5 个参加权（まとめて消費）"
+      "label": "五倍消耗"
     },
     "Grade编队": {
       "label": "编队",
@@ -5068,12 +5440,11 @@ export const annotations = {
         "1",
         "5",
         "10"
-      ],
-      "note": "打完后至少保留的参加权；使用数量与保留合计不超过 20"
+      ]
     },
     "Grade回复券": {
       "label": "参加权不足时用回复券",
-      "note": "参加权和保留数均为 0 时，五倍用 5 点券，普通用 1 点券。Match 和 Grade 每轮合计最多 3 张。"
+      "note": "消耗：回复券，Match 和 Grade 每轮合计最多 3 张。"
     },
     "Grade回复券上限": {
       "label": "回复券每次最多",
@@ -5082,11 +5453,7 @@ export const annotations = {
     "Grade自动演出": {
       "label": "自动演出",
       "control": "switch",
-      "switch_on": "开启",
-      "note": "关闭：开一局后交给你操作，后续任务停止",
-      "keep_cases": {
-        "关闭": "开一局后交给你操作，后续任务停止"
-      }
+      "switch_on": "开启"
     },
     "Grade倍速": {
       "label": "倍速",
@@ -5124,7 +5491,7 @@ export const annotations = {
       "label": "收取后",
       "control": "segmented",
       "cases": {
-        "再营业（默认）": "再营业",
+        "再营业（默认）": "续派",
         "只收取": "只收取"
       }
     },
@@ -5155,8 +5522,7 @@ export const annotations = {
       "always_show": true,
       "show_when": {
         "营业一括派出": "核对后派出（需填写队伍）"
-      },
-      "note": "只用于空槽一括営業：偶像名用「、」分隔；留空不派出"
+      }
     },
     "营业槽位数": {
       "label": "派出槽位",
@@ -5172,16 +5538,14 @@ export const annotations = {
         "ミニライブ（3小时）": "3 小时",
         "TV出演（6小时）": "6 小时",
         "雑誌インタビュー（12小时）": "12 小时"
-      },
-      "note": "先在游戏里派出对应时长的营业。收取后沿用游戏预填的编队。"
+      }
     },
     "Produce策略": {
       "label": "策略"
     },
     "Produce剧本": {
       "label": "剧本",
-      "hidden": true,
-      "note": "由「Produce」页上方的剧本栏切换。"
+      "hidden": true
     },
     "Halo带书": {
       "label": "带书",
@@ -5198,7 +5562,8 @@ export const annotations = {
         "おまかせ編成": "游戏自动选 1 本。",
         "設定履歴": "用最新一组設定履歴。",
         "プリセット1": "用游戏内プリセット1。",
-        "プリセット2": "用游戏内プリセット2。"
+        "プリセット2": "用游戏内プリセット2。",
+        "按目标自动": "按ノウハウ页的目标从书库选书，不可带时换下一本。"
       }
     },
     "Produce编队方式": {
@@ -5323,7 +5688,7 @@ export const annotations = {
     "Auto开始消耗体力": {
       "label": "开始 Auto",
       "hidden": true,
-      "note": "固定开启：勾选任务即同意。消耗：体力 30×次数。"
+      "note": "消耗：体力 30×次数。"
     },
     "Auto编队来源": {
       "label": "编队来源",
@@ -5342,12 +5707,15 @@ export const annotations = {
       "label": "带书",
       "show_when": {
         "Auto核对剧本": "S.T.E.P."
+      },
+      "case_notes": {
+        "按目标自动": "按ノウハウ页的目标，从評価値最高的 15 本里选 3 本，不可带时换下一本。"
       }
     },
     "Produce可开新局": {
       "label": "没有进行中就开新局",
       "hidden": true,
-      "note": "固定开启：有进行中的一局先核对 P 偶像与编队，一致才接着打；没有就开新局。消耗：体力 30/局，「局数」决定最多几局。"
+      "note": "有进行中的一局时接着打，没有就开新局。消耗：体力 30/局。"
     },
     "Produce主属性": {
       "show_when": {
@@ -5364,8 +5732,7 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "难度",
-      "control": "segmented",
-      "note": "开新局时生效；True End 需要 Middle 或 Master。"
+      "control": "segmented"
     },
     "Produce目标": {
       "show_when": {
@@ -5378,9 +5745,14 @@ export const annotations = {
         "只过季门槛": "各季晋级线"
       },
       "case_notes": {
-        "True End": "按各季粉丝目标安排试镜，第 4 季冲到 50 万粉丝并争取 W.I.N.G. 优胜，进入 True End。",
-        "只过季门槛": "每季只追到晋级所需粉丝，第 4 季不追 50 万（True End 条件）。"
+        "True End": "第 4 季达到 50 万粉丝并取得 W.I.N.G. 优胜。",
+        "只过季门槛": "每季只追到晋级所需粉丝，不追 50 万。"
       }
+    },
+    "培育局数": {
+      "label": "局数",
+      "control": "stepper",
+      "unit": " 局"
     },
     "Produce次数": {
       "show_when": {
@@ -5388,8 +5760,7 @@ export const annotations = {
       },
       "label": "局数",
       "control": "stepper",
-      "unit": " 局",
-      "note": "每局消耗体力 30。2 局以上需开启「读取后自动确认」；每局结束读新书，读到目标缺的条目就停。"
+      "unit": " 局"
     },
     "Produce休息阈值": {
       "show_when": {
@@ -5397,23 +5768,21 @@ export const annotations = {
       },
       "label": "训练失败率阈值",
       "heading": "行动与 SP",
-      "control": "segmented",
-      "note": "失败率（トラブル率）达到此值时：「无 S 卡训练」改为休息，无法打分的周直接休息。失败率 ≥20% 的课程与工作一律不选。"
+      "control": "segmented"
     },
     "Produce低分兜底": {
       "show_when": {
         "Produce剧本": "W.I.N.G."
       },
-      "label": "低收益时的选择",
+      "label": "低收益时",
       "control": "segmented",
       "cases": {
-        "主属性课": "无 S 卡训练",
+        "主属性课": "无 S 卡时训练",
         "休息": "休息",
-        "不兜底": "选择最高分行动"
+        "不兜底": "按评分选择"
       },
-      "note": "所有行动收益都低时生效：最高分的课程/工作不到无 S 卡主属性课的 60%。",
       "case_notes": {
-        "主属性课": "改上无 S 卡的主属性课；失败率达到阈值、属性已到上限或不如休息时改为休息。"
+        "主属性课": "改上无 S 卡的主属性课，失败率过高时休息。"
       }
     },
     "ProduceSP加点": {
@@ -5425,33 +5794,31 @@ export const annotations = {
       "cases": {
         "技能优先": "技能优先",
         "上限优先": "上限优先",
-        "不加点": "暂不使用",
-        "交给我": "手动设置"
+        "不加点": "保留 SP",
+        "交给我": "手动"
       },
       "case_notes": {
         "技能优先": "P 卡技能与上限 → 主力 S 卡技能 → 主属性上限 → 其他 S 卡技能 → 被动。",
         "上限优先": "P 卡技能与上限 → 主属性上限 → 主力 S 卡技能 → 其他 S 卡技能 → 被动。",
-        "不加点": "SP 留着不用，Produce 结束时作废。",
-        "交给我": "需要加点时停止运行；你在游戏里加点后，再点「开始」接着打。"
+        "不加点": "SP 不使用。",
+        "交给我": "需要加点时停下，你在游戏里加点后再点「开始」。"
       }
     },
     "Produce终局清空SP": {
       "show_when": {
         "Produce剧本": "W.I.N.G."
       },
-      "label": "结束前使用剩余 SP",
-      "heading": "收尾与结算",
-      "note": "W.I.N.G. 准决赛/决赛前最后一次加点时，剩余 SP 用于上限（主属性优先，其次其他属性与 Me）和可满足条件的被动。关：剩余 SP 结束时作废。"
+      "label": "结束前用完 SP",
+      "heading": "收尾与结算"
     },
     "Produce报酬读取": {
       "label": "读取结算奖励",
-      "heading": "收尾与结算",
-      "note": "在「獲得報酬」页读取 Exスキル，再逐本点开ノウハウブック读取详情，结果写入结算摘要。"
+      "heading": "收尾与结算"
     },
     "Produce保护Lv5书": {
       "label": "自动锁定 Lv5 书",
       "dev": true,
-      "note": "由「自动锁定新书」取代。暂不可用：Maa 不会点击。"
+      "note": "暂不可用：由「自动锁定新书」取代。"
     },
     "Produce再抽选": {
       "label": "重新抽选全部书",
@@ -5459,25 +5826,20 @@ export const annotations = {
         "Produce剧本": "W.I.N.G.",
         "Produce报酬读取": "Yes"
       },
-      "note": "消耗：体力 30 或 90，每局最多 1 次。替换全部书。已保护、读到 Lv5 或未读全时跳过。"
+      "note": "消耗：体力 30 或 90，每局最多 1 次。已保护、读到 Lv5 或未读全时跳过。"
     },
     "Produce报酬后OK": {
-      "label": "读取后自动确认",
-      "note": "开（默认）：读取完成后按「獲得報酬」页的 OK，回首页并读取新书完整词条；读取不完整时停在该页。关：停在「獲得報酬」页，由你处理后按 OK。",
+      "label": "读取后确认",
       "keep_cases": {
         "Yes": "读取不完整时停在「獲得報酬」页",
         "No": "停在「獲得報酬」页，由你处理后按 OK"
       }
     },
     "Produce自动锁书": {
-      "label": "自动锁定新书",
-      "note": "W.I.N.G. 回到首页后读新书时，想要的条目库存不足 3 本就锁定（保護）。",
-      "keep": "锁定结果不确定将停止"
+      "label": "自动锁定新书"
     },
     "Produce自动卖书": {
-      "label": "自动卖书",
-      "note": "卖出后无法找回；已锁定、有マーク、详情未读完的书不卖。",
-      "keep": "暂仅预览待卖列表，不会实际卖出"
+      "label": "自动卖书"
     },
     "Produce卖书策略": {
       "label": "卖书策略",
@@ -5499,8 +5861,7 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "上限学习阈值",
-      "control": "segmented",
-      "note": "主属性离上限不超过此值时，SP 先提升主属性上限，再学主力 S 卡技能。默认 100。"
+      "control": "segmented"
     },
     "Produce约定": {
       "show_when": {
@@ -5508,9 +5869,13 @@ export const annotations = {
       },
       "label": "约定处理",
       "control": "segmented",
+      "cases": {
+        "中立": "中立",
+        "优先守约": "优先履约"
+      },
       "case_notes": {
-        "中立": "事件里的约定照常接受；约定的课程只加一点分，其他行动照常。",
-        "优先守约": "约定的课程优先于其他课程与营业；需要的试镜仍优先。"
+        "中立": "约定的课程略微优先。",
+        "优先守约": "约定的课程优先于其他课程与营业。"
       }
     },
     "Produce试镜出牌": {
@@ -5525,32 +5890,30 @@ export const annotations = {
         "游戏 Auto": "游戏 Auto"
       },
       "case_notes": {
-        "自研策略": "每场试镜由 Maa 按审查员状态逐手出牌。",
-        "游戏 Auto": "预计合格率达到 Auto 门槛（默认 97%）的普通试镜交给游戏 Auto；准决赛与决赛需要第 1 名，仍由 Maa 出牌。"
+        "自研策略": "每场试镜由 Maa 逐手出牌。",
+        "游戏 Auto": "普通试镜在预计合格率达到门槛（默认 97%）时交给游戏 Auto，准决赛与决赛由 Maa 出牌。"
       }
     },
     "Produce出牌风格": {
       "show_when": {
         "Produce剧本": "W.I.N.G."
       },
-      "label": "出牌目标",
+      "label": "出牌策略",
       "control": "segmented",
       "cases": {
-        "稳拿第一": "主攻流行 1 位",
+        "稳拿第一": "流行 1 位",
         "按属性": "平衡"
       },
       "case_notes": {
-        "稳拿第一": "预计能拿下流行 1 位的 Top Appeal 时，优先攻击该审查员；拿稳后按期望星数出牌。",
-        "按属性": "不偏向某位审查员，每手按期望星数（含 Last Appeal 与心态风险）选择出牌与审查员。"
-      },
-      "note": "用于 Maa 自己出牌的试镜。"
+        "稳拿第一": "优先攻击流行 1 位的审查员。",
+        "按属性": "每手按期望星数选择审查员。"
+      }
     },
     "Produce限定试镜S1": {
       "show_when": {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S1",
-      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5563,7 +5926,6 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S2",
-      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5576,7 +5938,6 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S3",
-      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5589,7 +5950,6 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S4",
-      "note": "本季达标且胜率足够时，最终周参加限定试镜",
       "active_dates": [
         [
           "2026-10-20",
@@ -5606,27 +5966,20 @@ export const annotations = {
         "第 2 项": "第 2 项",
         "第 3 项": "第 3 项"
       },
-      "note": "コミュ出现选项时选这一项；有「約束」选项时先接受约定。该事件没有这一项时停止。",
       "keep_cases": {
         "第 2 项": "事件没有第 2 项时停止",
         "第 3 项": "事件没有第 3 项时停止"
       }
     },
     "ProduceP道具": {
-      "label": "P 道具",
-      "note": "目前只支持不带。"
+      "label": "P 道具"
     },
     "Produce大富豪": {
       "label": "开局前大富豪",
-      "control": "segmented",
-      "note": "开局前玩一局大富豪，获得育成加成；每回合 パス，不消耗体力。"
+      "control": "segmented"
     },
     "Produce改游戏设置": {
-      "label": "自动改游戏设置",
-      "note": "开：把「未読イベント早送り解除」「警告ポップアップ」改为 OFF 并保存，之后保持。",
-      "keep_cases": {
-        "No": "需 7 天内在游戏里打开过 オプション → プロデュース設定，否则停止（未消耗）"
-      }
+      "label": "同步游戏设置"
     },
     "Produce高级SP权重": {
       "label": "SP 权重",
@@ -5675,7 +6028,7 @@ export const annotations = {
     },
     "towel": {
       "label": "毛巾",
-      "icon": "dot"
+      "icon": "towel"
     },
     "money": {
       "label": "マニー",
@@ -5751,51 +6104,49 @@ export const annotations = {
     },
     "towel_illumination": {
       "label": "イルミネーションスターズのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_antica": {
       "label": "アンティーカのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_houkura": {
       "label": "放課後クライマックスガールズのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_alstroemeria": {
       "label": "アルストロメリアのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_straylight": {
       "label": "ストレイライトのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_noctchill": {
       "label": "ノクチルのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_shhis": {
       "label": "シーズのタオル",
-      "icon": "card"
+      "icon": "towel"
     },
     "towel_cometik": {
       "label": "コメティックのタオル",
-      "icon": "card"
+      "icon": "towel"
     }
   },
   "option_groups": {
     "商店其他商品": {
       "label": "其他商品",
       "title": "其他商品（本日限定）",
-      "empty": "未选",
-      "note": "当天「本日限定」出现且价格一致时各买 1 个"
+      "empty": "未选"
     },
     "Produce编队": {
       "label": "编队",
       "control": "team",
       "task": "AutoProduce",
       "mode_option": "Produce编队方式",
-      "auto_case": "自动编队",
-      "note": "编队来源：指定编队（选 P 偶像，可自动查找编队）/ 推荐编队（选 P 偶像，Maa 推荐 S 卡与 Guest，开新局时改写所选编队）。开始后核对，不符就停止。"
+      "auto_case": "自动编队"
     }
   },
   "mutual_exclusion": [],

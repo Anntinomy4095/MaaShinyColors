@@ -190,9 +190,51 @@ class ProgressCandidateTests(unittest.TestCase):
         self.assertIsNone(progress_candidate(value, None)["cycle_hint"])
 
 
+class SkipSettleDecisionTests(unittest.TestCase):
+    def test_coasting_frames_do_not_read_rows_or_advance_the_plan(self):
+        from agent.core import match_custom as mc, match_task as mt
+
+        runtime = mc.MatchRuntime()
+        run = runtime.run = mt.MatchRun(mt.MatchConfig(sample_only=False), runtime.log)
+        run.phase, run.rights, run.settle = "planning", (20, 20), mc.ListSettle()
+        run.planner = Mock()
+        run.planner.step.return_value = mt.Decision("plus", slot=1)
+        runtime._progress_failure = Mock(return_value=None)
+        runtime.read_dialog = Mock(return_value=mt.DialogView((), cost=(0, 20)))
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        for i in (0, 1):
+            frame[200:300, 100:400] = i * 255
+            for _ in range(2):  # multiple candidate nodes see the same capture
+                self.assertEqual(runtime.decision(None, frame).kind, "wait")
+            runtime.read_dialog.assert_not_called()
+            run.planner.step.assert_not_called()
+            self.assertTrue(runtime.advance(None, {}))
+        self.assertEqual(runtime.decision(None, frame.copy()).kind, "plus")
+        self.assertEqual(runtime.read_dialog.call_count, 1)
+        run.planner.step.assert_called_once()
+
+    def test_fresh_capture_rechecks_rights_even_when_pixels_repeat(self):
+        from agent.core import match_custom as mc, match_task as mt
+        from agent.core.match_observed import ObservedSkipPlanner
+
+        runtime = mc.MatchRuntime()
+        run = runtime.run = mt.MatchRun(mt.MatchConfig(stage="A1-S1", count=1, sample_only=False), runtime.log)
+        run.phase, run.rights = "planning", (20, 20)
+        run.planner = ObservedSkipPlanner(run.config)
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        first = page((1,), (193, 560), 1)
+        changed = dataclasses.replace(first, observed_at=2, cost=(0, 19))
+        with patch.object(scan, "read_skip_page", side_effect=[first, changed]) as reader:
+            self.assertEqual(runtime.decision(None, frame).kind, "plus")
+            self.assertEqual(runtime.decision(None, frame).kind, "plus")
+            self.assertTrue(runtime.advance(None, {}))
+            self.assertEqual(runtime.decision(None, frame.copy()).outcome, "rights_changed_or_insufficient")
+            self.assertEqual(reader.call_count, 2)
+
+
 @unittest.skipUnless(all(Path(f).is_file() for f in FRAMES), "需要 Match 原生滚动帧")
 class ListSettleTests(unittest.TestCase):
-    """2026-10-24: the Skip wheel waits 1 s; the list is read once two consecutive captures show the same rows."""
+    """After a wheel the list is read once two consecutive captures show the same rows."""
 
     @staticmethod
     def frame(path):

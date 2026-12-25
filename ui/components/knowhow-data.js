@@ -229,6 +229,13 @@ export function snapIdol(name) {
   return best[1] <= 2 && best[1] < n.length && (!second || second[1] > best[1]) ? best[0] : n;
 }
 
+/** A book title with the idol name after 【…】 snapped the same way (「【…】樋ロ円香」); the card name stays as read. */
+export function snapTitle(title) {
+  if (typeof title !== "string") return null;
+  const m = /^([【[].+[】\]］」])(.+)$/.exec(title), idol = m && snapIdol(m[2]);
+  return isRosterIdol(idol) ? m[1] + idol : title;
+}
+
 export function isRosterIdol(name) {
   return ROSTER.includes(name);
 }
@@ -250,7 +257,7 @@ export function cleanBooks(payload) {
       && rows.length > 0 && rows.length === knowhowCount && rows.every((r) => r.level !== null)
       && !unknowns.some((u) => u.startsWith("rows.") || u.startsWith("merge."));
     books.push({
-      fingerprint: raw.fingerprint.slice(0, 40), title: typeof raw.title === "string" ? raw.title : null,
+      fingerprint: raw.fingerprint.slice(0, 40), title: snapTitle(raw.title),
       idol: snapIdol(raw.idol), stats, rows,
       eval_value: intIn(raw.eval_value, 0, 99999), marked: typeof raw.marked === "boolean" ? raw.marked : null,
       protected: typeof raw.protected === "boolean" ? raw.protected : null, complete, knowhow_count: knowhowCount, unknowns,
@@ -409,7 +416,7 @@ export function cleanScan(scan) {
     const index = int(entry?.grid_index, 0, 599);
     if (index === null || typeof entry.reason !== "string" || !entry.reason) continue;
     review.push({ grid_index: index, sort: typeof entry.sort === "string" ? entry.sort.trim().slice(0, 80) : "",
-      reason: entry.reason.slice(0, 80), title: typeof entry.title === "string" ? entry.title.trim().slice(0, 160) || null : null,
+      reason: entry.reason.slice(0, 80), title: typeof entry.title === "string" ? snapTitle(entry.title.trim().slice(0, 160)) || null : null,
       cover_name: typeof entry.cover_name === "string" ? entry.cover_name.trim().slice(0, 40) || null : null,
       eval_value: int(entry.eval_value, 0, 99999), knowhow_count: int(entry.knowhow_count, 0, 21) });
     if (review.length === 600) break;

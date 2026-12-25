@@ -378,7 +378,7 @@ class UiControlTests(unittest.TestCase):
         self.assertFalse(out["anySelect"])                            # no dropdown
         self.assertEqual(out["chosen"], [["2-6", "Vi 道具", "2-6 · Vi 道具"]])
         self.assertEqual(out["customChecked"], ["false", "true"])
-        self.assertIn("能跳过的最新一关", out["hint"])     # 2026-10-24: the explanation is a tooltip, not a line
+        self.assertIn("跳过列表里最靠后的一关", out["hint"])     # 2026-10-24: the explanation is a tooltip, not a line
         self.assertFalse(out["visibleHint"])
 
     def test_auto_unit_grid_and_book_visibility(self):
@@ -629,7 +629,7 @@ class UiControlTests(unittest.TestCase):
         self.assertEqual(out["formal"], ["Easy", "Normal", "Hard"])
         self.assertEqual(out["rehearsal"], ["Easy", "Normal", "Hard", "Very Hard"])
         self.assertEqual(out["noSiblings"], 4)
-        self.assertEqual(out["tags"], [["活动", "只在活动期间的彩排页出现；没有这个按钮时改用 Hard"]])
+        self.assertEqual(out["tags"], [["活动", "只在活动期间出现，平时改打 Hard"]])
         self.assertEqual((out["chips"], out["formalChips"]), (4, 3))
         self.assertTrue(all("kind-segmented" in k for k in out["kinds"]))   # one style for 彩排 and Grade Fes
         self.assertEqual(out["bulk"], "switch")

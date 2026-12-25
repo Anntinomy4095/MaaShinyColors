@@ -126,29 +126,31 @@ class StoreMembershipJsTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class PickerRowsJsTests(unittest.TestCase):
-    def rows(self, developer, enabled_match=True, running=False):
+    def rows(self, developer, enabled_match=True, running=False, mode="supervised_daily"):
         script = (
             "import { readFileSync } from 'node:fs';"
             "import { profileFromPreset } from './ui/components/store.js';"
             "import { pickerRows, rowMenuItems } from './ui/components/task-add.js';"
             "const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));"
             "const annotations = JSON.parse(readFileSync('ui/annotations.json', 'utf8'));"
-            "const [developer, match, running] = JSON.parse(process.argv[1]);"
+            "const [developer, match, running, runMode] = JSON.parse(process.argv[1]);"
             "const profile = profileFromPreset(schema, 'daily');"
             "profile.tasks.find((t) => t.name === 'MatchSkip').enabled = match;"
             "profile.removed_tasks.push('GradeFes');"
-            "const state = { schema, annotations, profile, prefs: { developer }, run: { active: running }, expanded: [] };"
+            "const state = { schema, annotations, profile, prefs: { developer }, runMode, run: { active: running }, expanded: [] };"
             "const menu = rowMenuItems(state, {}, { name: 'Shop', index: 1, prev: null, next: 2 })"
             "  .map((m) => ({ label: m.label, disabled: Boolean(m.disabled), danger: Boolean(m.danger) }));"
             "console.log(JSON.stringify({ rows: pickerRows(state), menu }));")
-        return run_node(script, json.dumps([developer, enabled_match, running]))
+        return run_node(script, json.dumps([developer, enabled_match, running, mode]))
 
     def test_only_schema_tasks_with_developer_visibility(self):
         annotations = json.loads((UI / "annotations.json").read_text(encoding="utf-8"))
         schema_names = {t["name"] for t in json.loads((UI / "fixtures" / "schema.json").read_text(encoding="utf-8"))["tasks"]}
         dev_tasks = {n for n, note in annotations["tasks"].items() if note.get("dev")}
         user = self.rows(False)["rows"]
-        dev = self.rows(True)["rows"]
+        dev = self.rows(True, mode="read_only")["rows"]
+        # the engine has no live run of a developer task, so 开始 and 定时任务 never offer one
+        self.assertEqual({r["name"] for r in self.rows(True)["rows"]}, {r["name"] for r in user})
         self.assertTrue({r["name"] for r in dev} <= schema_names)
         # 2026-10-13: only daily-queue tasks: W.I.N.G. has its 「Produce」 tab, 每日任务进度 runs automatically;
         # 2026-10-26: 只读取资源 starts from 主页 → 更新资源

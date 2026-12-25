@@ -3,7 +3,7 @@
 // or takes it out of the 方案, with an inline 撤销. One instance per task: run_tasks and ui_schema.profile_to_run_config
 // reject a repeated task name, so each task can be added only once. Only PI tasks from the schema appear;
 // developer-only tasks only with 开发者选项. Styles live in styles/task-add.css, linked on first use (CSP 'self').
-import { h, icon, jaText, nextId } from "./dom.js";
+import { h, symBtn, icon, jaText, nextId } from "./dom.js";
 import { taskName, taskBlurb, taskVisible, taskInPlan, taskInQueue, isDevTask, addConflicts, devMode, singleTaskState, startBlockers } from "./display.js";
 import { taskIcon } from "./task-icons.js";
 
@@ -109,7 +109,7 @@ export function undoBar(state, actions) {
   if (!undo || taskInPlan(state, undo.name)) return null;
   return h("div", { class: "task-undo", role: "status" },
     h("span", { class: "task-undo-text" }, jaText(`已移出「${taskName(state, undo.name)}」`)),
-    h("button", { class: "btn btn-small btn-text", type: "button", disabled: state.run.active, dataset: { focusKey: "task-undo" }, onclick: () => actions.undoRemove() }, "撤销"),
+    symBtn("undo", "", "撤销", "task-undo", () => actions.undoRemove(), { disabled: state.run.active }),
     h("button", { class: "icon-btn", type: "button", "aria-label": "关闭", title: "关闭", onclick: () => actions.dismissUndo() }, icon("close", { size: 16 })));
 }
 
@@ -121,7 +121,7 @@ function closeMenu() {
   const { menu, restore } = openMenu;
   openMenu = null;
   menu.remove();
-  document.removeEventListener("pointerdown", onOutside, true);
+  document.removeEventListener?.("pointerdown", onOutside, true);
   restore?.focus?.({ preventScroll: true });
 }
 
@@ -149,16 +149,20 @@ export function openContextMenu({ x, y, anchor, label, items }) {
     enabled[(at + delta + enabled.length) % enabled.length]?.focus();
   });
   document.body.append(menu);
-  const rect = anchor?.getBoundingClientRect();
+  const rect = anchor?.getBoundingClientRect?.();
   const left = x ?? (rect ? rect.left + 24 : 0);
   const top = y ?? (rect ? rect.bottom : 0);
   const width = menu.offsetWidth || 160;
   const height = menu.offsetHeight || 120;
-  menu.style.left = `${Math.max(4, Math.min(left, window.innerWidth - width - 4))}px`;
-  menu.style.top = `${Math.max(4, Math.min(top, window.innerHeight - height - 4))}px`;
+  const maxW = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const maxH = typeof window !== "undefined" ? window.innerHeight : 720;
+  if (menu.style) {
+    menu.style.left = `${Math.max(4, Math.min(left, maxW - width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(top, maxH - height - 4))}px`;
+  }
   openMenu = { menu, restore: document.activeElement };
-  document.addEventListener("pointerdown", onOutside, true);
-  buttons.find((b) => !b.disabled)?.focus();
+  document.addEventListener?.("pointerdown", onOutside, true);
+  buttons.find((b) => !b.disabled)?.focus?.();
   return menu;
 }
 

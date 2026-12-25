@@ -43,9 +43,14 @@ class HaloGiveUpDecisionTests(unittest.TestCase):
         self.assertEqual(rt.decide("AbandonDialog", READ).reason, "abandon_dialog_not_automated")   # never twice
         self.assertEqual(rt.decide("FesBirth", {}).intent, "fes_birth")
 
-    def test_dialog_maa_did_not_open_or_did_not_read_stops(self):
-        self.assertEqual(runtime().decide("AbandonDialog", READ).reason, "abandon_dialog_not_automated")
-        self.assertEqual(runtime(giveup=False).decide("AbandonDialog", READ).reason, "abandon_dialog_not_automated")
+    def test_dialog_maa_did_not_open_is_cancelled_and_an_unread_one_stops(self):
+        for giveup in (True, False):
+            d = runtime(giveup).decide("AbandonDialog", {**READ, "dismiss": [443, 471, 40, 14]})
+            self.assertEqual((d.intent, d.reason), ("dialog_dismiss", "detour"))
+            rt = runtime(giveup)
+            for _ in range(nav.DETOUR_LIMIT):                          # キャンセル unread: wait, never 諦める
+                self.assertEqual(rt.decide("AbandonDialog", READ).action, "wait")
+            self.assertEqual(rt.decide("AbandonDialog", READ).reason, "abandon_dialog_not_automated")
         rt = runtime()
         rt.decide("HaloHub", {})
         self.assertEqual(rt.decide("AbandonDialog", {"abandon_hold_hint": True}).reason, "abandon_dialog_unread")

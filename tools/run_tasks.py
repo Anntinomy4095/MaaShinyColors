@@ -86,6 +86,7 @@ WEEKLY_AUTO_SODA_SPEND_ACTION = "weekly-auto-soda-start"
 # 2026-10-31 user 「让maa自动推进 每天消耗完20」: Match 推进 plays the frontier stage (ライブ開始, 1 right per live) before
 # the Skip; a MatchSkip run with 推进 then holds two consuming actions (match_play / match_custom).
 MATCH_PLAY_SPEND_ACTION = "match-play-live-start"
+TICKET_SPEND_ACTION = "fes-ticket-use"   # 2026-12-24: フェスエントリーチケット, only with a task's own ticket switch on
 MATCH_PLAY_GRANT_LIMIT = 40     # = match_play.MAX_LIVES
 # 2026-11-18 user: Collabo Fes テンション決定, one コラボフェスパス per live, up to 6 per run.
 COLLABO_SPEND_ACTION = "collabo-tension-decide"
@@ -94,13 +95,13 @@ COLLABO_GRANT_LIMIT = 6         # = collabo_task.PASS_MAX
 COLLABO_TASK_TIMEOUT_S = 4 * 3600
 SPEND_ACTIONS_ALLOWED = ("shop-exchange-confirm", "training-start", "grade-tension-confirm", "match-skip-confirm",
                          *GRADE_REHEARSAL_SPEND_ACTIONS, WEEKLY_AUTO_SPEND_ACTION, WEEKLY_AUTO_SODA_SPEND_ACTION,
-                         MATCH_PLAY_SPEND_ACTION, COLLABO_SPEND_ACTION)
+                         MATCH_PLAY_SPEND_ACTION, COLLABO_SPEND_ACTION, TICKET_SPEND_ACTION)
 SPEND_FLAGS = {"allow_shop_spend": "shop-exchange-confirm", "allow_training_spend": "training-start",
                "allow_grade_spend": "grade-tension-confirm", "allow_match_spend": "match-skip-confirm",
                "allow_weekly_auto_spend": WEEKLY_AUTO_SPEND_ACTION, "allow_collabo_spend": COLLABO_SPEND_ACTION}
 # No click caps. As in MaaFramework / MAA, loops are bounded per
 # node (max_hit, timeout, on_error), a task by its timeout and the stop button, spends by explicit options + frame-bound
-# grants. A run config may still name an explicit cap (developer CLI, e.g. supervised Startup 1–4); none by default.
+# grants. A run config may still name an explicit cap (developer CLI, e.g. supervised Startup 1–12); none by default.
 DEFAULT_MAX_CLICKS = None
 DEFAULT_TASK_MAX_CLICKS = None
 DEFAULT_SESSION_MAX_MINUTES = 240
@@ -135,7 +136,7 @@ READ_ONLY_OVERRIDE = {"SC.MissionStatus.Return": {"next": []}}
 
 READ_ONLY, OFFLINE_SIMULATED, LIVE_INPUT = "read_only", "offline_simulated", "live_input"
 SUPERVISED_STARTUP_FAMILIES = frozenset({"startup", "popup", "nav"})
-SUPERVISED_STARTUP_MAX_CLICKS = 4
+SUPERVISED_STARTUP_MAX_CLICKS = 12   # タイトル, several reward popups in a row and the ← of an event page
 SUPERVISED_TASK_FAMILIES = {
     "MissionStatus": frozenset({"mission", "nav", "popup"}),
     "ResourceRead": frozenset({"popup"}),
@@ -220,14 +221,13 @@ SUPERVISED_TASK_SPEND = {"Shop": "shop-exchange-confirm", "Training": "training-
 WING_TASK = "Wing"
 WING_SPEND_ACTION = "wing-produce-start"
 WING_REROLL_SPEND_ACTION = "wing-reward-reroll-confirm"
-TICKET_SPEND_ACTION = "fes-recovery-use"
 WING_TASK_CAP = 1500            # W.I.N.G. segment length in acts (Agent-side; not a click cap): normally the whole Produce
 WING_SEGMENT_RESERVE = 30       # clicks kept after the segment boundary to finish the current week cleanly
 WING_OPTION_KEYS = {"mode", "team_confirmed", "sp_mode", "sp_done", "live_mode", "segment_acts", "memory_file",
                     "produce_config", "from_home", "minigame", "unit_search", "resume_mismatch_ok", "ocr",
                     "allow_reward_reroll", "team_edit", "edit_only", "read_team", "verify_resume", "owned_cards", "sp_small_view",
-                    "picker_sort", "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
-                    "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_goals"}
+                    "picker_sort", "picker_filter", "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
+                    "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_book_queue", "halo_goals", "skip_taps"}
 # Options removed from a task (2026-11-07 user 「只做掘书线」: Halo路线); a saved profile may still carry them.
 RETIRED_OPTIONS = {"AutoProduce": ("Halo路线",), "MatchSkip": ("Match只采样",), "GradeFes": ("Grade采样每日上限",),
                    "CollaboFes": ("Collabo有活动时",)}   # 2026-12-02 sampling options
@@ -249,19 +249,19 @@ SUPERVISED_ONLY_NODE_PREFIXES = SUPERVISED_ONLY_NODE_PREFIXES + ("SC.Wing.",)
 SUPERVISED_TASK_NODE_PREFIXES[WING_TASK] = ("SC.Wing.Click.",)
 # Wing spend is checked by wing_options (mode: start only), not through SUPERVISED_TASK_SPEND.
 LIVE_TASK_CLICK_CAPS[WING_TASK] = None
-SPEND_ACTIONS_ALLOWED += (WING_SPEND_ACTION, WING_REROLL_SPEND_ACTION, TICKET_SPEND_ACTION)
+SPEND_ACTIONS_ALLOWED += (WING_SPEND_ACTION, WING_REROLL_SPEND_ACTION)
 SPEND_FLAGS["allow_produce_spend"] = WING_SPEND_ACTION
 
 
-def wing_task_actions(allow_spend=(), giveup=False, halo=False):
+def wing_task_actions(allow_spend=(), giveup=False, halo=False, skip=False):
     """Action ids the Wing entry may click: every wing-* action, the consuming start only when it is allowed, the
     say "Halo" give-up (wing-giveup) only for a run with ``halo_giveup`` or the 掘书线 route, the Halo in-run taps
-    (wing-halo) only for a run with ``halo_route``."""
+    (wing-halo) only for a run with ``halo_route``, the animation skip taps only for a run with ``skip_taps``."""
     from agent.core.pipeline_actions import default_table
 
     return frozenset(a.id for a in default_table().actions if a.family in SUPERVISED_TASK_FAMILIES[WING_TASK]
                      and (not a.consuming or a.id in allow_spend) and (giveup or a.family != "wing-giveup")
-                     and (halo or a.family != "wing-halo"))
+                     and (halo or a.family != "wing-halo") and (skip or a.id not in ("wing-skip-tap", "wing-skip-one")))
 
 
 def _wing_run_param(plan) -> dict:
@@ -273,6 +273,11 @@ def wing_plan_giveup(plan) -> bool:
     """True when this Wing plan may give up a say "Halo" run: RunOptions.halo_giveup or the 掘书线 route."""
     run = _wing_run_param(plan)
     return run.get("halo_giveup") is True or run.get("halo_route") == "dig"
+
+
+def wing_plan_skip(plan) -> bool:
+    """True when this Wing plan taps through animations (RunOptions.skip_taps)."""
+    return _wing_run_param(plan).get("skip_taps") is True
 
 
 def wing_plan_halo(plan) -> bool:
@@ -305,9 +310,9 @@ def wing_options(option=None, *, allow_spend=(), task_cap=WING_TASK_CAP):
     # ``verify_resume`` (2026-10-13, tools/ui_wing.py): continue an in-progress Produce only after its P idol / P card /
     # configured S/Guest were verified (wing_nav.RunOptions); default off.
     run = {k: option[k] for k in ("mode", "team_confirmed", "sp_mode", "sp_done", "from_home", "minigame", "unit_search",
-                                  "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "sp_small_view", "picker_sort",
+                                  "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "sp_small_view", "picker_sort", "picker_filter",
                                   "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
-                                  "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_goals")
+                                  "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_book_queue", "halo_goals", "skip_taps")
            if k in option}
     # ``ocr`` (roi|frame) is a Begin parameter of the session, not a RunOptions key (2026-10-10: it used to be put
     # into ``run`` and refused as an unknown run option).
@@ -383,7 +388,7 @@ def run_wing_offline(images, advances, option=None, *, allow_spend=(), task_cap=
     Tasker.set_stdout_level(LoggingLevelEnum.Off)
     allow_spend = tuple(allow_spend)
     plan = wing_plan({"name": WING_TASK, "option": option}, allow_spend=allow_spend, task_cap=task_cap)
-    actions = wing_task_actions(allow_spend, giveup=wing_plan_giveup(plan), halo=wing_plan_halo(plan))
+    actions = wing_task_actions(allow_spend, giveup=wing_plan_giveup(plan), halo=wing_plan_halo(plan), skip=wing_plan_skip(plan))
     sink = ReportSink()
     scenario = ReplayScenario(images, advances, allow_input=True, allow_spend=allow_spend,
                               families=SUPERVISED_TASK_FAMILIES[WING_TASK], actions=actions)
@@ -403,6 +408,109 @@ def run_wing_offline(images, advances, option=None, *, allow_spend=(), task_cap=
     finally:
         maa_sinks.release(tasker)
     return {"result": results[0], "scenario": scenario, "session": runtimes["wing"]}
+
+
+# ---- 283 Stage supervised entry (2026-12-19) ------------------------------
+# ``Stage283Auto`` is supervised-only like Wing: the offline planner (agent.core.stage283_auto) decides on every capture
+# and only SC.Stage283.Click.* nodes (plus the shared back/popup closes of SC.Common.GoHome) may tap. The consuming
+# プロデュース開始 of the 使用確認 dialog (30 natural stamina, exception) is admitted only with
+# --allow-stage283-spend, once per launcher run; without the flag the run continues an in-progress run and stops at
+# ステージ選択. Nothing else may consume.
+STAGE283_TASK = "Stage283Auto"
+STAGE283_SPEND_ACTION = "stage283-produce-start"
+STAGE283_SPEND_LEDGER = PRIVATE / "stage283-spend-ledger.json"
+STAGE283_EVIDENCE_DIR = PRIVATE / "stage283" / "auto-runs"
+STAGE283_POPUP_ACTIONS = ("popup-reward-ok", "popup-event-fan-reward-ok", "popup-event-fan-receipt-ok",
+                          "popup-fes-period-reward-ok", "popup-mission-completed-ok", "popup-help-close",
+                          "popup-pickup-close", "popup-story-skip", "popup-new-gacha-skip")
+SUPERVISED_TASK_FAMILIES[STAGE283_TASK] = frozenset({"stage283", "stage283-start", "stage283-team", "nav", "popup"})
+SUPERVISED_ONLY_TASKS[STAGE283_TASK] = ("SC.Stage283.Nav.Start", "stage283.json", None)
+SUPERVISED_ONLY_NODE_PREFIXES = SUPERVISED_ONLY_NODE_PREFIXES + ("SC.Stage283.",)
+SUPERVISED_TASK_NODE_PREFIXES[STAGE283_TASK] = ("SC.Stage283.Click.", "SC.Nav.", "SC.Popup.")
+LIVE_TASK_CLICK_CAPS[STAGE283_TASK] = None
+SPEND_ACTIONS_ALLOWED = SPEND_ACTIONS_ALLOWED + (STAGE283_SPEND_ACTION,)
+# CLI-only flag (not in SPEND_FLAGS, which the UI schema exports): the UI has no Stage283Auto entry yet.
+STAGE283_SPEND_FLAG = "allow_stage283_spend"
+
+
+def stage283_task_actions(allow_spend=(), allow_team_edit=False):
+    """Action ids a Stage283Auto run may send: its slots (the consuming start only when allowed, the team slots only for
+    自动编队), the shared back key and the known-popup closes used on the way home."""
+    from agent.core import stage283_exec as ex
+
+    return frozenset({*ex.task_action_ids(allow_spend, allow_team_edit), "nav-back", *STAGE283_POPUP_ACTIONS})
+
+
+def stage283_team_edit(option) -> bool:
+    return isinstance(option, dict) and option.get("team_source") == "auto" and option.get("allow_team_edit") is True
+
+
+def stage283_options(option=None):
+    """Validated ``SC.Stage283.Begin`` parameters. Unknown keys are refused."""
+    from agent.core import stage283_exec as ex
+
+    option = {} if option is None else option
+    require(isinstance(option, dict), "Stage283Auto option 必须为对象")
+    try:
+        ex.options_of(option)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from None
+    return {"options": dict(option)}
+
+
+def stage283_flow_nodes(pipeline_file=None):
+    """Non-Click SC.Stage283.* nodes reachable from SC.Stage283.Nav.Start (enabled for the task)."""
+    nodes = load_jsonc(pipeline_file or PIPELINE_DIR / "stage283.json")
+    seen, todo = set(), ["SC.Stage283.Nav.Start"]
+    while todo:
+        name = todo.pop()
+        name = name.removeprefix("[JumpBack]")
+        if name in seen or name not in nodes:
+            continue
+        seen.add(name)
+        node = nodes[name]
+        todo += list(node.get("next") or []) + list(node.get("on_error") or [])
+    return sorted(n for n in seen if nodes[n].get("action") not in ("Click", "Swipe"))
+
+
+def stage283_plan(item):
+    params = stage283_options(item.get("option"))
+    override = {name: {"enabled": True} for name in stage283_flow_nodes()}
+    override["SC.Stage283.Nav.Start"] = {"enabled": True, "custom_action_param": params}
+    return TaskPlan(STAGE283_TASK, "SC.Stage283.Nav.Start", override)
+
+
+def run_stage283_offline(images, advances, option=None, *, allow_spend=(), task_options=None, timeout_s=900.0,
+                         extra_override=None):
+    """Simulated-input replay of the Stage283Auto entry (tests): the same plan, allowlist, runtimes, spend authority
+    and frame binder as ``--live --supervised-task``; clicks reach only the ReplayScenario."""
+    from maa.define import LoggingLevelEnum
+    from maa.tasker import Tasker
+
+    from agent.core.task_actions import ReportSink
+
+    Tasker.set_stdout_level(LoggingLevelEnum.Off)
+    allow_spend = tuple(allow_spend)
+    plan = stage283_plan({"name": STAGE283_TASK, "option": option})
+    actions = stage283_task_actions(allow_spend, stage283_team_edit(option))
+    sink = ReportSink()
+    scenario = ReplayScenario(images, advances, allow_input=True, allow_spend=allow_spend,
+                              families=SUPERVISED_TASK_FAMILIES[STAGE283_TASK], actions=actions)
+    options = {"stage283": {"capture_seq": lambda: scenario.captures, **(task_options or {}).get("stage283", {})}}
+    runtimes = task_runtimes(sink, ReplaySpendAuthority(scenario), options, stage283_input=True,
+                             stage283_spend=STAGE283_SPEND_ACTION in allow_spend)
+    tasker = build_tasker(create_replay_controller(scenario), sink, save_diagnostics=False, runtimes=runtimes)
+
+    def after_task(_plan):
+        runtimes["stage283"].report()
+
+    base = mode_override(OFFLINE_SIMULATED, None, allow_spend, actions, SUPERVISED_TASK_NODE_PREFIXES[STAGE283_TASK])
+    merge_override(base, extra_override)
+    try:
+        results = execute_plan([plan], tasker, sink=sink, base_override=base, timeout_s=timeout_s, after_task=after_task)
+    finally:
+        maa_sinks.release(tasker)
+    return {"result": results[0], "scenario": scenario, "session": runtimes["stage283"]}
 
 
 def require(condition, message):
@@ -583,6 +691,8 @@ def spend_grant_limits(config):
     if (match is not None and MATCH_PLAY_SPEND_ACTION in task_spend_actions(match)
             and MATCH_PLAY_SPEND_ACTION in config.get("allow_spend", ())):
         limits[MATCH_PLAY_SPEND_ACTION] = MATCH_PLAY_GRANT_LIMIT
+    if TICKET_SPEND_ACTION in config.get("allow_spend", ()):      # one 「回復する」 per task with its switch on
+        limits[TICKET_SPEND_ACTION] = sum(TICKET_SPEND_ACTION in task_spend_actions(p) for p in plans)
     if any(p.name == "CollaboFes" for p in plans) and COLLABO_SPEND_ACTION in config.get("allow_spend", ()):
         limits[COLLABO_SPEND_ACTION] = COLLABO_GRANT_LIMIT
     plan = next((p for p in plans if p.name == "GradeFes"), None)
@@ -701,18 +811,18 @@ def task_spend_actions(plan):
     if plan.name == "GradeFes":   # rehearsal Very Hard: the 3-button Hard or the 4-button page, read at run time
         from agent.core.grade_task import GradeConfig
 
-        grade = task_config(plan, "grade.json", GradeConfig)
-        actions |= grade.spend_actions
-        if grade.use_recovery_tickets:
+        config = task_config(plan, "grade.json", GradeConfig)
+        actions |= config.spend_actions
+        if config.use_recovery_tickets:
             actions.add(TICKET_SPEND_ACTION)
     if plan.name == "MatchSkip":
         from agent.core.match_task import MatchConfig
 
-        match = task_config(plan, "match.json", MatchConfig)
-        if match.use_recovery_tickets and not match.sample_only:
-            actions.add(TICKET_SPEND_ACTION)
-        if match.play == "advance":
+        config = task_config(plan, "match.json", MatchConfig)
+        if config.play == "advance":
             actions.add(MATCH_PLAY_SPEND_ACTION)
+        if config.use_recovery_tickets and not config.sample_only:
+            actions.add(TICKET_SPEND_ACTION)
     return frozenset(actions)
 
 
@@ -829,9 +939,9 @@ def supervised_startup_config(config, *, live, offline, simulate_input):
     require(not config.get("allow_spend"), "监督启动不允许任何 allow_spend")
     max_clicks, startup_cap = config.get("max_clicks"), task_click_cap(config, "Startup")
     require(type(max_clicks) is int and 0 < max_clicks <= SUPERVISED_STARTUP_MAX_CLICKS,
-            "监督启动须显式设置 max_clicks 为 1–4")
+            f"监督启动须显式设置 max_clicks 为 1–{SUPERVISED_STARTUP_MAX_CLICKS}")
     require(type(startup_cap) is int and 0 < startup_cap <= SUPERVISED_STARTUP_MAX_CLICKS,
-            "监督启动须显式设置 Startup 任务点击上限为 1–4")
+            f"监督启动须显式设置 Startup 任务点击上限为 1–{SUPERVISED_STARTUP_MAX_CLICKS}")
     scoped = copy.deepcopy(config)
     if "families" not in scoped:
         scoped["families"] = sorted(SUPERVISED_STARTUP_FAMILIES)
@@ -853,7 +963,7 @@ def supervised_task_config(config, *, live, offline, simulate_input):
     name = item.get("name")
     require(name in SUPERVISED_TASK_FAMILIES,
             "监督任务仅限 MissionStatus/ResourceRead/PresentClaim/MissionsClaim/Shop/Training/MatchSkip/GradeFes/Business/WeeklyProduce/CollaboFes/"
-            "CardScan/KnowhowScan/Wing")
+            "CardScan/KnowhowScan/Wing/Stage283Auto")
     if name == KNOWHOW_TASK:
         require(set(item) <= {"name", "enabled", "option"}, f"任务项无效: {item}")
         refusal = knowhow_scan_table_refusal()
@@ -862,6 +972,9 @@ def supervised_task_config(config, *, live, offline, simulate_input):
     elif name == WING_TASK:
         require(set(item) <= {"name", "enabled", "option"}, f"任务项无效: {item}")
         wing_options(item.get("option"), allow_spend=config.get("allow_spend", []), task_cap=wing_task_cap(config))
+    elif name == STAGE283_TASK:
+        require(set(item) <= {"name", "enabled", "option"}, f"任务项无效: {item}")
+        stage283_options(item.get("option"))
     elif name in SUPERVISED_ONLY_TASKS:
         require(set(item) <= {"name", "enabled", "option"}, f"任务项无效: {item}")
         card_scan_options(item.get("option"))
@@ -871,6 +984,8 @@ def supervised_task_config(config, *, live, offline, simulate_input):
     allowed_spend = selected_spend_actions([item])
     if name == WING_TASK:
         allowed_spend = {WING_SPEND_ACTION, WING_REROLL_SPEND_ACTION}
+    if name == STAGE283_TASK:
+        allowed_spend = {STAGE283_SPEND_ACTION}
     require(set(config.get("allow_spend", [])) <= allowed_spend, "消费动作必须属于唯一监督任务")
     scoped = copy.deepcopy(config)
     if "families" not in scoped:
@@ -912,7 +1027,7 @@ def sequence_run_config(config):
     names = [item["name"] for item in items]
     require(names, "没有勾选的任务")
     unsupported = [name for name in names if name not in SEQUENCE_TASK_FAMILIES]
-    require(not unsupported, f"这些任务还不能在实机日常中运行：{unsupported}")
+    require(not unsupported, "这些任务还不能在实机日常中运行：" + "、".join(unsupported))
     own_spend = selected_spend_actions(items)
     out = {"preset": None, "input_enabled": True, "tasks": items,
            "allow_spend": sorted(set(config.get("allow_spend", [])) & own_spend)}
@@ -1076,6 +1191,8 @@ def supervised_only_plan(item, config=None):
     if name == WING_TASK:
         config = config or {}
         return wing_plan(item, allow_spend=config.get("allow_spend", []), task_cap=wing_task_cap(config))
+    if name == STAGE283_TASK:
+        return stage283_plan(item)
     entry, _, node = SUPERVISED_ONLY_TASKS[name]
     if name == KNOWHOW_TASK:
         timeout = (config or {}).get("task_timeout_s", DEFAULT_TASK_TIMEOUT_S)
@@ -1481,16 +1598,59 @@ def _cascade_stop_reason(plan_name, status, entry):
     return None
 
 
+# A task that ended on a page it did not expect (a stray tap, a popup's own page) is run once more from the home screen
+#, only while nothing was spent or is uncertain. W.I.N.G. and the scans recover inside their own runs.
+PAGE_RETRY_TASKS = frozenset({"Startup", "MissionStatus", "PresentClaim", "MissionsClaim", "Shop", "Training", "MatchSkip",
+                              "GradeFes", "Business", "WeeklyProduce", STAGE283_TASK})
+_PAGE_REASON = re.compile(r"unknown|unhandled|timeout|unread|stuck|lost|not_(left|home|open|changed|visible|reached|observed"
+                          r"|filled|sent)|no_(change|effect)|unconfirmed|wrong_(unit|page|picker)|_after_[a-z_]+$")
+_NEVER_RETRY = re.compile(r"uncertain|spend|denied|refused|maintenance|communication|in_progress|pending|invalid|takeover"
+                          r"|disabled|input_|_cap_|budget")
+RETURN_HOME_TIMEOUT_S = 90.0
+
+
+def page_retry_reason(plan_name, entry):
+    """Why a failed task may run once more from home, or None. Any consuming click of the attempt rules it out, except
+    for 283 Stage, whose next attempt takes over the Produce already running (and starts none, ``run``)."""
+    if plan_name not in PAGE_RETRY_TASKS or entry.get("status") != "failed" or "live_clicks" not in entry:
+        return None
+    if plan_name != STAGE283_TASK and any(c.get("spend") for c in entry["live_clicks"]):
+        return None
+    tokens = [str(v) for v in entry.get("fail_reasons") or () if v]
+    for report in entry.get("reports") or ():
+        if isinstance(report, dict) and report.get("kind") != "fail":
+            tokens += [report[k] for k in ("outcome", "reason") if isinstance(report.get(k), str) and report[k]]
+    if any(_NEVER_RETRY.search(t) for t in tokens):
+        return None
+    return next((t for t in tokens if _PAGE_REASON.search(t)), None if tokens else "no_reason")
+
+
+def return_home(tasker, override, *, clock, sleep, stopped, timeout_s=RETURN_HOME_TIMEOUT_S):
+    """``SC.Common.GoHome`` as its own job: closes known popups and backs out page by page. True once home is reached."""
+    try:
+        started, job = clock(), tasker.post_task("SC.Common.GoHome", copy.deepcopy(override))
+        while not job.done:
+            if stopped() or clock() - started > timeout_s:
+                tasker.post_stop().wait()
+                return False
+            sleep(0.02)
+        return bool(job.succeeded)
+    except Exception:
+        return False
+
+
 def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT_TASK_TIMEOUT_S,
                  clock=time.monotonic, sleep=time.sleep, observer=None, before_task=None, after_task=None,
                  control=None, on_stop=None, input_idle=None, stop_timeout_s=5.0, failure_snapshot=False,
-                 task_timeouts=None):
+                 task_timeouts=None, retry=None):
     """Ordinary failures continue; a latched run stop or global blocker skips every remaining task.
     ``before_task(plan)`` may return a reason to skip the task (e.g. the session length cap).
     ``after_task(plan)`` runs once the job ended, before the reports are drained (flushes unreported task runs).
     ``task_timeouts``: {task name: seconds} replacing ``timeout_s`` for that task (live CollaboFes waits).
     ``failure_snapshot``: after a failed/timed-out task whose job has ended (and no run stop), one read-only
-    ``SC.Diagnostics.FailureSnapshot`` (frame + page-guard near misses) is attached to the task entry."""
+    ``SC.Diagnostics.FailureSnapshot`` (frame + page-guard near misses) is attached to the task entry.
+    ``retry(plan, entry)``: a reason to run a failed task once more after returning home; the first attempt is kept in
+    the entry's ``first_attempt`` and only the second one is reported as the task's result."""
     results = []
     if sink is not None:
         sink.drain()
@@ -1512,7 +1672,9 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
                         control.stop_verified = False
         return True
 
-    for plan in plans:
+    queue = [(plan, None) for plan in plans]
+    while queue:
+        plan, first = queue.pop(0)
         if control is not None:
             control.task = plan.name
         if stopped():
@@ -1525,7 +1687,8 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
             skip = control.reason if control is not None else "manual_takeover"
         if skip:
             results.append({"name": plan.name, "entry": plan.entry, "status": "skipped", "node_trace": [],
-                            "reports": [], "fail_reasons": [skip], "elapsed_seconds": 0.0})
+                            "reports": [], "fail_reasons": [skip], "elapsed_seconds": 0.0,
+                            **({"first_attempt": first} if first else {})})
             if control is not None:
                 finish_reason = "run_stopped" if control.reason else (skip if skip.startswith("cascade_stop:") else "task_not_started")
                 control.emit("task.finished", task=plan.name, status="skipped", reason=finish_reason)
@@ -1549,7 +1712,7 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
                     control.stop_verified = False
 
         try:
-            if control is not None:
+            if control is not None and first is None:
                 control.emit("task.started", task=plan.name, entry=plan.entry)
             if stopped():
                 status = "skipped"
@@ -1649,6 +1812,20 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
                     entry["screen_hint"] = sh
         if observer:
             entry.update(observer(before))
+        if first is not None:
+            entry["first_attempt"] = first
+            if "live_clicks" in entry:
+                entry["live_clicks"] = first.get("live_clicks", []) + entry["live_clicks"]
+            entry["elapsed_seconds"] = round(entry["elapsed_seconds"] + first["elapsed_seconds"], 3)
+        elif retry is not None and quiescent and not stopped():
+            why = retry(plan, entry)
+            home = why and (plan.name == STAGE283_TASK or return_home(
+                tasker, base_override or {}, clock=clock, sleep=sleep, stopped=stopped))
+            if sink is not None and why:
+                sink.drain()     # the return's own report belongs to no task
+            if home and not stopped():
+                queue.insert(0, (plan, {**entry, "retry_reason": why}))
+                continue
         if control is not None:
             if control.reason:
                 entry["fail_reasons"].append(control.reason)
@@ -1750,7 +1927,8 @@ def write_summary(summary, path):
 
 
 def task_runtimes(sink, authority=None, options=None, *, present_input=False, missions_input=False,
-                  wing_input=False, wing_spend=False, wing_reroll=False, wing_ledger=None, wing_settings=None):
+                  wing_input=False, wing_spend=False, wing_reroll=False, wing_ledger=None, wing_settings=None,
+                  stage283_input=False, stage283_spend=False, stage283_ledger=None, stage283_evidence=None):
     """One runtime per custom task for this launcher process; ``options`` = {kind: runtime kwargs} (tests).
     ``wing_input`` is set only for the supervised Wing entry in live or simulated-offline mode."""
     from agent.core import business_custom, grade_custom, match_custom, shop_custom, training_custom
@@ -1761,13 +1939,12 @@ def task_runtimes(sink, authority=None, options=None, *, present_input=False, mi
     options = options or {}
     wing_kw = {"allow_reward_reroll": wing_input and wing_reroll, "ledger": wing_ledger, "settings": wing_settings,
                **options.get("wing", {})}
-    ticket_usage = {}
     return {"wing": WingSession(sink, authority, input_enabled=wing_input, allow_start_spend=wing_input and wing_spend,
                                 **wing_kw),
             "shop": shop_custom.ShopRuntime(sink, authority, **options.get("shop", {})),
             "training": training_custom.TrainingRuntime(sink, authority, **options.get("training", {})),
-            "grade": grade_custom.GradeRuntime(sink, authority, ticket_usage=ticket_usage, **options.get("grade", {})),
-            "match": match_custom.MatchRuntime(sink, authority, ticket_usage=ticket_usage, **options.get("match", {})),
+            "grade": grade_custom.GradeRuntime(sink, authority, **options.get("grade", {})),
+            "match": match_custom.MatchRuntime(sink, authority, **options.get("match", {})),
             "business": business_custom.BusinessRuntime(sink, authority, **options.get("business", {})),
             "present": PresentRuntime(sink, input_enabled=present_input, **options.get("present", {})),
             "missions": MissionRuntime(sink, input_enabled=missions_input,
@@ -1775,7 +1952,16 @@ def task_runtimes(sink, authority=None, options=None, *, present_input=False, mi
             "card_scan": _card_scan_runtime(sink, options.get("card_scan", {})),
             "knowhow_scan": _knowhow_scan_runtime(sink, options.get("knowhow_scan", {})),
             "weekly_auto": _weekly_auto_runtime(sink, authority, options.get("weekly_auto", {})),
-            "collabo": _collabo_runtime(sink, authority, options.get("collabo", {}))}
+            "collabo": _collabo_runtime(sink, authority, options.get("collabo", {})),
+            "stage283": _stage283_runtime(sink, authority, stage283_input, stage283_spend, stage283_ledger,
+                                          stage283_evidence, options.get("stage283", {}))}
+
+
+def _stage283_runtime(sink, authority, input_enabled, spend, ledger, evidence, options):
+    from agent.core.stage283_exec import Stage283Executor
+
+    return Stage283Executor(sink, authority, input_enabled=input_enabled, allow_start_spend=input_enabled and spend,
+                            ledger=ledger, evidence_dir=evidence, **options)
 
 
 def collabo_task_timeouts(config, mode):
@@ -1879,6 +2065,16 @@ def build_tasker(controller, sink, save_diagnostics=True, shop_runtime=None, run
     actions.update(collabo_actions)
     recognitions.update(wing_recognitions)
     actions.update(wing_actions)
+    from agent.core import fes_ticket
+    ticket_recognitions, ticket_actions = fes_ticket.fes_ticket_registrations(
+        runtimes.get("fes_ticket") or fes_ticket.for_tasks(sink, runtimes["match"], runtimes["grade"]))
+    recognitions.update(ticket_recognitions)
+    actions.update(ticket_actions)
+    from agent.core import stage283_exec
+    stage283_recognitions, stage283_actions = stage283_exec.registrations(
+        runtimes.get("stage283") or _stage283_runtime(sink, None, False, False, None, None, {}))
+    recognitions.update(stage283_recognitions)
+    actions.update(stage283_actions)
     for name, action in actions.items():
         require(resource.register_custom_action(name, action), f"自定义动作注册失败: {name}")
     for name, recognition in recognitions.items():
@@ -2001,7 +2197,8 @@ def build_live_gate(config, session):
                             session_max_s=60.0 * config.get("session_max_minutes", DEFAULT_SESSION_MAX_MINUTES))
     allow_spend = config.get("allow_spend", [])
     # W.I.N.G.: one Produce start per launcher run (the Agent also attempts it at most once).
-    per_action = 1 if WING_SPEND_ACTION in allow_spend else wc.MAX_GRANTS_PER_ACTION
+    per_action = 1 if WING_SPEND_ACTION in allow_spend or STAGE283_SPEND_ACTION in allow_spend \
+        else wc.MAX_GRANTS_PER_ACTION
     spend_gate = wc.SpendGate(allow_spend, max_per_action=per_action,
                              action_limits=spend_grant_limits(config)) if allow_spend else wc.SpendGate()
     return wc.WebViewInputGate(bridge, run_config, endpoints, spend_gate, limits=limits)
@@ -2083,7 +2280,11 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
     authority = None
     task_actions = SUPERVISED_TASK_ACTIONS.get(plans[0].name) if supervised_task else None
     if supervised_task and plans[0].name == WING_TASK:
-        task_actions = wing_task_actions(allow_spend, giveup=wing_plan_giveup(plans[0]), halo=wing_plan_halo(plans[0]))
+        task_actions = wing_task_actions(allow_spend, giveup=wing_plan_giveup(plans[0]), halo=wing_plan_halo(plans[0]),
+                                         skip=wing_plan_skip(plans[0]))
+    if supervised_task and plans[0].name == STAGE283_TASK:
+        params = plans[0].pipeline_override["SC.Stage283.Nav.Start"]["custom_action_param"]
+        task_actions = stage283_task_actions(allow_spend, stage283_team_edit(params["options"]))
     if supervised_task and plans[0].name == KNOWHOW_TASK and knowhow_plan_lock(plans[0]):
         task_actions = knowhow_task_actions(lock=True)
     node_prefixes = SUPERVISED_TASK_NODE_PREFIXES.get(plans[0].name) if supervised_task else None
@@ -2127,9 +2328,10 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
         options["shop"] = shop_options
     source = scenario if scenario is not None else gate
     if source is not None:
-        # W.I.N.G. hashes each capture once (its checks of one Nav.Loop pass share the capture number).
-        options["wing"] = {"capture_seq": (lambda: scenario.captures) if scenario is not None else (lambda: gate.capture_seq),
-                           **options.get("wing", {})}
+        # The checks in one Pipeline round share the controller's capture number.
+        capture_seq = (lambda: scenario.captures) if scenario is not None else (lambda: gate.capture_seq)
+        for kind in ("wing", "stage283", "training", "match", "business"):
+            options[kind] = {"capture_seq": capture_seq, **options.get(kind, {})}
         options["missions"] = dict(options.get("missions", {}))
         options["missions"].update(frame_source=lambda: source._frame,
                                    frame_clock=(lambda: float(scenario.captures)) if scenario is not None else gate.clock)
@@ -2145,11 +2347,18 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
                              wing_spend=WING_SPEND_ACTION in allow_spend,
                              wing_reroll=supervised_task and WING_REROLL_SPEND_ACTION in allow_spend and wing_reroll_option(only),
                              wing_ledger=WING_SPEND_LEDGER if mode == LIVE_INPUT else None,
-                             wing_settings=WING_SETTINGS_FILE if mode == LIVE_INPUT else None)
+                             wing_settings=WING_SETTINGS_FILE if mode == LIVE_INPUT else None,
+                             stage283_input=supervised_task and plans[0].name == STAGE283_TASK
+                             and mode in (LIVE_INPUT, OFFLINE_SIMULATED),
+                             stage283_spend=STAGE283_SPEND_ACTION in allow_spend,
+                             stage283_ledger=STAGE283_SPEND_LEDGER if mode == LIVE_INPUT else None,
+                             stage283_evidence=STAGE283_EVIDENCE_DIR if mode == LIVE_INPUT else None)
     if replay_root is not None and getattr(runtimes.get("wing"), "unknown_dir", None) is not None:
         runtimes["wing"].unknown_dir = replay_root / "wing_unknown"   # simulated Wing input samples unknown frames
     if gate is not None and runtimes.get("knowhow_scan") is not None:
         runtimes["knowhow_scan"].click_history = lambda: gate.history   # read-only: proves a denied click was not sent
+    if any(plan.name == "Training" for plan in plans[1:]):
+        runtimes["training"].prepare_index()
     tasker = build_tasker(controller, sink, save_diagnostics=save_diagnostics, runtimes=runtimes,
                          frame_gate=gate if mode == LIVE_INPUT and frame_guard_enabled else None,
                          **({"weekly_store": replay_root / "weekly_status.json"} if replay_root is not None else {}))
@@ -2201,6 +2410,8 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
             streak = getattr(gate, "capture_fail_streak", 0) if gate is not None else 0
             runtimes["knowhow_scan"].flush_on_task_end(streak if type(streak) is int else 0,
                                                        None if control is None else control.reason)
+        if plan.name == STAGE283_TASK and "stage283" in runtimes:
+            runtimes["stage283"].report()   # a shared failure node (GoHome -> FailTask) skips SC.Stage283.Stop
         if plan.name == "CardScan" and "card_scan" in runtimes:
             streak = getattr(gate, "capture_fail_streak", 0) if gate is not None else 0
             runtimes["card_scan"].flush_on_task_end(streak if type(streak) is int else 0,
@@ -2231,7 +2442,13 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
     if control is not None:
         control.stop_cleanup = stop_input
 
-    results = execute_plan(plans, tasker, sink=sink,
+    def retry(plan, entry):
+        why = page_retry_reason(plan.name, entry) if mode == LIVE_INPUT else None
+        if why and plan.name == STAGE283_TASK and any(c.get("spend") for c in entry["live_clicks"]):
+            runtimes["stage283"].allow_start_spend = False     # the run already started is taken over, never a second one
+        return why
+
+    results = execute_plan(plans, tasker, sink=sink, retry=retry,
                            base_override=mode_override(mode, families, allow_spend, task_actions, node_prefixes),
                            timeout_s=float(config.get("task_timeout_s", DEFAULT_TASK_TIMEOUT_S)), observer=observe,
                            before_task=before_task, after_task=after_task, control=control, on_stop=stop_input,
@@ -2371,6 +2588,12 @@ def stop_live_status(live, control):
     from agent.core import live_status as ls
     owned = getattr(live, "_owned_by_run_tasks", True)
     if owned:
+        # A segmented run (W.I.N.G., 283 loop) holds its result back until it knows whether it continues; without it the
+        # panel showed 「出错停止」 after every successful run (2026-12-24 live).
+        for event, held in (("task.finished", getattr(control, "_held_task", None)),
+                            ("run.finished", getattr(control, "_held_run", None))):
+            if held and not control.reason and live.snapshot.get("state") != "finished":
+                live.observe(event, held)
         if live.snapshot.get("state") != "finished":
             live.finish("stopped" if control.reason else "error")
         live.close()
@@ -2432,7 +2655,7 @@ def main(argv=None):
     parser.add_argument("--live", action="store_true",
                         help="实机输入：需策略 live_input_enabled、ADR-011、宿主 pipeline-input 会话与显式 --tasks")
     parser.add_argument("--supervised-startup", action="store_true",
-                        help="仅本轮监督 Startup 开启原生帧许可；需 --live、唯一 Startup、运行/任务上限 1–4、无消费")
+                        help="仅本轮监督 Startup 开启原生帧许可；需 --live、唯一 Startup、运行/任务上限 1–12、无消费")
     parser.add_argument("--supervised-task", action="store_true",
                         help="仅本轮监督唯一日常任务开启帧许可；需 preset:null、显式点击上限、限定动作族/消费动作")
     parser.add_argument("--supervised-sequence", action="store_true",
@@ -2451,6 +2674,8 @@ def main(argv=None):
                         help="允许 CollaboFes 按「テンション決定」（每局コラボフェスパス 1，最多 6 局；该帧核对后签发一次性授权）")
     parser.add_argument("--allow-produce-spend", action="store_true",
                         help="仅监督 Wing（mode: start）：允许按一次「プロデュース開始」（体力 30，使用確認核对后签发一次性授权）")
+    parser.add_argument("--allow-stage283-spend", action="store_true",
+                        help="仅监督 Stage283Auto：允许开一局新的 283 Stage（使用確認核对体力 −30 后按一次「プロデュース開始」）")
     parser.add_argument("--summary", type=Path, default=None, help="运行摘要路径（须在 dev_assets/private 下）")
     parser.add_argument("--events", type=Path, default=None, help="独占创建的私有 JSONL 事件流，不覆盖既有文件")
     parser.add_argument("--stop-file", type=Path, default=None, help="私有停止文件；出现后锁存整轮停止，不读取文件内容")
@@ -2477,6 +2702,8 @@ def main(argv=None):
             if getattr(args, flag):
                 actions = spend_actions_for_flag(flag, config, interface)
                 config["allow_spend"] = sorted(set(config.get("allow_spend", [])) | actions)
+        if getattr(args, STAGE283_SPEND_FLAG):
+            config["allow_spend"] = sorted(set(config.get("allow_spend", [])) | {STAGE283_SPEND_ACTION})
         steps = parse_offline_frames(args.offline_frames) if args.offline_frames else None
         require(not args.live or (args.session is not None and steps is None),
                 "--live 需要 --session 且不能与 --offline-frames 同用")

@@ -15,7 +15,8 @@ from agent.core.team_cache import TeamCache, best_entry, fingerprint, satisfies 
 from agent.core.team_slot_rules import identity  # noqa: E402
 from agent.core.true_end.models import Ownership  # noqa: E402
 from agent.core.true_end.team_v2 import search  # noqa: E402
-from test_team_v2_constraints import AKANE, HAZUKI, P, S, box  # noqa: E402
+from agent.core.true_end.team_v2_cores import merge_cores, shortlist_from_cores  # noqa: E402
+from test_team_v2_constraints import AKANE, HAZUKI, P, S, box, card  # noqa: E402
 
 
 class CoreTests(unittest.TestCase):
@@ -36,7 +37,49 @@ class CoreTests(unittest.TestCase):
         rows = self.cores["Vo"]
         self.assertTrue(rows)
         self.assertEqual([r["score"] for r in rows], sorted((r["score"] for r in rows), reverse=True))
-        self.assertEqual(len({(tuple(r["active"]), r["guest"]) for r in rows}), len(rows))
+        self.assertEqual(len({frozenset((*r["active"], r["guest"])) for r in rows}), len(rows))   # one row per five cards
+
+    def test_prefilter_keeps_the_given_cards_and_every_idols_best(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from agent.core.true_end import team_v2
+
+        def vector(cid, prior):
+            return SimpleNamespace(feature=SimpleNamespace(card=SimpleNamespace(card_id=cid)), priors=lambda slot: (prior,) * 7)
+        rows = tuple(vector(f"{idol}-{n}", 10 * n + k) for k, idol in enumerate("abcdef") for n in range(1, 6))
+        idols = {v.feature.card.card_id: v.feature.card.card_id[0] for v in rows}
+        with patch.object(team_v2, "PREFILTER_PER_ROLE", 1), patch.object(team_v2, "PREFILTER_TOP", 2):
+            got = {v.feature.card.card_id for v in team_v2._prefilter(rows, "active", frozenset({"a-1"}), idols)}
+        self.assertEqual(got, {"a-1", *(f"{idol}-5" for idol in "abcdef")})
+
+    def test_rated_sets_lead_the_cores_and_are_rated_for_the_next_p(self):
+        rated = [r for r in self.cores["Vo"] if "rating" in r]
+        self.assertTrue(rated)
+        self.assertEqual(self.cores["Vo"][:len(rated)], rated)
+        self.assertEqual([r["rating"] for r in rated], sorted((r["rating"] for r in rated), reverse=True))
+        best = self.first["recommendation"]
+        self.assertEqual({*rated[0]["active"], rated[0]["guest"]}, {*best["active"], best["guest"]})
+        # the best rated set as the only core: the request may not return anything rated below it
+        only = search(self.cards, self.owned, (best["p_card"],), growth=self.growth, config=self.cfg, exact_limit=1,
+                      cores={"Vo": rated[:1]})
+        self.assertGreaterEqual(only["recommendation"]["goal_score"], best["goal_score"] - 1e-6)
+        self.assertNotIn("proven", only["search"]["cores_used"]["Vo"])
+
+    def test_merge_keeps_the_best_different_rated_sets_first(self):
+        row = lambda ids, score, **kw: {"active": list(ids[:4]), "guest": ids[4], "score": score, "p_card": "p", **kw}  # noqa: E731
+        first = [row("abcde", 9.0, rating=80.0), row("fghij", 5.0)]
+        second = [row("abcdx", 8.0, rating=81.0), row("abuvw", 7.0, rating=70.0), row("fghij", 5.0)]
+        got = merge_cores(first, second)
+        self.assertEqual(["".join((*r["active"], r["guest"])) for r in got], ["abcdx", "abuvw", "abcde", "fghij"])
+        self.assertEqual([r.get("rating") for r in got], [81.0, 70.0, None, None])
+
+    def test_shortlist_lists_a_card_once(self):
+        ids = [f"2040{n:02d}0010" for n in range(1, 9)]
+        rows = [{"active": ids[:4], "guest": ids[4]}, {"active": [*ids[1:4], ids[4]], "guest": ids[0]},
+                {"active": ids[:4], "guest": ids[5]}, {"active": [*ids[:3], ids[6]], "guest": ids[4]}]
+        got = shortlist_from_cores({"Vo": rows}, ids)["Vo"]
+        self.assertEqual(sorted(got["active"]), ids[:4])
+        self.assertEqual(got["guest"], [ids[4], ids[5]])
 
     def test_request_with_cores_matches_the_quick_search_and_is_not_exhaustive(self):
         result = self.run_cores()
@@ -60,8 +103,8 @@ class CoreTests(unittest.TestCase):
     def test_training_hint_for_a_card_below_its_cap(self):
         from agent.core.true_end.models import CardData
         low = {**self.owned, "s-6": Ownership("s-6", 4, 1)}
-        cards = dict(self.cards)
-        raw = cards["s-6"]
+        raw = card("s-6", idol="idol-6", mastery=60, sp=40)               # clearly the best card once levelled
+        cards = {**self.cards, "s-6": raw}
         upgrades = {"s-6": (raw, Ownership("s-6", 4, 80))}
         result = search(cards, low, P, growth=self.growth, config=self.cfg, exact_limit=3, exhaustive=False,
                         upgrades=upgrades)
@@ -125,7 +168,7 @@ class CacheTests(unittest.TestCase):
                 "guest": "2040060010"}
         other = {**main, "guest": "2040070010"}
         args = SimpleNamespace(p_card=main["p_card"], requested_p_card=None, primary="Vo", quick=False,
-                               exhaustive=False, lock=[], exclude=[])
+                               exhaustive=False, lock=[], exclude=[], goal="true_end")
         with tempfile.TemporaryDirectory() as tmp:
             cache = TeamCache("box", Path(tmp))
             cache.write(args.p_card, args.primary, {"proposal": main, "alternatives": [{"proposal": other}], "optimal": True})

@@ -29,7 +29,9 @@ User decisions (2026-10-22):
 * 2026-10-31 带书 「ノウハウ页指定」 (books = "target"): the three books the ノウハウ page saved for Auto
   (``prefs.auto_step_books`` of the UI profile: title, Vo/Da/Vi/Me, 評価値) are picked in the book picker. Only the 15
   tiles of its first screen are used (sorted ノウハウ評価値順 ▼降順); a tile is matched by 評価値, tapped, and kept only
-  when the detail panel shows the same title and stats (a tie of 評価値 is deselected and the next tile tried); after
+  when the detail panel shows the same title and stats (a tie of 評価値 is deselected and the next tile tried). A book
+  outside the first screen: 「絞り込み」 by its idol (training_filter.FilterPlan), one idol at a time;
+  the ✓ of a hidden book is proven by 選択数, and the filter is taken off again before 決定. After
   決定 the book page must show the three books' stats.
 
 The Pipeline (``assets/resource/base/pipeline/weekly_produce.json``) owns every click; each click node is
@@ -51,6 +53,7 @@ import time
 from pathlib import Path
 
 from agent.core import task_common as tc
+from agent.core import training_filter as tf
 from agent.core.produce_config import AUTO_RUN_LIMIT, SKIP_TICKETS_PER_DAY, STAMINA_PER_RUN
 
 LOGGER = logging.getLogger(__name__)
@@ -94,7 +97,9 @@ TEAM_SOURCES = ("auto", "unit")
 SETUP_CAPTIONS = {"WING": "W.I.N.G.編", "FANS": "ファン感謝祭編", "GRAD": "G.R.A.D.編", "LP": "LandingPoint編",
                   "STEP": "S.T.E.P.編"}   # read without spaces (OCR gives 「LandingPoint編」)
 TRAIN_ORDER = ("WING", "FANS", "GRAD", "LP")
-BOOK_SOURCES = ("history", "preset1", "preset2", "target")   # newest 設定履歴 / in-game プリセット1, 2 / ノウハウ页指定
+# newest 設定履歴 / in-game プリセット1, 2 / ノウハウ页指定 / 按目标自动
+BOOK_SOURCES = ("history", "preset1", "preset2", "target", "rank")
+PICKED_SOURCES = ("target", "rank")   # books Maa taps in the picker
 POLICY_CHOICES = ("Vocal", "Dance", "Visual")      # the three choices of 育成方針選択
 POLICIES = ("", "auto", *POLICY_CHOICES)            # 育成方針 ("" = leave the row's, "auto" = the P card's specialty)
 SPECIALTY_POLICY = {"Vo": "Vocal", "Da": "Dance", "Vi": "Visual"}
@@ -105,6 +110,7 @@ HISTORY_CALL_FRAMES = 6    # 「呼び出し」 that leaves 設定履歴 open th
 BOOK_FILL_FRAMES = 6       # frames for the book slots to fill after a source; then おまかせ編成 fills them
 MAX_LEAVE_FRAMES = 40      # frames a page-advancing tap may take (the 「Now Loading」 strip held a page ~20 s, 10-30)
 MAX_PICKER_TAPS = 12       # book picker tile taps per run (3 books, a few 評価値 ties)
+MAX_PICKER_FILTERS = 6     # times the picker's 絞り込み is opened for an idol per run (3 books, reserves of 「按目标自动」)
 PROFILE_PATH = Path(__file__).resolve().parents[2] / "dev_assets" / "private" / "ui" / "profile.json"
 STATS = ("vo", "da", "vi", "me")
 
@@ -152,6 +158,11 @@ PICKER_CHECK_PINK = 300
 PICKER_COUNT_LABEL = (545, 100, 95, 45)    # 「選択数」: tells the picker from the book page (same title)
 PICKER_SORT = (965, 100, 165, 40)          # 「ノウハウ評価値順」
 PICKER_ORDER = (1140, 98, 100, 45)         # 「降順」
+PICKER_FILTER = (790, 105, 160, 40)        # 「絞り込み」 / 「絞り込みON」
+PICKER_CHOSEN = (640, 100, 120, 50)        # 選択数 「1 / 3」
+FILTER_TITLE = tf.POPUP_TITLE_BOX          # the picker's 絞り込み popup (wing_samples/2026-10-30 150552, 2026-11-28 115007)
+FILTER_LABEL = tf.POPUP_COUNT_LABEL_BOX    # 「該当するノウハウブック」
+FILTER_COUNT = (1000, 40, 130, 44)
 DETAIL_TITLE = (145, 92, 300, 36)          # 「【オイサラバエル】樋口円香」 of the last tapped book
 DETAIL_STATS = {"vo": (195, 134, 70, 34), "da": (350, 134, 70, 34), "vi": (195, 170, 70, 32), "me": (350, 170, 70, 32)}
 HISTORY_DATE = (950, 106, 215, 32)         # 「2026/10/22 22:05」 of the newest 設定履歴 set
@@ -235,6 +246,9 @@ CLICK_NODES = {"home_open": "SC.WeeklyProduce.Home.OpenProduce", "open_auto": "S
                "recovery_cancel": "SC.WeeklyProduce.Recovery.Cancel",
                "recovery_start": "SC.WeeklyProduce.Recovery.Start",
                "book_slot1": "SC.WeeklyProduce.Setup.BookSlot1", "picker_decide": "SC.WeeklyProduce.Picker.Decide",
+               **{"picker_filter_" + key: "SC.WeeklyProduce.PickerFilter." + name for key, name in (
+                   ("open", "Open"), ("reset", "Reset"), ("tick", "Tick"), ("apply", "Apply"), ("cancel", "Cancel"),
+                   ("scroll_down", "ScrollDown"), ("scroll_up", "ScrollUp"))},
                **{f"picker_tile_{r}_{c}": f"SC.WeeklyProduce.Picker.Tile{r}{c}"
                   for r in range(PICKER_ROWS) for c in range(PICKER_COLS)}}
 # The target anchor of a wizard/方針 click node (its And guard, read again before the tap is decided): a dialog that is
@@ -488,9 +502,17 @@ def plan_sodas(need, owned, cap):
     return best[1] if best else None
 
 
+BOOK_QUEUE = 15     # one picker screen
+
+
 def clean_book_plan(raw):
     """``prefs.auto_step_books`` -> three {"title", "vo", "da", "vi", "me", "eval"} (title without spaces), or None."""
-    if not isinstance(raw, list) or len(raw) != 3:
+    return clean_book_queue(raw) if isinstance(raw, list) and len(raw) == 3 else None
+
+
+def clean_book_queue(raw):
+    """1..15 books of the ``auto_step_books`` shape, or None."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= BOOK_QUEUE:
         return None
     out = []
     for book in raw:
@@ -519,6 +541,15 @@ def halo_book_of(profile):
     raw = (((profile if isinstance(profile, dict) else {}).get("prefs")) or {}).get("halo_book")
     plan = clean_book_plan(list(raw) * 3) if isinstance(raw, list) and len(raw) == 1 else None
     return dict(plan[0]) if plan else None
+
+
+def load_book_queue(key, path=PROFILE_PATH):
+    """带书「按目标自动」: the ranked books saved when 开始 was pressed (``prefs.halo_book_queue`` / ``auto_step_queue``)."""
+    try:
+        profile = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return clean_book_queue(((profile or {}).get("prefs") or {}).get(key))
 
 
 def load_book_plan(path=PROFILE_PATH):
@@ -561,6 +592,7 @@ def recovery_reasons(config, values, plan_total):
 class Decision:
     kind: str            # home_open / open_auto / plus / minus / decide / start / skip / cancel / wait / none
     reason: str = ""
+    box: tuple | None = None   # dynamic target of the click (picker_filter_tick: the idol's checkbox)
 
 
 # ---------------------------------------------------------------- screen reading
@@ -636,6 +668,10 @@ class Reader:
         if self.hit(NODE_SCHEDULE, image):
             return "schedule"
         title = self.text(image, TITLE)
+        # The 絞り込み popup covers part of the dimmed page title (「ノウハ」).
+        if (title not in WIZARD_PAGES and title != "オートスケジュール" and self.text(image, FILTER_TITLE) == "絞り込み"
+                and "該当するノウハウ" in (self.text(image, FILTER_LABEL) or "")):
+            return "w_filter"
         # Dialogs dim the page: 育成方針選択 over the schedule, ノウハウブックプリセット over the book page (whose title then
         # reads e.g. 「)シウハウブック選択」).
         if title in (None, "オートスケジュール") and self.text(image, POLICY_TITLE) == "育成方針選択":
@@ -748,7 +784,7 @@ class Reader:
         return out
 
     def picker(self, image):
-        """Book picker: sort header and the 15 tiles (row, col, 評価値, grey, selected)."""
+        """Book picker: sort header, filter button, 選択数 and the 15 tiles (row, col, 評価値, grey, selected)."""
         tiles = []
         for r in range(PICKER_ROWS):
             for c in range(PICKER_COLS):
@@ -759,7 +795,14 @@ class Reader:
                 tiles.append({"r": r, "c": c, "eval": parse_int(self.text(image, (x + ex, y + ey, ew, eh))),
                               "grey": float(_patch(image, (x + bx, y + by, bw, bh)).mean()) < PICKER_BG_MIN,
                               "selected": check_pixels(image, (x + cx, y + cy, cw, ch)) >= PICKER_CHECK_PINK})
-        return {"sort": self.text(image, PICKER_SORT), "order": self.text(image, PICKER_ORDER), "tiles": tiles}
+        chosen = re.search(r"([0-9])[/／]([0-9])", self.text(image, PICKER_CHOSEN) or "")
+        return {"sort": self.text(image, PICKER_SORT), "order": self.text(image, PICKER_ORDER), "tiles": tiles,
+                "filter": self.text(image, PICKER_FILTER), "chosen": chosen and [int(v) for v in chosen.groups()]}
+
+    def picker_filter(self, image):
+        """The picker's 絞り込み popup: 該当するノウハウブック N and the content's OCR rows."""
+        return {"count": tf.parse_count(self.text(image, FILTER_COUNT)),
+                "items": [{"text": text, "box": box} for text, box in self.vision.rows(image, tf.CONTENT)]}
 
     def picker_detail(self, image):
         """Title and Vo/Da/Vi/Me of the book last tapped in the picker."""
@@ -833,7 +876,11 @@ class WeeklyAutoRun(tc.TaskRun):
         self.soda_taps = 0
         self.recovery_read = None   # the last recovery-dialog reading (logged with its キャンセル)
         self.book_plan = None       # 带书 「ノウハウ页指定」: three books (clean_book_plan)
-        self.picker_done = {}       # plan index -> (row, col) of its confirmed tile
+        self.book_rest = []         # 「按目标自动」: the books after those three, best first
+        self.picker_done = {}       # plan index -> (row, col) of its confirmed tile (None: the list changed since)
+        self.picker_filter = None   # training_filter.FilterPlan of the picker's 絞り込み
+        self.picker_filters = 0     # idol filters opened
+        self.picker_filtered = set()   # plan indexes already looked for under their idol's filter
         self.picker_not = set()     # (row, col, plan index): a tapped tile that showed another book
         self.picker_pending = None  # ((row, col), plan index, select?) of the last tile tap
         self.picker_taps = 0
@@ -869,7 +916,7 @@ class WeeklyAutoRuntime:
                    "expect_p_card 须为卡 ID")
         self.expect_p_card = expect_p_card
         # 带书 「ノウハウ页指定」: None = read the UI profile at begin (tests and replays pass the books)
-        self.book_plan = clean_book_plan(list(book_plan)) if book_plan is not None else None
+        self.book_plan = clean_book_queue(list(book_plan)) if book_plan is not None else None
         self.now = now or tc.utc_now
         self.log = tc.JsonlLog(KIND, log_root, self.now)
         self.run = None
@@ -943,6 +990,13 @@ class WeeklyAutoRuntime:
                 self.report()
                 return False
             self._log({"event": "book_plan", "books": [dict(b) for b in self.run.book_plan]})
+        if config.books == "rank" and config.expect_scenario == "STEP":
+            queue = list(self.book_plan or load_book_queue("auto_step_queue") or ())
+            if len(queue) >= 3:
+                self.run.book_plan, self.run.book_rest = tuple(queue[:3]), queue[3:]
+            else:
+                self.run.history_refused = True      # nothing in the library fits: the game's おまかせ編成
+            self._log({"event": "book_plan", "books": [dict(b) for b in queue]})
         if config.loop and config.soda_cap > stamina_item_cap():
             self.stop("soda_cap_over_policy")   # project_policy.json stamina_items bounds the panel's ソーダ上限
             self.report()
@@ -998,7 +1052,7 @@ class WeeklyAutoRuntime:
         # (a tap that changed nothing must count as an unchanged frame, never repeat the cached tap).
         self._cache = (None, None)
         self._unsent = None
-        return True
+        return decision.box or True
 
     # -- the one decision per frame
     def decide(self, context, image):
@@ -1297,7 +1351,7 @@ class WeeklyAutoRuntime:
             run.phase = "setup_select"
         expected = {"w_select": "setup_select", "w_unit": "setup_unit", "w_books": "setup_books",
                     "w_history": "setup_history", "w_preset": "setup_preset", "w_item": "setup_item",
-                    "w_picker": "setup_picker"}[page]
+                    "w_picker": "setup_picker", "w_filter": "setup_picker"}[page]
         if run.phase != expected:
             return self.stop(f"{page}_after_{run.phase}")
         if page == "w_select":
@@ -1378,7 +1432,8 @@ class WeeklyAutoRuntime:
             if called and run.book_frames < BOOK_FILL_FRAMES:
                 run.book_frames += 1
                 return Decision("wait", f"books_filling_{books['filled']}")
-            if (called or run.history_refused) and config.books != "target":
+            picked = config.books in PICKED_SOURCES and run.book_plan is not None
+            if (called or run.history_refused) and not picked:
                 # Fallback (a book that cannot be set must not block): the game's おまかせ編成 picks three
                 # books the team allows.
                 run.history_called = run.preset_called = False
@@ -1388,7 +1443,7 @@ class WeeklyAutoRuntime:
                 run.omakase_called = decision.kind == "book_omakase"
                 run.book_frames = 0
                 return decision
-            if config.books == "target":
+            if picked:
                 if books["filled"]:
                     return self.stop(f"books_preset_{books['filled']}")   # the picker's ✓ would start from them
                 return self._advance("book_slot1", "setup_picker", page)
@@ -1397,6 +1452,8 @@ class WeeklyAutoRuntime:
             return self._advance("book_preset", "setup_preset", page)
         if page == "w_picker":
             return self._picker(reader, image)
+        if page == "w_filter":
+            return self._picker_filter(reader, image)
         if page == "w_preset":
             slot = int(config.books[-1])
             presets = reader.presets(image)
@@ -1431,15 +1488,34 @@ class WeeklyAutoRuntime:
         return decision
 
     def _picker(self, reader, image):
-        """Book picker for 带书 「ノウハウ页指定」: select the plan's three books among the first screen's tiles."""
+        """Book picker for 带书 「ノウハウ页指定」: select the plan's three books among the tiles of the first screen, or
+        of the list filtered to the book's idol."""
         run, plan = self.run, self.run.book_plan
+        config_rank = run.config.books == "rank"
         view = reader.picker(image)
         run.note({"picker": view})
-        if view["sort"] is None or view["order"] is None or any(t["eval"] is None for t in view["tiles"]):
+        flt = run.picker_filter
+        if flt is not None and flt.phase in ("applying", "restoring"):
+            step = flt.observe_list(view.get("filter"))
+            if step.kind == "hold":
+                return Decision("wait", "picker_filter_pending")
+            if step.kind != "done" and flt.phase != "restore_failed":
+                return self.stop("picker_filter_" + (flt.reason or step.reason))
+            self._log({"event": "picker_filter", **flt.to_dict()})
+            run.picker_done = dict.fromkeys(run.picker_done)      # another list: every tile moved
+            run.picker_not, run.waits = set(), 0
+        # A filtered list may hold fewer than 15 books: the read tiles come first, the rest is empty.
+        cells = view["tiles"]
+        filtered = tf.filter_active(view.get("filter")) is True
+        if filtered:
+            count = next((i for i, t in enumerate(cells) if t["eval"] is None), len(cells))
+            if count and all(t["eval"] is None for t in cells[count:]):
+                cells = cells[:count]
+        if view["sort"] is None or view["order"] is None or any(t["eval"] is None for t in cells):
             return self._wait("picker_unread")
         if view["sort"] != "ノウハウ評価値順" or "降順" not in view["order"]:
             return self.stop(f"picker_sort:{view['sort']}/{view['order']}")
-        tiles = {(t["r"], t["c"]): t for t in view["tiles"]}
+        tiles = {(t["r"], t["c"]): t for t in cells}
         if run.picker_pending is not None:
             (r, c), index, select = run.picker_pending
             if tiles[(r, c)]["selected"] != select:
@@ -1462,19 +1538,63 @@ class WeeklyAutoRuntime:
                 self._log({"event": "picker_book", "plan": index, "tile": [r, c], "title": detail["title"]})
             run.picker_pending, run.pending_frames = None, 0
         selected = {key for key, t in tiles.items() if t["selected"]}
-        if selected != set(run.picker_done.values()):
+        known = {key for key in run.picker_done.values() if key is not None}
+        hidden = len(run.picker_done) - len(known)
+        if not known <= selected or len(selected - known) > hidden:
             return self.stop("picker_selection_unexpected")
         for index, book in enumerate(plan):
             if index in run.picker_done:
                 continue
-            same = [t for t in view["tiles"] if t["eval"] == book["eval"] and not t["selected"]
+            same = [t for t in cells if t["eval"] == book["eval"] and not t["selected"]
                     and (t["r"], t["c"], index) not in run.picker_not]
             free = [t for t in same if not t["grey"]]
+            given = tf.given_name(str(book["title"] or "").split("】")[-1])
+            stale = tf.filter_active(view.get("filter"))
+            if (not free and not (same and config_rank) and given and stale is not None
+                    and index not in run.picker_filtered and run.picker_filters < MAX_PICKER_FILTERS):
+                run.picker_filter = tf.FilterPlan(given, stale=stale)
+                run.picker_filters += 1
+                run.picker_filtered.add(index)
+                self._log({"event": "picker_filter_open", "given": given, "eval": book["eval"], "stale": stale})
+                return self._advance("picker_filter_open", "setup_picker", "w_picker")
+            if not free and config_rank and run.book_rest:
+                self._log({"event": "picker_book_skipped", "title": book["title"], "why": "blocked" if same else "not_visible"})
+                run.book_plan = (*plan[:index], run.book_rest.pop(0), *plan[index + 1:])
+                run.picker_not = {x for x in run.picker_not if x[2] != index}
+                run.picker_filtered.discard(index)
+                return self._picker(reader, image)
+            if not free and config_rank:
+                return self.stop("rank_books_unusable")
             if not free:
                 return self.stop(f"target_book_{'blocked' if same else 'not_visible'}_{index + 1}")
             return self._picker_tap(free[0]["r"], free[0]["c"], index, True)
+        if flt is not None and flt.phase == "applied":
+            flt.request_restore()            # leave the picker unfiltered, as it was
+            return self._advance("picker_filter_open", "setup_picker", "w_picker")
+        if hidden and view.get("chosen") != [len(plan), len(plan)]:
+            return self._wait("picker_chosen_unread")
         decision = self._advance("picker_decide", "setup_books", "w_picker")
         run.picker_decided = decision.kind == "picker_decide"
+        return decision
+
+    def _picker_filter(self, reader, image):
+        """The picker's 絞り込み popup: one FilterPlan step; a popup this run did not open is left by キャンセル."""
+        run, flt = self.run, self.run.picker_filter
+        if flt is None or flt.phase in ("applied", "restored", "failed", "restore_failed"):
+            return self._advance("picker_filter_cancel", "setup_picker", "w_filter")
+        view = reader.picker_filter(image)
+        run.note({"picker_filter": {"count": view["count"], **flt.to_dict()}})
+        step = flt.observe_popup(view["count"], view["items"], image)
+        if step.kind == "hold":
+            return Decision("wait", "picker_filter:" + step.reason)
+        if step.kind in ("apply", "cancel"):
+            if step.kind == "cancel":
+                self._log({"event": "picker_filter_cancelled", **flt.to_dict()})
+            return self._advance("picker_filter_" + step.kind, "setup_picker", "w_filter")
+        kind = "picker_filter_" + (f"scroll_{step.direction}" if step.kind == "scroll" else step.kind)
+        decision = self._go(kind)
+        if decision.kind == "picker_filter_tick":
+            return dataclasses.replace(decision, box=tuple(step.box))
         return decision
 
     def _picker_tap(self, r, c, index, select):

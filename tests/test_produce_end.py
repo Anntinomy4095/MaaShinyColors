@@ -365,8 +365,6 @@ class UiStaticTests(unittest.TestCase):
         for label in labels:
             for word in ("删除", "移籍", "売却", "解放", "delete", "release"):
                 self.assertNotIn(word, label)
-        self.assertIn('keep: "保留"', js)
-        self.assertIn('later_in_game: "稍后在游戏内处理"', js)
 
     def test_protocol_unchanged_notify_is_free_form(self):
         proto = json.loads((ROOT / "ui/protocol.json").read_text(encoding="utf-8"))
@@ -387,15 +385,17 @@ class UiHelperTests(unittest.TestCase):
         tampered["recommendation"].update(default_choice="release", auto_action="release", suggestion="delete_now")
         script = (
             "import './tests/fixtures/ui/fake_dom.mjs';"
-            "import { cleanEndPayload, visibleNotifications, headline, summaryView, recordIntent } from './ui/components/produce-end.js';"
+            "import { cleanEndPayload, endView, rewardWaiting } from './ui/components/produce-end.js';"
             "const [payload, tampered] = JSON.parse(process.argv[1]);"
             "const clean = cleanEndPayload(payload), bad = cleanEndPayload(tampered);"
-            "const mem = {}; const store = { load: (k) => mem[k] || null, save: (k, v) => { mem[k] = v; } };"
-            "const intent = recordIntent('run1', 'release_later', store); const cleared = recordIntent('run1', null, store);"
-            "console.log(JSON.stringify({ clean, bad, head: headline(clean),"
-            " off: visibleNotifications(clean, { produce_end_ex_rainbow: false }).map((n) => n.key),"
-            " on: visibleNotifications(clean, {}).map((n) => n.key),"
-            " view: summaryView(clean).textContent, none: cleanEndPayload({ version: 2, summary: {} }), intent, cleared }));")
+            "const text = (c, o) => endView(c, o).map((n) => n.textContent);"
+            "const books = [{ name: 'x', idol: '月岡恋鐘', count: 1, level: 5, protected: true, rows: [{ name: 'Vocal上限++', level: 5 }] }];"
+            "const waiting = { ...clean, stopReason: 'produce_end_review' };"
+            "const empty = cleanEndPayload({ version: 1, summary: {} });"
+            "console.log(JSON.stringify({ clean, bad, view: text(clean), buttons: endView({ ...clean, books }, { onLibrary() {} })[2].childNodes.map((b) => b.textContent),"
+            " book: text({ ...clean, books }, { wanted: [{ name: 'Vocal上限++' }] })[1], waits: [rewardWaiting(clean), rewardWaiting(waiting)],"
+            " todo: text(waiting)[1], past: text(waiting, { past: true })[1], missing: text({ ...clean, rewardMissing: ['book_2', 'ex_skills'] })[1],"
+            " empty: text(empty), none: cleanEndPayload({ version: 2, summary: {} }) }));")
         result = subprocess.run(["node", "--input-type=module", "-e", script, json.dumps([payload, tampered], ensure_ascii=False)],
                                 cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -403,18 +403,114 @@ class UiHelperTests(unittest.TestCase):
         clean, bad = out["clean"], out["bad"]
         self.assertEqual(clean["rank"], "B+")
         self.assertEqual([e["tier"] for e in clean["ex"]], ["rainbow", "gold", None])
-        for view in (clean, bad):
-            self.assertEqual((view["defaultChoice"], view["autoAction"], view["requiresConfirmation"]), ("keep", None, True))
-        self.assertEqual(bad["suggestion"], "keep")          # unknown suggestion falls back to keep
-        self.assertEqual(out["head"], "总合评价 B+ · 虹 EX ×1 · 金 EX ×1 · True End")
-        self.assertIn("ex_rainbow", out["on"])
-        self.assertNotIn("ex_rainbow", out["off"])
-        self.assertIn("ex_tier_unread", out["off"])
-        for text in ("B+", "已看到", "虹", "金", "未读", "Lv.4"):
-            self.assertIn(text, out["view"])
+        self.assertEqual(clean, bad)                         # nothing in the file can add an action to the view
+        head, body, foot = out["view"]
+        self.assertEqual(head, "B+W.I.N.G. 优胜True End粉丝 52.9万")
+        for text in ("虹A", "金B", "其余 EX 技能1", "最高 Lv.4"):
+            self.assertIn(text, body)
+        self.assertNotIn("未读", body)                       # parts that were not read are left out
+        self.assertEqual((foot, out["buttons"]), ("确定", ["查看书库", "确定"]))
+        self.assertIn("月岡恋鐘命中目标已锁定Vocal上限++5", out["book"])
+        self.assertEqual(out["waits"], [False, True])
+        self.assertIn("奖励待领取在游戏里按 OK", out["todo"])
+        self.assertNotIn("奖励待领取", out["past"])
+        self.assertIn("未读完：第 2 本ノウハウブック、Exスキル 列表", out["missing"])
+        self.assertEqual(out["empty"], ["W.I.N.G. 已结束", "", "确定"])
         self.assertIsNone(out["none"])
-        self.assertEqual(out["intent"], {"intent": "release_later", "executed": False})
-        self.assertIsNone(out["cleared"])
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class StoredIdolNameTests(unittest.TestCase):
+    def test_a_stored_misread_name_gets_the_right_name_and_cover(self):
+        payload = {"version": 1, "summary": {
+            "ex_skills": [{"name": "Vocal初期値+10", "tier": "gold", "target": "support", "idol": "幽谷鼎子"}],
+            "knowhow_books": [{"name": "【ギンコ・ビローバ】樋ロ円香", "idol": "樋ロ円香", "level": 1, "count": 1},
+                              {"name": "283プロのノウハウブック", "idol": None, "level": 1, "count": 1}]}}
+        script = ("import './tests/fixtures/ui/fake_dom.mjs';"
+                  "import { cleanEndPayload, endView } from './ui/components/produce-end.js';"
+                  "import { bookCover } from './ui/components/idol-art.js';"
+                  "const clean = cleanEndPayload(JSON.parse(process.argv[1]));"
+                  "console.log(JSON.stringify({ books: clean.books.map((b) => [b.idol, b.name]), ex: clean.ex[0].idol,"
+                  " view: endView(clean)[1].textContent, cover: bookCover(clean.books[0].idol).textContent }));")
+        result = subprocess.run(["node", "--input-type=module", "-e", script, json.dumps(payload, ensure_ascii=False)],
+                                cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual(out["books"], [["樋口円香", "【ギンコ・ビローバ】樋口円香"], [None, "283プロのノウハウブック"]])
+        self.assertEqual(out["ex"], "幽谷霧子")
+        self.assertTrue(out["cover"])                        # a cover without an idol has no name on it
+        self.assertIn(out["cover"] + "樋口円香", out["view"])
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class UnseenEndTests(unittest.TestCase):
+    def test_an_end_result_is_shown_again_until_it_was_closed(self):
+        script = ("import { endUnseen } from './ui/components/produce-end.js';"
+                  "const now = Date.parse('2026-12-24T12:00:00+11:00'), at = (d) => ({ writtenAt: new Date(now - d * 86400e3).toISOString() });"
+                  "const a = at(1), b = at(3), c = at(9);"
+                  "console.log(JSON.stringify([endUnseen(a, null, now), endUnseen(a, a.writtenAt, now), endUnseen(b, null, now), endUnseen(b, c.writtenAt, now),"
+                  " endUnseen(c, 'x', now), endUnseen(null, null, now)]));")
+        result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [True, False, False, True, False, False])
+
+
+class FinalResultTests(unittest.TestCase):
+    """優勝 and True End from how far the run got; fans of the live run of 2026-10-10."""
+
+    SEASON = [("Hub", None), ("RankPyramid", 495363), ("RankPyramid", 520348), ("HubSemiFinal", None), ("LiveConfirm", None), ("Live", None)]
+    FINAL = [("HubFinal", None), ("LiveConfirm", None), ("Live", None), ("RankPyramid", 530000)]
+
+    def end(self, steps, final_fans, difficulty="middle"):
+        from agent.core import wing_nav as nav
+
+        rt = nav.WingNavRuntime(options=nav.RunOptions())
+        for screen, fans in steps:
+            rt._note_final_fans(screen, {"fans": fans} if fans else {})
+        return nav.wing_result(rt.memory.final_fans, final_fans, difficulty)
+
+    def test_both_lives_passed_with_500000_fans_is_a_true_end(self):
+        played = [*self.SEASON, ("RankPyramid", 524884), *self.FINAL]     # read while the number counts up
+        self.assertEqual(self.end(played, 535348), (True, True))
+        self.assertEqual(self.end(played, None), (True, True))            # 社長からの評価 not read
+        self.assertEqual(self.end(played, 53534), (True, True))           # misread: smaller than before
+        self.assertEqual(self.end(played, 535348, "beginner"), (True, False))
+        self.assertEqual(self.end([("ResumeDialog", 525348), *self.FINAL], 535348), (True, True))
+
+    def test_fewer_fans_is_a_win_without_true_end(self):
+        played = [("Hub", 300000), ("HubSemiFinal", None), ("Live", None), ("RankPyramid", 305000), *self.FINAL[:3]]
+        self.assertEqual(self.end(played, 315000), (True, False))
+        self.assertEqual(self.end(played, None), (True, None))
+
+    def test_a_lost_live_is_no_win(self):
+        lost_semi = [*self.SEASON, ("RankPyramid", 520348)]               # live 2026-10-14: same pages as a pass, no 決勝 Hub
+        self.assertEqual(self.end(lost_semi, 520348), (False, False))
+        self.assertEqual(self.end([*self.SEASON, ("RankPyramid", 524884), *self.FINAL], 525348), (False, False))
+        self.assertEqual(self.end([("Hub", 900)], 900), (False, False))   # season not passed
+
+    def test_unknown_without_the_way_there(self):
+        self.assertEqual(self.end([], 535348), (None, None))
+        self.assertEqual(self.end([("ResumeDialog", 525348)], 535348), (None, None))
+        self.assertEqual(self.end([("Hub", 200000)], 535348), (None, None))      # played on by hand
+
+    def test_the_summary_uses_the_result(self):
+        c = pe.EndCollector("wing", True)
+        c.true_end_met = True
+        s = pe.EndCollector.restore(c.snapshot()).summary()
+        self.assertEqual((s.wing_won, s.true_end), (True, True))
+        self.assertIn("达成 True End", [n["message"] for n in pe.notifications(s)])
+
+    def test_the_note_survives_a_segment_and_true_end_means_won(self):
+        from agent.core import wing_nav as nav
+
+        memory = nav.WingNavRuntime(options=nav.RunOptions()).memory
+        memory.final_fans = {"stage": "live", "before": 525348}
+        other = nav.WingNavRuntime(options=nav.RunOptions()).memory
+        other.restore(memory.snapshot())
+        self.assertEqual(other.final_fans, {"stage": "live", "before": 525348})
+        self.assertIs(pe.EndCollector("wing", None, True).summary().wing_won, True)
+        self.assertIsNone(pe.EndCollector("halo", None, True).summary().wing_won)
+        self.assertIsNone(pe.EndCollector("wing").summary().wing_won)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
 import time
 
 from agent.core import task_common as tc
@@ -36,6 +37,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
     CONFIG = tt.TrainingConfig
     SPEND_ACTION = tt.SPEND_ACTION
     _shared_index = None   # the DB thumbnail index is large; shared by every runtime of the process
+    _index_lock = threading.Lock()
 
     def __init__(self, *args, card_index=None, reference_loader=ts.load_reference, table=None,
                  open_uncalibrated=None, level_source=None, **kwargs):
@@ -49,11 +51,26 @@ class TrainingRuntime(task_custom.TaskRuntime):
         self._levels = None
 
     # -- list: sort/filter reading and identity-based location, see agent/core/training_select.py
+    def prepare_index(self):
+        """Load local S-card thumbnails during earlier daily tasks. No screen reading or Maa calls here."""
+        if self._card_index is not None or TrainingRuntime._shared_index is not None:
+            return
+
+        def prepare():
+            try:
+                self.card_index()
+            except Exception:
+                # The normal list path handles an unavailable library according to the chosen target mode.
+                pass
+
+        threading.Thread(target=prepare, name="sc-training-index", daemon=True).start()
+
     def card_index(self):
         if self._card_index is None:
-            if TrainingRuntime._shared_index is None:
-                TrainingRuntime._shared_index = _default_card_index()
-            self._card_index = TrainingRuntime._shared_index
+            with TrainingRuntime._index_lock:
+                if TrainingRuntime._shared_index is None:
+                    TrainingRuntime._shared_index = _default_card_index()
+                self._card_index = TrainingRuntime._shared_index
         elif callable(self._card_index):
             self._card_index = self._card_index()
         return self._card_index
@@ -82,16 +99,16 @@ class TrainingRuntime(task_custom.TaskRuntime):
         return texts, order, reasons
 
     def list_decision(self, context, image):
-        """(Decision, action id or None) for this list frame, evaluated once per frame digest. Concludes the run on
+        """(Decision, action id or None) for this list frame, evaluated once per capture. Concludes the run on
         every stop (unknown order, filter, target not identified/visible/clickable); never reuses a box of another
         frame."""
         run = self.run
-        digest = tc.image_digest(image)
-        if run.list_frame is not None and run.list_frame[0] == digest:
+        key = self.capture_key(image)
+        if run.list_frame is not None and run.list_frame[0] == key:
             return run.list_frame[1], run.list_frame[2]
         started, run.list_frame_carried = time.monotonic(), False
         decision, action = self._list_decision(context, image)
-        run.list_frame = (digest, decision, action)
+        run.list_frame = (key, decision, action)
         run.list_frame_cost = time.monotonic() - started
         return decision, action
 
@@ -514,6 +531,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
         run = self.run
         run.sort_key_changes = getattr(run, "sort_key_changes", 0) + 1
         run.sort_key_phase = "open_requested"
+        run.sort_popup_frame = None
         record["action"] = ts.SORT_OPEN_ACTION
         run.note(record)
         return ts.Decision("sort_open", "set_sort_key"), ts.SORT_OPEN_ACTION
@@ -615,6 +633,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.list_settle = None       # the frames after this input need their own settled reading
             # default mode, tile without DB identity: only the detail page this tap opens may bind the card name
             run.default_bind_pending = want == "open" and run.target_mode == "default" and run.target_name is None
+            run.named_by_detail = False
         return ok
 
     def sort_popup_step(self, context, image, p):
@@ -636,7 +655,15 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return False
         from agent.core.task_actions import _ocr_items
 
-        popup = ts.parse_sort_popup(_ocr_items(context.run_recognition("SC.Training.SortPopup.OCR", image)))
+        # The nine candidate cells inspect the same pixels. Reuse only their OCR reading;
+        # phase, action binding and selected-cell evidence are checked on every call.
+        digest = tc.image_digest(image)
+        cached = getattr(run, "sort_popup_frame", None)
+        if cached is None or cached[0] != digest:
+            popup = ts.parse_sort_popup(_ocr_items(context.run_recognition("SC.Training.SortPopup.OCR", image)))
+            run.sort_popup_frame = (digest, popup) if popup.title and popup.keys and popup.apply else None
+        else:
+            popup = cached[1]
         table = self.table()
         if want == "sort_pick":
             if phase != "open_requested" or not popup.title:
@@ -658,12 +685,14 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.note(record)
             run.sort_key_phase = "pick_requested"
             run.sort_pick = action
+            run.sort_popup_frame = None
             return True
         if want == "sort_apply":
             if not ts.apply_ready(popup) or ts.binding_refusal(table, p.get("node"), ts.SORT_APPLY_ACTION) is not None:
                 return False
             if phase == "abandon":
                 run.sort_key_phase = "closed"
+                run.sort_popup_frame = None
                 return True
             if phase != "pick_requested":
                 return False
@@ -672,6 +701,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
                 run.note({"stage": "SortPopup", "selected_share": round(share, 4)})
                 return False      # the pick has not shown yet: another frame (the node times out -> stop)
             run.sort_key_phase = "applied"
+            run.sort_popup_frame = None
             return True
         return False
 
@@ -707,14 +737,20 @@ class TrainingRuntime(task_custom.TaskRuntime):
                 return None
             if result.kind == "hold":
                 return ts.Decision("hold", "filter_settling"), None
+            if active is False:
+                return self._search_without_filter(plan, result.reason)
             run.finish("filter_unverified", result.reason)
             return ts.Decision("stop", "filter_unverified"), None
         if plan.phase == "applied":
             if active is False:
-                run.finish("list_filter_changed", "filter_off_after_apply")
-                return ts.Decision("stop", "list_filter_changed"), None
+                return self._search_without_filter(plan, "filter_off_after_apply")
             return None
         if plan.phase == "failed":
+            if active and not plan.stale:
+                # This run's filter took effect after it was given up: reset it and filter again, once.
+                run.filter_plan, run.filter_open_sent = tf.FilterPlan(plan.given, stale=True), False
+                run.note({"stage": "Filter", "again": plan.to_dict()})
+                return ts.Decision("filter_open", "filter_idol"), tf.OPEN_ACTION
             if active:
                 run.finish("list_filter_active", plan.reason or "filter_not_reset")
                 return ts.Decision("stop", "list_filter_active"), None
@@ -723,8 +759,18 @@ class TrainingRuntime(task_custom.TaskRuntime):
         plan.holds += 1
         if plan.holds <= tf.MAX_HOLDS:
             return ts.Decision("hold", "filter_popup_pending"), None
+        if active is False:
+            return self._search_without_filter(plan, "popup_not_shown:" + plan.phase)
         run.finish("filter_unverified", "popup_not_shown:" + plan.phase)
         return ts.Decision("stop", "filter_unverified"), None
+
+    def _search_without_filter(self, plan, reason):
+        """The list reads 「絞り込み」 (no filter): page through all cards instead of stopping."""
+        plan.give_up(reason)
+        self.run.note({"stage": "Filter", "given_up": plan.to_dict()})
+        if self.run.list_search is not None:
+            self.run.list_search.reset()
+        return None
 
     def filter_popup_step(self, context, image, p):
         """One popup Plan node (``kind`` reset/scroll/tick/apply/cancel/hold): True when this frame's single decision
@@ -757,8 +803,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
         run = self.run
         plan = getattr(run, "filter_plan", None)
-        expecting = plan is not None and plan.phase in ("open_requested", "resetting_stale", "seek", "ticked",
-                                                        "restore_requested", "restore_resetting")
+        expecting = plan is not None and plan.phase in tf.POPUP_PHASES
         if not expecting or (run.finished and not plan.restore_pending):
             run.note({"stage": "Filter", "popup": "unexpected", "phase": plan.phase if plan else None})
             return tf.Step("cancel", "popup_unexpected")
@@ -795,7 +840,8 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
     def filter_error(self, context, p):
         """on_error of a 絞り込み input. During the restore the trained result stands (the list may stay filtered);
-        before it the list state is unknown -> list_input_unverified."""
+        before it the filter is given up once: an open popup is cancelled, the list is read again. A second failure
+        -> list_input_unverified."""
         del context
         run = self.run
         plan = getattr(run, "filter_plan", None) if run is not None else None
@@ -804,6 +850,12 @@ class TrainingRuntime(task_custom.TaskRuntime):
             run.note({"stage": "Filter", "restore": plan.to_dict()})
             return True
         if run is not None and not run.finished:
+            if plan is not None and not getattr(run, "filter_input_failed", False):
+                run.filter_input_failed = True
+                plan.give_up("input_failed:" + str(p.get("node")))
+                run.note({"stage": "Filter", "given_up": plan.to_dict()})
+                run.list_frame = run.list_settle = None
+                return True
             run.finish("list_input_unverified", "filter_input:" + str(p.get("node")))
         self.report()
         return False
@@ -861,7 +913,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
         if run.identity_frame is not None and run.identity_frame[0] == digest:
             return list(run.identity_frame[1])
         name = self.vision(context).text(image, tt.CARD_NAME_BOX, tt.CARD_NAME_THRESHOLD)
-        reasons = tt.identity_reasons(run.config, name, run.target_name)
+        reasons = tt.identity_reasons(run.config, name, run.target_name, self.other_names(run.target_id))
         if (reasons == ["identity_mismatch"] and run.target_id
                 and not getattr(run, "require_exact_target_name", False)):
             # 2026-11-22 live: the art manifest names 2040060090 【当冬の隙間】白瀬咲耶 (data typo; the game and the card
@@ -873,6 +925,20 @@ class TrainingRuntime(task_custom.TaskRuntime):
         if reasons:
             run.note({"stage": "Identity", "name": name, "reasons": reasons})
         return reasons
+
+    def other_names(self, card_id):
+        """Every card name of both card databases except ``card_id``'s own; () when no database is installed (a
+        reading that differs in symbols is then not accepted)."""
+        cached = getattr(self, "_all_names", None)
+        if cached is None:
+            try:
+                meta = getattr(self.card_index(), "meta", None) or {}
+            except Exception:  # noqa: BLE001 - a missing DB only disables the symbol tolerance
+                meta = {}
+            cached = [(cid, name) for cid, m in meta.items() if (name := tt.card_name(m))]
+            cached += [(cid, c["name"]) for cid, c in self.card_library().items() if c.get("name")]
+            self._all_names = cached
+        return tuple(name for cid, name in cached if cid != card_id)
 
     def check_identity(self, context, image):
         """Detail shell of any card before the spend. True = no further step on this frame (a different card is
@@ -892,6 +958,11 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if run.unreadable > tt.MAX_UNREADABLE_FRAMES:
                 run.finish("ocr_unreadable", "card_name")
             return True
+        if (reasons == ["identity_mismatch"] and run.target_mode == "default" and run.phase == "active"
+                and not getattr(run, "named_by_detail", False)):
+            # No card was chosen: the tapped tile's art named another card than this page. Any trainable S card will
+            # do, so this page names the target (once); later frames must keep showing the same card.
+            return self.bind_default_identity(context, image)
         run.finish("identity_mismatch", *reasons)
         return True
 
@@ -913,13 +984,19 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if run.unreadable > tt.MAX_UNREADABLE_FRAMES:
                 run.finish("ocr_unreadable", "card_name")
             return True
-        matches = []
+        matches, meta = [], {}
         try:
             meta = getattr(self.card_index(), "meta", None) or {}
             want = tt.name_key(name)
             matches = [cid for cid, m in meta.items() if tt.card_name(m) and tt.name_key(tt.card_name(m)) == want]
         except Exception:  # identity by name only; a missing DB index never blocks the name binding
             matches = []
+        if not matches:
+            fits = {cid: tt.card_name(m) for cid, m in meta.items()
+                    if tt.card_name(m) and tc.symbols_misread(tt.name_key(name), tt.name_key(tt.card_name(m)))}
+            if len(fits) == 1:       # the same card with its symbols dropped (【Happyplace】 = 【Happy♡place】)
+                matches, name = list(fits), next(iter(fits.values()))
+        run.named_by_detail = True
         run.target_name, run.default_bind_pending, run.unreadable = name, False, 0
         run.target_id = matches[0] if len(matches) == 1 else None
         run.identity_frame = None
@@ -1048,8 +1125,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             return getattr(run, "sort_key_phase", None) in ("open_requested", "pick_requested", "abandon")
         if want == "filter_popup_active":
             plan = getattr(run, "filter_plan", None)
-            return plan is not None and plan.phase in ("open_requested", "resetting_stale", "seek", "ticked",
-                                                       "restore_requested", "restore_resetting")
+            return plan is not None and plan.phase in tf.POPUP_PHASES
         return False
 
     def plan(self, context, image, p):

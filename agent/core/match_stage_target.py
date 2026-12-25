@@ -31,8 +31,10 @@ STAGE_REWARD = {
     13: "vo", 14: "da", 15: "vi", 16: "vo", 17: "da", 18: "vi", 19: "vo", 20: "da", 21: "vi",
     **{n: "role" for n in range(22, 26)},
 }
-# Area of each global stage number (3 per area, EX = area 8 with 22–25).
-STAGE_AREA = {n: min(8, (n - 1) // 3 + 1) for n in STAGE_REWARD}
+# EX is a label on the game screen and area 8 in the user's saved stage selections.
+EX_AREA = 8
+STAGE_AREA = {n: min(EX_AREA, (n - 1) // 3 + 1) for n in STAGE_REWARD}
+EX_STAGES = frozenset(n for n, area in STAGE_AREA.items() if area == EX_AREA)
 
 
 def attribute(stage):

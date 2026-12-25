@@ -94,7 +94,8 @@ class FixFlow(unittest.TestCase):
                                   "options_popup_off", "options_save", "options_saved_close", "options_back",
                                   "hub_options", "options_scroll_down", "options_scroll_down", "options_back",
                                   "hub_schedule"])
-        after = dict(walk.after[:8])
+        # A stray page or dialog after a tap is left by _detour, so its screens are expected next to the page itself.
+        after = {i: screens - (nav.DETOUR_SCREENS - {"Options"}) for i, screens in walk.after[:8]}
         self.assertEqual(after["options_unread_off"], {"Options"})
         self.assertEqual(after["options_popup_off"], {"Options"})
         self.assertEqual(after["options_save"], {"Options"})          # the game stays on the page (live 10-25)
@@ -219,7 +220,10 @@ class FixFlow(unittest.TestCase):
         walk("Hub")
         d = walk("Options", SAVED)                                   # Maa did not tap 保存 in this pass
         self.assertEqual((d.action, d.reason), ("stop", "options_dialog"))
-        rt = runtime(record(BEFORE), input_enabled=True)             # a page the user opened
+        rt = runtime(record(BEFORE), input_enabled=True)             # a page the user opened: 閉じる, then stop
+        for _ in range(nav.DETOUR_LIMIT):
+            d = rt.decide("Options", SAVED)
+            self.assertEqual((d.action, d.intent, d.reason), ("click", "options_saved_close", "detour"))
         d = rt.decide("Options", SAVED)
         self.assertEqual((d.action, d.reason), ("stop", "options_dialog"))
 

@@ -24,8 +24,8 @@ def png_bytes():
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
 ENZA = {
-    "https://shinycolors.enza.fun/assets/7f697481939646e7371fd37596e0055b265b229c4f94dffac38bf51b87fce6a4?v=49",
-    "https://shinycolors.enza.fun/assets/50989a84739aa52800afb56fb9cac1330207c874390b256ca2acde5e4bd74c75?v=46",
+    "https://shinycolors.enza.fun/assets/7f697481939646e7371fd37596e0055b265b229c4f94dffac38bf51b87fce6a4?v=50",
+    "https://shinycolors.enza.fun/assets/50989a84739aa52800afb56fb9cac1330207c874390b256ca2acde5e4bd74c75?v=47",
     "https://shinycolors.enza.fun/assets/7d84382d6ef3a1e5580d739ea856f79a5c24b0bfb596224b655ce89fb0c255e1?v=7",
     "https://shinycolors.enza.fun/assets/33c9066ff372eee1ca7d09078701994b87fa93f7516540b5e53456fe222bfc5d?v=8",
     "https://shinycolors.enza.fun/assets/7221d3d1d9e0bbb01a3e8419c5b98964887bb0d43ef2d8a930787b95278273c9?v=1",
@@ -577,10 +577,10 @@ class LocalOnlyStorageTests(unittest.TestCase):
                   "const cls = (e) => e?.getAttribute('class') || '';"
                   "const plate = g.itemIcon(g.itemSpec(null, 'mission'), { size: 24, label: '' });"
                   "const none = g.itemIcon(g.itemSpec(null, 'shop'), { size: 24, label: '' });"
-                  "const task = t.taskIcon(null, 'MissionsClaim', { size: 24 }).childNodes[0];"
-                  "const fes = t.taskIcon(null, 'GradeFes', { size: 24 }).childNodes[0];"
+                  "const icon = (n) => { const el = t.taskIcon(null, n, { size: 24 }); return cls(el).startsWith('ic') ? el : el.childNodes[0]; };"
+                  "const task = icon('MissionsClaim'), fes = icon('GradeFes');"
                   "console.log(JSON.stringify({ plate: cls(plate), inner: cls(plate.childNodes[0]), none: cls(none),"
-                  " task: [cls(task), cls(task.childNodes[0])], fes: [cls(fes), fes.childNodes[0].tagName],"
+                  " task: cls(task), fes: cls(fes),"
                   " names: [produceName('p_secret_memo', {}), produceName('p_tart_blue_2', {}),"
                   " produceName('p_tart_blue_2', { name: 'X' }), produceName('p_new', { look: '红盒' })],"
                   " sure: Object.entries(g.P_ITEM_NAMES).filter(([, v]) => v.sure).map(([k]) => k).sort() }));")
@@ -591,13 +591,10 @@ class LocalOnlyStorageTests(unittest.TestCase):
         self.assertIn("glyph-plate", out["plate"])
         self.assertIn("tone-sky", out["plate"])
         self.assertEqual(out["inner"], "glyph-mask")
-        # One treatment for task icons: always the tinted plate; glyph inside, or the coloured badge where no glyph exists.
-        self.assertIn("glyph-plate", out["task"][0])
-        self.assertEqual(out["task"][1], "glyph-mask")
-        # 2026-10-09: no coloured item tiles inside badges; Grade has no game glyph -> filled project glyph on the badge.
-        self.assertIn("line-plate", out["fes"][0])
-        self.assertNotIn("badge-plate", out["fes"][0])
-        self.assertEqual(out["fes"][1].lower(), "svg")
+        # 0.2 定稿: task icons are bare one-colour layers (no plate, no per-task tone), the same treatment for every task.
+        for plate in ("glyph-plate", "line-plate", "badge-plate", "tone-"):
+            self.assertNotIn(plate, out["task"] + out["fes"])
+        self.assertTrue(out["task"].split()[0] == out["fes"].split()[0] == "ic")
         self.assertIn("item-line", out["none"])  # no glyph in the manifest: self-drawn line plate
         # 2026-10-08d: every pinned Produce item name was read from アイテム一覧, so none is marked 推测.
         self.assertEqual(out["names"], ["秘密のメモ帳", "ヒーリングフルーツタルト(2個入り)", "X", "未确认名称（红盒）"])
@@ -607,17 +604,16 @@ class LocalOnlyStorageTests(unittest.TestCase):
     def test_task_and_tab_icons_cover_tasks_and_fall_back_to_line_icons(self):
         schema = json.loads((UI / "fixtures" / "schema.json").read_text(encoding="utf-8"))
         script = ("import { GLYPHS as ICONS } from './ui/components/glyphs.js';"
-                  "import { TASK_ICONS, TAB_ICONS, taskIconSource } from './ui/components/task-icons.js';"
+                  "import { ICONS as DRAWN, TASK_ICONS, TAB_ICONS } from './ui/components/task-icons.js';"
                   "import { useGameAssets, ITEM_DEFAULTS, readingItemKey } from './ui/components/game-assets.js';"
                   "const names = JSON.parse(process.argv[1]);"
-                  "const before = names.map(taskIconSource);"
                   "const a = useGameAssets({ icons: { ui_home: { src: 'game-assets/icons/ui_home.png', mode: 'glyph' },"
                   " ui_fes_p: { src: 'game-assets/icons/ui_fes_p.png', mode: 'tile' }, ui_evil: { src: 'https://x.example/a.png' } } });"
                   "console.log(JSON.stringify({ missing: names.filter((n) => !TASK_ICONS[n]),"
                   " tabsMissing: JSON.parse(process.argv[2]).filter((k) => !TAB_ICONS[k]),"
-                  " badLines: [...Object.values(TASK_ICONS), ...Object.values(TAB_ICONS), ...Object.values(ITEM_DEFAULTS)]"
-                  "  .map((s) => s.line || s.icon).filter((n) => !ICONS[n]),"
-                  " before, startup: taskIconSource('Startup'), grade: taskIconSource('GradeFes'), icons: Object.keys(a.icons).sort(),"
+                  " undrawn: [...Object.values(TASK_ICONS), ...Object.values(TAB_ICONS)].filter((n) => !DRAWN[n]),"
+                  " badLines: [...Object.values(DRAWN).map((s) => s[0]), ...Object.values(ITEM_DEFAULTS).map((s) => s.line || s.icon)].filter((n) => !ICONS[n]),"
+                  " icons: Object.keys(a.icons).sort(),"
                   " glyph: a.icons.ui_home.glyph, tile: a.icons.ui_fes_p.glyph,"
                   " readings: [{ key: 'missions' }, { key: 'stamina' }, { key: 'x', item: 'money' }, { key: 'x' }].map(readingItemKey) }));")
         names = [t["name"] for t in schema["tasks"]]
@@ -631,8 +627,7 @@ class LocalOnlyStorageTests(unittest.TestCase):
         self.assertEqual(out["missing"], [])
         self.assertEqual(out["tabsMissing"], [])
         self.assertEqual(out["badLines"], [])
-        self.assertEqual(set(out["before"]), {"line"})  # no manifest: every task still has a (line) icon
-        self.assertEqual((out["startup"], out["grade"]), ("game", "line"))  # Grade: filled crown glyph (no game glyph)
+        self.assertEqual(out["undrawn"], [])   # every icon has a fallback glyph for a PC without the layer files
         self.assertEqual(out["icons"], ["ui_fes_p", "ui_home"])
         self.assertEqual((out["glyph"], out["tile"]), (True, False))
         self.assertEqual(out["readings"], ["mission", "stamina", "money", None])

@@ -132,23 +132,51 @@ class UiHostGuardTests(unittest.TestCase):
 
     def test_only_the_engine_supervisor_starts_processes(self) -> None:
         # U2: the supervisor is the single place in the host that creates a child process.
-        users = sorted(path.name for path in _sources() if re.search(r"new Process|ProcessStartInfo|Process\.Start", _code(path)))
+        users = sorted(path.name for path in _sources() if re.search(r"\bnew Process\b|ProcessStartInfo|Process\.Start", _code(path)))
         # BrowserHostForm.cs is the pre-existing legacy demo host (its own daily button), unchanged by U2.
         # UiEngineSelfTest.cs starts the project Python with tests/fixtures/ui/fake_worker.py for the self-tests.
         # UiCardScan.cs: the 「扫描持有卡」 supervisor, the only place that starts the supervised --live CardScan;
         # UiCardScanSelfTest.cs only starts a trivial PowerShell child to exercise it.
         # UiKnowhowScan.cs: the 「扫描ノウハウ」 supervisor (same mechanics, supervised --live KnowhowScan only);
         # UiKnowhowScanSelfTest.cs only starts a trivial PowerShell child to exercise it.
+        # UiEngineSelfTest checks command arguments without launching. UiStage283Preview reads a roster via stdin.
+        # UiTeamScreen.cs (带书「读取画面」): one display frame piped to tools/team_screen_read.py; nothing written, no input.
+        # UiStartupCheck only checks the local card library index.
         # UiTeamPropose.cs (U05, 2026-10-12): 「重新生成推荐」 runs only the offline tools/auto_team_propose.py (local files,
         # no game frame, no input); one process at a time with a timeout.
         # ShellOpen.cs (2026-10-15 设置 → 问题反馈 / 关于 / 更新): Explorer at a host-chosen dev_assets/private folder or file and
         # the default browser at https://github.com/<interface.json github> pages; the page never supplies a path or URL.
         # UiCardLibrary: fixed public-data updater, independent of game input; its self-test uses local fixture children.
         # UpdateLauncher.cs (2026-11-27 重启并更新): only <root>\MaaShinyColors.exe --update, the package's own launcher.
+        # ImmersiveTranslation.cs (2026-12 沉浸翻译): only the fixed local tools/immersive_translation_worker.py via
+        # UiEngineSupervisor.NewStartInfo; offline, no game input.
+        # Stage283Watch.cs (v0.2 283 Stage 半自动): only the fixed `python -X utf8 tools/stage283_watch_worker.py --stdio`
+        # via UiEngineSupervisor.NewStartInfo, one at a time; it receives frames and never sends game input.
+        # Stage283SelfTest.cs only starts a PowerShell stand-in worker that answers from a canned script.
         # UiFaultSelfTest.cs (0.1.16) starts only local fixture children to exercise the fault paths.
-        self.assertEqual(users, ["BrowserHostForm.cs", "ShellOpen.cs", "UiCardLibrary.cs", "UiCardLibrarySelfTest.cs", "UiCardScan.cs", "UiCardScanSelfTest.cs",
-                                 "UiEngineSelfTest.cs", "UiEngineSupervisor.cs", "UiFaultSelfTest.cs", "UiKnowhowScan.cs", "UiKnowhowScanSelfTest.cs", "UiTeamPropose.cs",
-                                 "UpdateLauncher.cs"])
+        # UiDockSelfTest.cs runs tests/fixtures/ui/fake_engine.py (no Maa, no game) to close the window beside a run.
+        self.assertEqual(users, ["BrowserHostForm.cs", "ImmersiveTranslation.cs", "ShellOpen.cs", "Stage283SelfTest.cs", "Stage283Watch.cs",
+                                 "UiCardLibrary.cs", "UiCardLibrarySelfTest.cs", "UiCardScan.cs", "UiCardScanSelfTest.cs", "UiDockSelfTest.cs",
+                                 "UiEngineSelfTest.cs", "UiEngineSupervisor.cs", "UiFaultSelfTest.cs", "UiKnowhowScan.cs", "UiKnowhowScanSelfTest.cs",
+                                 "UiStage283Preview.cs", "UiStartupCheck.cs",
+                                 "UiTeamPropose.cs", "UiTeamScreen.cs", "UpdateLauncher.cs"])
+        self.assertNotRegex(_code(UI_HOST / "UiEngineSelfTest.cs"), r"\bnew Process\b|Process\.Start")
+        preview = _read(UI_HOST / "UiStage283Preview.cs")
+        self.assertIn('start.ArgumentList.Add("tools/stage283_team_advisor.py")', preview)
+        self.assertIn('start.ArgumentList.Add("--preview")', preview)
+        self.assertIn('start.ArgumentList.Add("--owned-stdin")', preview)
+        startup = _read(UI_HOST / "UiStartupCheck.cs")
+        self.assertIn('"tools/update_card_library.py", "--check-index"', startup)
+        screen = _read(UI_HOST / "UiTeamScreen.cs")
+        self.assertIn('start.ArgumentList.Add("tools/team_screen_read.py")', screen)
+        for helper in (preview, startup, screen):
+            for banned in ("--allow", "--live", "--simulate-input", "--supervised-task", "UseShellExecute = true"):
+                self.assertNotIn(banned, helper)
+        stage283 = re.sub(r"//[^\n]*", "", _read(HOST / "Stage283Watch.cs"))
+        self.assertIn('["-X", "utf8", WorkerScript, "--stdio"]', stage283)
+        self.assertIn('WorkerScript = "tools/stage283_watch_worker.py"', stage283)
+        for banned in ("UseShellExecute = true", "cmd.exe", "--live", "SendMouseInput"):
+            self.assertNotIn(banned, stage283)
         launcher = _read(ROOT / "browser_host" / "UpdateLauncher.cs")
         self.assertIn('Path.Combine(root, "MaaShinyColors.exe")', launcher)
         self.assertIn('Argument = "--update"', launcher)
@@ -182,12 +210,18 @@ class UiHostGuardTests(unittest.TestCase):
 
     def test_engine_supervisor_never_passes_live_or_spend_flags(self) -> None:
         text = re.sub(r"//[^\n]*", "", _read(UI_HOST / "UiEngineSupervisor.cs"))  # comments may name the banned flags
-        # 2026-10-11: the only exception is W.I.N.G. — `--wing` (the engine itself adds --live --supervised-task under the
-        # CLI's validation) and `--allow-produce-spend`, passed only for a W.I.N.G. launch the page confirmed.
+        # Both Produce modes have distinct per-launch flags. Neither can authorize the other.
         self.assertEqual(text.count('"--allow-produce-spend"'), 1)
         self.assertIn('if (launch.AllowProduceSpend) { info.ArgumentList.Add("--allow-produce-spend"); }', text)
         self.assertIn("wing && allowProduceSpend", text)
         text = text.replace('"--allow-produce-spend"', "")
+        self.assertEqual(text.count('"--allow-stage283-spend"'), 1)
+        self.assertIn('stage283 && allowStage283Spend', text)
+        self.assertIn('if (allowStage283Spend && !stage283)', text)
+        self.assertRegex(text, r'else if \(launch\.Stage283 && launch\.SessionPath is not null\)\s*\{\s*'
+                         r'info\.ArgumentList\.Add\("--stage283"\);\s*if \(launch\.AllowStage283Spend\) '
+                         r'\{ info\.ArgumentList\.Add\("--allow-stage283-spend"\); \}')
+        text = text.replace('"--allow-stage283-spend"', "")
         # UiWingGate reads the host's own pipeline-input state as a precondition; it never sets it.
         self.assertIn('host["pipeline_input_enabled"]?.GetValue<bool>() != true', text)
         text = text.replace('host["pipeline_input_enabled"]', "")
@@ -267,7 +301,7 @@ class UiHostGuardTests(unittest.TestCase):
 
     def test_profile_writes_are_atomic_and_private(self) -> None:
         store = _read(UI_HOST / "UiProfileStore.cs")
-        self.assertIn("File.Move(temp, Path, overwrite: true);", store)
+        self.assertIn("SafeFile.Replace(temp, Path);", store)
         shell = _read(UI_HOST / "UiShellForm.cs")
         self.assertIn('Path.Combine(data, "ui", "profile.json")', shell)
         self.assertIn('Path.Combine(data, "ui-webview2-profile")', shell)
@@ -396,7 +430,7 @@ class UiHostGuardTests(unittest.TestCase):
         self.assertIn('Guid("4D93059D-097B-4651-9A60-F0F25116E2F3")', dcomp)
         self.assertIn("void SetTransform(ref System.Numerics.Matrix3x2 matrix);", dcomp)
         prefs = _read(UI_HOST / "UiHostPrefs.cs")
-        self.assertIn("File.Move(temp, path, overwrite: true);", prefs)
+        self.assertIn("SafeFile.Replace(temp, path);", prefs)
         self.assertIn('Path.Combine(data, "ui", "host-window.json")', _read(UI_HOST / "UiGameDock.cs"))
         # Caption only over the host-painted header strip, never over the game viewport.
         self.assertIn("Frameless && _chromeHeader is { } header && header.Bounds.Contains(client)", form)
@@ -419,7 +453,7 @@ class UiHostGuardTests(unittest.TestCase):
         for banned in ("CaptureImage", "CapturePreviewAsync", "SendMouseInput", "CoreWebView2", "PostWebMessage"):
             self.assertNotIn(banned, buttons)
         css = _read(ROOT / "ui" / "styles" / "app.css")
-        match = re.search(r"\.app-header\.has-window-controls \{ --window-controls-w: (\d+)px; padding-right: calc\(var\(--window-controls-w\)", css)
+        match = re.search(r"\.app-header\.has-window-controls \{ --window-controls-w: (\d+)px; padding-right: var\(--window-controls-w\); \}", css)
         self.assertIsNotNone(match)
         self.assertEqual(int(match.group(1)), count * width)
         app = _read(ROOT / "ui" / "app.js")
@@ -454,15 +488,62 @@ class UiHostGuardTests(unittest.TestCase):
         self.assertLess(reload.index('InvalidateFrame("manual_reload");'), reload.index("_webView.CoreWebView2.Reload();"))
         self.assertEqual(reload.count(".Reload()"), 1)  # game-data clearing has its own completion reload
 
+    def test_closing_waits_for_the_run_without_blocking(self) -> None:
+        form = _read(HOST / "CompositionDemoForm.cs")
+        self.assertIn("if (_closeGate.Hold(closing.CloseReason)) { closing.Cancel = true; }", form)
+        self.assertIn("_uiDock!.StopWork();", form)
+        self.assertIn("Router.Closing = true;", _read(UI_HOST / "UiGameDock.cs"))
+        self.assertIn("程序正在关闭", _read(UI_HOST / "UiMessageRouter.cs"))
+
+    def test_every_game_screenshot_has_a_time_limit(self) -> None:
+        form = _read(HOST / "CompositionDemoForm.cs")
+        capture = form[form.index("_captureDeadline.Take("):]
+        capture = capture[:capture.index(END_OF_METHOD)]
+        self.assertIn("CapturePreviewAsync(", capture)
+        self.assertIn('InvalidateFrame("capture_failed"); throw;', capture)   # late = failed, never a frame to click on
+        limit = int(re.search(r"timeoutMs = ([\d_]+)", _read(HOST / "CaptureDeadline.cs")).group(1).replace("_", ""))
+        self.assertLess(limit, 5_000)   # agent/core/browser_bridge.py gives up after 5 s
+
+    def test_prefs_reach_the_disk(self) -> None:
+        save = _read(UI_HOST / "UiHostPrefs.cs")
+        self.assertLess(save.index("stream.Flush(flushToDisk: true);"), save.index("SafeFile.Replace(temp, path);"))
+
+    def test_connection_state_is_in_the_footer_only(self) -> None:
+        form = _read(HOST / "CompositionDemoForm.cs")
+        for text in ("已连接", "未连接", "登录中", "桌面已锁定", "暂不能操作", "后台运行", "游戏操作未开启"):
+            self.assertIn(f'("{text}", Ui.UiHostChrome.Tone.', form)
+        self.assertNotIn("程序输入：", form)
+        header = _read(ROOT / "ui" / "components" / "header.js")
+        self.assertIn("this.append(...[brand, logBtn, stop, panelWindowButton(state, actions)].filter(Boolean));", header)
+        dock, tokens = _read(UI_HOST / "UiGameDock.cs"), _read(ROOT / "ui" / "styles" / "tokens.css").upper()
+        tones = dock[dock.index("private Color ToneColor"):][:700]
+        colors = ["#" + "".join(rgb) for rgb in re.findall(r"FromArgb\(0x(\w\w), 0x(\w\w), 0x(\w\w)\)", tones)]
+        self.assertEqual(len(colors), 4)
+        for color in colors:
+            self.assertIn(color, tokens)
+
+    def test_footer_size_list_only_resizes_the_window(self) -> None:
+        # 2026-12-24 user: pick the displayed game size under the game; the canvas stays 1280x720.
+        form = _read(HOST / "CompositionDemoForm.cs")
+        self.assertIn("_chromeFooter.Label = Ui.UiSizeMenu.SizeText(layout.Game.Size);", form)
+        apply = form[form.index("internal bool SetGameSize(int width)"):]
+        apply = apply[:apply.index("\n    }\n")]
+        self.assertIn("Bounds = new Rectangle(", apply)
+        self.assertIn("SaveWindowPrefs();", apply)
+        for banned in ("_webView", "_viewport", "SetScale", "SendMouseInput"):
+            self.assertNotIn(banned, apply)
+        self.assertIn("PresetWidths = [960, 1120, 1280, 1440, 1600, 1920, 2560];", _read(HOST / "GameDisplay.cs"))
+
     def test_no_safety_tab_and_produce_renamed(self) -> None:
         header = _read(ROOT / "ui" / "components" / "header.js")
         self.assertNotIn('key: "safety"', header)   # 2026-11-19 user: removed
         self.assertFalse((ROOT / "ui" / "components" / "safety-panel.js").exists())
         # 2026-10-13: W.I.N.G. is back on its own 「Produce」 tab (not part of the daily queue); 「运行中」 shows the live run.
-        self.assertIn('{ key: "produce", label: "Produce" },', header)
+        self.assertIn('{ key: "produce", label: "培育" },', header)
         # the 「运行中」 tab is additionally shown only while a run is live (state.liveTab, set by app.js).
         self.assertIn("return TABS.filter((t) => (!t.dev || state.prefs?.developer === true)\n"
-                      "    && (!t.live || state.liveTab === true || state.activeTab === \"live\"))", header)
+                      "    && (!t.live || state.liveTab === true)\n"
+                      "    && (!t.s283 || state.s283Active === true || state.activeTab === \"s283\"))", header)
         annotations = json.loads(_read(ROOT / "ui" / "annotations.json"))
         self.assertEqual(annotations["tasks"]["AutoProduce"]["name"], "W.I.N.G.")
         task = json.loads(_read(ROOT / "assets" / "tasks" / "auto_produce.json"))["task"][0]

@@ -430,6 +430,14 @@ class ThirdDemoReplay(unittest.TestCase):
         self.assertEqual((summary["unguarded_click_intents"], summary["clicks_sent"], summary["input_attempts"],
                           summary["crashes"]), (0, 0, 0, 0), self.report["unguarded"])
         self.assertEqual(sorted(self.report["segments"]), ["01", "02", "03"])
+        # 2026-12-24: pages the run did not ask for are left by their exit; 諦める is answered with キャンセル.
+        seen = {(d["label"], d["screen"], d["intent"]) for d in self.report["detours"]}
+        self.assertIn(("AbandonDialog", "AbandonDialog", "dialog_dismiss"), seen)
+        self.assertIn(("Overlay", "UnknownDialog", "dialog_dismiss"), seen)
+        self.assertEqual({i for *_, i in seen} - {"dialog_dismiss", "page_return", "picker_filter_cancel", "unit_back",
+                                                  "picker_sort_apply", "options_back", "options_saved_close"}, set())
+        for label, screen, _ in seen - {s for s in seen if s[1] == s[0]}:
+            self.assertIn(label, ("Overlay", "Minigame"), (label, screen))
 
     def test_coverage_and_end_flow(self):
         summary = self.report["summary"]
@@ -440,7 +448,6 @@ class ThirdDemoReplay(unittest.TestCase):
             good, total = map(int, self.report["per_label"][label].split("/"))
             self.assertEqual(good, total, label)
         stops = self.report["stops"]
-        self.assertGreaterEqual(stops.get("abandon_dialog_not_automated", 0), 1)    # 諦める never answered
         self.assertGreaterEqual(stops.get("reward_sell_mode", 0), 1)                # 売却する never pressed
         self.assertGreaterEqual(stops.get("produce_end_destructive_dialog", 0), 1)
 

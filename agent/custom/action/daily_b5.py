@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from maa.agent.agent_server import AgentServer
 
-from agent.core import business_custom, grade_custom, match_custom, training_custom
+from agent.core import business_custom, fes_ticket, grade_custom, match_custom, training_custom
 from agent.core.task_custom import RuntimeAction, RuntimeRecognition
 
 
@@ -99,6 +99,20 @@ class GradeSpendError(_action(grade_custom.RUNTIME, "spend_error")):
 
 # ---- MatchSkip (sampling by default; skipping only with sample_only off)
 AgentServer.custom_recognition("SC.Match.State")(_recognition(match_custom.RUNTIME, "state"))
+# Recovery-ticket step before Match / Grade (never runs here: this process has no spend authority)
+FES_TICKET = fes_ticket.for_tasks(None, match_custom.RUNTIME, grade_custom.RUNTIME)
+AgentServer.custom_recognition("SC.FesTicket.State")(_recognition(FES_TICKET, "state"))
+AgentServer.custom_recognition("SC.FesTicket.Observe")(_recognition(FES_TICKET, "observe"))
+AgentServer.custom_recognition("SC.FesTicket.Plan")(_recognition(FES_TICKET, "plan"))
+AgentServer.custom_recognition("SC.FesTicket.Check")(_recognition(FES_TICKET, "check"))
+AgentServer.custom_recognition("SC.FesTicket.Used")(_recognition(FES_TICKET, "used"))
+
+
+@AgentServer.custom_action("SC.FesTicket.GiveUp")
+class FesTicketGiveUp(_action(FES_TICKET, "give_up")):
+    """Nothing spent: go on with the rights there are. An uncertain ticket use ends the task."""
+
+
 @AgentServer.custom_recognition("SC.Match.Plan")
 class MatchPlan(match_custom.MatchPlanRecognition):
     def __init__(self):

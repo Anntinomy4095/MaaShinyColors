@@ -1,8 +1,9 @@
 // 设置 → 存储: how much local data dev_assets/private holds per category, 清理 per category (confirm dialog)
 // and 自动清理 (default off, keep 7 / 14 / 30 days). The page only asks (storage.status / storage.clean / storage.auto); the
 // host decides which files belong to a category, never deletes settings, login, scan results or ledgers, and refuses while
-// a run, scan or recording is active. A host build without status.update.storage shows 「需要更新程序」.
+// a run, scan or recording is active. A host build without status.update.storage shows 「需更新程序」.
 import { h } from "./dom.js";
+import { setButton, setGroup, setLine, switchRow } from "./settings-rows.js";
 import { formatBytes } from "./game-data.js";
 
 export const STORAGE_CATEGORIES = [
@@ -15,14 +16,14 @@ export const STORAGE_CATEGORIES = [
 export const STORAGE_KINDS = [
   { key: "failures", label: "失败截图", what: "任务失败时的截图" },
   { key: "diag", label: "诊断样本", what: "未知画面、识别评估、任务取证帧" },
-  { key: "manual", label: "手动采样", what: "手动采样的截图（不会自动清理）" },
-  { key: "scanframes", label: "扫描记录帧", what: "持有卡、ノウハウ扫描的截图（扫描记录保留）" },
+  { key: "manual", label: "手动采样", what: "手动采样的截图" },
+  { key: "scanframes", label: "扫描记录帧", what: "持有卡、ノウハウ扫描的截图" },
   { key: "logs", label: "运行记录", what: "运行日志与历史（保留最近 2 天）" },
   { key: "videos", label: "录像", what: "录像文件（MP4）", hideEmpty: true },
   { key: "cache", label: "手牌识别", what: "Live 手牌头像与技能的对应（删除后每张卡重新点一次）" },
 ];
 export const OTHER_HINT = "设置、登录、扫描结果和消耗记录";
-export const AUTO_HINT = "程序启动和每次运行结束后：失败截图只留最近 20 个（7 天内），诊断样本和扫描帧留 24 小时，运行记录留 7 天。手动采样、录像不会自动删除。";
+export const AUTO_HINT = "失败截图保留最近 20 个（7 天内），诊断样本和扫描帧 24 小时，运行记录 7 天。手动采样和录像不清理。";
 export const AUTO_DAYS = 7;
 const DAY = 86400000;
 
@@ -65,7 +66,7 @@ export function storageModel(host) {
 
 /** Why 清理 cannot be used now, or "" when it can. */
 export function storageBlocker(state, model = storageModel(state?.host)) {
-  if (!model.supported) return "需要更新程序";
+  if (!model.supported) return "需更新程序";
   if (state?.run?.active) return "任务运行中";
   if (model.blocker) return BLOCKER_TEXT[model.blocker] || "现在不能清理";
   if (model.state === "cleaning") return "正在清理…";
@@ -75,11 +76,12 @@ export function storageBlocker(state, model = storageModel(state?.host)) {
 
 /** Fold-card summary: 「共 1.2 GB · 自动 14 天」 / 「计算中…」. */
 export function storageSummary(model) {
-  if (!model.supported) return "需要更新程序";
-  const auto = model.auto.enabled ? " · 自动清理" : "";
+  // UI conciseness pass: the size, plus 「自动清理关」 only when the default-on switch is off
+  if (!model.supported) return "需更新程序";
+  const auto = model.auto.enabled ? "" : " · 自动清理关";
   if (model.state === "cleaning") return `正在清理…${auto}`;
   if (!model.known || model.total === null) return `计算中…${auto}`;
-  return `共 ${formatBytes(model.total)}${auto}`;
+  return `${formatBytes(model.total)}${auto}`;
 }
 
 /** 「上次清理：释放 35 MB（120 个文件）」 */
@@ -99,9 +101,9 @@ export function openStorageConfirm(category, { onConfirm } = {}) {
   const files = category.cleanableFiles ?? 0;
   dialog.append(
     h("h2", { id: "storage-confirm-title", class: "dialog-title", text: `清理${category.label}` }),
-    h("ul", { class: "card-scan-lines" },
-      h("li", { class: "small", title: category.what, text: `${category.what} · ${files} 个文件 · 约 ${formatBytes(category.cleanable ?? 0)}` }),
-      h("li", { class: "small", text: "任务、设置和登录不受影响；2 小时内的文件保留；删除后不能恢复" })),
+    // UI conciseness pass: object + core consequence in one line; what is kept is the tooltip
+    h("p", { class: "small", 
+      text: `${category.what} · ${files} 个文件 · 约 ${formatBytes(category.cleanable ?? 0)}，删除后不能恢复` }),
     h("div", { class: "dialog-actions" },
       h("span", { class: "grow" }),
       h("button", { type: "button", class: "btn", dataset: { storageCancel: "1" }, onclick: close }, "取消"),
@@ -117,7 +119,7 @@ export function openKnowhowResetConfirm(onConfirm) {
   const close = () => { dialog.close(); dialog.remove(); };
   dialog.append(
     h("h2", { id: "knowhow-reset-title", class: "dialog-title", text: "清空书库扫描数据" }),
-    h("p", { class: "small", text: "已读书目、待归档的新书和续扫进度将移至备份。愿望清单保留，下次从头扫描。" }),
+    h("p", { class: "small", text: "书库记录移至备份，愿望清单保留" }),
     h("div", { class: "dialog-actions" },
       h("span", { class: "grow" }),
       h("button", { type: "button", class: "btn", onclick: close }, "取消"),
@@ -132,7 +134,7 @@ export function openCardResetConfirm(onConfirm) {
   const close = () => { dialog.close(); dialog.remove(); };
   dialog.append(
     h("h2", { id: "card-reset-title", class: "dialog-title", text: "清空持有卡数据" }),
-    h("p", { class: "small", text: "已扫描的持有卡、Lv/凸记录、待确认项和续扫进度将移至备份并清空。卡牌基础资料与图标保留，下次从头扫描。" }),
+    h("p", { class: "small", text: "持有卡记录移至备份，卡牌资料保留" }),
     h("div", { class: "dialog-actions" },
       h("span", { class: "grow" }),
       h("button", { type: "button", class: "btn", onclick: close }, "取消"),
@@ -159,41 +161,32 @@ export function allKinds(model) {
 export function storageView(state, actions) {
   const model = storageModel(state.host);
   actions.storageStatus?.(false);   // throttled by the app; the host refreshes a stale cache in the background
-  if (!model.supported) return h("p", { class: "muted small", text: "需要更新程序后才能查看存储。" });
+  if (!model.supported) return setGroup("本机存储", null, { note: "需更新程序" });
   const blocker = storageBlocker(state, model);
   const resetBlocker = state?.run?.active ? "任务运行中" : BLOCKER_TEXT[model.blocker] || (model.blocker ? "任务正在运行" : "");
+  const size = (bytes) => h("span", { class: "set-value num", text: bytes === null ? "—" : formatBytes(bytes) });
   const all = allKinds(model);
   const allReason = blocker || (!all.cleanable && model.known ? "没有可清理的文件" : "");
   const rows = model.kinds.filter((k) => !(k.hideEmpty && model.known && !k.files)).map((c) => {
     const reason = blocker || (!c.cleanable && model.known ? "没有可清理的文件" : "");
     const detail = c.files ? [`${c.files} 个文件`, ageText(c.oldest)].filter(Boolean).join(" · ") : "";
-    return h("li", { class: "storage-row", dataset: { storage: c.key } },
-      h("span", { class: "storage-name", title: c.what }, h("span", { text: c.label }), detail ? h("span", { class: "muted small", text: detail }) : null),
-      h("span", { class: "num muted small storage-size", text: c.bytes === null ? "—" : formatBytes(c.bytes) }),
-      h("button", { type: "button", class: "btn btn-small", disabled: reason ? "" : null, title: reason || `释放约 ${formatBytes(c.cleanable ?? 0)}`,
-        dataset: { focusKey: `storage-clean-${c.key}` }, onclick: () => openStorageConfirm(c, { onConfirm: () => actions.storageClean?.(c.key) }) }, "清理"));
+    const tip = [c.what, detail].filter(Boolean).join(" · ");
+    const row = setLine(c.label, [size(c.bytes), setButton("清理", `storage-clean-${c.key}`, () => openStorageConfirm(c, { onConfirm: () => actions.storageClean?.(c.key) }),
+      { disabled: Boolean(reason), title: reason || `释放约 ${formatBytes(c.cleanable ?? 0)}` })], { hint: tip });
+    row.dataset.storage = c.key;
+    return row;
   });
-  rows.push(h("li", { class: "storage-row", dataset: { storage: "other" } },
-    h("span", { class: "storage-name", title: OTHER_HINT }, h("span", { text: "其他" })),
-    h("span", { class: "num muted small storage-size", text: model.other === null ? "—" : formatBytes(model.other) }),
-    h("span", { class: "storage-gap" })));
+  const other = setLine("其他", size(model.other), { hint: OTHER_HINT, cls: "is-plain" });
+  other.dataset.storage = "other";
   const status = blocker && blocker !== "计算中…" ? blocker : model.state === "scanning" ? "计算中…" : lastText(model.last);
+  const reset = (label, key, open, run) => setLine(label, setButton("清空", key, () => open(run), { tone: "danger", disabled: Boolean(resetBlocker), title: resetBlocker || null }));
   return h("div", { class: "storage" },
-    h("ul", { class: "storage-list" }, rows),
-    h("div", { class: "field form-row" }, h("div", { class: "field-control dev-tool-row" },
-      h("button", { type: "button", class: "btn btn-small", disabled: model.state !== "idle" ? "" : null, dataset: { focusKey: "storage-refresh" },
-        onclick: () => actions.storageStatus?.(true) }, "重新计算"),
-      h("button", { type: "button", class: "btn btn-small", disabled: allReason ? "" : null, title: allReason || `释放约 ${formatBytes(all.cleanable ?? 0)}`,
-        dataset: { focusKey: "storage-clean-all" }, onclick: () => openStorageConfirm(all, { onConfirm: () => actions.storageClean?.("all") }) }, "全部清理"),
-      model.knowhowReset ? h("button", { type: "button", class: "btn btn-small", disabled: resetBlocker ? "" : null, title: resetBlocker || null,
-        dataset: { focusKey: "knowhow-reset" }, onclick: () => openKnowhowResetConfirm(actions.knowhowReset) }, "清空书库扫描数据") : null,
-      model.cardReset ? h("button", { type: "button", class: "btn btn-small", disabled: resetBlocker ? "" : null, title: resetBlocker || null,
-        dataset: { focusKey: "card-reset" }, onclick: () => openCardResetConfirm(actions.cardReset) }, "清空持有卡数据") : null,
-      status ? h("span", { class: "muted small", text: status }) : null)),
-    h("ul", { class: "toggle-list" },
-      h("li", { title: AUTO_HINT },
-        h("span", { class: "switch-text" }, h("span", { id: "storage-auto", text: "自动清理（只保留最近的错误诊断）" })),
-        h("button", { class: `toggle${model.auto.enabled ? " is-on" : ""}`, type: "button", role: "switch", "aria-checked": String(model.auto.enabled),
-          "aria-labelledby": "storage-auto", dataset: { focusKey: "storage-auto" }, onclick: () => actions.storageAuto?.(!model.auto.enabled, AUTO_DAYS) },
-        h("span", { class: "toggle-track" }, h("span", { class: "toggle-thumb" }))))));
+    setGroup("本机存储", [rows, other], { cls: "is-sizes", note: status || (model.total === null ? null : formatBytes(model.total)), actions: [
+      setButton("重新计算", "storage-refresh", () => actions.storageStatus?.(true), { tone: "text", disabled: model.state !== "idle" }),
+      setButton("全部清理", "storage-clean-all", () => openStorageConfirm(all, { onConfirm: () => actions.storageClean?.("all") }),
+        { disabled: Boolean(allReason), title: allReason || `释放约 ${formatBytes(all.cleanable ?? 0)}` })] }),
+    setGroup("维护", [
+      switchRow("storage-auto", "自动清理", model.auto.enabled, () => actions.storageAuto?.(!model.auto.enabled, AUTO_DAYS), { focusKey: "storage-auto", hint: AUTO_HINT }),
+      model.knowhowReset ? reset("书库扫描数据", "knowhow-reset", openKnowhowResetConfirm, actions.knowhowReset) : null,
+      model.cardReset ? reset("持有卡数据", "card-reset", openCardResetConfirm, actions.cardReset) : null]));
 }

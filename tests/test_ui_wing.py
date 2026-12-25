@@ -104,6 +104,7 @@ class WingRunConfigTests(unittest.TestCase):
         option = config["tasks"][0]["option"]
         self.assertEqual((option["halo_route"], option["halo_book"]), ("dig", "auto"))
         self.assertNotIn("halo_goals", option)                       # no Halo items: the default goals
+        self.assertNotIn("skip_taps", option)                        # W.I.N.G. only
         self.assertNotIn("halo_goals", config["tasks"][0]["option"])
         config, _ = self.build(profile(**halo), wanted=[W("Vocal適正◎", purpose="halo")])   # nothing for the dig route
         self.assertNotIn("halo_goals", config["tasks"][0]["option"])  # runs with the default goals
@@ -127,6 +128,18 @@ class WingRunConfigTests(unittest.TestCase):
         option = config["tasks"][0]["option"]
         self.assertEqual((option["halo_book"], option["halo_book_plan"]), ("target", plan))
         run_tasks.supervised_task_config(config, live=True, offline=False, simulate_input=False)
+
+    def test_halo_ranked_books(self):
+        # 2026-12-24: 带书「按目标自动」 takes the list ranked when 开始 was pressed; none fits -> おまかせ編成.
+        halo = {"Produce剧本": 'say "Halo"', "Halo带书": "按目标自动"}
+        book = {"title": "【夜明け】テスト", "vo": 120, "da": 80, "vi": 60, "me": 40, "eval": 650}
+        config, _ = self.build(profile(**halo), wanted=[], halo_book_queue=[book, {**book, "eval": 640}])
+        option = config["tasks"][0]["option"]
+        self.assertEqual((option["halo_book"], len(option["halo_book_queue"])), ("rank", 2))
+        run_tasks.supervised_task_config(config, live=True, offline=False, simulate_input=False)
+        config, _ = self.build(profile(**halo), wanted=[], halo_book_queue=())
+        self.assertEqual(config["tasks"][0]["option"]["halo_book"], "auto")
+        self.assertNotIn("halo_book_queue", config["tasks"][0]["option"])
 
     def test_settings_reach_the_produce_config(self):
         config, _ = self.build(profile(Produce主属性="Da", Produce难度="Master", Produce报酬后OK="Yes", Produce编队槽位="unit3"))
@@ -186,6 +199,39 @@ class WingRunConfigTests(unittest.TestCase):
         _, other_p = self.build(profile(ProduceP卡="1050080010"), snapshot=SNAP)
         self.assertFalse(other_p["snapshot"])
 
+    def test_recommend_auto_attribute_is_the_adopted_teams(self):
+        # 主属性「自动」 of 推荐编队 compares Vo / Da / Vi; the run uses the adopted team's attribute
+        p = "1050080010"
+        s = ["2010010020", "2020020020", "2030030020", "2060060020"]
+        team = {"p_card": p, "s_cards": s, "guest": "2070070020"}
+        alt = {**team, "guest": "2090090020"}
+        swap = {**team, "guest": "2100100020"}
+        proposal = {"version": 2, "engine": "team_v2", "primary": "Vi", "proposal": team,
+                    "alternatives": [{"primary": "Da", "proposal": alt}, {"proposal": swap}]}
+
+        def run(adopted, specialty="Vo", known=True, **option):
+            prof = profile(Produce编队方式="自动编队", ProduceP卡=p, Produce客串=adopted["guest"],
+                           **{f"ProduceS卡{i}": c for i, c in enumerate(adopted["s_cards"], 1)}, **option)
+            with patch("agent.core.produce_config.card_specialty", return_value=specialty), \
+                    patch("agent.core.produce_config.card_info_known", return_value=known):
+                config, info = self.build(prof, proposal=proposal)
+            manual = config["tasks"][0]["option"]["produce_config"]["manual"]
+            self.assertEqual(manual["strategy"], f"{manual['primary_stat'].lower()}_score")
+            self.assertEqual(info["primary_stat"], manual["primary_stat"])
+            return manual["primary_stat"]
+        self.assertEqual(run(team), "Vi")
+        self.assertEqual(run({**team, "s_cards": s[::-1]}), "Vi")               # the S order does not matter
+        self.assertEqual(run(alt), "Da")
+        self.assertEqual(run(swap), "Vi")
+        self.assertEqual(run(team, specialty=None), "Vi")                         # 均衡 P card: decided by the comparison
+        self.assertEqual(run(team, Produce主属性="Da"), "Da")                     # the player's choice wins
+        other = {**team, "guest": "2110110020"}
+        self.assertEqual(run(other), "Vo")                                        # not the shown team: the specialty
+        self.assertEqual(run(other, specialty=None, known=False), "Vo")
+        with self.assertRaisesRegex(ValueError, "主属性「自动」无法"):
+            run(other, specialty=None)
+        self.assertEqual(run(team, Produce剧本='say "Halo"'), "Vo")              # Halo keeps the specialty
+
     def test_recommend_edits_the_chosen_unit_and_ignores_the_snapshot(self):
         # 推荐编队 (2026-10-14, user): Maa picked P + 4 S + Guest; a new Produce overwrites the chosen unit (team_edit)
         rec_p = "1050080010"
@@ -201,6 +247,8 @@ class WingRunConfigTests(unittest.TestCase):
                          (rec_p, [cards[f"ProduceS卡{i}"] for i in range(1, 5)], cards["Produce客串"]))
         self.assertTrue(option["team_edit"])                       # the chosen unit is overwritten
         self.assertIs(option["picker_sort"], True)                 # サポート list sorted by attribute (skipped if disabled)
+        self.assertIs(option["picker_filter"], True)               # and filtered to the wanted idols
+        self.assertIs(option["skip_taps"], True)
         self.assertNotIn("unit_search", option)                    # 自动查找编队 does not apply to 推荐编队
         self.assertEqual(option["produce_config"]["unit_preset"], "unit5")
         self.assertEqual((info["team_source"], info["snapshot"], info["team_edit"], info["overwrite_unit"]),
@@ -211,6 +259,8 @@ class WingRunConfigTests(unittest.TestCase):
         option = config["tasks"][0]["option"]
         self.assertNotIn("team_edit", option)
         self.assertNotIn("picker_sort", option)
+        self.assertNotIn("picker_filter", option)
+        self.assertIs(option["skip_taps"], True)                   # a resumed W.I.N.G. skips animations too
         self.assertNotIn("unit_search", option)
         self.assertIs(option["verify_resume"], True)
         self.assertEqual(option["produce_config"]["team"]["s_cards"], [cards[f"ProduceS卡{i}"] for i in range(1, 5)])
@@ -221,6 +271,8 @@ class WingRunConfigTests(unittest.TestCase):
             config, _ = self.build(rec, snapshot=SNAP)
         self.assertNotIn("team_edit", wing_segments.attach_config(config)["tasks"][0]["option"])
         self.assertNotIn("picker_sort", wing_segments.attach_config(config)["tasks"][0]["option"])
+        self.assertNotIn("picker_filter", wing_segments.attach_config(config)["tasks"][0]["option"])
+        self.assertIs(wing_segments.attach_config(config)["tasks"][0]["option"]["skip_taps"], True)
         # incomplete adoption (no P / missing S) cannot start
         with self.assertRaisesRegex(ValueError, "推荐编队未生成"):
             self.build(profile(Produce编队方式="自动编队", ProduceP卡="", ProduceS卡1="2010010020"))
@@ -429,13 +481,16 @@ class TeamRulesJsTests(unittest.TestCase):
             "const errors = (option) => teamCheck({ schema, annotations, bridgeKind: 'mock', prefs: { owned_cards: owned },"
             "  profile: { tasks: [{ name: 'AutoProduce', enabled: true, option }] } }, 'AutoProduce', { option }).errors;"
             "console.log(JSON.stringify({ auto: errors({ ProduceP卡: '1010010010' }), picked: errors({ ProduceP卡: '1010010010', Produce主属性: 'Da' }),"
-            "  dance: errors({ ProduceP卡: '1010010020' }) }));")
+            "  dance: errors({ ProduceP卡: '1010010020' }), rec: errors({ ProduceP卡: '1010010010', Produce编队方式: '自动编队' }),"
+            "  recHalo: errors({ ProduceP卡: '1010010010', Produce编队方式: '自动编队', Produce剧本: 'say \"Halo\"' }) }));")
         result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
         self.assertIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["auto"])
         self.assertNotIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["picked"])
         self.assertNotIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["dance"])
+        self.assertNotIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["rec"])       # 推荐编队 compares the three
+        self.assertIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["recHalo"])
 
     def test_checklist_snapshot_and_unit_page_two(self):  # noqa: C901 (one node run)
         script = (
@@ -558,9 +613,9 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertIn("持有卡牌为空：需在「资源」页扫描", out["emptyOwned"]["errors"])
         self.assertEqual(out["snapGuestNotOwned"]["errors"], [])
         self.assertTrue(any("资源" in n for n in out["snapGuestNotOwned"]["notes"]))
-        self.assertEqual(out["hints"], ["开始后核对编队 7 的 P 和 S/Guest，不符就停止。", "开始后核对编队 7 的 P 偶像，不符就停止。",
-                                        "开始后在编队 1–20 里找含此 P 偶像的编队，找不到就停止。",
-                                        "开新局时把编队 3 改成这套推荐编队（覆盖原编队），核对一致后开始。"])
+        self.assertEqual(out["hints"], ["使用编队 7，开始时核对 P 和 S/Guest。", "使用编队 7，开始时核对 P 偶像。",
+                                        "开始后在编队 1–20 里找含此 P 偶像的编队。",
+                                        "开新局时把编队 3 改成这套推荐编队。"])
 
     def test_recommend_alternatives_and_outdated_key(self):
         """推荐编队 UX: at most two real alternatives (stable id, distinct
@@ -742,11 +797,11 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertEqual(len(unit["units"]), 20)
         self.assertEqual([u for u in unit["units"] if u[1] == "true"], [["1", "true"]])   # default ユニット1
         self.assertIn("自动查找编队", unit["text"])
-        self.assertIn("更换 P 偶像", unit["buttons"])
+        self.assertNotIn("更换 P 偶像", unit["buttons"])                 # 2026-12-19: the P idol is picked on the 培育 summary card
         self.assertIn("改为只核对 P", unit["buttons"])               # 2026-10-26: reads as a button, not a status
         self.assertIn("将核对", unit["text"])
         self.assertIn("P + S1–S4 + Guest · 编队 1 · 10-10 读取", unit["text"])   # what 开始 compares, with the snapshot's unit and read date
-        self.assertIn("开始后核对编队 1 的 P 和 S/Guest，不符就停止。", unit["tips"])  # 2026-10-24: a tooltip
+        self.assertIn("使用编队 1，开始时核对 P 和 S/Guest。", unit["tips"])  # 2026-10-24: a tooltip
         self.assertNotIn("推荐理由", unit["text"])                          # no recommendation in 指定ユニット
         self.assertNotIn("重新推荐", unit["buttons"])
         self.assertEqual(unit["changes"], [{"Produce找编队": "Yes"}, {"Produce编队方式": "自动编队", **adopt}])
@@ -760,22 +815,22 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertNotIn("将核对", rec_out["text"])
         self.assertIn("将覆盖编队 6", rec_out["text"])
         self.assertIn("估算", rec_out["text"])                               # 2026-10-26: needs_confirmation is said on the tag, not only in its tooltip
-        self.assertIn("P 偶像", rec_out["text"])
-        self.assertIn("更换 P 偶像", rec_out["buttons"])                     # 2026-10-14 user: the player picks the P
+        self.assertNotIn("P 偶像", rec_out["text"])                          # no P row in the 编队 fold (summary card)
+        self.assertNotIn("更换 P 偶像", rec_out["buttons"])                  # the player picks the P on the summary card (openPPicker)
         self.assertNotIn("比较了", rec_out["text"])
         self.assertIn("开新局时把编队 6 改成这套推荐编队", rec_out["tips"])
         # first the adoption of P/S/Guest (microtask), then leaving 推荐编队 clears S/Guest again
         self.assertEqual(rec_out["changes"], [adopt, {"Produce编队方式": "指定编队", **clear}])
         self.assertIn("本次只核对 P · 编队 1 · 10-10 读取", out["snapOff"]["text"])
         self.assertIn("恢复核对 S/Guest", out["snapOff"]["buttons"])
-        self.assertIn("开始后核对编队 1 的 P 偶像，不符就停止。", out["snapOff"]["tips"])
+        self.assertIn("使用编队 1，开始时核对 P 偶像。", out["snapOff"]["tips"])
         self.assertEqual(out["none"]["seg"][1][2:], [True, "暂无推荐"])     # (m) no recommendation
         self.assertNotIn("暂无推荐", out["none"]["text"])
         self.assertNotIn("将核对", out["noSnap"]["text"])  # 2026-10-24: no placeholder row before the first read
         self.assertIn("持有 P 卡缺少 Lv/凸 或卡牌资料", out["pMissing"]["text"])
         self.assertIn("前往资源扫描", out["pMissing"]["buttons"])
         self.assertIn("选择 P 偶像后推荐 S 卡与 Guest", out["noP"]["text"])
-        self.assertIn("选择 P 偶像", out["noP"]["buttons"])
+        self.assertNotIn("选择 P 偶像", out["noP"]["buttons"])
         self.assertNotIn("自动挑 P 卡", out["noP"]["text"])
         self.assertNotIn("自动挑 P 卡", rec_out["text"])
         self.assertEqual(out["none"]["changes"], [])

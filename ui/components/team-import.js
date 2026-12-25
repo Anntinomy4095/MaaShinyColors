@@ -47,7 +47,7 @@ export function mergeOwned(owned, ids) {
 export async function openInventoryImport({ owned, onApply }) {
   const scan = await loadInventoryScan();
   if (!scan.cards.length) {
-    import("./common.js").then((m) => m.toast("还没有扫描结果：先在「资源」页点「扫描持有卡」", "warning")).catch(() => {});
+    import("./common.js").then((m) => m.toast("暂无扫描结果：在「资源」页点「扫描持有卡」", "warning")).catch(() => {});
     return null;
   }
   const have = new Set([...(owned.p || []), ...(owned.s || [])]);
@@ -68,7 +68,7 @@ export async function openInventoryImport({ owned, onApply }) {
   return openGridPicker({
     title: "导入识别结果", entries, multi: true, initial: scan.cards.map((c) => c.id), bulk: true,
     searchPlaceholder: "搜索偶像 / 卡名", emptyText: "没有匹配的卡牌", className: "team-dialog",
-    foot: h("span", { class: "card-cost item-note" }, `${scan.frames} 帧识别；只添加勾选的卡，不移除已持有的卡`),
+    foot: h("span", { class: "card-cost item-note" }, "添加勾选的卡"),
     countText: (chosen) => `勾选 ${chosen.size} / 识别 ${scan.cards.length}`,
     onCommit: (chosen) => onApply(mergeOwned(owned, [...chosen])),
   });

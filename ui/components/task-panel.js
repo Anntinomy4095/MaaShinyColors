@@ -6,24 +6,26 @@
 // an open row groups its options into fold cards (the option `heading`s, else 常用 / 消耗 / 高级; annotations
 // `layout: "flat"` keeps one plain list in task order, e.g. Match / Grade, 2026-10-09); results that need
 // the user (不确定, 守卫拒绝, 失败, 需接管, settings that block 开始) are collected in one attention card on top.
-import { h, icon, jaText, clear } from "./dom.js";
-import { statusPill, STATUS_HINT, details, foldSection, attentionCard } from "./common.js";
+import { h, symBtn, icon, jaText, clear } from "./dom.js";
+import { statusPill, STATUS_HINT, details, foldSection } from "./common.js";
 import { choiceChips } from "./choice.js";
 import { optionField, groupField } from "./option-field.js";
 import { fesLimit } from "./fes-limits.js";
 import { groupSummary } from "./card-picker.js";
-import { trainingCardWarnings } from "./team-picker.js";
-import { cardArt } from "./game-assets.js";
+import { TRAINING_DEFAULT, trainingCardWarnings } from "./team-picker.js";
 import { ownedCards } from "./team-store.js";
 import { profileToRunConfig, profileSpendFlags } from "./store.js";
-import { devMode, taskName, taskVisible, taskShown, visibleOptions, optionRows, optionParent, optionNote, groupNote, requireAnyWarning, spendOn, optionLabel, caseLabel, taskErrors, startBlockers, fesSummary, taskNote, costLine, shopReserve, lastMoney } from "./display.js";
+import { devMode, devRunMode, taskName, taskVisible, taskShown, visibleOptions, optionRows, optionParent, optionNote, groupNote, requireAnyWarning, spendOn, optionLabel, caseLabel, taskErrors, startBlockers, fesSummary, taskNote, costLine, costBrief, shopReserve, lastMoney } from "./display.js";
 import { gameDay } from "./store.js";
-import { ackedTasks } from "./acks.js";
+import { openNotes } from "./acks.js";
 import { taskIcon } from "./task-icons.js";
+import { noticeCard, noticeRow } from "./notice-card.js";
 import { addTaskEntry, undoBar, openContextMenu, rowMenuItems } from "./task-add.js";
-import { logStrip } from "./log-panel.js";
 import { outcomeText } from "./outcomes.js";
-import { todayStatuses, liveTodayStatuses, todayMark, liveProblems, liveStartProblems } from "./daily-panel.js";
+import { OWN_RUNS, dayRuns, isOwnRun } from "./own-runs.js";
+import { setButton } from "./settings-rows.js";
+import { scheduleChip, scheduleSection } from "./schedule.js";
+import { attentionItems, liveTodayStatuses, todayMark, liveProblems, liveStartProblems } from "./daily-panel.js";
 
 const DAY_FLASH_MS = 2600;
 const dayFlash = { value: null, at: 0 };
@@ -60,6 +62,8 @@ const SUMMARY_OPTIONS = {
   GradeFes: ["Grade模式", "Grade难度", "Grade编队", "Grade每日次数", "Grade自动演出"],
   MissionsClaim: ["任务奖励领取"],
   Business: ["营业收取后", "营业内容", "营业模式", "营业一括派出"],
+  WingRun: ["培育局数"],
+  Stage283Run: ["培育局数"],
   CollaboFes: ["Collabo会场", "Collabo局数", "Collabo编队", "Collabo等级"],
 };
 
@@ -73,7 +77,7 @@ export function rowSummary(state, task, entry) {
   const essential = (SUMMARY_OPTIONS[task.name] || []).filter((key) => keys.includes(key));
   const summaryValue = (key) => {
     const value = entry.option?.[key] ?? state.schema.options[key].default_case;
-    return key === "训练卡" && !value ? "S 卡未选" : caseLabel(state, key, value);
+    return key === "训练卡" && !value ? TRAINING_DEFAULT : caseLabel(state, key, value);
   };
   const title = [...new Set([...essential, ...changed])].map((key) => `${optionLabel(state, key)}：${summaryValue(key)}`).join("\n");
   const parts = [];
@@ -84,30 +88,33 @@ export function rowSummary(state, task, entry) {
       const values = Object.fromEntries(row.keys.map((k) => [k, entry.option?.[k] ?? state.schema.options[k].default_case]));
       parts.push(note.control === "team" ? `${note.label || row.group}已改` : `${note.label || row.group} ${groupSummary(state, row.group, row.keys, values)}`);
     } else if (essential.includes(row.key) || isChanged(state, entry, row.key)) {
-      const part = compactPart(state, row.key, summaryValue(row.key), isChanged(state, entry, row.key));
+      const rawValue = entry.option?.[row.key] ?? state.schema.options[row.key].default_case;
+      const part = compactPart(state, row.key, summaryValue(row.key), isChanged(state, entry, row.key), rawValue);
       if (part) parts.push(part);
     }
   }
-  // 商店: what it buys and the reserve, short enough for the narrow row (the tooltip keeps each good)
+  // 商店: what it buys and the reserve (omit default "不保留余额")
   if (task.name === "Shop") {
     const shop = shopReserve(state, entry);
-    parts.splice(0, parts.length, `今日限定 ${shop.on} 件`, shop.reserve ? `保留 ${shop.label}` : "不保留余额");
+    parts.splice(0, parts.length, `今日限定 ${shop.on} 件`, ...(shop.reserve ? [`保留 ${shop.label}`] : []));
   }
   // Values only; a task without settings shows nothing
   const text = parts.join(" · ");
   return { changed: changed.length, title, text, spend: task.ui.spend_flag ? spendOn(state, task, { ...entry, enabled: true }) : false };
 }
 
-const COUNT_KEYS = new Set(["训练数量", "Grade每日次数", "Match次数", "Collabo局数"]);
+const COUNT_KEYS = new Set(["培育局数", "训练数量", "Grade每日次数", "Match次数", "Collabo局数"]);
 const ON = new Set(["开启", "开", "Yes"]);
 const OFF = new Set(["关闭", "关", "No", "不保留", "0"]);
+const DEFAULT_NOISE = new Set(["保留 0", "当前", "不保留余额"]);
 
-/** One summary value: counts as ×n, a switch by its label when on (nothing when off), a value alone otherwise. */
-function compactPart(state, key, value, changed) {
+/** One summary value: counts as ×n, a switch by its label when on (nothing when off), default noise omitted when unchanged. */
+function compactPart(state, key, value, changed, rawValue = value) {
   const label = optionLabel(state, key);
-  if (COUNT_KEYS.has(key)) return /^\d+$/.test(value) ? `×${value}` : value;
+  if (COUNT_KEYS.has(key)) return /^\d+$/.test(value) ? `×${value}` : value === "全部" ? "全部次数" : value;
+  if (key === "Match关卡" && value === "最新") return "最新关卡";
   if (ON.has(value)) return label;
-  if (OFF.has(value)) return changed ? `${label} ${value}` : null;
+  if (OFF.has(value) || OFF.has(rawValue) || DEFAULT_NOISE.has(value)) return changed ? (/^\d+$/.test(value) ? `${label} ${value}` : value) : null;
   if (/^\d+$/.test(value)) return `${label} ${value}`;
   return value;
 }
@@ -158,53 +165,56 @@ export function optionGroups(state, task, entry) {
   return groups.length > 1 ? groups : [];
 }
 
-/** Items for the attention card on top of the list: results that need the user and settings that block 开始. */
-export function taskAttention(state) {
-  const out = [];
-  // today's run history too (主页 sends 「今日结果不确定」 here), unless it was marked 已核对 (acks.js)
-  const day = gameDay(state.now ? new Date(state.now) : new Date());
-  const today = todayStatuses(state.runs || [], day);
-  const acked = ackedTasks(state, day);
-  for (const entry of state.profile.tasks) {
-    if (!taskShown(state, entry.name)) continue;
-    const st = state.taskStatus[entry.name];
-    if (st && ["uncertain", "guard_refused", "takeover", "failed"].includes(st.status)) {
-      out.push({ kind: "status", name: entry.name, status: st.status, text: `${taskName(state, entry.name)}：${outcomeText(st.reason, entry.name) || STATUS_HINT[st.status] || ""}` });
-    } else if (!st && ["uncertain", "takeover"].includes(today[entry.name]) && !acked.includes(entry.name)) {
-      out.push({ kind: "status", name: entry.name, status: today[entry.name], text: `${taskName(state, entry.name)}：今日结果${today[entry.name] === "uncertain" ? "不确定" : "需接管"}，需在游戏中核对` });
-    }
+/** Whether a task's settings are open: picked in the 双栏 list (first shown task by default), else expanded in its row. */
+function settingsOpen(state, name) {
+  if (state.wide) {
+    const shown = (state.profile?.tasks || []).filter((t) => taskShown(state, t.name));
+    return (shown.find((t) => t.name === state.taskSelected) || shown[0])?.name === name;
   }
-  for (const blocker of startBlockers(state)) {
-    out.push({ kind: "blocker", name: blocker.name, text: `${taskName(state, blocker.name)}：${blocker.errors[0]}` });
-  }
-  return out;
+  return (state.expanded || []).includes(name);
 }
 
-const ATTENTION_TONE = { uncertain: "uncertain", guard_refused: "warning", takeover: "accent", failed: "danger" };
+/**
+ * The task notices of 主页 (same keys and text, so closing one here closes it there too) that concern a listed task. A
+ * blocker of a task whose settings are open is said there instead (once, beside the setting to fix; UI conciseness pass
+ * 2026-12-16).
+ */
+export function taskAttention(state) {
+  const day = gameDay(state.now ? new Date(state.now) : new Date());
+  return openNotes(state, attentionItems(state, day), day).filter((item) => {
+    const [kind, name] = item.key.split(":");
+    return ["task", "run", "block"].includes(kind) && taskShown(state, name) && !(kind === "block" && settingsOpen(state, name));
+  });
+}
 
+/** 列表顶端的总勾选框：全部勾选 / 全部取消，部分勾选时显示横线。 */
+function bulkBox(names, ticked, running, actions) {
+  const all = ticked === names.length, box = h("input", { type: "checkbox", class: "checkbox", disabled: running, title: all ? "全部取消" : "全选", "aria-label": all ? "全部取消" : "全选",
+    dataset: { focusKey: "tasks-all" }, onchange: () => actions.setEnabledMany(names, !all) });
+  box.checked = all;
+  box.indeterminate = ticked > 0 && !all;
+  return h("label", { class: "task-bulk" }, box, h("span", { class: "muted small num", text: `${ticked}/${names.length}` }));
+}
+
+const ATTENTION_STATUSES = ["uncertain", "guard_refused", "takeover", "failed"];
 function attentionView(state, actions) {
   const items = taskAttention(state);
-  return attentionCard({
-    title: `待处理 ${items.length} 项`, label: "需要处理",
-    items: items.map((item) => ({
-      text: item.text, tone: item.kind === "blocker" ? "danger" : ATTENTION_TONE[item.status],
-      // 去修改 opens the task's settings: picked in the wide list, expanded in one column
-      action: item.kind === "blocker"
-        ? ((state.wide ? state.taskSelected === item.name : state.expanded.includes(item.name)) ? null
-          : { label: "去修改", focusKey: `fix-${item.name}`, title: "打开这个任务的设置", onclick: () => actions.openTask(item.name) })
-        : ["uncertain", "takeover"].includes(item.status)
-          ? { label: "已核对", focusKey: `ack-${item.name}`, title: "已在游戏里核对：隐藏这条提醒", onclick: () => actions.ackStatus(item.name) }
-          : state.wide === "aside" ? null : { label: "看日志", focusKey: `log-${item.name}`, onclick: () => actions.openLogs() },
-    })),
-  });
+  return noticeCard(items.map((item) => {
+    const row = noticeRow(item, actions, state.run.active === true);
+    // this page is the target of 「查看」 already: a failed task leads to its log (the 工作台 tier shows the log beside the list)
+    if (!item.ack && !item.task) row.action = { label: "日志", focusKey: `log-${item.key}`, onclick: () => actions.openLogs(item.key.startsWith("task:") ? item.key.slice(5) : "") };
+    return row;
+  }), { onClose: () => actions.closeNotes(items) });
 }
 
 /**
  * Option fields of one task (fold cards when the task has annotation headings); shared with the 「Produce」 tab.
  * `openFirst` = how many heading folds start open; `summarize(label)` gives a fold's one-line value summary (shown while
- * the fold is closed; the changed count shows while it is open). Without them the 任务 tab behaviour is unchanged.
+ * the fold is closed; the changed count shows while it is open). `advanced` = { keep: [group ids], label }: every other
+ * heading group goes into one closed fold (its headings become subheads), so the frequent settings stand alone (UI
+ * conciseness pass, Produce 「进阶设置」). Without them the 任务 tab behaviour is unchanged.
  */
-export function optionBody(state, actions, task, entry, running, { openFirst = 2, summarize = null } = {}) {
+export function optionBody(state, actions, task, entry, running, { openFirst = 2, openGroups = null, summarize = null, advanced = null, titles = null } = {}) {
   const { schema } = state;
   const build = (row, stripHeading) => {
     if (row.group) {
@@ -234,23 +244,35 @@ export function optionBody(state, actions, task, entry, running, { openFirst = 2
   const groups = optionGroups(state, task, entry);
   if (!groups.length) return optionRows(state, task, entry).map((row) => build(row, false));
   const spendNote = taskNote(state, task.name).spend;
-  return groups.map((g, i) => {
-    const keys = g.rows.flatMap((r) => r.keys || [r.key]);
-    // developer-only keys (e.g. the S/Guest a 推荐编队 adopted) are not the player's edits: not counted as 已改
-    const changed = keys.filter((k) => isChanged(state, entry, k) && (devMode(state) || !optionNote(state, k)?.dev)).length;
+  // developer-only keys (e.g. the S/Guest a 推荐编队 adopted) are not the player's edits: not counted as 已改
+  const changedIn = (rows) => rows.flatMap((r) => r.keys || [r.key]).filter((k) => isChanged(state, entry, k) && (devMode(state) || !optionNote(state, k)?.dev)).length;
+  const merged = advanced ? groups.filter((g) => !advanced.keep.includes(g.id)) : [];
+  const folds = groups.map((g, i) => {
+    if (merged.includes(g)) {
+      if (g !== merged[0]) return null;
+      const changed = changedIn(merged.flatMap((m) => m.rows));
+      return foldSection({ key: `task-${task.name}-advanced`, title: advanced.label, defaultOpen: false,
+        summary: changed ? h("span", { class: "small changed fold-state", text: `已改 ${changed} 项` }) : null,
+        children: h("div", { class: "fold-fields" }, merged.flatMap((m) => [
+          h("div", { class: "wing-subhead fold-subhead", role: "heading", "aria-level": "4", dataset: { group: m.id }, text: m.label },
+            changedIn(m.rows) ? h("span", { class: "fold-changed", role: "img", title: `已改 ${changedIn(m.rows)} 项`, "aria-label": `已改 ${changedIn(m.rows)} 项` }) : null),
+          ...m.rows.map((row) => build(row, true))])) });
+    }
+    const changed = changedIn(g.rows);
     const values = summarize ? summarize(g.label) : "";
     // 2026-10-24: only a change is worth a word on the fold head (「默认」 on every closed fold was noise)
     const state_ = changed ? h("span", { class: "small changed fold-state", text: `已改 ${changed} 项` }) : null;
     const summary = g.id === "spend" && spendNote
-      ? h("span", { class: "muted small", title: `消耗：${spendNote.resource}（以这些设置为上限）` }, jaText(`${spendNote.resource} · 上限`))
+      ? h("span", { class: "muted small", title: `消耗：${spendNote.resource}` }, jaText(`${spendNote.resource} · 上限`))
       : values
         ? [h("span", { class: "fold-values small", title: values }, jaText(values)),
           changed ? h("span", { class: "fold-changed", role: "img", title: `已改 ${changed} 项`, "aria-label": `已改 ${changed} 项` }) : null, state_]
         : state_;
-    const open = g.id === "advanced" ? false : g.id.startsWith("h-") ? i < openFirst : true;
-    return foldSection({ key: `task-${task.name}-${g.id}`, title: g.label, defaultOpen: open, summary,
+    const open = openGroups ? openGroups.includes(g.id) : g.id === "advanced" ? false : g.id.startsWith("h-") ? i < openFirst : true;
+    return foldSection({ key: `task-${task.name}-${g.id}`, title: titles?.[g.id] || g.label, defaultOpen: open, summary,
       children: h("div", { class: "fold-fields" }, g.rows.map((row) => build(row, true))) });
   });
+  return folds.filter(Boolean);
 }
 
 /**
@@ -337,7 +359,7 @@ function taskRow(state, actions, entry, index, neighbours, conflictNames, pick =
         next.click();
       } }, jaText(name))
     : h("label", { class: "task-title", for: `chk-${task.name}`, title: devMode(state) ? task.label : null }, jaText(name));
-  const hasSettings = optionRows(state, task, entry).length > 0 || devMode(state);
+  const hasSettings = optionRows(state, task, entry).length > 0 || isOwnRun(task.name) || devMode(state);
   // 2026-10-11 (UI audit #18): no chevron for a task without settings; none in the 双栏 list (the detail column shows them).
   const toggle = hasSettings && !pick ? h("button", {
     class: "icon-btn expand", type: "button", "aria-expanded": String(expanded),
@@ -358,27 +380,32 @@ function taskRow(state, actions, entry, index, neighbours, conflictNames, pick =
   const summary = rowSummary(state, task, entry);
   // 2026-10-09 (user): no item / cost icon on the right of a row; only a run status takes that place.
   // Without a live status: today's result from the run history (✓ done, ! needs a look, nothing = not run).
-  const todayStatus = liveTodayStatuses(state.runs || [], gameDay(state.now ? new Date(state.now) : new Date()))[task.name];
+  const todayStatus = liveTodayStatuses(dayRuns(state), gameDay(state.now ? new Date(state.now) : new Date()))[task.name];
   const mark = todayMark(todayStatus);
   // 2026-12-03 user: only a normal finish is a ✓; any other result keeps the usual status light + text (不确定 / 失败 …)
   const tail = status?.status ? statusPill(status.status)
     : mark === "done" ? h("span", { class: "today-mark is-done", role: "img", dataset: { today: mark }, "aria-label": "今天已完成",
-      title: "今天已完成，明天 05:00 自动重新勾选" }, icon("check", { size: 16 }))
+      title: "今天已完成，勾选可再次运行" }, icon("check", { size: 16 }))
     : mark ? h("span", { class: "today-mark is-problem", dataset: { today: mark }, title: "今天未完成，仍会运行" }, statusPill(todayStatus))
     : null;
-  // One plain line under the name: what is set. A click toggles the settings (the chevron is the keyboard control).
-  const sub = h("span", { class: `task-sub${summary.changed ? " is-changed" : ""}`, title: summary.title || null,
+  // One plain line under the name: what is set; cost statement lives in its tooltip.
+  const cost = costLine(state, task.name, entry);
+  const subTitle = [summary.title, cost].filter(Boolean).join("\n") || null;
+  const sub = h("span", { class: `task-sub${summary.changed ? " is-changed" : ""}`, title: subTitle,
     onclick: !pick && hasSettings ? () => { revealOnce = expanded ? null : task.name; actions.toggleExpanded(task.name); } : null }, jaText(summary.text));
   row.append(h("div", { class: "task-head",
     // 双栏: a click anywhere on the row picks it (the checkbox, grip and menu keep their own actions)
     onclick: pick ? (event) => { if (!event.target.closest("input, button, .grip")) pick.onSelect(); } : null },
   grip, checkbox, taskIcon(state, task.name, { size: 24 }), h("div", { class: "task-name-col" }, title, sub), tail, more, toggle));
 
-  if (status && status.status && !["pending", "running"].includes(status.status)) {
+  // A result that needs the user is spelled out once, in the attention card (with 已核对 / 看日志); the row keeps its pill.
+  if (status && status.status && !["pending", "running", ...ATTENTION_STATUSES].includes(status.status)) {
     row.append(h("div", { class: `task-result tone-${status.status}` },
       h("span", { class: "task-result-text" }, jaText(outcomeText(status.reason, task.name) || STATUS_HINT[status.status] || ""))));
   }
-  row.append(...taskNotices(state, task, entry, conflict));
+  // 双栏: the picked task's notices are on top of its detail column, not repeated in the list. Errors that block 开始 show
+  // where they are fixed (open settings); a closed task's error is in the attention card.
+  if (!pick?.selected) row.append(...taskNotices(state, task, entry, conflict, { errors: !pick && expanded }));
 
   if (expanded && hasSettings) {
     const body = taskBody(state, actions, task, entry, revealOnce === task.name);
@@ -388,8 +415,8 @@ function taskRow(state, actions, entry, index, neighbours, conflictNames, pick =
   return row;
 }
 
-/** Conflict / setting warnings of a ticked task: under its row, and again on top of its 双栏 settings. */
-function taskNotices(state, task, entry, conflict) {
+/** Conflict / setting warnings of a ticked task: under its row, or on top of its 双栏 settings when picked. */
+function taskNotices(state, task, entry, conflict, { errors = true } = {}) {
   const out = [];
   if (conflict) {
     const rule = (state.annotations.mutual_exclusion || []).find((r) => r.tasks.includes(task.name));
@@ -397,29 +424,30 @@ function taskNotices(state, task, entry, conflict) {
   }
   const requireWarning = requireAnyWarning(state, task, entry);
   if (requireWarning) out.push(h("div", { class: "task-warning", role: "status" }, h("span", { class: "task-result-text" }, jaText(requireWarning))));  // warns; never blocks 开始
-  if (entry.enabled) for (const error of taskErrors(state, task, entry)) out.push(h("div", { class: "task-warning is-error", role: "alert" }, h("span", { class: "task-result-text" }, jaText(error))));  // blocks 开始 (startBlockers)
+  if (entry.enabled && errors) for (const error of taskErrors(state, task, entry)) out.push(h("div", { class: "task-warning is-error", role: "alert" }, h("span", { class: "task-result-text" }, jaText(error))));  // blocks 开始 (startBlockers)
   // 训练卡 chosen earlier but no longer in 持有卡牌 (a re-scan or an edit removed it): said under the row; never blocks 开始
   if (task.name === "Training" && entry.enabled) {
     const value = entry.option?.["训练卡"] || "";
-    for (const warning of trainingCardWarnings(value, { art: cardArt(value), owned: ownedCards(state).s || [] })) {
+    for (const warning of trainingCardWarnings(value, { owned: ownedCards(state).s || [] })) {
       if (warning.key === "unowned") out.push(h("div", { class: "task-warning", role: "status", dataset: { warning: warning.key } }, h("span", { class: "task-result-text" }, jaText(warning.text))));
     }
   }
   const shop = task.name === "Shop" && entry.enabled ? shopReserve(state, entry, lastMoney(state)) : null;
-  if (shop?.short) out.push(h("div", { class: "task-warning", role: "status" }, h("span", { class: "task-result-text" }, jaText(`上次读到マニー ${shop.money.toLocaleString("ja-JP")}，低于保留 ${shop.label}：会跳过购买`))));
+  if (shop?.short) out.push(h("div", { class: "task-warning", role: "status" }, h("span", { class: "task-result-text" }, jaText(`マニー ${shop.money.toLocaleString("ja-JP")} < 保留 ${shop.label}（跳过购买）`))));
   return out;
 }
 
-/** A task's settings: in its row (one column) or in the 双栏 detail column. 「消耗：…」 first for a task that spends. */
+/**
+ * A task's settings: in its row (one column) or in the 双栏 detail column (UI conciseness round 2: cost stays in task tooltip).
+ */
 function taskBody(state, actions, task, entry, reveal = false) {
   const body = h("div", { class: `task-body${reveal ? " reveal" : ""}` });
-  const cost = costLine(state, task.name, entry);
-  if (cost) body.append(h("p", { class: "task-cost" }, jaText(cost)));
-  const shop = task.name === "Shop" ? shopReserve(state, entry, lastMoney(state)) : null;
-  if (shop?.reserve && shop.money == null) body.append(h("p", { class: "task-cost-note muted small" }, jaText(`还没读到マニー余额：低于保留 ${shop.label} 时不买`)));
   const rows = optionRows(state, task, entry);
-  if (!rows.length) body.append(h("p", { class: "muted small task-empty", text: "无设置" }));
-  else body.append(...optionBody(state, actions, task, entry, state.run.active));
+  if (rows.length) body.append(...optionBody(state, actions, task, entry, state.run.active));
+  else if (!isOwnRun(task.name)) body.append(h("p", { class: "muted small task-empty", text: "无设置" }));
+  // P 偶像, 编队 and the strategy live on 「培育」
+  if (isOwnRun(task.name)) body.append(h("div", { class: "own-run-go" }, setButton(`${taskName(state, task.name)} 设置`, `own-go-${task.name}`,
+    () => actions.openProduceSettings(OWN_RUNS[task.name]), { title: "到「培育」页设置" })));
   if (devMode(state)) {
     body.append(h("p", { class: "task-facts muted small" }, jaText(`${task.name}${task.ui.spend_flag ? ` · ${task.ui.spend_flag}` : ""}`)));
   }
@@ -431,17 +459,16 @@ function taskDetail(state, actions, entry, conflictNames) {
   if (!entry) return h("p", { class: "muted small task-detail-empty", text: "选一个任务查看设置" });
   const task = state.schema.tasks.find((t) => t.name === entry.name);
   const summary = rowSummary(state, task, entry);
+  const cost = costLine(state, task.name, entry);
+  const subTitle = [summary.title, cost].filter(Boolean).join("\n") || null;
   const status = state.taskStatus[task.name];
-  const reasonLine = status && ["failed", "uncertain", "takeover", "guard_refused"].includes(status.status)
-    ? (outcomeText(status.reason, task.name) || STATUS_HINT[status.status] || null)
-    : null;
   const notices = taskNotices(state, task, entry, entry.enabled && conflictNames.has(task.name));
   return h("section", { class: "task-detail", id: "task-detail", role: "region", "aria-label": `${taskName(state, task.name)}设置` },
     h("div", { class: "task-detail-head" }, taskIcon(state, task.name, { size: 24 }),
       h("div", { class: "task-name-col" }, h("span", { class: "task-detail-title" }, jaText(taskName(state, task.name))),
-        h("span", { class: `task-sub${summary.changed ? " is-changed" : ""}`, title: summary.title || null }, jaText(summary.text))),
+        h("span", { class: `task-sub${summary.changed ? " is-changed" : ""}`, title: subTitle }, jaText(summary.text))),
       status?.status ? statusPill(status.status) : null),
-    reasonLine ? h("p", { class: "task-detail-reason muted small" }, jaText(reasonLine)) : null,
+    // no result line here: a result that needs the user is in the attention card above both columns, others under the row
     notices.length ? h("div", { class: "task-detail-notices" }, notices) : null,
     taskBody(state, actions, task, entry));
 }
@@ -472,11 +499,12 @@ export function liveIndicator(state) {
 export function dailyRunView(state, actions) {
   const running = state.run.active;
   const visible = state.profile.tasks.filter((t) => t.enabled && taskShown(state, t.name));
+  const between = !running && Boolean(state.runQueue);   // the next run of the same 开始 is about to start
   const current = running ? state.run.tasks.find((n) => state.taskStatus[n]?.status === "running") : null;
   // ANN-17: the normal 开始 runs the ticked tasks live (supervised_daily); 只识别 / 离线回放 are developer modes.
-  const devRun = devMode(state) && ["offline_replay", "read_only"].includes(state.runMode) ? state.runMode : null;
+  const devRun = devRunMode(state);
   const main = running ? (state.run.stopping ? "正在停止" : current ? `运行中 · ${taskName(state, current)}` : "运行中")
-    : visible.length ? `${visible.length} 个任务` : "未勾选任务";
+    : between ? "准备下一项" : visible.length ? `${visible.length} 个任务` : "未勾选任务";
   const replay = devRun === "offline_replay";
   // Batch 4: once a stop was accepted the button stays disabled as 「停止中…」 until the run reports finished.
   const stopping = running && state.run.stopping;
@@ -484,17 +512,17 @@ export function dailyRunView(state, actions) {
   const live = running ? [] : liveStartProblems(state, devRun);
   const blockers = running ? [] : startBlockers(state);
   const block = live.length ? live[0] : blockers.length ? `${blockers.length} 项设置待修改` : null;
-  const primary = running
+  const primary = running || between
     ? h("button", { class: "btn btn-run btn-stop", type: "button", disabled: stopping, "aria-busy": stopping ? "true" : null,
       title: stopping ? "已请求停止：当前步骤结束后停止" : "当前步骤结束后停下",
       dataset: { focusKey: "run-main" }, onclick: () => actions.stopRun("cooperative") }, stopping ? "停止中…" : "停止")
-    : h("button", { class: "btn btn-run btn-primary", type: "button", disabled: !visible.length || blockers.length > 0 || live.length > 0,
-      title: [...live, ...blockers.map((b) => `${taskName(state, b.name)}：${b.errors[0]}`)].join("\n") || null, dataset: { focusKey: "run-main" }, onclick: () => actions.startRun() }, "开始");
+    : h("button", { class: "btn btn-run btn-primary", type: "button", disabled: !visible.some((t) => !devRun || !isOwnRun(t.name)) || blockers.length > 0 || live.length > 0,
+      title: [...live, ...blockers.map((b) => `${taskName(state, b.name)}：${b.errors[0]}`)].join("\n") || null, dataset: { focusKey: "run-main" }, onclick: () => actions.startAll() }, "开始");
   const bar = h("div", { class: "run-bar" },
     h("div", { class: "run-main" },
       h("div", { class: "run-summary" },
         h("div", { class: "run-summary-main", text: main }),
-        h("div", { class: "run-summary-sub" }, live.length || devMode(state) ? liveIndicator(state) : null, devRun ? h("span", { class: "run-tag", text: replay ? "离线回放" : "只识别" }) : null,
+        h("div", { class: "run-summary-sub" }, live.length || devMode(state) ? liveIndicator(state) : null, state.runQueue?.left ? h("span", { class: "run-tag num", text: `还有 ${state.runQueue.left} 个任务` }) : scheduleChip(state, actions), devRun ? h("span", { class: "run-tag", text: replay ? "离线回放" : "只识别" }) : null,
           block ? h("span", { class: "run-block", role: "status" }, jaText(block)) : null)),
       primary));
   if (devMode(state)) {
@@ -547,7 +575,7 @@ ${daysText(plan.days)}` : ""}`, dayTag(plan.days, `plan:${plan.name}`)]),
       h("div", { class: "panel-head-actions" },
         editTarget ? h("button", { class: "icon-btn", type: "button", disabled: state.run.active, "aria-haspopup": "dialog", "aria-label": `编辑方案「${editTarget}」`, title: state.activePlan ? "改名、自动选用的星期、删除" : "改名、自动选用的星期、恢复默认",
           dataset: { focusKey: "plan-edit" }, onclick: () => (state.activePlan ? actions.openPlanEditor(state.activePlan) : actions.openPresetEditor(state.profile.preset)) }, icon("more", { size: 16 })) : null,
-        h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active, title: "把当前设置复制成新方案", dataset: { focusKey: "plan-new" }, onclick: () => actions.openNewPlan() }, "新建")));
+        symBtn("plus", "", "新建", "plan-new", () => actions.openNewPlan(), { disabled: state.run.active, title: "新建方案（复制当前设置）" })));
     const planRow = h("div", { class: "plan-row" }, saveIndicator(state, actions));
     ensurePlanStyles();
 
@@ -555,7 +583,7 @@ ${daysText(plan.days)}` : ""}`, dayTag(plan.days, `plan:${plan.name}`)]),
     const conflictNames = new Set(conflicts.flatMap((c) => c.tasks));
     const shown = state.profile.tasks.map((entry, i) => ({ entry, i })).filter(({ entry }) => taskShown(state, entry.name));
     // 双栏: the list picks the task whose settings fill the detail column (kept per device in the store)
-    const picked = state.wide ? (shown.find(({ entry }) => entry.name === state.taskSelected) || shown[0])?.entry || null : null;
+    const picked = state.wide ? (shown.find(({ entry }) => entry.name === state.taskSelected) || shown.find(({ entry }) => optionRows(state, state.schema.tasks.find((t) => t.name === entry.name), entry).length) || shown[0])?.entry || null : null;
     const list = h("ol", { class: "task-list", "aria-label": "任务" },
       shown.map(({ entry, i }, pos) => taskRow(state, actions, entry, i,
         { prev: pos > 0 ? shown[pos - 1].i : null, next: pos < shown.length - 1 ? shown[pos + 1].i : null }, conflictNames,
@@ -563,23 +591,17 @@ ${daysText(plan.days)}` : ""}`, dayTag(plan.days, `plan:${plan.name}`)]),
     const empty = shown.length ? null : h("p", { class: "muted small task-list-empty", text: "方案里没有任务：点「添加任务」" });
     const names = shown.map(({ entry }) => entry.name);
     const ticked = shown.filter(({ entry }) => entry.enabled).length;
-    const bulk = shown.length > 1 && actions.setEnabledMany ? h("div", { class: "task-bulk", role: "group", "aria-label": "批量勾选" },
-      h("span", { class: "muted small num", text: `${ticked}/${shown.length}` }),
-      h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active || ticked === shown.length,
-        dataset: { focusKey: "tasks-all" }, onclick: () => actions.setEnabledMany(names, true) }, "全选"),
-      h("button", { class: "btn btn-text btn-small", type: "button", disabled: state.run.active || ticked === 0,
-        dataset: { focusKey: "tasks-none" }, onclick: () => actions.setEnabledMany(names, false) }, "全取消")) : null;
+    const bulk = shown.length > 1 && actions.setEnabledMany ? bulkBox(names, ticked, state.run.active, actions) : null;
     const attention = attentionView(state, actions);
-    const listParts = [bulk, list, empty, undoBar(state, actions), addTaskEntry(state, actions)];
+    const listParts = [bulk, list, empty, undoBar(state, actions), addTaskEntry(state, actions), scheduleSection(state, actions)];
     const scroll = h("div", { class: "panel-scroll", dataset: { scrollKey: "tasks" } },
-      attention ? h("div", { class: "task-attention" }, attention) : null,
+      attention ? h("div", { class: "task-attention page" }, attention) : null,
       state.wide
         ? h("div", { class: "task-md" },
           h("div", { class: "task-md-list", dataset: { scrollKey: "tasks-list" } }, listParts),
           h("div", { class: "task-md-detail", dataset: { scrollKey: `tasks-detail-${picked?.name || ""}` } }, taskDetail(state, actions, picked, conflictNames)))
         : listParts);
-    // 工作台 (aside tier): 开始 and the log live in the run column (app.js), not under the list.
-    this.append(head, planRow, scroll, ...(state.wide === "aside" ? [] : [logStrip(state, actions), dailyRunView(state, actions)]));
+    this.append(head, planRow, scroll, dailyRunView(state, actions));
   }
 }
 customElements.define("sc-task-panel", TaskPanel);

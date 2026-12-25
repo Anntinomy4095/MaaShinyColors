@@ -36,6 +36,10 @@ EXPECTED_TARGETS = {
     # B5b (coordinator request): GoHome may close a left-over Match スキップ dialog with キャンセル (non-consuming).
     # It is the only common click whose guard uses native/match_skip/ templates; スキップする is never a common target.
     "SC.Nav.MatchSkip.Cancel": [382, 621, 69, 38],
+    # 2026-12-24: 参加権回復 dialogs left open by an ended run (キャンセル / 閉じる only, never 回復する / 使う).
+    "SC.Nav.FesTicketResult.Close": [566, 476, 92, 25],
+    "SC.Nav.FesTicketConfirm.Cancel": [470, 500, 88, 50],
+    "SC.Nav.FesTicketDialog.Cancel": [470, 606, 140, 50],
     # 2026-10-19/20 supervised samples: non-consuming closes on the business-return event chain
     # (fan-reward notice OK → Producers Cup help 閉じる → receipt OK → event page back), the Fes season-end reward OK
     # (never ショップへ), and the birthday cut-in SKIP (the story SKIP rect). Receipt OK is clipped to x<606 so the
@@ -65,7 +69,9 @@ HOME_STOPS = {"SC.Common.Stop.FesMenuOpen": "fes_menu_open"}
 # tried only when the wait for a known screen failed (no per-round cost, no click). tests/test_gacha_announcement_stop.py.
 GACHA_STOP_ERROR = ["SC.Common.Stop.GachaAnnouncement"] + FAIL
 GACHA_CUTIN_CLICKS = ("SC.Popup.NewGacha.Close", "SC.Popup.Birthday.Close", "SC.Popup.GachaAnnouncement.Close")
-DIALOG_EXCEPTIONS = {"SC.Nav.MatchSkip.Cancel": "native/match_skip/"}
+# Dialogs cover the ← key: they prove their own brightness instead of BackUndimmed.
+DIALOG_EXCEPTIONS = {"SC.Nav.MatchSkip.Cancel": "native/match_skip/", "SC.Nav.FesTicketResult.Close": "native/match_skip/",
+                     "SC.Nav.FesTicketConfirm.Cancel": "native/match_skip/", "SC.Nav.FesTicketDialog.Cancel": "native/match_skip/"}
 # Template groups that must never be part of an automatic click guard.
 FORBIDDEN_TEMPLATE_GROUPS = ("native/shop_confirm/", "native/shop_result/", "native/difficulty/",
                              "native/match_skip/", "native/start_screen/")
@@ -77,13 +83,17 @@ except Exception:  # pragma: no cover - environment without MaaFramework
     HAVE_MAA = False
 
 
+# 2026-12-24: the ← of a page nobody listed (opened by a stray tap); last step of the go-home flows only, never BackOne.
+UNKNOWN_BACK = "SC.Nav.UnknownPage.Back"
+
+
 def expected_targets():
     """The whitelist plus the page back nodes ``tools/go_home_pages.py --apply`` landed in ``common/pages.json`` (pages
     added to the registry later stay in the proposal until the next --apply)."""
     from tools import go_home_pages as pages
 
     applied = load_jsonc(COMMON / "pages.json") if (COMMON / "pages.json").is_file() else {}
-    return {**EXPECTED_TARGETS, **{name: list(pages.BACK_RECT) for name, node in applied.items()
+    return {**EXPECTED_TARGETS, UNKNOWN_BACK: list(pages.BACK_RECT), **{name: list(pages.BACK_RECT) for name, node in applied.items()
                                    if node.get("action") == "Click"}}
 
 
@@ -136,7 +146,7 @@ class CommonPipelineContractTests(unittest.TestCase):
                 self.assertIs(node["enabled"], False)
                 self.assertEqual(node["target"], targets[name])
                 self.assertEqual(node["recognition"], "And")
-                self.assertGreaterEqual(len(node["all_of"]), 3)
+                self.assertGreaterEqual(len(node["all_of"]), 2 if name == UNKNOWN_BACK else 3)
                 self.assertTrue(1 <= node["max_hit"] <= 8)
                 self.assertEqual(node["on_error"], GACHA_STOP_ERROR if name in GACHA_CUTIN_CLICKS else FAIL)
                 self.assertTrue(0 < node["timeout"] <= 30000)
@@ -233,7 +243,9 @@ class CommonPipelineContractTests(unittest.TestCase):
     def test_undimmed_proofs_guard_full_pages_and_home(self):
         for name in self.clicks:
             if (name.startswith("SC.Nav.") or name == "SC.Popup.Announcement.Close") and name not in DIALOG_EXCEPTIONS:
-                self.assertIn("SC.Common.Color.BackUndimmed", self.clicks[name]["all_of"], name)
+                # 283 pages draw their own lavender ← key (Back283Undimmed, 2026-12-24).
+                key = "Back283Undimmed" if name.startswith("SC.Nav.Stage283") else "BackUndimmed"
+                self.assertIn("SC.Common.Color." + key, self.clicks[name]["all_of"], name)
         self.assertIn("SC.Common.Color.FesMainUndimmed", self.clicks["SC.Nav.FesMain.Back"]["all_of"])
         self.assertIn("SC.Common.Color.HomeUndimmed", self.nodes["SC.Common.Home.Guard"]["all_of"])
         self.assertEqual(self.nodes["SC.Common.HomeReached"]["all_of"], self.nodes["SC.Common.Home.Guard"]["all_of"])
@@ -257,7 +269,10 @@ class CommonPipelineContractTests(unittest.TestCase):
     def test_go_home_order_and_failure_paths(self):
         go_home = self.nodes["SC.Common.GoHome"]
         self.assertEqual(go_home["next"], ["[JumpBack]SC.Popup.CloseKnown", "[JumpBack]SC.Loading.Wait",
-                                           "SC.Common.HomeReached", "[JumpBack]SC.Nav.BackOne"])
+                                           "SC.Common.HomeReached", "[JumpBack]SC.Nav.BackOne",
+                                           "[JumpBack]" + UNKNOWN_BACK])
+        self.assertEqual(self.nodes[UNKNOWN_BACK]["all_of"], ["SC.Common.Color.BackUndimmed", "SC.Common.Color.BackArrow"])
+        self.assertNotIn(UNKNOWN_BACK, self.nodes["SC.Nav.BackOne"]["next"])
         self.assertEqual(go_home["on_error"], GACHA_STOP_ERROR)
         self.assertTrue(0 < go_home["timeout"] <= 60000)
         # 2026-10-12 live: 「ミッション達成」 can pop up just after home matched (after training); close it via the
@@ -280,7 +295,7 @@ class CommonPipelineContractTests(unittest.TestCase):
             # The gacha-announcement stop follows its own close (input disabled or the close already used).
             exceptions = ({"SC.Popup.FesResume.Stop", "SC.Training.Result.Close", "SC.Common.Stop.GachaAnnouncement"}
                           if prefix == "SC.Popup." else set(STOPS))
-            self.assertEqual(set(node["next"][:-1]), {n for n in self.clicks if n.startswith(prefix)} | exceptions)
+            self.assertEqual(set(node["next"][:-1]), {n for n in self.clicks if n.startswith(prefix)} - {UNKNOWN_BACK} | exceptions)
             self.assertEqual(self.nodes[prefix + "NotHandled"]["next"], FAIL)
         fail = self.nodes["SC.Common.FailTask"]
         self.assertEqual((fail["action"], fail["custom_action"]), ("Custom", "SC.FailTask"))

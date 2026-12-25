@@ -117,14 +117,7 @@ internal sealed class UiCardLibrary : IDisposable
     }
 
     /// <summary>A failing listener is logged and never reaches the updater, its progress reader or the other listeners.</summary>
-    private void NotifyChanged()
-    {
-        foreach (var listener in Changed?.GetInvocationList() ?? [])
-        {
-            try { ((Action)listener)(); }
-            catch (Exception exception) { UiHostErrorLog.Write(_repoRoot, "card_library.changed", exception); }
-        }
-    }
+    private void NotifyChanged() => UiHostErrorLog.Raise(_repoRoot, "card_library.changed", Changed);
 
     /// <summary>The start-up check rewrote the index.</summary>
     internal void ReloadTodo()
@@ -558,7 +551,7 @@ internal sealed class UiCardLibrary : IDisposable
             {
                 var target = Path.Combine(_outputGameAssets, name);
                 File.Copy(Path.Combine(source, name), target + ".part", overwrite: true);
-                File.Move(target + ".part", target, overwrite: true);
+                SafeFile.Replace(target + ".part", target);
             }
             return true;
         }

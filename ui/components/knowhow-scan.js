@@ -56,7 +56,7 @@ export const REASON_TEXT = {
   topup_too_many: "新书超过 10 本",
   topup_misaligned: "最新的书与上次补读的对不上",
   sync_broken: "上次补读没对上",
-  nothing_pending: "书库还没读全，请读取书库",
+  nothing_pending: "书库未读完整，请读取书库",
   resume_anchor_mismatch: "续扫抽检发现书库有变动，已暂停以防数据错位",
   halted: "扫描已停止（原因见运行记录）",
 };
@@ -90,22 +90,21 @@ export function knowhowScanGate(policy, host) {
     ready, running, reason, blocker,
     label: "读取书库",
     title: ready
-      ? "读取游戏内全部ノウハウブック（只读）"
+      ? "读取游戏内全部ノウハウブック"
       : running ? "扫描进行中"
       : blocker ? `现在不能扫描：${blockText}`
-      : "此功能暂不可用：需要更新程序",
+      : "此功能暂不可用：需更新程序",
     detail: policyReady ? "" : `宿主动作表还没有 knowhow-scan 条目，需切换后重启宿主${reason ? `（${reason}）` : ""}`,
   };
 }
 
 export const CONFIRM_LINES = {
   scan: [
-    "只读扫描整个书库，不修改书库，结束后恢复排序",
-    "扫描时勿触碰游戏；可随时停止",
+    "扫描时请勿操作游戏",
   ],
   newest: [
-    "按所持数读新书（最多 10 本），不修改书库，结束后恢复排序",
-    "书库没读全时接着上次扫描读",
+    "读取最新获得的书，最多 10 本",
+    "扫描时请勿操作游戏",
   ],
 };
 
@@ -131,8 +130,8 @@ export function openKnowhowScanConfirm({ onConfirm, mode = "scan", count = 0, pe
   const fill = () => {
     const extra = progress
       ? [chosen === "newest"
-        ? `发现未完成的扫描（已读 ${progress} 本），无完整书库时将从断点续扫`
-        : `发现未完成的扫描（已读 ${progress} 本），本次将核对并从断点续扫`]
+        ? `上次扫描读到 ${progress} 本`
+        : `上次扫描读到 ${progress} 本，从这里继续`]
       : [];
     lines.replaceChildren(...[...extra, ...CONFIRM_LINES[chosen]].map((line) => h("li", { class: "small" }, jaText(line))));
   };
@@ -173,7 +172,7 @@ export function knowhowScanProgress(scan, { onStop } = {}) {
       : "扫描书库中，请勿操作游戏" }),
     h("span", { class: "card-scan-line muted small num", dataset: { knowhowScanLine: "1" }, text: progressText(scan) }),
     h("button", { type: "button", class: "btn btn-small btn-emergency", disabled: stopping ? "" : null, dataset: { focusKey: "knowhow-scan-stop" },
-      title: "停止扫描并保留已读资料；排序未恢复时会显示提示", onclick: () => onStop?.() }, stopping ? "停止中…" : "停止"));
+      onclick: () => onStop?.() }, stopping ? "停止中…" : "停止"));
 }
 
 export function updateKnowhowScanProgress(root, scan) {

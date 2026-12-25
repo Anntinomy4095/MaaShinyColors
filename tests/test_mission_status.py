@@ -39,6 +39,7 @@ class MissionStatusEvidenceTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 self.assertIsNone(parse_counter([self.COUNTER, dict(self.COUNTER, text=extra)]))
         self.assertEqual(parse_counter([self.COUNTER]), (1, 5))
+        self.assertEqual(parse_counter([{"text": "ミッション達成数 6/6", "box": [960, 576, 300, 26]}]), (6, 6))
         self.assertIsNone(parse_counter([dict(self.COUNTER, text="9/1")]))
         self.assertIsNone(parse_counter([dict(self.COUNTER, text="0/0")]))
 

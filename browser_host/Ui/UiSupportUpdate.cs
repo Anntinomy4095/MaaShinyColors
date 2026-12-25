@@ -46,7 +46,7 @@ internal sealed partial class UiSupport
             var path = Path.Combine(UpdateDir, "last-apply.json");
             if (!File.Exists(path)) { return null; }
             var result = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
-            File.Move(path, Path.Combine(UpdateDir, "last-apply.seen.json"), overwrite: true);
+            SafeFile.Replace(path, Path.Combine(UpdateDir, "last-apply.seen.json"));
             return result;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { return null; }

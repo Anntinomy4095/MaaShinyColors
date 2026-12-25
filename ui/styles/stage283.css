@@ -1,0 +1,27 @@
+/* 培育 → 283 Stage 的设置（stage283-auto.js）。进行中的页面在 stage.css。 */
+.s283a-page { display: contents; }
+.s283a-unit { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; background: var(--sc-surface-2); color: var(--sc-text); }
+.s283a-unit-key { font-size: var(--fs-11); line-height: 1.2; color: var(--sc-text-2); }
+.s283a-unit-no { font-size: var(--fs-22); line-height: 1.1; font-weight: 700; }
+.wing-hero-thumb.s283a-unit { border: 1px solid var(--sc-line-strong); }
+.wing-hero-thumb.s283a-unit.is-auto { border-color: var(--sc-primary); }
+.s283a-unit.is-auto .s283a-unit-key { color: var(--sc-primary-text); font-weight: 700; }
+.s283a-seg { flex: 1 1 auto; }
+.s283a-lines { display: flex; flex-direction: column; gap: var(--sp-2); }
+.s283a-value { font-size: var(--fs-13); font-weight: 700; color: var(--sc-text); }
+.s283a-mode { display: flex; margin: var(--sp-2) 0; }
+.s283a-preview { padding: 2px 0 8px; }
+.s283a-preview .v2-head .push { margin-left: auto; }
+.v2-strip-s.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  background: var(--sc-surface); box-shadow: inset 0 0 0 1px var(--sc-line); font-size: var(--fs-11); color: var(--sc-text-2); text-align: center; }
+.s283a-groups { display: flex; flex: 1 1 auto; gap: 6px; }
+.s283a-group-btn { --grp: var(--sc-primary); flex: 1 1 0; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-m);
+  font: inherit; font-size: var(--fs-12); color: var(--sc-text-2); background: var(--sc-surface-2);
+  box-shadow: inset 0 0 0 1px var(--sc-line); cursor: pointer; }
+.s283a-group-btn.g-1 { --grp: var(--s283-s); }
+.s283a-group-btn.g-2 { --grp: var(--s283-o); }
+.s283a-group-btn.g-3 { --grp: var(--s283-l); }
+.s283a-group-btn.is-on { color: color-mix(in srgb, var(--grp) 80%, var(--sc-text)); font-weight: 700;
+  background: color-mix(in srgb, var(--grp) 18%, var(--sc-surface));
+  box-shadow: inset 0 0 0 1.5px var(--grp); }
+.s283a-group-btn:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 1px; }

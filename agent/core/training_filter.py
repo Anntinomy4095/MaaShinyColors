@@ -46,6 +46,12 @@ TICK_ACTION = "training-filter-idol"
 APPLY_ACTION = "training-filter-apply"
 RESET_ACTION = "training-filter-reset"
 CANCEL_ACTION = "training-filter-cancel"
+# Phases in which the popup belongs to this run and still needs an answer. The phase moves when a step is decided, not
+# when its click is sent, so 「applying」/「restoring」 (決定 decided) belong here too (2026-12-24 live: they did not, the
+# 決定 node was gated off on the very frame that chose it and the next frame cancelled the popup).
+POPUP_PHASES = frozenset({"open_requested", "resetting_stale", "seek", "ticked", "applying",
+                          "restore_requested", "restore_resetting", "restoring"})
+RESEND_HOLDS = 3           # popup frames before an unseen tick / 決定 is sent again (once), after a fresh check
 ACTIONS = (OPEN_ACTION, *SCROLL_ACTIONS.values(), TICK_ACTION, APPLY_ACTION, RESET_ACTION, CANCEL_ACTION)
 
 
@@ -201,10 +207,20 @@ class FilterPlan:
             return self._seek(items, rgb)
         if phase == "ticked":
             ratio = pink_ratio(rgb, self.box)
+            if ratio <= PINK_UNTICKED and count == self.total and self.holds == RESEND_HOLDS:
+                self.holds += 1
+                return Step("tick", "tick_resend", click_box(self.box))
             if ratio < PINK_TICKED or count is None or not 0 < count < self.total:
                 return self._hold(f"tick_unverified:{ratio:.3f}:{count}")
             self.filtered, self.phase, self.holds = count, "applying", 0
             return Step("apply", f"count {self.total}->{count}")
+        if phase in ("applying", "restoring"):
+            # 決定 was decided but the popup is still shown: it is closing, or the click never ran.
+            want = self.filtered if phase == "applying" else self.total
+            if self.holds == RESEND_HOLDS and count is not None and count == want:
+                self.holds += 1
+                return Step("apply", "apply_resend")
+            return self._hold(f"popup_still_open:{phase}")
         if phase == "restore_requested":
             self.phase, self.holds = "restore_resetting", 0
             return Step("reset", "restore")
@@ -271,6 +287,10 @@ class FilterPlan:
         return (not self.stale and self.phase == "applied" and self.box is not None
                 and self.filtered is not None and self.total is not None and 0 < self.filtered < self.total
                 and _norm(filter_text).casefold() == "絞り込みon")
+
+    def give_up(self, reason):
+        """The filter cannot be used in this run; the list search goes on without it."""
+        self.phase, self.reason = "failed", reason
 
     def request_restore(self):
         """After the task concluded: True when the list must be reset (Maa's filter may be on)."""

@@ -9,12 +9,36 @@ import dataclasses
 from agent.core import match_scan as ms, match_task as mt
 
 
-HOLD_MS = 2500        # long press of ＋ (2026-10-14 user); the counter stops at the available rights
+HOLD_MS = 4000        # long press of ＋ (host HoldMaxMs=4000)
 HOLD_MIN_COUNT = 3
+PARTIAL_HOLD_MIN_COUNT = 4
+MAX_HOLDS = 3
+MAX_MINUS_TAPS = 20
+
+
+def hold_ms_for(remaining: int, *, clamp_at_cap: bool = True, rate_ms: float | None = None) -> int:
+    """Proportional hold duration for ``remaining`` ＋ ticks (capped at ``HOLD_MS`` = 4000 ms).
+
+    When ``clamp_at_cap`` is True (target == available rights), the game stops at the cap so overshoot
+    is impossible; when False (partial target), aim slightly below target and let ＋ / － finish.
+    """
+    if clamp_at_cap:
+        est = int(round(500 + int(remaining) * rate_ms * 1.25)) if rate_ms is not None else 600 + int(remaining) * 220
+        return min(HOLD_MS, max(600, est))
+    ticks = max(1, int(remaining) - 1)
+    per_tick = rate_ms if rate_ms is not None else 155.0
+    est = int(round(420 + ticks * per_tick))
+    return min(HOLD_MS, max(350, est))
 
 
 class ObservedSkipPlanner:
     hold_used = False
+    holds = 0
+    hold_before = None
+    hold_stalled = False
+    hold_ms = HOLD_MS
+    hold_rate_ms = None
+    minus_taps = 0
     stalls = resends = 0
     unsure = rewound = rewinding = False      # scroll fallbacks (match_task.stalled_scroll; one re-read from the top)
     def __init__(self, config):
@@ -104,17 +128,31 @@ class ObservedSkipPlanner:
         if available != self.scan.pages[0].cost[1]:
             return mt.Decision("abort", outcome="rights_changed_or_insufficient")
         if self.last == "hold":
-            # One long press of ＋ (only when count == all available rights, so it cannot overshoot): take the counter
-            # it reached, then tap the rest. A counter beyond the planned count or other rows changed -> stop.
+            # Long press of ＋ (accepts landing anywhere up to available rights; overshoot is recovered with －):
+            # learn the observed tick rate for a follow-up hold, and stall-out further holds if overshot or stuck.
             self.last = None
-            if (row.count == selected and 0 <= row.count <= self.config.count
+            before = self.hold_before or 0
+            self.hold_before = None
+            if (row.count == selected and before <= row.count <= available
                     and all(item.count == 0 for item in page.rows if item.stage != self.target)):
+                delta = row.count - before
+                if delta <= 0:
+                    self.hold_stalled = True
+                elif delta >= 2 and row.count < available and self.hold_ms > 420:
+                    self.hold_rate_ms = max(80.0, min(350.0, (self.hold_ms - 420) / delta))
                 self.pressed = row.count
+                if self.pressed > self.config.count:
+                    self.hold_stalled = True
             else:
                 return mt.Decision("abort", outcome="counter_mismatch", notes=("after_hold",))
         # 2026-11-21 live: one ＋ tap counted twice (18 -> 20 of 20 planned). A counter that lands exactly on the planned
-        # count, one past the taps sent, with no other row changed, is the plan reached; anything else still stops.
-        if (self.last == "plus" and row.count == selected == self.config.count == self.pressed + 1
+        # count, one past the taps sent, with no other row changed, is the plan reached; landing one past the target
+        # (within available) is also accepted so － can bring it back down instead of aborting.
+        if (self.last == "plus" and row.count == selected == self.pressed + 1
+                and row.count in (self.config.count, self.config.count + 1) and row.count <= available
+                and all(item.count == 0 for item in page.rows if item.stage != self.target)):
+            self.pressed = row.count
+        if (self.last == "minus" and row.count == selected == self.config.count == self.pressed - 1
                 and all(item.count == 0 for item in page.rows if item.stage != self.target)):
             self.pressed = row.count
         # After the hold the counter is taken first: at all rights the game disables ＋ (live 2026-10-31, 8/8).
@@ -124,13 +162,27 @@ class ObservedSkipPlanner:
                 item.count != 0 for item in page.rows if item.stage != self.target):
             if self.last == "plus" and row.count == selected == self.pressed - 1:
                 return self._wait("counter_mismatch")
+            if self.last == "minus" and row.count == selected == self.pressed + 1:
+                return self._wait("counter_mismatch")
             return mt.Decision("abort", outcome="counter_mismatch")
         if available - self.config.rights_reserve < self.config.count:
             return mt.Decision("abort", outcome="rights_insufficient")
         self.waits = 0
-        if (self.pressed == 0 and not self.hold_used and self.config.count >= HOLD_MIN_COUNT
-                and self.config.count == available):
+        if self.pressed > self.config.count:
+            if self.minus_taps >= MAX_MINUS_TAPS:
+                return mt.Decision("abort", outcome="counter_mismatch", notes=("minus_limit_reached",))
+            self.pressed -= 1
+            self.minus_taps += 1
+            self.last = "minus"
+            return mt.Decision("minus", slot=slot)
+        remaining = self.config.count - self.pressed
+        at_cap = self.config.count == available
+        min_hold = HOLD_MIN_COUNT if at_cap else PARTIAL_HOLD_MIN_COUNT
+        if self.holds < MAX_HOLDS and not self.hold_stalled and remaining >= min_hold:
+            self.holds += 1
             self.hold_used = True
+            self.hold_before = self.pressed
+            self.hold_ms = hold_ms_for(remaining, clamp_at_cap=at_cap, rate_ms=self.hold_rate_ms)
             self.last = "hold"
             return mt.Decision("plus", slot=slot)
         if self.pressed < self.config.count:
@@ -141,8 +193,10 @@ class ObservedSkipPlanner:
         return mt.Decision("confirm", slot=slot)
 
     def hold_unavailable(self):
-        """The host cannot long-press: this ＋ becomes an ordinary single tap."""
+        """The host cannot long-press: this ＋ becomes an ordinary single tap and later ticks stay single taps."""
         if self.last == "hold":
+            self.hold_stalled = True
+            self.hold_before = None
             self.last, self.pressed = "plus", self.pressed + 1
 
     def evidence(self):

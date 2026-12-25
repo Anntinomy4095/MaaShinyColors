@@ -49,6 +49,13 @@ class AutoTeamTests(unittest.TestCase):
         self.assertIn(team["guest"], owned()["s"])
         self.assertEqual(team["mastery"], {"2001": 3.0, "2003": 3.0})
 
+    def test_p_without_listed_caps_is_ranked_by_limit_break(self):
+        # the library lists no level caps for P cards: the rarity rule gives them
+        cards = {**CARDS, **{k: {**CARDS[k], "max_levels": {}} for k in ("1001", "1002", "1003")}}
+        self.assertEqual(at.card_level(cards["1001"], 4), 80)
+        self.assertEqual(at.choose(owned(**{"1002": 3}), cards)["p_card"], "1002")
+        self.assertEqual(at.choose(owned(**{"1001": 1, "1003": 4}), cards)["p_card"], "1003")
+
     def test_scanned_level_wins(self):
         # a scanned Lv70 card (mastery 1.0) ranks below an unscanned LB4 one (Lv80, 3.0)
         owned_cards = owned(**{"2001": 4, "2003": 4})

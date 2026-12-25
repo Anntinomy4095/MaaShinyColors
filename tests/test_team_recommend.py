@@ -178,6 +178,39 @@ class TrueEndEngineTests(unittest.TestCase):
         self.assertEqual((got["engine"], got["primary"]), ("wing_team", "Da"))
         self.assertEqual(calls, ["Vo", "Da"])
 
+    def test_fixed_p_with_auto_compares_the_three_attributes(self):
+        # 主属性「自动」 of a chosen P card keeps the best of the Vo / Da / Vi teams, not its specialty
+        kwargs = dict(cards=fixture_cards(), id_map=fixture_map(), settings=settings(), p_card=P_WIKI, engine="v2",
+                      specialty={P_WIKI: "Vi"}.get)
+        score = {s: tr.recommend(owned(), s, **kwargs)["summary"]["ProxyTERating"] for s in ("Vo", "Da", "Vi")}
+        best = max(score, key=score.get)
+        self.assertNotEqual(best, "Vi")
+        got = tr.recommend(owned(), "auto", **kwargs)
+        self.assertEqual((got["engine"], got["primary"]), ("team_v2", best))
+        self.assertAlmostEqual(got["summary"]["ProxyTERating"], score[best], places=4)
+        recommender = {k: v for k, v in kwargs.items() if k != "p_card"}
+        with mock.patch.object(pc, "card_specialty", return_value="Vi"):
+            plan = pc.auto_team_plan({"mode": "auto", "primary_stat": "auto", "p_card": P_WIKI}, owned(),
+                                     recommender=recommender)
+            from tools.auto_team_propose import propose
+            result = propose(owned(), {}, "auto", dict(recommender), p_card=P_WIKI)
+            fixed = propose(owned(), {}, "Da", dict(recommender), p_card=P_WIKI)
+        self.assertEqual((plan["primary"], plan["proposal"]["primary_stat"]), (best, best))
+        self.assertEqual((result["primary"], result["compared_primaries"]), (best, ["Vo", "Da", "Vi"]))
+        self.assertEqual((fixed["primary"], fixed["compared_primaries"]), ("Da", []))
+
+    def test_fixed_p_with_auto_on_the_old_scorer_uses_its_specialty(self):
+        calls = []
+
+        def scorer(cards, primary):
+            calls.append(primary)
+            return {"status": "ok", "p_card": P_WIKI, "starters": S_WIKI[:4], "guest": S_WIKI[4]}
+        for spec, stat in (("Da", "Da"), (None, "Vo")):
+            got = tr.recommend(owned(), "auto", cards={}, id_map=cim.CardIdMap(), settings=settings(), fallback=scorer,
+                               p_card=P_WIKI, specialty={P_WIKI: spec}.get)
+            self.assertEqual((got["engine"], got["primary"]), ("wing_team", stat))
+        self.assertEqual(calls, ["Da", "Vo"])
+
     def test_battle_scenario_results_are_summarised(self):
         result = recommend(owned(), settings=settings(battle_scenarios=[SCENARIO]))
         self.assertEqual(result["engine"], "true_end")
@@ -191,7 +224,11 @@ class TrueEndEngineTests(unittest.TestCase):
 
     def test_training_hint_names_an_under_levelled_card_that_would_raise_the_team(self):
         # 2026-10-25 user: 练级提示. S_WIKI[5] (Vo, the strongest mastery) is owned at Lv40, where the library has no stat
-        # row, so it is not searched; at its 4凸 cap (Lv80) it would replace a weaker card.
+        # row and none can be estimated, so it is not searched; at its 4凸 cap (Lv80) it would replace a weaker card.
+        patch = mock.patch("agent.core.card_stats.estimate_from_max",
+                           return_value=mock.Mock(status="unknown"))
+        patch.start()
+        self.addCleanup(patch.stop)
         own = owned()
         own["details"][S_WIKI[5]] = {"level": 40, "limit_break": 4}
         result = recommend(own, p_card=P_WIKI)

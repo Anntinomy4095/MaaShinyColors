@@ -73,6 +73,25 @@ class SyntheticTests(unittest.TestCase):
         self.assertEqual(blank["status"], "rejected")  # an empty tile is refused, never guessed
         self.assertIsNone(blank["card_id"])
 
+    def test_grid_search_matches_independent_tile_resizes(self):
+        import numpy as np
+        from PIL import Image
+
+        # Non-uniform pixels expose resampling and rounding differences at crop edges.
+        pixels = np.random.default_rng(31).integers(0, 256, (720, 1280, 3), dtype=np.uint8)
+        frame = Image.fromarray(pixels)
+        layout = ci.LAYOUTS["idol_list"]
+        size = layout["tile"]
+        for offset in (170, 171, 263, 322, 323):
+            with self.subTest(offset=offset):
+                boxes = [(f"r{r + 1}c{col + 1}", (layout["x0"] + layout["dx"] * col, y, size, size))
+                         for r, y in enumerate(ci._grid_rows(layout, offset))
+                         for col in range(layout["cols"])]
+                tiles = [frame.crop((x, y, x + w, y + h)) for _, (x, y, w, h) in boxes]
+                expected = float(self.index.coarse_scores(tiles).max(axis=1).mean())
+                self.assertEqual(ci._search_grid_offset(frame, self.index, layout, [offset]),
+                                 (expected, offset, boxes))
+
     def test_rarity_frame_check(self):
         """Third demo: a same-idol variant missing from the references matched an R card inside a rainbow (SSR) frame;
         the frame colour must agree with the matched rarity, otherwise the tile is rejected (never guessed)."""

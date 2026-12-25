@@ -32,6 +32,7 @@ PROPOSAL = ROOT / "docs" / "proposals" / "go_home_pages_20261009.json"
 BACK_ACTION = "nav-back"
 BACK_RECT = [20, 628, 74, 66]
 BACK_UNDIMMED = "SC.Common.Color.BackUndimmed"
+BACK_283 = "SC.Common.Color.Back283Undimmed"   # 283 Stage draws its own lavender back key at the same place
 PAGES_FILE = "common/pages.json"
 NAVIGATION_FILE = "common/navigation.json"
 
@@ -68,6 +69,21 @@ ANCHORS = {
                                             "threshold": 0.5},
     "SC.Common.Anchor.TrainingEvent.RewardIdol": {"recognition": "OCR", "roi": [170, 218, 160, 48],
                                                   "expected": ["^報酬アイドル$"], "threshold": 0.5},
+    # 2026-12-24 live: a 283 Stage run that stops on its setup pages left every later daily task at
+    # unknown_or_unhandled_state. Header + one static label each; the breadcrumbs tell 283's 編成 from the others.
+    # measured on 5 pages: 3353-3356 px of 4884; every dialog over them: 0
+    BACK_283: {"recognition": "ColorMatch", "roi": [20, 628, 74, 66], "lower": [215, 215, 235],
+               "upper": [255, 255, 255], "count": 2800, "method": 4, "connected": False},
+    "SC.Common.Anchor.Stage283.TopTitle": _page_header(["^283ステ.*$"]),
+    "SC.Common.Anchor.Stage283.Produce": {"recognition": "OCR", "roi": [190, 455, 400, 40],
+                                          "expected": ["ステ.ジアイドルを育成"], "threshold": 0.5},
+    "SC.Common.Anchor.Stage283.CrumbStage": {"recognition": "OCR", "roi": [450, 14, 170, 46],
+                                             "expected": ["ステ.ジ選択"], "threshold": 0.5},
+    "SC.Common.Anchor.Stage283.CrumbUnit": {"recognition": "OCR", "roi": [650, 14, 170, 46],
+                                            "expected": ["ユニット編成"], "threshold": 0.5},
+    "SC.Common.Anchor.Stage283.PickerTitle": _page_header(["^(サポート|プロデュース)アイドル編成$"]),
+    "SC.Common.Anchor.Stage283.PickerFilter": {"recognition": "OCR", "roi": [780, 106, 130, 48],
+                                               "expected": ["絞り込み"], "threshold": 0.5},
 }
 # Present: either list tab is lit (pink) and the title reads プレゼント; the footer text is absent on the received tab.
 EXTRA_NODES = {
@@ -156,6 +172,18 @@ PAGES = (
          ("SC.Nav.CollaboEvent.Guard",), "不改难度/等级；落点 Collabo 活动页"),
     Page("CollaboUnit", "Collabo 编队选择", (("from", "SC.Collabo.Unit.Guard"), "SC.Common.Anchor.FesMain.Back", BACK_UNDIMMED),
          ("SC.Nav.CollaboDifficulty.Guard", "SC.Nav.CollaboEvent.Guard"), "不点ライブ；落点难度选择"),
+    # 2026-12-24 live: 283 Stage setup pages (卡片列表 -> 編成 -> ステージ選択 -> 283ステージ -> home). Dialogs dim the back key.
+    Page("Stage283Picker", "283 编队的卡片列表", ("SC.Common.Anchor.Stage283.PickerTitle",
+                                           "SC.Common.Anchor.Stage283.PickerFilter", BACK_283),
+         ("SC.Nav.Stage283Unit.Guard", "SC.Nav.ProduceUnit.Guard"), "不点任何卡片"),
+    Page("Stage283Unit", "283 编队", ("SC.Common.Anchor.ProduceSetup.UnitTitle", "SC.Common.Anchor.Stage283.CrumbStage",
+                                    BACK_283),
+         ("SC.Nav.Stage283Select.Guard",), "不点決定；落点ステージ選択"),
+    Page("Stage283Select", "283 ステージ選択", ("SC.Common.Anchor.MatchStages.Title", "SC.Common.Anchor.Stage283.CrumbUnit",
+                                          BACK_283),
+         ("SC.Nav.Stage283Top.Guard",), "不点次へ；落点283ステージ"),
+    Page("Stage283Top", "283ステージ", ("SC.Common.Anchor.Stage283.TopTitle", "SC.Common.Anchor.Stage283.Produce",
+                                   BACK_283), (HOME,), "不点プロデュース/ショー"),
 )
 STOPS_PREFIX = "SC.Common.Stop."
 
@@ -183,7 +211,7 @@ def _guard_all_of(page, nodes):
             items.extend(nodes[entry[1]]["all_of"])
         else:
             items.append(entry)
-    out = [BACK_UNDIMMED]  # cheap ColorMatch short-circuits before OCR/templates
+    out = [BACK_283 if BACK_283 in items else BACK_UNDIMMED]  # cheap ColorMatch short-circuits before OCR/templates
     for item in items:  # keep order, drop duplicates
         if item not in out:
             out.append(item)

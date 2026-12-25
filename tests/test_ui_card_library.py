@@ -32,10 +32,10 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertEqual(out["before"], 0)
         self.assertEqual(out["updates"], 1)
         self.assertIsNone(out["disabled"])
-        self.assertIn("卡牌数据", out["text"])
+        self.assertNotIn("卡牌数据", out["text"])   # UI round 2: title lives on parent fold header
         self.assertIn("未下载", out["text"])
         self.assertNotIn("卡图", out["text"])
-        self.assertIn("不含持有卡、Lv、凸", out["title"])   # 2026-10-24: the explanation is the button tooltip
+        self.assertIn("下载卡牌数据与图片", out["title"])   # 2026-10-24: the explanation is the button tooltip
         self.assertIn("约 35 分钟", out["title"])
         self.assertNotIn("持有卡", out["text"])
 
@@ -60,15 +60,16 @@ class CardLibraryUiTests(unittest.TestCase):
                   "find(miss,'wing-library-download').listeners.click[0]();"
                   "const busy=w.cardDetailsBanner({host:{card_library:{supported:true,state:'running',phase:'cards',updated_cards:10,total_cards:100}}},a);"
                   "const done=w.cardDetailsBanner({host:{card_library:{supported:true,state:'done',last:{cards_complete:true,local_cards:5}}}},a);"
-                  "console.log(JSON.stringify({miss:miss.textContent,clicks,busy:busy.textContent,done:done===null,"
+                  "console.log(JSON.stringify({miss:miss.textContent,missTitle:miss.getAttribute('title'),clicks,busy:busy.textContent,done:done===null,"
                   "busyButton:!!find(busy,'wing-library-download')}));")
         result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True,
                                 encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         out = json.loads(result.stdout)
-        self.assertIn("Produce 需要卡牌数据", out["miss"])
+        self.assertIn("缺少卡牌数据", out["miss"])
+        self.assertIn("Produce 需要卡牌数据", out["missTitle"])
         self.assertEqual(out["clicks"], 1)
-        self.assertIn("10 / 100", out["busy"])
+        self.assertIn("10/100", out["busy"])
         self.assertFalse(out["busyButton"])
         self.assertTrue(out["done"])
 

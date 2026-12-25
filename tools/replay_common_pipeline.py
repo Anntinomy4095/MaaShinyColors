@@ -53,6 +53,7 @@ GRADE = "in_app_browser/20261002-grade/grade-native-v1/"
 # A real clean Home frame from the same day; used where the true successor frame was never captured.
 HOME = "nav-v27-pickup-close-20261002-frames/frame-005.png"
 # 新ガシャ開催！ cut-in (native, 2026-10-03 04:51) and a synthetic copy without its two top-right buttons.
+UNLISTED = "recordings/wing-demo2-20261006-0106-02/frame-002445.png"
 NEW_GACHA = "manual-capture-kept-20261002/new-gacha-cutin-20261003.png"
 NEW_GACHA_NO_SKIP = "manual-capture-kept-20261002/new-gacha-cutin-no-skip-synthetic-20261003.png"
 # Dynamic-element regression (2026-10-03 05:15 live Home): no ミッション/プレゼント badge, ガシャ 「1日1回無料」, プロデュース
@@ -278,6 +279,9 @@ STOP_CASES = (
 )
 # Pages that already have a back node in the shipped Pipeline, replayed on the newer supervised-run frames.
 PAGE_CASES = (
+    # 2026-12-24: a page no guard lists (オプション, opened by a stray tap) is left by its ←, at most four times.
+    Case("page-unlisted-back", _s((UNLISTED, "click"), (HOME, "click")), ("nav-back",), "home"),
+    Case("page-unlisted-no-effect", _s((UNLISTED, STAY),), ("nav-back",) * 4, "fail"),
     Case("page-idol-portal", _s((KNOW + "idol_portal_after_lists.png", "click"), (HOME, "click")), ("nav-back",), "home"),
     Case("page-mission-list", _s((MATCH_READER + "missions_before_bulk.png", "click"), (HOME, "click")), ("nav-back",), "home",
          note="任务页（デイリー）；领取一括确认框是另一帧，不在此列"),
@@ -306,6 +310,12 @@ PAGE_CASES = (
 )
 # Pages whose back node needs the table binding (docs/proposals/go_home_pages_20261009.json): replayed with it merged.
 PROPOSAL_CASES = (
+    # 2026-12-24 live: 283 Stage stopped on its setup pages and every daily task failed there; four back keys to home.
+    Case("stage283-picker-to-home", _s(("stage283/replay-frames/go-home-picker.png", "click"),
+                                       ("stage283/replay-frames/go-home-unit.png", "click"),
+                                       ("stage283/replay-frames/go-home-stage-select.png", "click"),
+                                       ("stage283/replay-frames/go-home-top.png", "click"), (HOME, "click")),
+         ("nav-back",) * 4, "home", note="卡片列表 → 283 编队 → ステージ選択 → 283ステージ → 首页"),
     # 2026-11-22 live: Collabo pages left after a leftover LIVE REPORT (Startup unknown_or_unhandled_state); each back
     # key lands one page up: 編成 -> 難易度とレベル -> 活動页 -> home (frames of the 2026-11-18 Collabo samples).
     Case("collabo-unit-to-home", _s(("wing_samples/2026-11-18/20261118T110023328229Z-wait.png", "click"),

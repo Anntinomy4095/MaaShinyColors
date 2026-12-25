@@ -21,22 +21,49 @@ from ..team_slot_rules import eligible, identity
 from .team_v2_features import CardVector, RouteBudget, order_key, score_team
 
 CORES_PER_COLOR = 24
+RATED_CORES = 8
 COLORS = ("Vo", "Da", "Vi")
 
 
-def cores_from_results(results: Iterable, limit: int = CORES_PER_COLOR) -> list[dict]:
-    """Distinct S sets (sorted 出战 + Guest) by their best score over every P seen, best first."""
-    best: dict[tuple, dict] = {}
+def cores_from_results(results: Iterable, limit: int = CORES_PER_COLOR, rated: Iterable = ()) -> list[dict]:
+    """Distinct sets of five S cards by their best score over every P seen, best first. The same five cards with
+    another Guest count once, in their best arrangement. ``rated`` ((slow rating, team), best first):
+    up to ``RATED_CORES`` of these sets that differ in two or more cards lead the list and carry ``rating``."""
+    best: dict[frozenset, dict] = {}
+    for rating, team in rated:
+        active, guest = sorted(v.feature.card.card_id for v in team.active), team.guest.feature.card.card_id
+        key = frozenset((*active, guest))
+        if len(best) == RATED_CORES:
+            break
+        if all(len(key & other) <= 3 for other in best):
+            best[key] = {"active": active, "guest": guest, "score": round(team.proxy.score, 4),
+                         "p_card": team.p.feature.card.card_id, "rating": round(rating, 4)}
     for team in sorted(results, key=lambda t: order_key(t.proxy.score, t.proxy, t.key)):
-        key = (tuple(sorted(v.feature.card.card_id for v in team.active)), team.guest.feature.card.card_id)
+        active, guest = sorted(v.feature.card.card_id for v in team.active), team.guest.feature.card.card_id
+        key = frozenset((*active, guest))
         if key not in best:
-            best[key] = {"active": list(key[0]), "guest": key[1], "score": round(team.proxy.score, 4),
+            best[key] = {"active": active, "guest": guest, "score": round(team.proxy.score, 4),
                          "p_card": team.p.feature.card.card_id}
-    return list(best.values())[:limit]                 # already in the strict order
+    return list(best.values())[:limit]                 # rated sets, then the strict order of the fast score
+
+
+def merge_cores(first: Sequence[Mapping], second: Sequence[Mapping], limit: int = CORES_PER_COLOR) -> list[dict]:
+    """The cores of two searches as one list with the same rules: rated sets that differ in two or more cards, best
+    rating first, then the others by the fast score."""
+    best: dict[frozenset, dict] = {}
+    rows = [dict(r) for r in (*first, *second)]
+    for row in sorted((r for r in rows if "rating" in r), key=lambda r: -r["rating"]):
+        key = frozenset((*row["active"], row["guest"]))
+        if len(best) < RATED_CORES and all(len(key & other) <= 3 for other in best):
+            best[key] = row
+    for row in sorted(rows, key=lambda r: -r["score"]):
+        best.setdefault(frozenset((*row["active"], row["guest"])), {k: v for k, v in row.items() if k != "rating"})
+    return list(best.values())[:limit]
 
 
 def shortlist_from_cores(cores: Mapping[str, Any], owned: Iterable[str]) -> dict:
-    """Small per-slot preview from successful team candidates, independent of the card's printed color."""
+    """Small per-slot preview from successful team candidates, independent of the card's printed color. A card is
+    listed once, under the slot it fills more often, and no idol appears in both slots of a color."""
     held = set(owned)
     preview = {}
     for color in COLORS:
@@ -52,12 +79,13 @@ def shortlist_from_cores(cores: Mapping[str, Any], owned: Iterable[str]) -> dict
                                           and eligible({"card_id": cid}, role))
                 roles[role].update(legal_ids.keys())
         slots = {}
-        for role, limit in (("active", 4), ("guest", 3)):
-            seen = set()
+        seen = set()
+        for role, other, limit in (("active", "guest", 4), ("guest", "active", 3)):
             chosen = []
-            for cid, _ in roles[role].most_common():
+            for cid, count in roles[role].most_common():
                 idol = identity({"card_id": cid})
-                if idol not in seen:
+                rarer = count < roles[other][cid] if role == "active" else count <= roles[other][cid]
+                if idol not in seen and not rarer:
                     seen.add(idol)
                     chosen.append(cid)
                 if len(chosen) == limit:
@@ -109,9 +137,10 @@ def apply_cores(p_list: Sequence[CardVector], cores: Sequence[Mapping], vectors:
     active_ids, guest_ids = {_cid(v) for v in active_pool}, {_cid(v) for v in guest_pool}
     filled = scored = 0
     teams = []
+    proven: dict[int, Any] = {}                            # a slow-rated core -> its best team here
     for p in p_list:
         p_idol = idols[_cid(p)]
-        for core in cores:
+        for number, core in enumerate(cores):
             ids = [*core["active"], core["guest"]]
             members = [vectors.get(k) for k in ids]
             active, guest = members[:4], members[4]
@@ -165,6 +194,8 @@ def apply_cores(p_list: Sequence[CardVector], cores: Sequence[Mapping], vectors:
                     scored += 1
                     if team is not None:
                         teams.append(team)
+                        if "rating" in core and (number not in proven or team.proxy.score > proven[number].proxy.score):
+                            proven[number] = team
     # one-slot exact improvement of the best few teams (every legal card in every slot not locked)
     teams.sort(key=lambda t: order_key(t.proxy.score, t.proxy, t.key))
     seen_keys = set()
@@ -182,7 +213,7 @@ def apply_cores(p_list: Sequence[CardVector], cores: Sequence[Mapping], vectors:
             if got is not None:
                 _, active, guest = got
         add(team.p, tuple(active), guest)
-    return {"p": len(p_list), "cores": len(cores), "filled_slots": filled, "fast_scores": scored,
+    return {"proven": list(proven.values()), "p": len(p_list), "cores": len(cores), "filled_slots": filled, "fast_scores": scored,
             "seconds": round(perf_counter() - started, 4)}
 
 
@@ -191,14 +222,15 @@ def training_hints(team, route: RouteBudget, idols: Mapping[str, str], upgraded:
                    screen: int = 6, min_gain: float = .3) -> list[dict]:
     """Owned S cards levelled to their 凸's cap (``upgraded``: key -> vector at that level), each put in its best legal
     slot of the recommended team by the fast score. The fast score saturates near the top, so the ``screen`` best of
-    them (fast gain, then the card's own prior) are rated with ``rate`` (the slow model, same scale as the recommendation)
-    and kept when the rating rises by at least ``min_gain``: {card_id, target_level, limit_break, slot, replaces, gain,
-    fast_gain}, best gain first. Without ``rate`` the fast gain decides."""
+    them (fast gain, then the card's own prior) are rated in every legal slot with ``rate`` (the slow model, same scale
+    as the recommendation) and kept in the best one when the rating rises by at least ``min_gain``: {card_id,
+    target_level, limit_break, slot, replaces, gain, fast_gain}, best gain first. Without ``rate`` the fast gain
+    decides."""
     base = team.proxy.score
     out = []
     members = (team.p, *team.active, team.guest)
     for key, v in upgraded.items():
-        best = None
+        best, places = None, []
         for slot in range(5):
             a, g = list(team.active), team.guest
             old = a[slot] if slot < 4 else g
@@ -213,18 +245,24 @@ def training_hints(team, route: RouteBudget, idols: Mapping[str, str], upgraded:
                     continue
                 g = v
             gain = score_team(team.p, tuple(a), g, route).score - base
+            place = {"card_id": key, "target_level": v.feature.ownership.level,
+                     "limit_break": v.feature.ownership.limit_break,
+                     "slot": "guest" if slot == 4 else f"S{slot + 1}", "replaces": _cid(old),
+                     "fast_gain": round(gain, 3), "_team": (team.p, *a, g),
+                     "_prior": v.priors("guest" if slot == 4 else "active")[-1]}
+            places.append(place)
             if best is None or gain > best["fast_gain"]:
-                best = {"card_id": key, "target_level": v.feature.ownership.level,
-                        "limit_break": v.feature.ownership.limit_break,
-                        "slot": "guest" if slot == 4 else f"S{slot + 1}", "replaces": _cid(old),
-                        "fast_gain": round(gain, 3), "_team": (team.p, *a, g),
-                        "_prior": v.priors("guest" if slot == 4 else "active")[-1]}
+                best = place
         if best is not None:
+            best["_places"] = places
             out.append(best)
     out.sort(key=lambda h: (-h["fast_gain"], -h["_prior"], h["card_id"]))
     kept = []
     for hint in out[:screen] if rate is not None else out:
-        gain = (rate(hint["_team"]) - base_rating) if rate is not None and base_rating is not None else hint["fast_gain"]
+        if rate is not None and base_rating is not None:
+            gain, hint = max(((rate(x["_team"]) - base_rating, x) for x in hint["_places"]), key=lambda row: row[0])
+        else:
+            gain = hint["fast_gain"]
         if gain >= (min_gain if rate is not None else .01):
             kept.append({k: v for k, v in hint.items() if not k.startswith("_")} | {"gain": round(gain, 3)})
     return sorted(kept, key=lambda h: -h["gain"])[:limit]

@@ -46,6 +46,17 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.SequenceEqual(new[] { "--self-test-translation" }))
+        {
+            TranslationSelfTest.Run();
+            return;
+        }
+        if (args.Length == 2 && args[0] == "--self-test-stage283-worker")
+        {
+            // Offline: the real 283 Stage worker with recorded frames from a private folder; no game, no input.
+            Environment.ExitCode = Stage283WorkerSelfTest.Run(args[1]);
+            return;
+        }
         if (args.SequenceEqual(new[] { "--self-test-ui" }))
         {
             // Offline UI panel self-test: local maa-ui.test page only, never the game.

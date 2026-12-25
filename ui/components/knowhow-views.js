@@ -18,7 +18,6 @@ export const GRID_COLS = 5;
 export const GRID_ROWS = 3;
 export const PER_PAGE = GRID_COLS * GRID_ROWS;  // ノウハウブック一覧 5×3 (native 1280×720 sample)
 export const USABLE_LABEL = { ok: "可带入", blocked: "编队偶像，不可带入", unknown: "待确认" };
-export const REVIEW_NOTE = "是否出售由你决定，Maa 不会出售";
 const GENERAL_BOOK = /^283プロのノウハウブック/;
 const HEAD = /^(Vocal|Dance|Visual|メンタル)(UP|上限UP)\+{0,3}$/;   // same as knowhow-rules.js (not G.R.A.D. 「Vocal上限+」)
 const TEAM_SLOTS = ["P", "S1", "S2", "S3", "S4", "guest"];

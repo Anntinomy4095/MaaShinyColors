@@ -112,7 +112,7 @@ class PageLogicTests(unittest.TestCase):
             "  finished: g(ready, host({ card_scan: { state: 'finished', blocker: null } })) }));")
         self.assertTrue(out["nohost"]["ready"] and out["ok"]["ready"] and out["finished"]["ready"])
         self.assertEqual(out["closed"]["label"], "扫描持有卡")
-        self.assertEqual(out["closed"]["title"], "此功能暂不可用：需要更新程序")
+        self.assertEqual(out["closed"]["title"], "此功能暂不可用：需更新程序")
         self.assertFalse(out["closed"]["ready"])
         self.assertEqual(out["ok"]["label"], "扫描持有卡")
         self.assertIn("程序未启用游戏操作", out["noinput"]["title"])
@@ -138,7 +138,9 @@ class PageLogicTests(unittest.TestCase):
             "m.updateCardScanProgress(holder, { tab: 'support', scrolls: 3, frames: 4, elapsed_s: 9 });"
             "console.log(JSON.stringify({ lines, text: m.progressText(scan), clicks, stoppingDisabled: sbtn.getAttribute('disabled') !== null,"
             "  stoppingText: sbtn.textContent, updated: line.textContent, initial: m.progressText({}), block: block.textContent }));")
-        for needle in ("勿触碰", "停止", "待确认"):       # 0.1.12: the duration line went (scope and resume vary the time)
+        # 0.1.12: the duration line went (scope and resume vary the time); UI conciseness pass: one line,
+        # 「待确认」 is said on the result
+        for needle in ("请勿操作游戏",):
             self.assertIn(needle, out["lines"])
         self.assertNotIn("分钟", out["lines"])
         self.assertEqual(out["text"], "P 卡标签 · 已滚动 12 次 · 已读 14 帧 · 用时 02:05")

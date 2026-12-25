@@ -26,6 +26,11 @@ class LauncherUpdateTests(unittest.TestCase):
         subprocess.run([str(package.CSC), "/nologo", "/target:winexe", "/optimize+", "/r:System.Windows.Forms.dll",
                         f"/out:{cls.build / 'MaaShinyColors.exe'}", str(package.LAUNCHER_SOURCE)], check=True,
                        capture_output=True)
+        try:    # nothing staged: a no-op run in the empty build folder
+            subprocess.run([str(cls.build / "MaaShinyColors.exe"), "--apply-update"], cwd=cls.build, timeout=60)
+        except PermissionError as error:
+            shutil.rmtree(cls.build, True)
+            raise unittest.SkipTest(f"Windows 拒绝运行刚编译的启动器（{error.strerror}），未验证更新流程")
 
     @classmethod
     def tearDownClass(cls):

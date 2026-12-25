@@ -78,7 +78,6 @@ class OfficeEggsViewTests(unittest.TestCase):
         out = self.run_node(
             "globalThis.setInterval = () => 1; globalThis.clearInterval = () => {};"
             "const proto = Object.getPrototypeOf(document.createElement('div'));"
-            "if (!('style' in proto)) Object.defineProperty(proto, 'style', { get() { return this._style ||= {}; } });"
             "proto.remove ||= function () { const p = this.parentNode; if (p) p.childNodes = p.childNodes.filter((c) => c !== this); this.parentNode = null; };"
             f"const core = await import({json.dumps(core)});"
             "let now = 1000, closed = 0;"
@@ -145,14 +144,14 @@ class OfficeEggsViewTests(unittest.TestCase):
             " supportInfo: { version: '1.2.3', links: ['repo'] }, officeEggs: prefs },"
             " { officeEggsTap: () => { hiddenCalls++; }, officeEggs: () => { hiddenCalls++; },"
             " support: (...args) => supportCalls.push(args) });"
-            "const version = find(row, c => c.tagName === 'DD' && c.textContent === '1.2.3')[0];"
+            "const version = find(row, c => (c.attributes?.class || '').includes('about-meta'))[0];"
             "for (let i = 0; i < 5; i++) for (const click of version.listeners.click || []) click();"
             "const links = find(row, c => c.dataset?.focusKey === 'about-repo'); links[0].listeners.click[0]();"
             "console.log(JSON.stringify({ version: version.textContent, hiddenCalls, supportCalls,"
             " switches: find(row, c => c.getAttribute?.('role') === 'switch').length,"
             " eggEntry: find(row, c => c.dataset?.focusKey === 'about-office-eggs').length,"
             " samePrefs: localStorage.getItem(v.PREFS_KEY) === saved, text: row.textContent }));")
-        self.assertEqual(out["version"], "1.2.3")
+        self.assertIn("1.2.3", out["version"])
         self.assertEqual(out["hiddenCalls"], 0)
         self.assertEqual((out["switches"], out["eggEntry"]), (0, 0))
         self.assertTrue(out["samePrefs"])

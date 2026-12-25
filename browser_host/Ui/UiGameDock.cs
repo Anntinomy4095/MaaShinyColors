@@ -45,7 +45,10 @@ internal sealed class UiGameDock : IDisposable
         KnowhowScan = new UiKnowhowScanSupervisor(root, KnowhowScanBlocker, sessionPath, hostStatus: hostStatus);
         Router = new UiMessageRouter(Protocol, Schema, Profiles, engine: Engine, hostStatus: hostStatus, sessionPath: sessionPath,
             replayRoot: Path.Combine(data, "ui", "replay"), policy: () => UiPolicySummary.Load(root), devTools: devTools, cardScan: CardScan,
-            wingBlocker: WingBlocker, knowhowScan: KnowhowScan, teamPropose: new UiTeamPropose(root, () => Profiles.Path));
+            wingBlocker: WingBlocker, knowhowScan: KnowhowScan, teamPropose: new UiTeamPropose(root, () => Profiles.Path))
+        {
+            Stage283Preview = new UiStage283Preview(root),
+        };
         CardLibrary = new UiCardLibrary(root);
         Router.CardLibrary = CardLibrary;
         // The updater reports from pool threads; the status reads the form and both WebViews.
@@ -157,6 +160,22 @@ internal sealed class UiGameDock : IDisposable
             now - _lastClickChangeMs < ExternalInputWindowMs);
     }
 
+    /// <summary>Work that has to stop before the window closes.</summary>
+    internal bool Working => Engine.Active || CardScan.Active || KnowhowScan.Active || CardLibrary.Running;
+
+    /// <summary>The window is closing: ask everything to stop and refuse new work.</summary>
+    internal void StopWork()
+    {
+        Router.Closing = true;
+        Each("stop", () => Engine.RequestStop("cooperative"), () => CardScan.RequestStop(), () => KnowhowScan.RequestStop(), () => CardLibrary.RequestStop());
+    }
+
+    /// <summary>The time to stop is over: end the children; the next ticks record the result.</summary>
+    internal void EndWork() => Each("end", Engine.End, CardScan.End, KnowhowScan.End);
+
+    private void Each(string step, params Action[] actions)
+    { foreach (var action in actions) { UiHostErrorLog.Guard(_root, "close." + step, action); } }
+
     internal UiCardScanSupervisor CardScan { get; }
     internal UiKnowhowScanSupervisor KnowhowScan { get; }
     internal UiCardLibrary CardLibrary { get; }
@@ -206,7 +225,8 @@ internal sealed class UiGameDock : IDisposable
         UiHostErrorLog.Guard(_root, "close.startup_check", () => Router.Startup?.Dispose());
         foreach (var (name, step) in new (string, Action)[]
         {
-            ("team_propose", () => Router.TeamPropose?.Dispose()), ("card_library", CardLibrary.Dispose),
+            ("team_propose", () => Router.TeamPropose?.Dispose()), ("stage283_preview", () => Router.Stage283Preview?.Cancel()),
+            ("card_library", CardLibrary.Dispose),
             ("engine", Engine.Dispose), ("panel", Panel.Dispose),
         })
         { UiHostErrorLog.Guard(_root, "close." + name, step); }
@@ -224,24 +244,24 @@ internal sealed class UiGameDock : IDisposable
 internal sealed class UiHostChrome : Control
 {
     internal enum Part { Header, Footer }
-    internal enum Tool { None, Mute, Refresh }
+    internal enum Tool { None, Mute, Refresh, Translate, Size }
+    internal enum Tone { Success, Warning, Danger }
 
     private readonly Part _part;
     private UiShellForm.ShellPalette _palette;
     private string? _notice;
 
-    internal UiHostChrome(Part part, UiShellForm.ShellPalette palette, string? label, string? trailing = null)
+    internal UiHostChrome(Part part, UiShellForm.ShellPalette palette, string? label)
     {
         _part = part;
         _palette = palette;
         Label = label;
-        Trailing = trailing;
         TabStop = false;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         SetStyle(ControlStyles.Selectable, false);
     }
 
-    /// <summary>Header: quiet sub label after the wordmark (null for the game host: no 「游戏画面」 caption). Footer: left text.</summary>
+    /// <summary>Header: quiet sub label after the wordmark (null for the game host: no 「游戏画面」 caption). Footer: the displayed game size (opens the size list).</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal string? Label { get => _label; set { if (_label != value) { _label = value; Invalidate(); } } }
     private string? _label;
@@ -249,7 +269,18 @@ internal sealed class UiHostChrome : Control
     /// <summary>display scale of the whole dock (1 = base size); multiplies the DPI scale of every drawn element.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal float Zoom { get => _zoom; set { if (Math.Abs(_zoom - value) > 1e-4f) { _zoom = value; Invalidate(); } } }
-    internal string? Trailing { get; }
+    /// <summary>Footer: dot + text at the right end (the connection state).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal (string Text, Tone Tone) Status { get => _status; set { if (_status != value) { _status = value; Invalidate(); } } }
+    private (string Text, Tone Tone) _status = ("", Tone.Success);
+
+    /// <summary>--sc-success / --sc-warning / --sc-danger of ui/styles/tokens.css.</summary>
+    private Color ToneColor(Tone tone) => (tone, _palette.Background.GetBrightness() < 0.5f) switch
+    {
+        (Tone.Success, false) => Color.FromArgb(0x2F, 0x8E, 0x6B), (Tone.Success, true) => Color.FromArgb(0x5D, 0xB3, 0x8C),
+        (Tone.Danger, false) => Color.FromArgb(0xC4, 0x40, 0x3C), (Tone.Danger, true) => Color.FromArgb(0xE5, 0x80, 0x7A),
+        _ => _palette.Warning,
+    };
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal UiShellForm.ShellPalette Palette { get => _palette; set { _palette = value; BackColor = value.Background; Invalidate(); } }
     /// <summary>Warning text shown in place of the header label (for example a panel start failure).</summary>
@@ -264,7 +295,28 @@ internal sealed class UiHostChrome : Control
     internal event Action? RefreshRequested;
     /// <summary>Header only: the user clicked the 静音 icon (toggle). Never raised by code.</summary>
     internal event Action? MuteRequested;
-    private bool _refreshVisible, _muteVisible, _muted;
+    /// <summary>Header only: left button down on 译 (the host shows the translated game while it is held).</summary>
+    internal event Action? TranslationPressed;
+    /// <summary>Header only: 译 released; true when released over the icon (a short one shows or hides the 翻译球).</summary>
+    internal event Action<bool>? TranslationReleased;
+    /// <summary>Footer only: the displayed game size was clicked (the host opens the size list there).</summary>
+    internal event Action? SizeRequested;
+    /// <summary>Footer: px along the bottom left to the window's resize edge.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal int EdgeInset { get; set; }
+    internal const string SizeTip = "游戏画面大小";
+    private bool _refreshVisible, _muteVisible, _muted, _translationVisible, _translationEnabled, _translationDown;
+    private string? _translationStatus;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool TranslationVisible { get => _translationVisible; set { _translationVisible = value; Invalidate(); } }
+    internal void SetTranslationState(bool enabled, string? status)
+    {
+        _translationEnabled = enabled;
+        _translationStatus = status;
+        if (_hover == Tool.Translate) { _tip.SetToolTip(this, TranslationTip); }
+        Invalidate();
+    }
+    private string TranslationTip => _translationStatus ?? (_translationEnabled ? "点按隐藏翻译球，按住显示译文" : "点按显示翻译球，按住显示译文");
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool RefreshVisible { get => _refreshVisible; set { _refreshVisible = value; Invalidate(); } }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -287,20 +339,42 @@ internal sealed class UiHostChrome : Control
     /// </summary>
     internal Rectangle ToolBounds(Tool tool)
     {
-        if (_part != Part.Header || tool == Tool.None || !(tool == Tool.Refresh ? RefreshVisible : MuteVisible)) { return Rectangle.Empty; }
+        if (tool == Tool.Size) { return SizeBounds(); }
+        if (_part != Part.Header || !(tool switch
+        {
+            Tool.Refresh => RefreshVisible, Tool.Mute => MuteVisible, Tool.Translate => TranslationVisible, _ => false,
+        })) { return Rectangle.Empty; }
         var size = Math.Min((int)Math.Round(28 * DpiScale), Math.Max(8, Height - 12));
+        if (tool == Tool.Translate)
+        {
+            var after = RefreshVisible ? ToolBounds(Tool.Refresh).Right : UiChrome.WordmarkEnd(DpiScale);
+            return new Rectangle((int)Math.Round(after + 4 * DpiScale), (Height - size) / 2, size, size);
+        }
         var x = tool == Tool.Refresh
             ? (int)Math.Round(UiChrome.WordmarkEnd(DpiScale) + 4 * DpiScale)
             : Width - _rightInset - (int)Math.Round(12 * DpiScale) - size;
         return new Rectangle(x, (Height - size) / 2, size, size);
     }
 
+    /// <summary>Footer: the displayed size and its arrow, 8 px of padding around them.</summary>
+    private Rectangle SizeBounds()
+    {
+        if (_part != Part.Footer || string.IsNullOrEmpty(Label)) { return Rectangle.Empty; }
+        using var font = SmallFont();
+        var text = TextRenderer.MeasureText(Label, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+        var height = Math.Min((int)Math.Round(20 * DpiScale), Height - 3);
+        return new Rectangle((int)Math.Round(8 * DpiScale), 1 + (Height - height) / 2, text + (int)Math.Round(30 * DpiScale), height);
+    }
+
+    private Font SmallFont() => new("Microsoft YaHei UI", 12f * DpiScale, FontStyle.Regular, GraphicsUnit.Pixel);
+
     /// <summary>hit area of the 刷新游戏 icon (kept for the dock self-test).</summary>
     internal Rectangle RefreshBounds() => ToolBounds(Tool.Refresh);
 
     private Tool At(Point p)
     {
-        foreach (var tool in new[] { Tool.Mute, Tool.Refresh })
+        if (_part == Part.Footer) { return p.Y < Height - EdgeInset && ToolBounds(Tool.Size).Contains(p) ? Tool.Size : Tool.None; }
+        foreach (var tool in new[] { Tool.Mute, Tool.Refresh, Tool.Translate })
         {
             if (ToolBounds(tool) is { IsEmpty: false } bounds && bounds.Contains(p)) { return tool; }
         }
@@ -336,7 +410,11 @@ internal sealed class UiHostChrome : Control
         _hover = hover;
         if (hover == Tool.None) { _pressed = Tool.None; }
         Cursor = hover != Tool.None ? Cursors.Hand : Cursors.Default;
-        _tip.SetToolTip(this, hover switch { Tool.Refresh => RefreshTip, Tool.Mute => Muted ? UnmuteTip : MuteTip, _ => null });
+        _tip.SetToolTip(this, hover switch
+        {
+            Tool.Refresh => RefreshTip, Tool.Mute => Muted ? UnmuteTip : MuteTip, Tool.Translate => TranslationTip,
+            Tool.Size => SizeTip, _ => null,
+        });
         Invalidate();
     }
 
@@ -357,6 +435,26 @@ internal sealed class UiHostChrome : Control
         base.OnMouseDown(e);
         var tool = At(e.Location);
         if (e.Button == MouseButtons.Left && tool != Tool.None) { _pressed = tool; Invalidate(); }
+        if (e.Button == MouseButtons.Left && tool == Tool.Translate)
+        {
+            _translationDown = true;
+            TranslationPressed?.Invoke();
+        }
+    }
+
+    /// <summary>A release outside the strip, or a lost capture, still ends the held still.</summary>
+    private void EndTranslationPress(bool click)
+    {
+        if (!_translationDown) { return; }
+        _translationDown = false;
+        Invalidate();
+        TranslationReleased?.Invoke(click);
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture) { EndTranslationPress(false); }
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -365,9 +463,11 @@ internal sealed class UiHostChrome : Control
         var pressed = _pressed;
         var click = pressed != Tool.None && e.Button == MouseButtons.Left && At(e.Location) == pressed;
         if (pressed != Tool.None) { _pressed = Tool.None; Invalidate(); }
-        if (!click) { return; }
+        if (e.Button == MouseButtons.Left) { EndTranslationPress(At(e.Location) == Tool.Translate); }
+        if (!click || pressed == Tool.Translate) { return; }
         // User-only: raised from a real left click released over the icon. RequestManualReload asks for confirmation.
-        if (pressed == Tool.Refresh) { RefreshRequested?.Invoke(); }
+        if (pressed == Tool.Size) { SizeRequested?.Invoke(); }
+        else if (pressed == Tool.Refresh) { RefreshRequested?.Invoke(); }
         else { MuteRequested?.Invoke(); }
     }
 
@@ -380,10 +480,11 @@ internal sealed class UiHostChrome : Control
     /// <summary>Hover / pressed backdrop shared by the icons; returns the glyph colour.</summary>
     private Color DrawToolBackdrop(Graphics g, Tool tool, Rectangle r, float scale)
     {
-        var active = _hover == tool || _pressed == tool;
+        var pressed = _pressed == tool || (tool == Tool.Translate && _translationDown);
+        var active = _hover == tool || pressed;
         if (active)
         {
-            using var fill = new SolidBrush(_pressed == tool ? _palette.Border : _palette.Surface);
+            using var fill = new SolidBrush(pressed ? _palette.Border : _palette.Surface);
             using var outline = new Pen(_palette.Border, 1);
             using var shape = UiWindowButtons.RoundRect(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), 6 * scale);
             g.FillPath(fill, shape);
@@ -458,18 +559,49 @@ internal sealed class UiHostChrome : Control
         {
             // The sub label / notice starts after the 刷新游戏 icon that follows the wordmark.
             var reserve = RefreshVisible ? ToolBounds(Tool.Refresh).Width + 8 * scale : 0;
+            if (TranslationVisible) { reserve += ToolBounds(Tool.Translate).Width + 4 * scale; }
             UiChrome.DrawBrand(g, new Rectangle(0, 0, Math.Max(0, Width - _rightInset), Height), scale, _palette, Label, _notice, reserve);
             if (ToolBounds(Tool.Mute) is { IsEmpty: false } mute) { DrawMute(g, mute, scale); }
             if (ToolBounds(Tool.Refresh) is { IsEmpty: false } refresh) { DrawRefresh(g, refresh, scale); }
+            if (ToolBounds(Tool.Translate) is { IsEmpty: false } translation)
+            {
+                var color = DrawToolBackdrop(g, Tool.Translate, translation, scale);
+                using var font = new Font("Microsoft YaHei UI", Math.Max(9, 15 * scale), FontStyle.Bold, GraphicsUnit.Pixel);
+                TextRenderer.DrawText(g, "译", font, translation, _translationEnabled ? _palette.Text : color,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                if (_translationEnabled)
+                {
+                    using var marker = new SolidBrush(_translationStatus is null ? _palette.Text2 : Color.DarkOrange);
+                    g.FillEllipse(marker, translation.Right - 7, translation.Bottom - 7, 4, 4);
+                }
+            }
             g.DrawLine(border, 0, Height - 1, Width, Height - 1);
             return;
         }
         g.DrawLine(border, 0, 0, Width, 0);
-        using var small = new Font("Microsoft YaHei UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var small = SmallFont();
         const TextFormatFlags Flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
         var inner = new Rectangle((int)(16 * scale), 1, Width - (int)(32 * scale), Height - 1);
-        TextRenderer.DrawText(g, Label ?? "", small, inner, _palette.Text2, Flags | TextFormatFlags.Left);
-        if (!string.IsNullOrEmpty(Trailing)) { TextRenderer.DrawText(g, Trailing, small, inner, _palette.Text2, Flags | TextFormatFlags.Right); }
+        if (ToolBounds(Tool.Size) is { IsEmpty: false } size)
+        {
+            var state = g.Save();
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var color = DrawToolBackdrop(g, Tool.Size, size, scale);
+            TextRenderer.DrawText(g, Label, small, inner, color, Flags | TextFormatFlags.NoPadding | TextFormatFlags.Left);
+            float x = size.Right - 14 * scale, y = size.Y + size.Height / 2f - 1.2f * scale;
+            using var pen = new Pen(color, 1.4f * scale) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+            g.DrawLines(pen, new[] { new PointF(x - 3.2f * scale, y), new PointF(x, y + 3.2f * scale), new PointF(x + 3.2f * scale, y) });
+            g.Restore(state);
+        }
+        if (_status.Text.Length == 0) { return; }
+        var tone = ToneColor(_status.Tone);
+        const TextFormatFlags Tight = Flags | TextFormatFlags.NoPadding;
+        var width = TextRenderer.MeasureText(g, _status.Text, small, inner.Size, Tight).Width;
+        TextRenderer.DrawText(g, _status.Text, small, inner, _status.Tone == Tone.Success ? _palette.Text2 : tone, Tight | TextFormatFlags.Right);
+        var dot = 7f * scale;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var fill = new SolidBrush(tone);
+        g.FillEllipse(fill, inner.Right - width - 6 * scale - dot, inner.Y + (inner.Height - dot) / 2f, dot, dot);
     }
 }
 

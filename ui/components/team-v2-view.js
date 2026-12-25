@@ -1,8 +1,10 @@
+// The one 推荐编队 display (every scenario shows its recommendation the same way, only the algorithm
+// differs): W.I.N.G. / Halo (team-field.js) and 283 Stage (stage283-auto.js) both pass a cleaned proposal to `v2Block`.
 // 推荐编队 v2 view: team strip (P large | S1-S4 | Guest) with a one-line role per card, score header,
 // reason / risk rows, folded 备选 swaps and per-card 锁定 / 排除 / 替换. Display only: it reads the cleaned v2 proposal
 // (team-proposal.js cleanV2) and calls back into team-field.js for adopting a team / recalculating with marks.
 // Wording: short plain labels with a one-line tooltip (METRIC_LABELS in team-proposal.js).
-import { h, icon, jaText } from "./dom.js";
+import { h, symBtn, glyph, icon, jaText } from "./dom.js";
 import { anyCardArt, attrIconKey, badgeIcon } from "./game-assets.js";
 import { cardLines, metricLabel, METRIC_LABELS } from "./team-proposal.js";
 
@@ -23,22 +25,24 @@ const levelText = (d) => [Number.isInteger(d?.level) ? `Lv${d.level}` : null, Nu
 
 /** Per-card 锁定 / 排除 marks the player set in this page (not persisted). `canRecalc` (host supports lock / exclude in
  *  `actions.teamPropose`) turns on 「重新推荐」; without it the mark buttons stay disabled (HOST_TIP). */
-const CONSTRAINTS = { lock: new Set(), exclude: new Set() };
-const OPEN_CARD = { id: "" };
-export function teamConstraints() { return { lock: [...CONSTRAINTS.lock], exclude: [...CONSTRAINTS.exclude] }; }
-export function resetTeamConstraints() { CONSTRAINTS.lock.clear(); CONSTRAINTS.exclude.clear(); OPEN_CARD.id = ""; }
-export function markCount() { return CONSTRAINTS.lock.size + CONSTRAINTS.exclude.size; }
-export function mark(kind, id) {
+const SCOPES = {};   // each scenario (「wing」 / 「s283」) keeps its own marks and open card menu
+const marksOf = (scope = "wing") => (SCOPES[scope] ||= { lock: new Set(), exclude: new Set(), open: "" });
+export function teamConstraints(scope) { const m = marksOf(scope); return { lock: [...m.lock], exclude: [...m.exclude] }; }
+export function resetTeamConstraints(scope) { const m = marksOf(scope); m.lock.clear(); m.exclude.clear(); m.open = ""; }
+export function markCount(scope) { const m = marksOf(scope); return m.lock.size + m.exclude.size; }
+export function mark(kind, id, scope) {
+  const CONSTRAINTS = marksOf(scope);
   const other = kind === "lock" ? "exclude" : "lock";
   CONSTRAINTS[other].delete(id);
   if (CONSTRAINTS[kind].has(id)) CONSTRAINTS[kind].delete(id); else CONSTRAINTS[kind].add(id);
 }
 /** 替换: the card picked for a slot is kept, the old one is left out; returns the constraints to recalculate with. */
-export function replaceCard(oldId, newId) {
+export function replaceCard(oldId, newId, scope) {
+  const CONSTRAINTS = marksOf(scope);
   CONSTRAINTS.lock.delete(oldId); CONSTRAINTS.exclude.delete(newId);
   CONSTRAINTS.exclude.add(oldId); CONSTRAINTS.lock.add(newId);
-  OPEN_CARD.id = "";
-  return teamConstraints();
+  CONSTRAINTS.open = "";
+  return teamConstraints(scope);
 }
 
 function lockIcon() {
@@ -75,7 +79,8 @@ export function scoreBar(score) {
     h("span", { class: "v2-score-num", text: score.toFixed(1) }));
 }
 
-function cardTile({ id, index, detail, line, lineTip, replaceable, gap, focusKey, disabled, rerender }) {
+function cardTile({ id, index, detail, lines, tip = "", replaceable, gap, role = ROLE_LABEL[index], scope, focusKey, disabled, rerender }) {
+  const CONSTRAINTS = marksOf(scope);
   const art = anyCardArt(id);
   const rarity = art?.rarity ? ` rar-${String(art.rarity).toLowerCase()}` : "";
   const lock = CONSTRAINTS.lock.has(id), exclude = CONSTRAINTS.exclude.has(id);
@@ -85,9 +90,9 @@ function cardTile({ id, index, detail, line, lineTip, replaceable, gap, focusKey
   const facts = `${name(id)}${art?.rarity ? ` · ${art.rarity}` : ""}${lv ? ` · ${lv}` : ""}`;
   const gapItems = gap ? gap.items.join("、") || gap.text : "";
   const button = h("button", { class: `v2-card-btn${index === 0 ? " is-p" : ""}${exclude ? " is-excluded" : ""}`, type: "button", disabled, "aria-haspopup": "menu",
-    "aria-expanded": String(OPEN_CARD.id === id), "aria-label": `${ROLE_LABEL[index]}：${facts}${lock ? "（已锁定）" : exclude ? "（已排除）" : ""}`, title: facts,
+    "aria-expanded": String(CONSTRAINTS.open === id), "aria-label": `${role}：${facts}${lock ? "（已锁定）" : exclude ? "（已排除）" : ""}`, title: [facts, tip].filter(Boolean).join("\n"),
     dataset: { focusKey: `${focusKey}:${index}`, card: id },
-    onclick: () => { OPEN_CARD.id = OPEN_CARD.id === id ? "" : id; rerender(); } },
+    onclick: () => { CONSTRAINTS.open = CONSTRAINTS.open === id ? "" : id; rerender(); } },
   h("span", { class: `v2-card-frame${rarity}` }, img,
     lv ? h("span", { class: "v2-card-lv", text: lv }) : null,
     gap ? h("span", { class: "v2-gap-mark", title: `${gapItems} 未计算：${METRIC_LABELS.unknown_effects.tip}`, text: "!" }) : null,
@@ -95,24 +100,25 @@ function cardTile({ id, index, detail, line, lineTip, replaceable, gap, focusKey
     exclude ? h("span", { class: "v2-card-flag is-exclude", title: "已排除", text: "排" }) : null));
   return h("div", { class: `v2-card${index === 0 ? " is-p" : ""}${index === 5 ? " is-guest" : ""}`, dataset: { slot: String(index) } },
     button,
-    h("span", { class: `v2-role${index === 5 ? " is-guest" : ""}`, text: ROLE_LABEL[index] }),
-    h("span", { class: "v2-card-line", title: lineTip || line || null }, line ? jaText(line) : null),
+    h("span", { class: `v2-role${index === 5 ? " is-guest" : ""}`, text: role }),
+    lines.map((x) => h("span", { class: `v2-card-line${x.gain ? " is-gain" : ""}`, title: x.tip || x.text || null }, x.text ? jaText(x.text) : null)),
     replaceable ? h("span", { class: "v2-tag v2-replaceable", title: TIPS.replaceable.tip, text: TIPS.replaceable.label }) : null);
 }
 
-function cardMenu({ id, index, focusKey, disabled, canRecalc, onRecalc, onReplace, rerender }) {
+function cardMenu({ id, index, scope, focusKey, disabled, canRecalc, onRecalc, onReplace, rerender }) {
+  const CONSTRAINTS = marksOf(scope);
   const off = disabled || !canRecalc;
   const item = (key, label, tip, onclick) => h("button", { class: "btn btn-small v2-menu-btn", type: "button", role: "menuitem", disabled: off,
     "aria-pressed": key === "replace" ? null : String(CONSTRAINTS[key].has(id)), dataset: { focusKey: `${focusKey}:${key}` }, title: canRecalc ? tip : HOST_TIP, onclick }, label);
-  const after = () => { OPEN_CARD.id = ""; rerender(); };
+  const after = () => { CONSTRAINTS.open = ""; rerender(); };
   return h("div", { class: "v2-menu", role: "menu", "aria-label": `${name(id)}：操作`, dataset: { card: id } },
     h("span", { class: "v2-menu-name" }, jaText(name(id))),
-    item("lock", "锁定", TIPS.lock, () => { mark("lock", id); after(); }),
-    item("exclude", "排除", TIPS.exclude, () => { mark("exclude", id); after(); }),
-    onReplace ? item("replace", "替换", TIPS.replace, () => { OPEN_CARD.id = ""; onReplace({ id, index, recalc: onRecalc }); rerender(); }) : null);
+    item("lock", "锁定", TIPS.lock, () => { mark("lock", id, scope); after(); }),
+    item("exclude", "排除", TIPS.exclude, () => { mark("exclude", id, scope); after(); }),
+    onReplace ? item("replace", "替换", TIPS.replace, () => { CONSTRAINTS.open = ""; onReplace({ id, index, recalc: onRecalc }); rerender(); }) : null);
 }
 
-const signed = (n) => `${n > 0 ? "+" : ""}${Number.isInteger(n) ? n : n.toFixed(1)}`;
+export const signed = (n) => `${n > 0 ? "+" : ""}${Number.isInteger(n) ? n : n.toFixed(1)}`;
 
 /** Label / value of a reason row from its structured fields: 「SP 供给」 「+140 SP · 22 周前学会」. Pure. */
 export function reasonParts(r, primary = "") {
@@ -140,25 +146,34 @@ const absInt = (n) => Math.round(Math.abs(n));
 const absPct = (n) => (Math.abs(n) * 100).toFixed(1).replace(/\.0$/, "");
 const signedPct = (n) => `${n > 0 ? "+" : ""}${(n * 100).toFixed(1).replace(/\.0$/, "")}%`;
 
-/** Player-facing one-line recommendation reason from structured counterfactual fields. Pure. */
+/**
+ * Recommendation reason from structured counterfactual fields: `key` (card / pair), `text` = a short value tag
+ * (「+140 SP」「起手 +12%」「上限 +100」) and `tip` = the full sentence plus the card's detail line.
+ * UI conciseness pass: tags on the row, sentences only in the tooltip. Pure.
+ */
 export function formatReason(r, primary = "") {
   const p = /^(Vo|Da|Vi)$/.test(primary) ? primary : "主属性";
   const cards = Array.isArray(r?.cards) ? r.cards : [];
+  const tipOf = (sentence, detail) => [sentence, detail].filter(Boolean).join("\n");
   if (r?.kind === "synergy" || cards.length >= 2) {
     const key = cards.slice(0, 2).map((id) => shortName(id, id)).join(" + ") || r?.name || "组合联动";
     const matched = /可学\s*「?([^」·\s]+)」?/.exec(r?.text || "");
     const skill = r?.skill || (matched ? matched[1] : "");
-    let text = "两人搭配互补，合用整体表现更高";
+    let text = "组合联动";
+    let sentence = "两人搭配互补，合用整体表现更高";
     if (r?.synergy === "joint_unlock") {
-      text = skill ? `两人同队 SP 足够，可额外解锁「${skill}」` : "两人同队 SP 足够，可额外解锁主力技能";
+      text = skill ? `解锁「${skill}」` : "解锁主力技能";
+      sentence = skill ? `两人同队 SP 足够，可额外解锁「${skill}」` : "两人同队 SP 足够，可额外解锁主力技能";
     } else if (r?.synergy === "same_unit") {
-      text = "同组合出战，共同触发额外属性/SP 联动";
+      text = "同组联动";
+      sentence = "同组合出战，共同触发额外属性/SP 联动";
     } else if (r?.synergy === "passive_trigger") {
-      text = "两人同队可额外触发决赛被动加成";
+      text = "决赛被动";
+      sentence = "两人同队可额外触发决赛被动加成";
     }
     const names = cards.map(name).filter(Boolean).join(" + ");
-    const tip = names && r?.text ? `${names}（${r.text}）` : names || r?.text || "";
-    return { key, text, tip };
+    const detail = names && r?.text ? `${names}（${r.text}）` : names || r?.text || "";
+    return { key, text, tip: tipOf(sentence, detail) };
   }
 
   const cardId = cards[0] || "";
@@ -168,29 +183,34 @@ export function formatReason(r, primary = "") {
   const skillName = r?.skill || skillFromItem;
   const d = r?.delta;
   let text = "";
+  let sentence = "";
   if (Number.isFinite(d)) {
+    const n = absInt(d);
+    const pct = absPct(d);
     switch (r?.metric) {
-      case "sp_early": text = `前期多提供约 ${absInt(d)} SP，更早学出主力技能`; break;
-      case "sp_final": text = `整局多提供约 ${absInt(d)} SP，能多学技能和上限`; break;
-      case "skill": text = skillName ? `可学主力手牌「${skillName}」${r.week && r.week <= 24 ? "（前期可点出）" : ""}` : `提供可学 ${p} 主力手牌`; break;
-      case "s_live_early": text = `前期多学 ${absInt(d)} 张 ${p} 主力手牌，试镜更稳`; break;
-      case "s_live": text = `多学 ${absInt(d)} 张 ${p} 主力手牌`; break;
-      case "opening_early": text = `前期试镜起手抽到 ${p} 手牌的概率高 ${absPct(d)}%`; break;
-      case "hand_early": text = `前期试镜手牌打分预计高 ${absPct(d)}%`; break;
-      case "hand_final": text = `决赛试镜手牌打分预计高 ${absPct(d)}%`; break;
-      case "passive": text = `决赛 ${p} 被动加成预计高 ${absPct(d)}%`; break;
-      case "unit": text = `与同组偶像联动，预计多提供 ${absInt(d)} 点属性/SP`; break;
-      case "cap": text = `${p} 上限高 ${absInt(d)}，后期属性不易卡上限`; break;
-      case "effective_stat": text = `决赛预计 ${p} 属性高约 ${absInt(d)}`; break;
-      case "mental_final": text = `决赛预计 Me 高约 ${absInt(d)}，抗压更稳`; break;
+      case "sp_early": text = `+${n} SP`; sentence = `前期多提供约 ${n} SP`; break;
+      case "sp_final": text = `整局 +${n} SP`; sentence = `整局多提供约 ${n} SP`; break;
+      case "skill":
+        text = skillName ? `可学「${skillName}」` : `可学 ${p} 手牌`;
+        sentence = skillName ? `可学主力手牌「${skillName}」${r.week && r.week <= 24 ? "（前期可点出）" : ""}` : `提供可学 ${p} 主力手牌`;
+        break;
+      case "s_live_early": text = `前期 ${p} 手牌 +${n}`; sentence = `前期多学 ${n} 张 ${p} 主力手牌`; break;
+      case "s_live": text = `${p} 手牌 +${n}`; sentence = `多学 ${n} 张 ${p} 主力手牌`; break;
+      case "opening_early": text = `起手 +${pct}%`; sentence = `前期试镜起手抽到 ${p} 手牌的概率高 ${pct}%`; break;
+      case "hand_early": text = `前期打分 +${pct}%`; sentence = `前期试镜手牌打分预计高 ${pct}%`; break;
+      case "hand_final": text = `决赛打分 +${pct}%`; sentence = `决赛试镜手牌打分预计高 ${pct}%`; break;
+      case "passive": text = `决赛被动 +${pct}%`; sentence = `决赛 ${p} 被动加成预计高 ${pct}%`; break;
+      case "unit": text = `同组 +${n}`; sentence = `与同组偶像联动，预计多提供 ${n} 点属性/SP`; break;
+      case "cap": text = `上限 +${n}`; sentence = `${p} 上限高 ${n}`; break;
+      case "effective_stat": text = `决赛 ${p} +${n}`; sentence = `决赛预计 ${p} 属性高约 ${n}`; break;
+      case "mental_final": text = `决赛 Me +${n}`; sentence = `决赛预计 Me 高约 ${n}`; break;
       default: break;
     }
   }
   if (!text) text = trimWeek(r?.items?.[0]) || r?.items?.[0] || reasonParts(r, primary).value;
   const cardLabel = cardId ? name(cardId) : key;
   const detail = r?.items?.length ? r.items.join(" · ") : r?.text || "";
-  const tip = detail ? `${cardLabel}：${detail}` : cardLabel;
-  return { key, text, tip };
+  return { key, text, tip: tipOf(sentence, detail ? `${cardLabel}：${detail}` : cardLabel) };
 }
 
 function reasonRows(reasons, primary) {
@@ -248,7 +268,14 @@ function swapCard(id, owned, cls) {
     h("span", { class: "v2-alt-card-name" }, jaText(shortName(id, id))));
 }
 
-function swapRow(alt, { owned, primary, disabled, onUse, focusKey, index }) {
+/** A whole other team (another P idol or 主属性): its five or six cards instead of what is swapped. */
+function teamCards(alt, owned) {
+  const { p_card: p, s_cards: s, guest } = alt.proposal;
+  return h("span", { class: "v2-alt-team" }, [p, ...s, guest].filter(Boolean).map((id, i) => swapCard(id, owned, i ? "is-in" : "is-in is-p")));
+}
+
+function altRow(alt, { owned, primary, disabled, onUse, scope, focusKey, index }) {
+  const CONSTRAINTS = marksOf(scope);
   const d = alt.scoreDelta;
   const bad = [...alt.swap.in.filter((id) => CONSTRAINTS.exclude.has(id)), ...alt.swap.out.filter((id) => CONSTRAINTS.lock.has(id))];
   const structuredTags = [
@@ -260,14 +287,15 @@ function swapRow(alt, { owned, primary, disabled, onUse, focusKey, index }) {
     : (alt.items || []).map((t) => h("span", { class: "v2-tag", text: t }));
   return h("li", { class: `v2-alt${bad.length ? " is-excluded" : ""}`, dataset: { candidate: alt.id }, title: bad.length ? "含已排除或已锁定的卡" : alt.text || null },
     h("div", { class: "v2-alt-head" },
-      h("span", { class: "v2-alt-swap" },
+      alt.whole ? h("span", { class: "v2-alt-name" }, alt.primary && alt.primary !== primary ? badgeIcon(attrIconKey(alt.primary), { size: 16, decorative: true, cls: "v2-attr-img" }) : null, jaText(alt.label)) : h("span", { class: "v2-alt-swap" },
         h("span", { class: "v2-alt-group is-out" }, alt.swap.out.map((id) => swapCard(id, owned, "is-out"))),
         icon("chevron", { size: 16, cls: "v2-arrow" }),
         h("span", { class: "v2-alt-group is-in" }, alt.swap.in.map((id) => swapCard(id, owned, "is-in")))),
       Number.isFinite(d) ? h("span", { class: `v2-delta${d < 0 ? " is-neg" : ""}`, title: `${METRIC_LABELS.score.tip}；换后比当前推荐${d < 0 ? "低" : "高"} ${Math.abs(d).toFixed(1)}`,
-        text: `评分 ${signed(d)}` }) : null,
+        text: d ? `评分 ${signed(d)}` : "评分相同" }) : null,
       h("button", { class: "btn btn-small", type: "button", disabled: disabled || bad.length > 0, dataset: { focusKey: `${focusKey}:alt-${index}` },
-        title: "改用这套编队；点开始时按它改写所选编队", onclick: () => onUse(alt) }, "应用")),
+        title: "改用这套编队", onclick: () => onUse(alt) }, "应用")),
+    alt.whole ? teamCards(alt, owned) : null,
     h("div", { class: "v2-tags" }, tags));
 }
 
@@ -275,42 +303,66 @@ function swapRow(alt, { owned, primary, disabled, onUse, focusKey, index }) {
  * The v2 block for the shown candidate `top` (main or a swap alternative). `rerender` redraws the field; `onUse(alt)`
  * adopts a swap alternative; `onBack()` returns to the main recommendation; `onRecalc({lock, exclude})` only when
  * `canRecalc` (the host supports constraints); `onReplace({id, index})` opens the card picker for that slot.
+ * A scenario without a Guest leaves `top.proposal.guest` out. `describe(id)` = {lines: [{text, gain, tip}], tip, detail}
+ * gives the text under a card where the proposal has no v2 reasons / roles; `scope` separates the marks of the scenarios.
  */
-export function v2Block({ proposal, top, owned, focusKey, disabled, canRecalc = false, refine = null, onUse, onBack, onRecalc, onReplace, rerender }) {
+export function v2Block({ proposal, top, owned, focusKey, disabled, canRecalc = false, refine = null, describe = null, scope = "wing", onUse, onBack, onRecalc, onReplace, rerender }) {
+  const CONSTRAINTS = marksOf(scope);
   const v2 = proposal.v2;
-  const ids = [top.proposal.p_card, ...top.proposal.s_cards, top.proposal.guest];
-  const attr = proposal.primary;
+  const ids = [top.proposal.p_card, ...top.proposal.s_cards, top.proposal.guest].filter(Boolean);
+  const attr = top.primary || proposal.primary;
   const lines = top.main ? cardLines(v2, attr) : {};
   const badge = badgeIcon(attrIconKey(attr), { size: 20, decorative: true, cls: "v2-attr-img" });
   const head = h("div", { class: "v2-head" },
     h("span", { class: `v2-attr is-${(attr || "").toLowerCase()}`, title: `主属性 ${attr || "—"}` }, badge, h("span", { text: attr || "—" })),
-    scoreBar(v2.score), refineStatus(v2.optimal, refine));
+    scoreBar(top.score ?? v2.score), refineStatus(v2.optimal, refine));
+  const reasonByCard = new Map();
+  if (top.main) {
+    for (const r of v2.reasons || []) {
+      const cards = Array.isArray(r?.cards) ? r.cards : [];
+      if (!cards.length) continue;
+      const info = formatReason(r, attr);
+      const target = cards.length === 1 ? cards[0] : (cards.find((id) => !reasonByCard.has(id)) || cards[0]);
+      if (!reasonByCard.has(target)) reasonByCard.set(target, { text: info.text, tip: info.tip });
+      else if (info.tip) {
+        const cur = reasonByCard.get(target);
+        cur.tip = [cur.tip, info.tip].filter(Boolean).join("\n");
+      }
+    }
+  }
   const tile = (id, index, detail) => {
+    const base = { id, index, scope, focusKey, disabled, rerender };
+    const said = describe?.(id);
+    if (said) return cardTile({ ...base, detail: said.detail || detail, lines: said.lines || [], tip: said.tip });
     const role = top.main ? v2.roles?.[id] : null;
     const m = role?.metric ? metricLabel(role.metric, attr) : null;
-    const lineTip = m ? `${m.tip}${role.skill ? `\n技能：${role.skill}` : ""}` : "";
-    return cardTile({ id, index, detail, line: lines[id], lineTip, replaceable: Boolean(role?.replaceable), focusKey, disabled, rerender });
+    const baseTip = m ? `${m.tip}${role.skill ? `\n技能：${role.skill}` : ""}` : "";
+    const reason = reasonByCard.get(id);
+    const line = reason?.text || lines[id];
+    const lineTip = [reason?.tip, baseTip].filter(Boolean).join("\n");
+    const estimate = v2.estimated?.has(id) ? [{ text: "估算", tip: "未满级，属性按满级数据估算" }] : [];
+    return cardTile({ ...base, detail, lines: [{ text: line, tip: lineTip, gain: Boolean(reason?.text) }, ...estimate], replaceable: Boolean(role?.replaceable) });
   };
   const strip = h("div", { class: "v2-strip", role: "group", "aria-label": "推荐编队" },
     tile(ids[0], 0, null),
     h("span", { class: "v2-strip-sep", "aria-hidden": "true" }),
-    h("div", { class: "v2-strip-s" }, ids.slice(1).map((id, i) => [i === 4 ? h("span", { class: "v2-strip-sep", "aria-hidden": "true" }) : null,
+    h("div", { class: `v2-strip-s${ids.length === 5 ? " is-four" : ""}` }, ids.slice(1).map((id, i) => [i === 4 ? h("span", { class: "v2-strip-sep", "aria-hidden": "true" }) : null,
       tile(id, i + 1, owned?.details?.[id])])));
-  const menu = OPEN_CARD.id && ids.includes(OPEN_CARD.id)
-    ? cardMenu({ id: OPEN_CARD.id, index: ids.indexOf(OPEN_CARD.id), focusKey, disabled, canRecalc, onRecalc, onReplace, rerender }) : null;
-  const marks = markCount() ? h("div", { class: "v2-marks", role: "group", "aria-label": "标记" },
+  const menu = CONSTRAINTS.open && ids.includes(CONSTRAINTS.open)
+    ? cardMenu({ id: CONSTRAINTS.open, index: ids.indexOf(CONSTRAINTS.open), scope, focusKey, disabled, canRecalc, onRecalc, onReplace, rerender }) : null;
+  const marks = markCount(scope) ? h("div", { class: "v2-marks", role: "group", "aria-label": "标记" },
     h("span", { class: "v2-marks-count muted small", text: `锁定 ${CONSTRAINTS.lock.size} · 排除 ${CONSTRAINTS.exclude.size}` }),
     h("button", { class: "btn btn-small v2-recalc", type: "button", disabled: disabled || !canRecalc, title: canRecalc ? "按锁定和排除重新推荐" : HOST_TIP,
-      dataset: { focusKey: `${focusKey}:recalc` }, onclick: () => onRecalc(teamConstraints()) }, "重新推荐"),
-    h("button", { class: "btn btn-small btn-text v2-clear", type: "button", disabled, dataset: { focusKey: `${focusKey}:clear` },
-      onclick: () => { resetTeamConstraints(); rerender(); } }, "清除标记")) : null;
-  const back = top.main ? null : h("div", { class: "v2-back" }, h("button", { class: "btn btn-small btn-text", type: "button", disabled, dataset: { focusKey: `${focusKey}:back` }, onclick: onBack }, "综合推荐"));
-  const reasons = top.main ? (v2.reasons.length ? reasonRows(v2.reasons, attr) : null)
-    : (top.reasons?.length ? section("推荐理由", h("div", { class: "v2-tags" }, top.reasons.map((t) => h("span", { class: "v2-tag", text: t })))) : null);
+      dataset: { focusKey: `${focusKey}:recalc` }, onclick: () => onRecalc(teamConstraints(scope)) }, "重新推荐"),
+    symBtn("close", "v2-clear", "清除标记", `${focusKey}:clear`, () => { resetTeamConstraints(scope); rerender(); }, { disabled })) : null;
+  const back = top.main ? null : h("div", { class: "v2-back" }, h("button", { class: "btn btn-small btn-text", type: "button", disabled, dataset: { focusKey: `${focusKey}:back` }, onclick: onBack }, glyph("back", { size: 14 }), "综合推荐"));
+  // Per-card gains sit directly under each slot (.v2-card-line.is-gain); remove the separate 3-line 推荐理由 block.
+  const reasons = top.main || !top.reasons?.length ? null
+    : h("div", { class: "v2-tags" }, top.reasons.map((t) => h("span", { class: "v2-tag", text: t })));
   const alts = v2.swaps.filter((a) => a.id !== top.id);
   const altBlock = alts.length ? h("details", { class: "v2-alts-wrap" },
     h("summary", { class: "v2-title" }, `备选（${alts.length}）`),
-    h("ul", { class: "v2-alts" }, alts.map((a, i) => swapRow(a, { owned, primary: attr, disabled, onUse, focusKey, index: i })))) : null;
+    h("ul", { class: "v2-alts" }, alts.map((a, i) => altRow(a, { owned, primary: proposal.primary, disabled, onUse, scope, focusKey, index: i })))) : null;
   const realRisk = v2.risk && v2.risk.metric !== "unknown_effects" ? riskRow(v2.risk, attr) : null;
   return h("div", { class: "v2-block" }, head, strip, menu, marks, back, reasons, realRisk, altBlock);
 }

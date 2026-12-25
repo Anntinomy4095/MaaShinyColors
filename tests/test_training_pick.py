@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from agent.core import training_pick as tp
 from tools import ui_engine
@@ -21,6 +22,13 @@ class TrainingPickTest(unittest.TestCase):
         o = owned({"2000000002": (80, 4), "2000000003": (5, 0), "2000000001": (69, 0), "2000000007": (40, 0)})
         chosen = tp.pick(o, CARDS, ["2000000002"])
         self.assertEqual((chosen["id"], chosen["reason"]), ("2000000001", "rarity"))   # UR, highest non-max level
+
+    def test_hints_come_after_the_team_and_before_rarity(self):
+        o = owned({"2000000001": (69, 0), "2000000006": (20, 0), "2000000003": (5, 0), "2000000002": (80, 4)})
+        hints = ["2000000002", "2000000003", "2000000006"]                  # the first is at its cap already
+        self.assertEqual(tp.pick(o, CARDS, ["2000000006"], hints=hints)["reason"], "team")
+        chosen = tp.pick(o, CARDS, ["2000000002"], hints=hints)
+        self.assertEqual((chosen["id"], chosen["reason"]), ("2000000003", "hint"))
 
     def test_newer_reading_overrides_the_scan(self):
         o = owned({"2000000001": (66, 0), "2000000006": (20, 0)})
@@ -50,6 +58,19 @@ class TrainingDefaultCardTest(unittest.TestCase):
                                                  art_present=lambda card_id: True)
         self.assertEqual(chosen["id"], "2000000006")
         self.assertEqual(profile["tasks"][0]["option"]["训练卡"], "2000000006")
+
+    def test_guest_counts_as_a_team_card_and_hints_need_the_same_p(self):
+        snap = {"version": 1, "unit": 1, "p_card": "1000000001", "s_cards": ["2000000008", "2000000011",
+                "2000000012", "2000000013"], "guest": "2000000006"}
+        o = owned({"2000000001": (10, 0), "2000000006": (20, 0), "2000000003": (5, 0)})
+        pick = lambda snapshot, proposal: ui_engine.training_default_card(  # noqa: E731
+            {}, self.profile(), o, snapshot=snapshot, cards=CARDS, readings={}, art_present=lambda card_id: True,
+            proposal=proposal)
+        self.assertEqual(pick(snap, {})["id"], "2000000006")
+        proposal = {"proposal": {"p_card": "1000000001"}, "training_hints": [{"card_id": "2000000003"}]}
+        self.assertEqual(pick({}, proposal)["reason"], "rarity")            # no P card in this profile's team
+        with mock.patch("tools.ui_wing.wing_team_cards", return_value=("1000000001", ())):
+            self.assertEqual(pick({}, proposal)["id"], "2000000003")
 
     def test_pick_without_card_art_leaves_the_in_game_default(self):
         # issue #1 (0.1.1): game assets not downloaded -> the pick could not be found in the list (identity missing)

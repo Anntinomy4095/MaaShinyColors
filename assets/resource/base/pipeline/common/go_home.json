@@ -16,7 +16,8 @@
             "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait",
             "SC.Common.HomeReached",
-            "[JumpBack]SC.Nav.BackOne"
+            "[JumpBack]SC.Nav.BackOne",
+            "[JumpBack]SC.Nav.UnknownPage.Back"
         ],
         "on_error": [
             "SC.Common.Stop.GachaAnnouncement",

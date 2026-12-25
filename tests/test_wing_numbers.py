@@ -187,7 +187,9 @@ class SessionWiring(unittest.TestCase):
         s.runtime.decide = lambda screen, readings: seen.append(readings) or nav._wait("x")
         self.decide(s, WEEK8, 1)
         seq[0] = 2
+        s.roi_cache["local-sp"] = (b"previous crop", (("717", (0, 0, 10, 10)),))
         held = self.decide(s, reading(sp=717), 2)
+        self.assertFalse(s.roi_cache)
         self.assertEqual((held.action, held.reason, held.detail["fields"]), ("requeue", "number_recheck", ["sp"]))
         self.assertEqual(len(seen), 1)                               # rt.decide never saw 717
         self.assertIn("number_rejected", [e["event"] for e in s.runtime.log])

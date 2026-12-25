@@ -79,6 +79,11 @@ LAYOUTS = {
                        "boxes": {
                            "P": (404, 250, 104, 104), "S1": (538, 250, 104, 104), "S2": (686, 250, 104, 104),
                            "S3": (834, 250, 104, 104), "S4": (982, 250, 104, 104), "guest": (1132, 250, 104, 104)}},
+    # 283 ユニット編成: P card left, four S rows (ステラ / ルーナ / ソール / ノヴァ); no guest.
+    "stage283_formation": {"kind": "boxes", "card_kind": None,
+                           "slot_kinds": {"P": "P", "S1": "S", "S2": "S", "S3": "S", "S4": "S"},
+                           "boxes": {"P": (26, 413, 75, 75), "S1": (604, 220, 79, 79), "S2": (604, 321, 79, 79),
+                                     "S3": (604, 422, 79, 79), "S4": (604, 523, 79, 79)}},
     # プロデュース再開 dialog: the P card portrait left of the stats (native sample-produce-resume-dialog.png, 2026-10-14:
     # 【ひとりじゃない夜のこと】 1040020080 accepted at (402,224) with score 0.987 / margin 0.15).
     "resume_dialog": {"kind": "boxes", "card_kind": None, "slot_kinds": {"P": "P"}, "boxes": {"P": (402, 224, 104, 104)}},
@@ -148,8 +153,12 @@ def _normalise(array):
 
 
 def _crop(image, frac):
-    w, h = image.size
-    return image.crop((round(w * frac[0]), round(h * frac[1]), round(w * frac[2]), round(h * frac[3])))
+    return image.crop(_crop_bounds(*image.size, frac))
+
+
+def _crop_bounds(w, h, frac):
+    left, top, right, bottom = frac
+    return round(w * left), round(h * top), round(w * right), round(h * bottom)
 
 
 def _vector(image, frac, size):
@@ -218,10 +227,12 @@ class CardIndex:
 
     def coarse_scores(self, tiles):
         """(len(tiles), N) cosine scores for already cropped tile images."""
+        return self._coarse_vector_scores([_vector(t, COARSE_CROP, COARSE) for t in tiles])
+
+    def _coarse_vector_scores(self, vectors):
         import numpy as np
 
-        vectors = _normalise(np.stack([_vector(t, COARSE_CROP, COARSE) for t in tiles]))
-        return vectors @ self.coarse.T
+        return _normalise(np.stack(vectors)) @ self.coarse.T
 
     def tier_of(self, index: int) -> str | None:
         return FRAME_TIERS.get(str(self.meta.get(self.ids[index], {}).get("rarity", "")))
@@ -344,13 +355,20 @@ def _mask_keep():
     return keep(COARSE, 3), keep(FINE, 3), keep(EDGE, 1)
 
 
+def _hsv_patch(frame, box):
+    # HSV conversion is pixel-local. Crop RGB first, preserving HSV-space padding for other modes.
+    if frame.mode == "RGB":
+        return frame.crop(box).convert("HSV")
+    return frame.convert("HSV").crop(box)
+
+
 def is_blank(frame, box) -> bool:
     """An empty list slot: the tile box is (almost) only the list panel's white background (2026-12-05: the last row
     of each tab holds up to 6 such slots; they must never produce a card or a 待确认 candidate)."""
     import numpy as np
 
     x, y, w, h = box
-    hsv = np.asarray(frame.convert("HSV").crop((x, y, x + w, y + h)), dtype=np.float32) / 255.0
+    hsv = np.asarray(_hsv_patch(frame, (x, y, x + w, y + h)), dtype=np.float32) / 255.0
     if hsv.size == 0:
         return False
     background = (hsv[..., 1] <= 0.10) & (hsv[..., 2] >= 0.85)
@@ -363,9 +381,8 @@ def frame_tier(frame, box) -> str | None:
     import numpy as np
 
     x, y, w, h = box
-    hsv = frame.convert("HSV")
-    parts = [np.asarray(hsv.crop((x + w - 5, y + 25, x + w - 1, y + h - 25)), dtype=np.float32).reshape(-1, 3),
-             np.asarray(hsv.crop((x + 40, y + 1, x + w - 10, y + 4)), dtype=np.float32).reshape(-1, 3)]
+    borders = ((x + w - 5, y + 25, x + w - 1, y + h - 25), (x + 40, y + 1, x + w - 10, y + 4))
+    parts = [np.asarray(_hsv_patch(frame, border), dtype=np.float32).reshape(-1, 3) for border in borders]
     px = np.concatenate(parts) / 255.0
     if px.size == 0:
         return None
@@ -408,28 +425,41 @@ def _grid_rows(layout, offset):
 
 def _search_grid_offset(frame, index: CardIndex, layout, candidates):
     import numpy as np
+    from PIL import Image
 
-    best = (-2.0, None, None)
+    size = layout["tile"]
+    xs = [layout["x0"] + layout["dx"] * col for col in range(layout["cols"])]
+    left, top, right, bottom = _crop_bounds(size, size, COARSE_CROP)
+    # Pillow's bilinear resizer processes RGB horizontally, then vertically. Reuse the
+    # horizontal pass for each column while leaving the per-offset scoring batches intact.
+    strips = [frame.crop((x + left, 0, x + right, frame.height))
+              .resize((COARSE, frame.height), Image.BILINEAR) for x in xs]
+    best_score, best_offset, best_rows = -2.0, None, []
     for candidate in candidates:
-        cand = [(f"r{r + 1}c{c + 1}", (layout["x0"] + layout["dx"] * c, y, layout["tile"], layout["tile"]))
-                for r, y in enumerate(_grid_rows(layout, candidate)) for c in range(layout["cols"])]
-        if not cand:
+        rows = _grid_rows(layout, candidate)
+        if not rows:
             continue
-        tiles = [frame.crop((x, y, x + w, y + h)) for _, (x, y, w, h) in cand]
-        mean = float(np.mean(np.max(index.coarse_scores(tiles), axis=1)))
-        if mean > best[0]:
-            best = (mean, candidate, cand)
-    return best
+        vectors = [np.asarray(strip.crop((0, y + top, COARSE, y + bottom))
+                              .resize((COARSE, COARSE), Image.BILINEAR))
+                   for y in rows for strip in strips]
+        mean = float(np.mean(np.max(index._coarse_vector_scores(vectors), axis=1)))
+        if mean > best_score:
+            best_score, best_offset, best_rows = mean, candidate, rows
+    boxes = [(f"r{row + 1}c{col + 1}", (x, y, size, size))
+             for row, y in enumerate(best_rows) for col, x in enumerate(xs)]
+    return best_score, best_offset, boxes or None
 
 
 def recognise(frame, index: CardIndex, layout_name: str = "idol_list", thresholds: Mapping[str, float] | None = None,
-              *, badge_retry: bool = False, y_hint: int | None = None, skip_box=None) -> dict:
+              *, badge_retry: bool = False, y_hint: int | None = None, skip_box=None,
+              y_only: bool = False) -> dict:
     """Recognise every tile of ``layout_name`` in a 1280x720 PIL image. Returns
     {layout, offset, tiles: [TileMatch dict], accepted: [ids], rejected: n}. Raises ValueError for a wrong canvas.
     ``badge_retry`` (the owned-card list scan, 2026-12-05): an empty grid slot is marked ``blank``; a tile rejected on
     its art is matched once more without the badge corner (stricter thresholds, full library); every plain acceptance
     must pass the masked agreement gate (``GATE_MIN_MASKED_MARGIN``) or is rejected as ``masked_gate``.
-    ``y_hint`` narrows the grid y-offset search window (falling back to full search on low confidence);
+    ``y_hint`` narrows the grid y-offset search window (falling back to full search on low confidence; ``y_only``: never,
+    for a list that cannot scroll, whose few cards score lower on average than some wrong offset);
     ``skip_box`` omits already-accepted overlapping grid boxes from matching/OCR."""
     frame = _check_frame(frame)
     layout = LAYOUTS[layout_name]
@@ -445,7 +475,7 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
             hi = min(bottom_off, int(y_hint) + 7)
             if lo < hi:
                 best = _search_grid_offset(frame, index, layout, range(lo, hi, 2))
-        if best[0] < 0.50 or best[2] is None:
+        if (best[0] < 0.50 and not y_only) or best[2] is None:
             best = _search_grid_offset(frame, index, layout, range(top, bottom_off, 2))
         _, offset, boxes = best
         boxes = boxes or []
@@ -471,7 +501,11 @@ def recognise(frame, index: CardIndex, layout_name: str = "idol_list", threshold
                 # 2026-10-08 / 11-27 scans it sends 3 of 1,384 slots to 待确认 (one a duplicate misread). A card missing
                 # from the local library can still pass as a look-alike of another idol (research doc section 7.1).
                 gate = index.match(tile, slot, box, GATE_LOOSE, None, frame_check_tiers[i], kind=kind, masked=True)
-                if gate.variant != m.card_id or gate.margin < GATE_MIN_MASKED_MARGIN:
+                # A weak whole-tile match also needs a clearer masked lead. Removing a reference from
+                # the 1,544-card index produced a cross-idol match at 0.8849 / 0.0791. No accepted tile
+                # on the Oct 8 and Nov 27 scans (3,304 observations) was in this band.
+                min_lead = 0.08 if m.score < 0.90 else GATE_MIN_MASKED_MARGIN
+                if gate.variant != m.card_id or gate.margin < min_lead:
                     results[i] = dataclasses.replace(m, status="rejected", card_id=None, reason="masked_gate",
                                                      variant=m.card_id)
                 continue

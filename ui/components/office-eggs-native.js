@@ -1,6 +1,6 @@
 import { applyMotionPose, readMotionOverrides, MOTION_OVERRIDES_KEY } from "./office-motion.js?v=2";
 // Play native local timelines, with optional authored offsets. Source assets remain unchanged.
-const indexUrl = new URL("../game-assets/office-native/index.js?v=5", import.meta.url);
+const indexUrl = new URL("../game-assets/office-native/index.js?v=7", import.meta.url);
 let runtimePromise;
 const scripts = new Map();
 function script(url, doc) {

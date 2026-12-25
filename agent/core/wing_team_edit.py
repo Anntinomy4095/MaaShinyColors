@@ -19,7 +19,9 @@ surveys every wanted support card (seen on a tile Maa may tap) before the first 
 read-only, bounded wheel scan (``picker_step``) and a card is tapped through one of three fixed rect phases that fits
 the grid offset read on that frame. Sorting (RunOptions.picker_sort, default off, サポート picker only): before the scan
 of a visit Maa may change the sort key once to the main attribute of the wanted cards (``agent/core/picker_sort.py``,
-``sort_step`` / ``sort_popup_step`` / ``sort_verify``); never a filter or the direction. Targets beyond the four recorded
+``sort_step`` / ``sort_popup_step`` / ``sort_verify``); never the direction. Filtering (RunOptions.picker_filter, both
+pickers): cards not all on the first screen -> 絞り込み by their idols (``filter_step``, popup rules of
+``stage283_filter``), so the scan covers those idols' cards only. The filter stays on in the game. Targets beyond the four recorded
 tiles stay disabled until ``assets/input/wing_picker_verified.json`` lists them (tools/wing_picker_enable.py). A
 target that is not found or not tappable, a tile that is not unique, a slot whose current card cannot be read, a
 slot edited before, or a picked slot that does not read as the target afterwards stops the run; nothing is retried.
@@ -30,6 +32,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Mapping
+
+from agent.core import training_filter as tf
 
 SLOTS = ("P", "S1", "S2", "S3", "S4", "guest")
 SLOT_INTENTS = {"P": "unit_slot_p", "S1": "unit_slot_s1", "S2": "unit_slot_s2", "S3": "unit_slot_s3",
@@ -103,6 +107,15 @@ SORT_RECORDED = {SORT_OPEN_INTENT: "captures-20261011-164549Z #112 (1045,141) ->
                  sort_key_intent(3, 3): "captures-20261011-164549Z #143 (827,435) -> #145 pink r3c2 -> r3c3 (clean pair)",
                  SORT_APPLY_INTENT: "captures-20261011-164549Z #122 (652,532) -> #123 header Dance順 (clean pair; also "
                                     "#145->#147, #156->#158, #161->#162)"}
+# 絞り込み by idol: the popup of the training list, the 283 pickers and the 带书 picker (same rects).
+FILTER_INTENTS = {"open": "picker_filter_open", "reset": "picker_filter_reset", "tick": "picker_filter_idol",
+                  "apply": "picker_filter_apply", "cancel": "picker_filter_cancel", "down": "picker_filter_scroll_down",
+                  "up": "picker_filter_scroll_up"}
+FILTER_RECTS = {"open": (826, 110, 86, 26), "reset": (586, 606, 110, 36), "tick": tf.TICK_RECT,
+                "apply": (770, 604, 96, 40), "cancel": (404, 606, 115, 36), "down": (1060, 300, 30, 40),
+                "up": (1060, 300, 30, 40)}
+FILTER_WHEEL = {FILTER_INTENTS["down"]: -120, FILTER_INTENTS["up"]: 120}
+FILTER_WAITS = 8                 # frames the filtered list may take to show 絞り込みON and settle
 PICKER_INTENTS = TILE_INTENTS + tuple(SCROLL_INTENTS.values()) + (SORT_OPEN_INTENT,)
 
 
@@ -364,6 +377,8 @@ def _signature(reading: Mapping[str, Any]) -> tuple:
 def _at_top(reading: Mapping[str, Any]) -> bool:
     top = reading.get("picker_thumb_top")
     offset = reading.get("picker_offset")
+    if reading.get("picker_scrollbar") == "none":        # a filtered list that fits the screen
+        return offset is not None and abs(offset - GRID_TOP_OFFSET) <= 2
     return top is not None and top <= THUMB_TOP_MAX and offset is not None and abs(offset - GRID_TOP_OFFSET) <= 2
 
 
@@ -422,7 +437,8 @@ def picker_step(visit: dict, reading: Mapping[str, Any], card: str, verified=Non
     visit["settle"] = 0
     visit["prev"] = visit["last"] = sig
     tiles, offset = reading.get("picker_tiles"), reading.get("picker_offset")
-    bottom = reading.get("picker_at_bottom") is True or visit["end"].get("down", False)
+    bottom = (reading.get("picker_at_bottom") is True or reading.get("picker_scrollbar") == "none"
+              or visit["end"].get("down", False))
     top = _at_top(reading) or visit["end"].get("up", False)
 
     def scroll(direction: str, why: str) -> dict:
@@ -477,6 +493,52 @@ def picker_step(visit: dict, reading: Mapping[str, Any], card: str, verified=Non
         return scroll("down", "find")
     return {"action": "stop", "reason": "team_edit_card_not_in_list", "cards": {card: "card_not_in_list"},
             "stage": "find"}
+
+
+# ---- picker filter (2026-12-24, popup rules in agent/core/stage283_filter.py) ---------------------------------------
+def filter_step(state: dict, visit: dict, reading: Mapping[str, Any], kind: str, wanted, verified=None) -> dict | None:
+    """Before the scan of a visit: {"action": "open"} when the ``wanted`` cards are not all tappable on this screen and the
+    list is not filtered to their idols yet; "wait" / "stop" while a filter of this run settles; None = scan.
+    ``state["filter"]`` holds the popup state plus the picker ``kind`` (the two pickers keep separate filters)."""
+    from agent.core import stage283_filter as sf
+    off = (reading.get("picker_header") or {}).get("filter_off")
+    readable = reading.get("picker_scrollbar") != "loading" and reading.get("picker_offset") is not None
+    flt = state.get("filter")
+    flt = flt if flt and flt["kind"] == kind else None
+    if flt and flt["phase"] not in ("applied", "failed"):
+        if flt["phase"] == "applying" and off is False and readable:
+            sig = _signature(reading)
+            if flt.get("sig") == sig:                    # the new list on two equal frames
+                flt["phase"] = "applied"
+                fresh = new_visit(visit["slot"], visit["survey"])      # positions of the full list are void
+                fresh.update(sort_plan={"reason": "filtered"}, sort_logged=True, filter_tried=True)
+                visit.clear()
+                visit.update(fresh)
+                return None
+            flt["sig"] = sig
+        flt["back"] += 1
+        if flt["back"] <= FILTER_WAITS:
+            return {"action": "wait", "reason": "picker_filter_" + flt["phase"]}
+        if flt["phase"] == "applying":
+            return {"action": "stop", "reason": "picker_filter_unverified", "idols": flt["want"]}
+        flt.update(phase="failed", reason="filter_popup_not_shown")
+    if flt and flt["phase"] == "failed":
+        return {"action": "stop", "reason": "picker_filter_active", "why": flt["reason"]} if off is False else None
+    if visit.get("filter_tried") or visit["scrolls"] or visit["pending"] is not None or not readable:
+        return None
+    if off is None:
+        visit["filter_waits"] = visit.get("filter_waits", 0) + 1
+        return {"action": "wait", "reason": "picker_header_unread"} if visit["filter_waits"] <= 3 else None
+    wanted = [str(c) for c in wanted]
+    tiles, offset = reading.get("picker_tiles"), reading.get("picker_offset")
+    if all(find_tile(tiles, offset, None, card, verified).get("verified") is True for card in wanted):
+        return None
+    names = sf.names_of(wanted)
+    visit["filter_tried"] = True
+    if names is None or (flt and off is False and set(names) <= set(flt["want"])):
+        return None
+    state["filter"] = {**sf.new_filter(names, reset=off is False), "kind": kind, "back": 0}
+    return {"action": "open", "idols": names}
 
 
 # ---- picker sort (2026-10-14, agent/core/picker_sort.py) -----------------------------------------------------------

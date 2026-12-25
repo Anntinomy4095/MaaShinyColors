@@ -205,6 +205,12 @@ internal sealed partial class UiSupport
                 if (Notify is null) { return (null, "当前窗口不支持系统通知。"); }
                 Notify("MaaShinyColors · 测试通知", "系统通知可以正常显示。", ToolTipIcon.Info);
                 return (new JsonObject { ["accepted"] = true }, null);
+            case "notify":   // 定时: why a timed run did not start, for a hidden window
+                var text = parameters.TryGetProperty("text", out var textElement) ? textElement.GetString()?.Trim() : null;
+                if (string.IsNullOrEmpty(text)) { return (null, "缺少参数。"); }
+                if (Notify is null) { return (null, "当前窗口不支持系统通知。"); }
+                Notify("MaaShinyColors · 定时任务", text, ToolTipIcon.Warning);
+                return (new JsonObject { ["accepted"] = true }, null);
             case "hotkey":
                 if (SetHotkey is null) { return (null, "当前窗口不支持快捷键。"); }
                 var enabled = parameters.TryGetProperty("enabled", out var enabledElement) && enabledElement.ValueKind == JsonValueKind.True;
@@ -348,6 +354,12 @@ internal sealed partial class UiSupport
 
     private static readonly Regex CommonShortWord = new(@"\A[a-z]{3,5}\z", RegexOptions.Compiled);
 
+    /// <summary>JSON files write 新 as \u65B0 or \u65b0: a Chinese folder or user name must be found in that form too.</summary>
+    internal static string EscapeNonAscii(string value) =>
+        string.Concat(value.Select(c => c > 127 ? $"\\u{(int)c:x4}" : c.ToString()));
+
+    private static IEnumerable<string> WrittenForms(string value) => new[] { value, EscapeNonAscii(value) };
+
     /// <summary>Replaces the data root, the user profile folder and the Windows user name in a text file.</summary>
     internal string Scrub(string text)
     {
@@ -355,15 +367,17 @@ internal sealed partial class UiSupport
         foreach (var (value, mark) in new[] { (_root, "<ROOT>"), (home, "<HOME>") })
         {
             if (string.IsNullOrEmpty(value)) { continue; }
-            text = text.Replace(value, mark, StringComparison.OrdinalIgnoreCase)
-                .Replace(value.Replace("\\", "\\\\"), mark, StringComparison.OrdinalIgnoreCase)
-                .Replace(value.Replace('\\', '/'), mark, StringComparison.OrdinalIgnoreCase);
+            foreach (var form in new[] { value, value.Replace("\\", "\\\\"), value.Replace('\\', '/') }.SelectMany(WrittenForms).Distinct(StringComparer.Ordinal))
+            {
+                text = text.Replace(form, mark, StringComparison.OrdinalIgnoreCase);
+            }
         }
         var user = Environment.UserName;
-        if (user.Length >= 3)
+        if (user.Length >= 2 && EscapeNonAscii(user) is var written && written != user) { text = text.Replace(written, "<USER>", StringComparison.OrdinalIgnoreCase); }
+        if (user.Length >= 3 || (user.Length == 2 && user.Any(c => c > 127)))
         {
             var escaped = Regex.Escape(user);
-            if (user.Length >= 6 && !CommonShortWord.IsMatch(user))
+            if ((user.Length >= 6 && !CommonShortWord.IsMatch(user)) || user.Any(c => c > 127))
             {
                 text = Regex.Replace(text, escaped, "<USER>", RegexOptions.IgnoreCase);
             }
@@ -484,7 +498,7 @@ internal sealed partial class UiSupport
         var path = Path.Combine(folder, $"settings-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         var temp = path + ".tmp";
         File.WriteAllText(temp, payload.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n", new UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
+        SafeFile.Replace(temp, path);
         return (path, new FileInfo(path).Length);
     }
 }

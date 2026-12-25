@@ -21,6 +21,7 @@ class SkipRow:
     plus_enabled: bool
     header_box: tuple[int, int, int, int]
     plus_box: tuple[int, int, int, int]
+    minus_box: tuple[int, int, int, int] = (0, 0, 0, 0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -139,12 +140,13 @@ def read_skip_page(vision, image, observed_at):
                 continue
             header = (70 + 566 * column, top + 3, 300, 28)
             plus = (575 + 565 * column, bottom + 33, 20, 16)
+            minus = (417 + 566 * column, bottom + 32, 22, 16)
             stage = mt.parse_header(vision.number(image, header, "light", mt.HEADER_PATTERN.pattern))
             count = tc.to_int(vision.number(image, count_box, "light", r"[0-9]{1,2}", unanimous=True))
             x, y, w, h = plus
             patch = image[y:y + h, x:x + w].astype(int)
             pink = (patch[:, :, 2] >= 200) & (patch[:, :, 1] <= 90) & (patch[:, :, 0] >= 100)
-            rows.append(SkipRow(stage, count, int(pink.sum()) >= 25, header, plus))
+            rows.append(SkipRow(stage, count, int(pink.sum()) >= 25, header, plus, minus))
     rows = _screen_order(rows)
     column = image[mt.SCROLLBAR_TOP:mt.SCROLLBAR_BOTTOM + 1, mt.SCROLLBAR_X].astype(int)
     white = [i for i, pixel in enumerate(column) if min(pixel) >= 245]

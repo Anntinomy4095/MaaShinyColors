@@ -1,0 +1,187 @@
+/* 283 Stage（托管 / 辅助），限定在 .page 内。 */
+
+:where(.page) {
+  /* 283 Stage 进行中（托管 / 辅助） */
+  .stage-top { min-height: 32px; }
+  .stage-top .run-kind { margin-bottom: 0; }
+  .stage-top .toggle { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); }
+  .stage-at { margin: -6px 4px -4px; font-size: var(--fs-14); }
+  .stage-play .stage-score { gap: 8px; align-items: baseline; }
+  .stage-score .up { color: var(--sc-primary-text); font-size: var(--fs-16); }
+  .stage-score .tag { min-width: 0; }
+  .stage-bar { position: relative; margin-top: 8px; padding-bottom: 20px; }
+  .stage-bar .goal-bar { height: 10px; border-radius: 5px; }
+  .stage-bar .add { background: color-mix(in srgb, var(--sc-primary-strong) 38%, transparent); transform-origin: 0 50%; }
+  .stage-bar .mark { position: absolute; top: -2px; width: 2px; height: 14px; border-radius: 1px; background: var(--sc-text); }
+  .stage-bar small { position: absolute; bottom: 0; font-size: var(--fs-11); color: var(--sc-text-2); transform: translateX(-50%); white-space: nowrap; }
+  .stage-bar small.end { right: 0; transform: none; }
+  .stage-nums { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 10px; }
+  .stage-nums > div { display: grid; justify-items: center; gap: 1px; }
+  .stage-nums b { font-size: var(--fs-16); line-height: 1.3; }
+  .stage-nums b.is-long { font-size: var(--fs-13); line-height: 1.6; }
+  .stage-nums small { font-size: var(--fs-11); color: var(--sc-text-2); }
+  .judges { margin-top: 10px; gap: 14px; font-size: var(--fs-12); }
+  .judge { display: inline-flex; align-items: baseline; gap: 4px; color: var(--sc-text-2); }
+  .judge small { font-size: var(--fs-11); }
+  .judge.is-now { color: var(--sc-text); font-weight: 700; }
+  .judge .a-vo { color: var(--attr-vo); }
+  .judge .a-da { color: var(--attr-da); }
+  .judge .a-vi { color: var(--attr-vi); }
+  .stage-play .sub-head .tag { min-width: 0; }
+  .hand { display: flex; gap: 5px; margin-top: 16px; }
+  .pcard { --c: var(--sc-control); position: relative; flex: 1 1 0; max-width: 54px; aspect-ratio: 5 / 7; display: block; padding: 0; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--sc-line)); border-bottom: 4px solid var(--c); border-radius: var(--r-m); background: color-mix(in srgb, var(--c) 9%, var(--s283-card)); font: inherit; text-align: left; color: var(--c); }
+  .pcard > b { position: absolute; left: 5px; top: 2px; font-size: var(--fs-16); line-height: 1.3; }
+  .p-S { --c: var(--s283-s); }
+  .p-L { --c: var(--s283-l); }
+  .p-O { --c: var(--s283-o); }
+  .p-N { --c: var(--s283-n); }
+  .pos-S { --c: var(--s283-s); }
+  .pos-L { --c: var(--s283-l); }
+  .pos-O { --c: var(--s283-o); }
+  .pos-N { --c: var(--s283-n); }
+  .pos { color: color-mix(in srgb, var(--c) 72%, var(--sc-text)); }
+  button.pcard { cursor: pointer; }
+  .pcard { transition: transform var(--dur-med), opacity var(--dur-med); }
+  .pcard.is-pick { transform: translateY(-9px); box-shadow: var(--shadow-lift); border-color: var(--c); border-width: 1.5px 1.5px 4px; }
+  .pcard.is-rest { opacity: .7; }
+  .pcard.is-off { opacity: .45; }
+  .pcard.is-off::after { content: ""; position: absolute; left: 12%; right: 12%; top: 52%; height: 1.5px; background: currentColor; transform: rotate(-40deg); }
+  .pcard.is-on { outline: 2px solid var(--sc-primary-strong); outline-offset: 2px; opacity: 1; }
+  .pcard.is-back { background: var(--grad-cardback); border-color: var(--sc-line-strong); }
+  .pmark { position: absolute; right: 2px; bottom: 2px; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--c) 15%, var(--s283-card)); font-size: var(--fs-10); font-weight: 700; line-height: 14px; color: var(--sc-text); }
+  .pmark + .pmark { bottom: 18px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .step { display: flex; align-items: center; gap: 2px; }
+  .step .dim { margin-right: auto; }
+  .step b { min-width: 28px; text-align: center; }
+  .step .icon-btn { width: 24px; height: 24px; min-height: 0; }
+  .stage-play .goal-edit { margin: 12px 0 0; }
+  .stage .set-row > .row { gap: 4px; color: var(--sc-text-2); }
+  .kind-tag { flex: none; width: 34px; border-radius: 5px; background: var(--sc-surface-2); font-size: var(--fs-11); font-weight: 700; line-height: 18px; text-align: center; color: var(--sc-text-2); }
+  .t-sense { background: color-mix(in srgb, var(--s283-s) 15%, transparent); color: color-mix(in srgb, var(--s283-s) 72%, var(--sc-text)); }
+  .t-technique { background: color-mix(in srgb, var(--s283-o) 17%, transparent); color: color-mix(in srgb, var(--s283-o) 55%, var(--sc-text)); }
+  .t-special { background: color-mix(in srgb, var(--s283-l) 15%, transparent); color: color-mix(in srgb, var(--s283-l) 65%, var(--sc-text)); }
+  /* 心得与出牌策略：同一行式。星数是稀有度，本次生效的着色 */
+  .stage-part { padding: 0 4px; }
+  .stage-part h2 { margin: 0; font-size: var(--fs-14); font-weight: 700; }
+  .stage-part .part-head { min-height: 34px; }
+  .perk-sum { font-size: var(--fs-12); color: var(--sc-text-2); }
+  .perk-sum b { color: var(--sc-primary-text); font-size: var(--fs-14); }
+  .medal { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+  .medal svg { width: 16px; height: 16px; fill: var(--star); }
+  .medal > b { font-size: var(--fs-12); font-weight: 400; color: var(--sc-text-2); }
+  .medal.r1 { --star: color-mix(in srgb, var(--medal-star-1) 60%, var(--sc-text-2)); }
+  .medal.r2 { --star: color-mix(in srgb, var(--medal-star-2) 60%, var(--sc-text-2)); }
+  .medal.r3 { --star: color-mix(in srgb, var(--medal-star-3) 60%, var(--sc-text-2)); }
+  .perk.t-technique { --p: var(--s283-o); --pi: color-mix(in srgb, var(--s283-o) 55%, var(--sc-text)); }
+  .perk.t-special { --p: var(--s283-l); --pi: color-mix(in srgb, var(--s283-l) 65%, var(--sc-text)); }
+  .perk[class*="t-"] { background: none; color: var(--sc-text-2); }
+  .perk.is-lit[class*="t-"] { color: var(--sc-text); }
+  .perk:not(.is-lit):not(.is-unread) .medal { opacity: .55; }
+  .tally { margin-top: 12px; gap: 7px; align-items: baseline; font-size: var(--fs-14); }
+  .tally > span { display: inline-flex; align-items: baseline; gap: 4px; background: none; }
+  .tally small { font-size: var(--fs-11); color: var(--sc-text-2); }
+  .tally i { font-style: normal; color: var(--sc-text-2); font-size: var(--fs-12); }
+  .tally-n { color: var(--sc-primary-text); }
+  .medal-row { display: flex; gap: 4px; }
+  .fix-foot { min-height: 0; }
+  .fix-foot .step { gap: 6px; }
+  .fix-foot .step .dim { min-width: 58px; margin: 0; }
+  .stage-part .perk-more .btn { margin-left: 4px; }
+  .stage-part .perk-more .btn + .btn { margin-left: 0; }
+  .stage.lib { gap: 9px; }
+  .stage .stage-top { gap: 6px; }
+  .stage-part .part-head { min-height: 28px; }
+  .stage .shelf { padding: 10px 14px; }
+  .stage-play > .row > h3 { margin: 0; }
+  .shelf > .perks { margin: 4px 0; }
+  .stage-bar { margin-top: 4px; padding-bottom: 17px; }
+  .stage-nums { margin-top: 6px; }
+  .judges { margin-top: 6px; }
+  .stage-play .sub-head { margin-top: 8px; padding-top: 6px; }
+  .hand { margin-top: 13px; }
+  .hand .pcard { max-width: 46px; }
+  .tally { margin-top: 8px; }
+  .perks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto fit-content(8.2em) minmax(0, 1fr) auto; column-gap: 8px; }
+  .perks > li, .perks > .perk, .perks > li > .perk { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+  .perks > li + li, .perks > .perk + .perk { border-top: 1px solid var(--sc-line); }
+  .perk { --p: var(--s283-s); --pi: color-mix(in srgb, var(--s283-s) 72%, var(--sc-text)); position: relative; box-sizing: border-box; width: 100%; min-height: 29px; padding: 2px 0; overflow: hidden; border: 0; background: none; font: inherit; font-size: var(--fs-13); color: var(--sc-text-2); text-align: left; white-space: nowrap; }
+  button.perk { cursor: pointer; }
+  button.perk:hover .perk-name { color: var(--sc-primary-text); }
+  .perk-title { min-width: 0; display: flex; align-items: baseline; gap: 5px; }
+  .perk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .perk-to { flex: none; font-size: var(--fs-12); font-weight: 700; color: var(--sc-primary-text); }
+  /* 位次与拖动试排 */
+  .perks.is-ordered { grid-template-columns: auto auto fit-content(9.6em) minmax(0, 1fr) auto; touch-action: pan-x; user-select: none; }
+  .perks.is-ordered .perk { cursor: grab; }
+  .perk-no { min-width: 8px; font-size: var(--fs-12); color: var(--sc-text-2); }
+  .perks.is-dragging .perk { cursor: grabbing; }
+  .perks.is-dragging > li { transition: transform var(--dur-fast); }
+  .perks.is-dragging > li.is-held { position: relative; z-index: 1; transition: none; border-color: transparent; }
+  .perks.is-dragging > li.is-held::before { content: ""; position: absolute; z-index: -1; inset: 0 -7px; border: 1px solid var(--sc-line-strong); border-radius: var(--r-m); background: var(--sc-surface); box-shadow: var(--shadow-lift); }
+  .order-line { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-13); white-space: nowrap; }
+  .part-head > [hidden] { display: none; }
+  .order-line .btn { min-height: 26px; padding-inline: 5px; }
+  .order-line .btn:last-child { margin-right: -5px; }
+  .order-diff { color: var(--sc-primary-text); }
+  .order-diff.is-down { color: var(--sc-text-2); }
+  .stage-at > * { flex: none; }
+  .stage-at .tip { flex: 0 1 auto; min-width: 0; }
+  .stage-at .tip-card p { margin: 0; }
+  .tip-card.is-short { width: max-content; max-width: min(240px, calc(100vw - 24px)); padding: 8px 12px; }
+  .effect-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--tone-violet-bg); color: var(--tone-violet-fg); }
+  .stage-effect { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: var(--fs-13); }
+  .stage-effect p { flex: 1 1 0; min-width: 0; margin: 0; }
+  .stage-effect small { flex-basis: 100%; font-size: var(--fs-12); }
+  .perk-fx { min-width: 0; display: flex; align-items: baseline; gap: 5px; font-size: var(--fs-12); }
+  .perk-fx small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-12); color: var(--sc-text-2); }
+  .perk-fx b { flex: none; color: var(--pi); }
+  .perk-fx b + b { font-weight: 400; color: var(--sc-text-2); }
+  .perk-fx b ~ small { flex: none; }
+  .perk-fx b ~ b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .perk-gain { justify-self: end; font-size: var(--fs-14); font-weight: 700; color: var(--sc-primary-text); }
+  .perk-gain.is-none { font-size: var(--fs-11); font-weight: 400; color: var(--sc-text-2); }
+  .perk-act { justify-self: end; display: grid; color: var(--sc-text-2); }
+  .perk-more { grid-column: 1 / -1; min-height: 28px; padding: 0 0 4px 24px; font-size: var(--fs-12); }
+  .perk-more.perks { margin: 0; padding: 0 0 4px 24px; }
+  .duel { margin-top: 9px; }
+  .duel-row { display: flex; align-items: center; gap: 7px; box-sizing: border-box; width: calc(100% + 14px); min-height: 30px; margin: 0 -7px; padding: 0 7px; border: 0; border-radius: var(--r-m); background: none; font: inherit; font-size: var(--fs-13); color: var(--sc-text); text-align: left; cursor: pointer; }
+  .duel-row:hover { background: var(--well); }
+  .duel-row.is-on { background: var(--sc-primary-tint); }
+  .duel-n { min-width: 52px; font-size: var(--fs-16); text-align: right; }
+  .duel-row.is-on .duel-n { color: var(--sc-primary-text); }
+  .pcard.is-own::before { content: ""; position: absolute; right: 4px; top: 4px; width: 9px; height: 5px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+  .alts { margin-top: 6px; gap: 6px; font-size: var(--fs-12); }
+  .alt { display: inline-flex; align-items: baseline; gap: 5px; min-height: 26px; padding: 0 9px; border: 0; border-radius: var(--r-m); background: var(--well); font: inherit; line-height: 26px; color: var(--sc-text); cursor: pointer; }
+  .alt:hover { background: var(--sc-surface-2); }
+  .alt.is-on { background: var(--sc-primary-tint); color: var(--sc-primary-text); }
+  .plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; min-height: 28px; font-size: var(--fs-13); }
+  .plan > div { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .plan small { flex: none; font-size: var(--fs-12); color: var(--sc-text-2); }
+  .plan .select-wrap { flex: 1; min-width: 0; }
+  .plan .select { width: 100%; }
+  .tally { white-space: nowrap; gap: 6px; }
+  .tally .tally-n { margin-left: auto; font-size: var(--fs-16); }
+  .stage .step { white-space: nowrap; }
+  .stage .step .icon-btn { width: 22px; }
+  .stage .step b { min-width: 24px; }
+  .stage-play .goal-edit { margin-top: 10px; padding: 8px 12px; gap: 6px; }
+}
+:where(.page) {
+  /* 一张主卡：心得、得分、手牌之间只用细线 */
+  .stage { display: flex; flex-direction: column; gap: 9px; }
+  .stage-card { padding: 4px 14px 11px; border: 1px solid var(--card-line); border-radius: var(--card-radius); background: var(--card-bg); box-shadow: var(--shadow-lift); }
+  .stage-card > section + section { margin-top: 7px; padding-top: 8px; border-top: 1px solid var(--sc-line); }
+  .stage-card h3 { margin: 0; font-size: var(--fs-13); font-weight: 700; }
+  .stage-card .part-head { min-height: 28px; }
+  .stage-card .stage-hand > .sub-head { margin-top: 0; padding-top: 0; border-top: 0; }
+  .stage-card .tag { min-width: 0; }
+  .stage-top .segment { padding-inline: 9px; }
+  .stage-close { width: 28px; height: 28px; min-height: 0; border: 0; background: none; color: var(--sc-text-2); }
+  .state.is-link, .tag.is-link { border: 0; font: inherit; font-size: var(--fs-12); font-weight: 700; cursor: pointer; }
+  .stage-wait { display: grid; gap: 4px; justify-items: center; padding-block: 34px; text-align: center; }
+  .stage-now { padding-top: 7px; font-size: var(--fs-16); }
+  .stage-skip { margin: 6px 0 0; }
+  .perks.is-pool { max-height: 210px; overflow-y: auto; }
+  .pcard.is-fixed:not(.is-own)::before { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--sc-primary-strong); }
+}

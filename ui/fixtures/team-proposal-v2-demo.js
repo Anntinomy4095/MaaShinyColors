@@ -2,7 +2,7 @@
 // and public wiki card ids (a legal team: six different idols).
 export default {
   version: 2, status: "needs_confirmation", primary: "Vo", engine: "true_end", generated_at: "2026-12-05T10:00:00+0800",
-  requested_p_card: "1040010090", requested_primary: "auto",
+  requested_p_card: "1040010090", requested_primary: "auto", compared_primaries: ["Vo", "Da", "Vi"],
   proposal: { p_card: "1040010090", s_cards: ["2040040090", "2050070010", "2040250050", "2040060080"], guest: "2040050080" },
   recommender: { ProxyTERating: 96.8, rating_label: "ESTIMATED", growth: { effective_stats: { Vo: 663.2 }, sp: 322.2, sp_required: 280, route_feasible: true }, battle: { rows: [] } },
   timing: { index_ms: 1618.7, search_ms: 243.7, rerank_ms: 300.2, total_ms: 2545.6, truncated: true },

@@ -89,14 +89,16 @@ VC_RUNTIME = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp14
 INCLUDE_PREFIXES = ("agent/", "assets/")
 RUNTIME_TOOLS = (
     "auto_team_propose.py", "build_native_resource.py", "card_inventory_scan.py", "card_library_index.py",
-    "check_project.py", "grade_protocol.py", "import_local_resources.py", "local_output.py", "navigation_protocol.py",
-    "owned_levels_scan.py", "repeatable_navigation_protocol.py", "replay_ocr.py", "replay_screenshots.py",
-    "run_tasks.py", "shinycolorsdb_import.py", "ui_engine.py", "ui_game_assets.py", "ui_game_assets_fetch.py",
-    "ui_office_native.py", "ui_schema.py", "ui_wing.py", "update_card_library.py", "wing_segments.py",
-    "wing_spend_ledger.py",
+    "check_project.py", "grade_protocol.py", "immersive_translation_worker.py", "import_local_resources.py",
+    "local_output.py", "navigation_protocol.py", "owned_levels_scan.py", "repeatable_navigation_protocol.py",
+    "replay_ocr.py", "replay_screenshots.py", "run_tasks.py", "shinycolorsdb_import.py", "stage283_advisor.py",
+    "stage283_team_advisor.py", "stage283_watch_worker.py", "team_precompute.py", "team_propose_worker.py",
+    "team_screen_read.py", "ui_engine.py", "ui_game_assets.py", "ui_game_assets_fetch.py",
+    "ui_schema.py", "ui_wing.py", "update_card_library.py", "wing_segments.py", "wing_spend_ledger.py",
 )
 INCLUDE_FILES = {
-    "README.md", "LICENSE", "project_policy.json", "docs/AUTO_TEAM.md", "docs/AUTO_PRODUCE.md", "docs/SAFETY.md",
+    "README.md", "LICENSE", "project_policy.json", "docs/AUTO_PRODUCE.md", "docs/SAFETY.md",
+    "docs/TEAM_RECOMMENDER.md", "docs/STAGE283_STRATEGY.md",
     "ui/annotations.json", "ui/icon.png", "tests/fixtures/ui/fake_engine.py", "tests/fixtures/ui/fake_worker.py",
 } | {f"tools/{name}" for name in RUNTIME_TOOLS}
 # Host build sources (copied to a private staging tree; the repo's own bin/obj are never used).
@@ -423,13 +425,18 @@ def tree_size(folder: Path) -> tuple[int, int]:
     return count, size
 
 
+def remove_output(out: Path) -> None:
+    """Delete an earlier output folder; the smoke self-test leaves paths over 260 characters in it."""
+    shutil.rmtree("\\\\?\\" + str(out.resolve()) if os.name == "nt" else out)
+
+
 def build(args) -> int:
     out = checked_output(args.out)
     cache = args.cache.resolve()
     started = time.monotonic()
     timings = {}
     if out.exists():
-        shutil.rmtree(out)
+        remove_output(out)
     out.mkdir(parents=True)
     files = repository_files()
     selected = select_package_files(files)
@@ -625,7 +632,7 @@ def release(args) -> int:
     version, _ = zip_listing(full)
     out = checked_output(args.out or ROOT / "dist" / f"release-{version}")
     if out.exists():
-        shutil.rmtree(out)
+        remove_output(out)
     out.mkdir(parents=True)
     shutil.copy2(full, out / f"{PACKAGE_ROOT}.zip")
     previous = list(args.previous or [])
@@ -707,6 +714,23 @@ def audit_command(args) -> int:
 
 # ---------------------------------------------------------------------------------------------------------- smoke
 
+_WORKER_SMOKE = r"""
+import io, json, struct, subprocess, sys
+from PIL import Image
+out = io.BytesIO(); Image.new("RGB", (1280, 720), (240, 240, 240)).save(out, "PNG"); png = out.getvalue()
+frame = struct.pack("<I", len(png)) + png + struct.pack("<I", 0)
+bad = []
+for name, args, data in (("immersive_translation_worker", [], frame), ("stage283_watch_worker", ["--stdio"], frame),
+                         ("team_screen_read", [], png), ("team_propose_worker", [], b"")):
+    done = subprocess.run([sys.executable, "-B", "-X", "utf8", f"tools/{name}.py", *args], input=data, capture_output=True, timeout=120)
+    first = done.stdout.split(b"\n", 1)[0][:200].decode("utf-8", "replace")
+    print(name, done.returncode, first)
+    if done.returncode or not first.startswith("{") or json.loads(first).get("type") == "fatal":
+        bad.append(name); print(done.stderr.decode("utf-8", "replace")[-600:])
+print("failed", bad); sys.exit(bool(bad))
+"""
+
+
 def smoke(args) -> int:
     """Offline smoke tests from the packaged location. Never opens the game URL. Writes only package/dev_assets."""
     package = args.package.resolve()
@@ -750,6 +774,10 @@ def smoke(args) -> int:
     step("maa_resource_load_complete_bundle", [python, "-X", "utf8", "-c", load], check=resource_check)
     step("check_project", [python, "-X", "utf8", "tools/check_project.py"])
     step("card_library_updater_starts", [python, "-B", "-X", "utf8", "tools/update_card_library.py", "--help"])
+
+    # The packaged Python (python314._pth) does not put a script's own folder on sys.path, so every long-lived worker is
+    # started here the way the host starts it (0.2.0: the translation worker only failed in the package).
+    step("workers_start", [python, "-X", "utf8", "-c", _WORKER_SMOKE], timeout=300)
 
     def launcher_ready(completed):
         try:

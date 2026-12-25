@@ -26,11 +26,12 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
-import os
 import re
 import unicodedata
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
+
+from agent.core.file_replace import replace_file
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS_FILE = ROOT / "dev_assets" / "private" / "wing-ui" / "produce-settings.json"
@@ -411,4 +412,4 @@ class SettingsStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
+        replace_file(tmp, self.path)

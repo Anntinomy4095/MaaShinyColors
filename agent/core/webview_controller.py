@@ -100,6 +100,7 @@ HOLD_ACTIONS[HOLD_PROTOCOL_V2] = HOLD_ACTIONS[HOLD_PROTOCOL] | {"wing-giveup-hol
 HOLD_MIN_MS, HOLD_MAX_MS = 300, 4000
 DRAG_PROTOCOL = "SC.PipelineDrag.v1"   # 2026-11-18 user (Collabo Fes): Maa Swipe of a table action with drag_rect
 DRAG_MIN_MS, DRAG_MAX_MS = 150, 3000
+SKIP_TAP_PROTOCOL = "SC.PipelineSkipTap.v2"   # 2026-12-24 user: wing-skip-tap = 3 short taps per frame, wing-skip-one = 1
 APPEAL_ACTION = "wing-live-appeal-timing"
 APPEAL_NODE = "SC.Wing.Click.Live.live_appeal_timing"
 GRADE_APPEAL_ACTION = "live-appeal-timing"
@@ -167,12 +168,14 @@ def validate_pipeline_session(data, capture_pid, table=None):
                 "consuming_actions", "action_table_sha256", "spend_secret", "audit_root", "limits", "frame_binding_protocol"}
     # 2026-10-11 hosts also name the launcher-only run-window handshake; older hosts (lifetime window) omit it.
     # The Agent only validates it here and never sends it (tools/run_tasks.begin_host_run is the launcher's).
-    _require(isinstance(data, dict) and set(data) - {"run_begin_command", "appeal_timing_protocol", "hold_protocol", "drag_protocol"} == expected,
+    _require(isinstance(data, dict) and set(data) - {"run_begin_command", "appeal_timing_protocol", "hold_protocol", "drag_protocol",
+                                                           "skip_tap_protocol"} == expected,
              "Pipeline 会话字段无效")
     _require("appeal_timing_protocol" not in data or data["appeal_timing_protocol"] in APPEAL_TIMING_TARGETS,
              "Live 定时协议无效")
     _require("hold_protocol" not in data or data["hold_protocol"] in HOLD_ACTIONS, "长按协议无效")
     _require("drag_protocol" not in data or data["drag_protocol"] == DRAG_PROTOCOL, "拖动协议无效")
+    _require("skip_tap_protocol" not in data or data["skip_tap_protocol"] == SKIP_TAP_PROTOCOL, "连点协议无效")
     _require(data.get("run_begin_command", PIPELINE_RUN_BEGIN_COMMAND) == PIPELINE_RUN_BEGIN_COMMAND,
              "Pipeline 运行窗口握手命令无效")
     _require(type(data["version"]) is int and data["version"] == PIPELINE_PROTOCOL_VERSION
@@ -274,14 +277,19 @@ def pipeline_click_request(session, status, frame_sha256, action, nonce=None, ta
         request.update(target=list(target), drag_to=list(drag_to), drag_ms=drag_ms)
         return request
     if target is not None:
-        from agent.core.pipeline_actions import DYNAMIC_TARGETS
-        slot = next((i for i in range(1, 7) if action == f"match-skip-plus-{i}"), None)
-        _require((slot is not None and node_name == f"SC.Match.Skip.Plus{slot}")
-                 or (action in DYNAMIC_TARGETS and node_name == DYNAMIC_TARGETS[action][0]), "识别位置只用于Match加号与筛选勾选")
+        from agent.core.pipeline_actions import is_dynamic_node
+        row_node = next(
+            (f"SC.Match.Skip.{cap}{i}" for i in range(1, 7)
+             for kind, cap in (("plus", "Plus"), ("minus", "Minus"))
+             if action == f"match-skip-{kind}-{i}"),
+            None,
+        )
+        _require((row_node is not None and node_name == row_node)
+                 or is_dynamic_node(action, node_name), "识别位置只用于Match加减号与筛选勾选")
         _require(isinstance(target, (list, tuple)) and len(target) == 2
-                 and all(type(value) is int for value in target), "Match加号位置无效")
+                 and all(type(value) is int for value in target), "Match加减号位置无效")
         x, y, w, h = table.get(action).rect
-        _require(x <= target[0] < x + w and y <= target[1] < y + h, "Match加号位置超出动作框")
+        _require(x <= target[0] < x + w and y <= target[1] < y + h, "Match加减号位置超出动作框")
         request["target"] = list(target)
     return request
 
@@ -381,7 +389,7 @@ class SpendGate:
         batch_caps = {"grade-tension-confirm": 40, "grade-rehearsal-easy": 20,
                       "grade-rehearsal-normal": 20, "grade-rehearsal-hard": 20, "grade-rehearsal4-easy": 20,
                       "grade-rehearsal4-normal": 20, "grade-rehearsal4-hard": 20, "grade-rehearsal4-very-hard": 20,
-                      "match-play-live-start": 40,
+                      "match-play-live-start": 40, "fes-ticket-use": 2,   # one 「回復する」 each for Match and Grade
                       "collabo-tension-decide": 6}   # 2026-11-18: one Pass per live, Pass cap 6
         _require(all(action in allowed and action in batch_caps and type(cap) is int
                      and 0 <= cap <= batch_caps[action] for action, cap in limits.items()), "Grade逐动作授权数量无效")
@@ -1105,7 +1113,7 @@ class LiveSpendAuthority:
     def clicks_since(self, mark):
         """``not_sent`` when every click after ``mark`` was denied by the controller or refused by the host before any
         gesture (or no click call happened at all), else ``sent`` / ``unknown`` (B6e: a refused tap is not uncertain)."""
-        clicks = [e for e in self.gate.history[mark:] if e.get("kind") == "click"]
+        clicks = [e for e in self.gate.history[mark:] if e.get("kind") in ("click", "swipe")]
         if all(_not_sent(e) for e in clicks):
             return "not_sent"
         return "sent" if any(e["result"] == "sent" for e in clicks) else "unknown"

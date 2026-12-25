@@ -348,17 +348,22 @@ class SafetyTests(unittest.TestCase):
 
     def test_user_stop_points_stay_stops(self):
         for screen in pc.ALWAYS_USER_STOPS:
-            if screen in ("IdolPicker", "IdolPickerConfirm"):   # decide only for the opt-in team edit, else stop
-                self.assertEqual(nav.WingNavRuntime().decide(screen, {}).reason, "team_edit_not_automated")
+            if screen in ("IdolPicker", "IdolPickerConfirm"):   # decide only for the opt-in team edit, else leave
+                exits = {"IdolPicker": "unit_back", "IdolPickerConfirm": "dialog_dismiss"}     # 2026-12-24
+                d = nav.WingNavRuntime().decide(screen, {"dismiss": [443, 471, 40, 14]})
+                self.assertEqual((d.intent, d.reason), (exits[screen], "detour"))
                 continue
             if screen == "Options":
                 # 2026-10-14: only Maa's own read pass wheels the list / taps ← (verified live); never 初期設定に戻す;
-                # a page the user opened is read and always a stop. 2026-10-25: the opt-in settings fix adds the two
+                # a page the run did not open is read and left by ←. 2026-10-25: the opt-in settings fix adds the two
                 # OFF taps, 保存 and 閉じる of its 「設定を保存しました。」 (tests/test_wing_settings_fix.py); a read
                 # pass never returns them.
                 self.assertEqual(nav.screen_intents(screen), ("options_scroll_down", "options_back", "options_unread_off",
                                                               "options_popup_off", "options_save", "options_saved_close"))
-                self.assertEqual(nav.WingNavRuntime().decide(screen, {}).action, "stop")
+                self.assertEqual(nav.WingNavRuntime().decide(screen, {}).intent, "options_back")
+                continue
+            if nav.RULES[screen].point == "dismiss":          # 2026-12-24: キャンセル / 閉じる only
+                self.assertEqual(nav.screen_intents(screen), ("dialog_dismiss",))
                 continue
             self.assertEqual(nav.RULES[screen].kind, "stop", screen)
         # 使用確認 (stamina 30) stops under every default; only start mode + the launcher's spend flag may press it.

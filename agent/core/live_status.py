@@ -34,7 +34,7 @@ TASK_LABELS = {"Startup": "启动", "Shop": "商店", "Training": "训练", "Mat
                "MissionStatus": "任务进度", "MissionsClaim": "任务奖励", "Business": "营业",
                "PresentClaim": "プレゼント", "WeeklyCheck": "周常检查", "AutoProduce": "W.I.N.G.", "Wing": "W.I.N.G.",
                "WeeklyProduce": "Auto Produce·周常", "Diagnostics": "诊断", "ProduceDryRun": "Produce 空跑",
-               "CardScan": "扫描持有卡", "CollaboFes": "Collabo Fes"}
+               "CardScan": "扫描持有卡", "CollaboFes": "Collabo Fes", "Stage283Auto": "283 Stage"}
 
 # Runner task status -> (queue state, plain text).
 TASK_RESULT = {
@@ -191,6 +191,9 @@ class LiveStatus:
             s["outcome_text"] = RUN_RESULT.get(s["outcome"], "运行结束")
             s["current"] = None
             s["step"] = s["outcome_text"]
+            stop = (s.get("stage283") or {}).get("stop_text")
+            if stop:
+                s["step"] = f"{s['outcome_text']} · 283 Stage {stop}"[:MAX_TEXT]
             for t in s["tasks"]:
                 if t["state"] in ("pending", "running"):
                     t["state"], t["text"] = ("skipped", "跳过") if t["state"] == "pending" else ("stopped", "中断")
@@ -205,6 +208,19 @@ class LiveStatus:
                              "fans_left": None, "stamina": None, "decision": None, "events": [], "live": None}
             mutate(s["wing"])
             s["wing"]["events"] = s["wing"]["events"][-MAX_EVENTS:]
+        self.update(apply)
+
+    def stage283(self, mutate):
+        """``mutate(section)`` updates the 283 Stage section (agent.core.stage283_exec): season / week / screen /
+        action / acts / stop / stop_text / finished."""
+        def apply(s):
+            if s.get("stage283") is None:
+                s["stage283"] = {"season": None, "week": None, "screen": None, "action": None, "acts": 0,
+                                 "stop": None, "stop_text": None, "finished": False}
+            mutate(s["stage283"])
+            for key in ("stop", "stop_text", "screen", "action", "reason"):
+                if isinstance(s["stage283"].get(key), str):
+                    s["stage283"][key] = s["stage283"][key][:MAX_TEXT]
         self.update(apply)
 
     # ---- state & writing ------------------------------------------------------------------------------------
@@ -224,9 +240,10 @@ class LiveStatus:
         state, text = TASK_RESULT.get(status, ("failed", "待核对"))
         if status == "skipped" and reason == "run_stopped":
             state, text = "skipped", "跳过"
+        stop = (s.get("stage283") or {}).get("stop_text") if name == "Stage283Auto" else None
         for t in s["tasks"]:
             if t["name"] == name:
-                t["state"], t["text"] = state, text
+                t["state"], t["text"] = state, (stop[:20] if stop else text)
         if s["current"] == name:
             s["current"] = None
             s["hold"] = None

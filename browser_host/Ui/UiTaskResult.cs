@@ -98,4 +98,37 @@ internal static class UiTaskResult
         }
         return null;
     }
+
+    /// <summary>
+    /// A W.I.N.G. / 283 Stage run the user stopped mid-way with every start spend settled: the run stays in progress in the
+    /// game and the next start attaches to it, so nothing is uncertain. An open or unreadable spend, or no report, is false.
+    /// </summary>
+    internal static bool StoppedMidRun(JsonObject task)
+    {
+        if ((string?)task["status"] != "interrupted" || task["reports"] is not JsonArray reports) { return false; }
+        foreach (var node in reports.Reverse())
+        {
+            if (node is not JsonObject body || (string?)body["kind"] is not ("wing" or "stage283")) { continue; }
+            return (string?)body["outcome"] == "running" && body["spend_ledger"] is JsonObject ledger
+                && ledger["uncertain"] is JsonValue flag && flag.TryGetValue<bool>(out var open) && !open;
+        }
+        return false;
+    }
+
+    /// <summary>A 283 Stage run summary task -> "code" or "code：text" from its <c>stage283</c> report, or null.</summary>
+    internal static string? Stage283Reason(JsonObject task)
+    {
+        if (task["reports"] is not JsonArray reports) { return null; }
+        foreach (var node in reports.Reverse())
+        {
+            if (node is not JsonObject body || (string?)body["kind"] != "stage283"
+                || body["outcome"] is not JsonValue value || !value.TryGetValue<string>(out var outcome)) { continue; }
+            if (!Regex.IsMatch(outcome, @"\A[a-z][a-z0-9_]{0,63}(:[A-Za-z0-9_.\-]{1,64})?\z")
+                || outcome is "running" or "not_started" or "done:run_end" or "done:runs") { return null; }
+            var text = body["stop_text"] is JsonValue t && t.TryGetValue<string>(out var s) ? s.Trim() : null;
+            if (string.IsNullOrEmpty(text) || outcome.Contains(':')) { return outcome; }
+            return outcome + "：" + (text.Length > 120 ? text[..120] : text);
+        }
+        return null;
+    }
 }

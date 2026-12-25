@@ -53,7 +53,7 @@ def circle_signature(image, cx: float, cy: float, radius: float):
     """Face signature: SIG_N x SIG_N RGB samples (each a 3x3-ish box mean) inside SIG_FRACTION of the circle,
     scaled 0..1. Scale independent (the room icon ~34 px and the popup icon ~64 px give comparable vectors)."""
     import numpy as np
-    a = np.asarray(image)[:, :, :3].astype(float)
+    a = np.asarray(image)[:, :, :3]
     r = radius * SIG_FRACTION
     half = max(1, int(round(radius / 10)))
     out = []
@@ -65,7 +65,7 @@ def circle_signature(image, cx: float, cy: float, radius: float):
                 continue
             x, y = int(round(cx + dx * r)), int(round(cy + dy * r))
             patch = a[max(0, y - half):y + half + 1, max(0, x - half):x + half + 1]
-            out.append(patch.reshape(-1, 3).mean(axis=0) / 255.0)
+            out.append(patch.reshape(-1, 3).mean(axis=0, dtype=float) / 255.0)
     return np.asarray(out).reshape(-1)
 
 
@@ -84,11 +84,11 @@ def room_avatar_circles(image) -> list[list[tuple[float, float, float]]] | None:
         return None
     import numpy as np
     from agent.core import wing_screen as wsc
-    a = np.asarray(image)[:, :, :3].astype(int)
     y, h = wsc.ROOM_PORTRAIT_BAND
+    band = np.asarray(image)[y:y + h, :, :3].astype(int)
     out = []
     for x, w in wsc.ROOM_SLOT_X:
-        strip = a[y:y + h, x + 6:x + w - 6]
+        strip = band[:, x + 6:x + w - 6]
         colours, counts = np.unique(strip.reshape(-1, 3), axis=0, return_counts=True)
         bg = colours[counts.argmax()]
         diff = np.abs(strip - bg).sum(axis=2) > 60
@@ -111,9 +111,8 @@ def room_avatar_signatures(image) -> list[list]:
 def popup_avatar_circles(image) -> list[tuple[float, float, float]]:
     """Faces of the 発動中スキル list (x centre ~327): vertical runs of non-white pixels of a face's height."""
     import numpy as np
-    a = np.asarray(image)[:, :, :3].astype(int)
     cx = sum(POPUP_AVATAR_X) / 2
-    band = a[POPUP_Y[0]:POPUP_Y[1], POPUP_AVATAR_X[0]:POPUP_AVATAR_X[1]]
+    band = np.asarray(image)[POPUP_Y[0]:POPUP_Y[1], POPUP_AVATAR_X[0]:POPUP_AVATAR_X[1], :3].astype(int)
     # A face row always holds the grey ring on both sides (skin can be near white); gaps between entries are white.
     ink = ((band.sum(axis=2) < 690).sum(axis=1)) >= 4
     out, start = [], None

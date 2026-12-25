@@ -6,6 +6,7 @@ import { taskName, taskShown, startBlockers } from "./display.js";
 import { outcomeText, dayStatus } from "./outcomes.js";
 import { gradeDailyPlan } from "./fes-plan.js";
 import { ackedTasks, openLedger } from "./acks.js";
+import { dayRuns, isOwnRun } from "./own-runs.js";
 
 // Host mode has no fixture checklist: the daily scope (Fes = Match or Grade). Rollover JST 05:00 (verified).
 export const DEFAULT_DAILY = {
@@ -24,12 +25,12 @@ const PRIORITY = ["uncertain", "takeover", "failed", "guard_refused", "succeeded
 const WORST = ["uncertain", "takeover", "failed", "guard_refused", "skipped", "succeeded"];
 const ATTENTION = { uncertain: "uncertain", takeover: "accent", failed: "danger", guard_refused: "warning" };
 // Same texts as common.js STATUS_HINT (kept here because this module stays DOM-free for node tests).
-const HINT = { uncertain: "结果不确定，请在游戏中核对", guard_refused: "未执行：画面与任务不符，未点击",
+const HINT = { uncertain: "结果不确定，请在游戏中核对", guard_refused: "未执行：画面与任务不符",
   takeover: "未知画面（弹窗等），已停止：处理后回到首页再开始", failed: "失败：详情见「日志」" };
 /** The current host was explicitly opened with game input disabled. */
 export const INPUT_OFF_TEXT = "游戏操作未开启：重新打开 MaaShinyColors.exe";
-/** After a failed / uncertain task: where the issue bundle is exported; the line opens that section. */
-export const FEEDBACK_TEXT = "部分任务出错：可于设置 → 更新与关于 → 导出问题包进行反馈";
+/** After a failed / uncertain task: the line's 「去导出」 button opens the issue-bundle export (wording: ). */
+export const FEEDBACK_TEXT = "部分任务出错";
 export const FEEDBACK_SECTION = ["settings", "settings-about"];
 /** Neither the packaged recognition crops nor local ones are installed: every page check would fail (UX review #4). */
 export const RECOGNITION_MISSING_TEXT = "识别资源缺失：重新解压完整安装包";
@@ -107,14 +108,15 @@ export function dailyDefinition(state) {
   return state.daily?.items?.length ? state.daily : { ...DEFAULT_DAILY, weekly_produce: state.daily?.weekly_produce };
 }
 
-/** Today's selected tasks, separate from the game's mission achievement counters. */
-export function dailyPlanProgress(state, now = new Date()) {
+/** Today's selected tasks, separate from the game's mission achievement counters. `done`: also the tasks that finished
+ *  today and were unticked by themselves (day-ticks.js), so 主页 keeps showing them. */
+export function dailyPlanProgress(state, now = new Date(), { done = false } = {}) {
   const day = gameDay(now);
   const latest = {};
   const actual = (mode, name) => name === "AutoProduce" ? mode === "supervised_wing" : mode === "supervised_daily";
   const today = (at) => Number.isFinite(Date.parse(at || "")) && Date.parse(at) <= now.getTime()
     && gameDay(new Date(at)) === day;
-  const runs = (state.runs || []).filter((run) => today(run.started_at));
+  const runs = dayRuns(state).filter((run) => today(run.started_at));
   for (const run of runs.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))) {
     for (const task of run.tasks || []) if (actual(run.mode, task.name)) latest[task.name] = task;
   }
@@ -123,7 +125,8 @@ export function dailyPlanProgress(state, now = new Date()) {
       if (actual(state.run.mode, name) && state.taskStatus?.[name]) latest[name] = state.taskStatus[name];
     }
   }
-  const items = (state.profile?.tasks || []).filter((entry) => entry.enabled && taskShown(state, entry.name)).map((entry) => {
+  for (const [name, now] of Object.entries(state.taskStatus || {})) if (isOwnRun(name) && now?.status === "running") latest[name] = now;
+  const items = (state.profile?.tasks || []).filter((entry) => (entry.enabled || (done && latest[entry.name]?.status === "succeeded")) && taskShown(state, entry.name)).map((entry) => {
     const result = latest[entry.name] || {};
     let status = result.status || null;
     let text = null;
@@ -155,13 +158,6 @@ export function runOutcome(run) {
   if (run?.outcome === "refused") return "guard_refused";
   if (run?.outcome === "stopped") return statuses.has("takeover") ? "takeover" : "stopped";
   return WORST.find((s) => statuses.has(s)) || "pending";
-}
-
-/** ["成功 2", "不确定 1", ...] for one run record, in display order. */
-export function runCounts(run) {
-  const counts = {};
-  for (const t of run?.tasks || []) counts[t.status] = (counts[t.status] || 0) + 1;
-  return Object.keys(OUTCOME_LABEL).filter((k) => counts[k]).map((k) => `${OUTCOME_LABEL[k]} ${counts[k]}`);
 }
 
 /** Next daily reset (JST `hour`:00, default 05:00) strictly after `now`. */
@@ -234,13 +230,13 @@ export function attentionItems(state, day) {
   for (const [name, st] of Object.entries(state.taskStatus || {})) {
     if (!ATTENTION[st?.status]) continue;
     seen.add(name);
-    out.push({ key: `task:${name}`, tone: ATTENTION[st.status], tab: "tasks", ack: ["uncertain", "takeover"].includes(st.status) ? name : null,
+    out.push({ key: `task:${name}`, tone: ATTENTION[st.status], tab: name === "AutoProduce" ? "produce" : "tasks", ack: ["uncertain", "takeover"].includes(st.status) ? name : null,
       text: `${taskName(state, name)}：${outcomeText(st.reason, name) || HINT[st.status]}` });
   }
   const acked = ackedTasks(state, day);
   for (const [name, status] of Object.entries(todayStatuses(state.runs || [], day))) {
     if (seen.has(name) || acked.includes(name) || !["uncertain", "takeover"].includes(status)) continue;
-    out.push({ key: `run:${name}`, tone: ATTENTION[status], tab: "tasks", ack: name,
+    out.push({ key: `run:${name}`, tone: ATTENTION[status], tab: name === "AutoProduce" ? "produce" : "tasks", ack: name,
       text: `${taskName(state, name)}：${OUTCOME_LABEL[status]}，请在游戏中核对` });
   }
   if (out.some((item) => item.tone === "danger" || item.tone === "uncertain")) {
@@ -263,7 +259,7 @@ export function attentionItems(state, day) {
   if (host.host_guard_reason === "login_required") out.push({ key: "host", tone: "warning", text: "未登录：在游戏窗口完成登录" });
   else if (!host.connected) out.push({ key: "host", tone: "danger", text: "游戏窗口未连接" });
   else if (host.desktop_locked) out.push({ key: "host", tone: "warning", text: "桌面已锁定，无法操作游戏" });
-  else if (host.host_guard_reason) out.push({ key: "host", tone: "warning", text: "游戏窗口暂时不能操作，未点击" });
+  else if (host.host_guard_reason) out.push({ key: "host", tone: "warning", text: "游戏窗口暂时不能操作" });
   else if (host.pipeline_input_enabled === false) out.push({ key: "host", tone: "warning", text: INPUT_OFF_TEXT });
   if (host.connected && host.recognition_ready === false) out.push({ key: "recognition", tone: "danger", text: RECOGNITION_MISSING_TEXT });
   return out;

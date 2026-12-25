@@ -465,6 +465,9 @@ class WebViewControllerTest(unittest.TestCase):
         gate.history.append({"kind": "click", "action": "wing-page-return", "result": "refused", "attempted": True,
                              "reason": "native_input_failed_no_retry: x"})            # may be after the Down
         self.assertEqual(authority.clicks_since(mark), "unknown")
+        mark = authority.click_mark()
+        gate.history.append({"kind": "swipe", "action": "stage283-order-f5-t3", "result": "sent"})      # a drag is an input too
+        self.assertEqual(authority.clicks_since(mark), "sent")
 
     def test_capture_diagnostics_do_not_change_click_history_or_copy_secrets(self):
         bridge = FakeBridge(token=TOKEN, spend_secret=SECRET, frame_binding_event=SECRET, capture_source=TOKEN)
@@ -545,9 +548,9 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(TABLE.consuming_ids, ["shop-exchange-confirm", "training-start", "grade-rehearsal-easy",
                                                "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy",
                                            "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm",
-                                               "match-skip-confirm", "match-play-live-start", "weekly-auto-skip",
+                                               "match-skip-confirm", "match-play-live-start", "fes-ticket-use", "weekly-auto-skip",
                                                "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
-                                               "wing-reward-reroll-confirm", "wing-produce-start", "fes-recovery-use"])   # W.I.N.G. start 2026-10-09; rehearsal/reroll consume
+                                               "wing-reward-reroll-confirm", "wing-produce-start", "stage283-produce-start"])   # W.I.N.G. start 2026-10-09; 283 Stage start 2026-12-19; rehearsal/reroll consume
 
     def test_pipeline_consuming_action_needs_a_frame_bound_grant(self):
         import numpy as np

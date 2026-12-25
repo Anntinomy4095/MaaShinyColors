@@ -29,8 +29,8 @@ class SupervisedStartupConfigurationTests(unittest.TestCase):
         config = startup_config()
         invalid = [{"tasks": None}, {"tasks": ["Startup", "MissionStatus"]}, {"tasks": ["AutoProduce"]},
             {"tasks": [{"name": "Startup"}]}, {"tasks": ["Startup", "Startup"]},
-            {"max_clicks": 0}, {"max_clicks": 5}, {"max_clicks": True},
-            {"task_max_clicks": 0}, {"task_max_clicks": {"Startup": 5}},
+            {"max_clicks": 0}, {"max_clicks": 13}, {"max_clicks": True},
+            {"task_max_clicks": 0}, {"task_max_clicks": {"Startup": 13}},
             {"task_max_clicks": {}}, {"allow_spend": ["shop-exchange-confirm"]},
             {"families": []}, {"families": ["popup"]}, {"families": ["startup", "mission"]},
             {"families": ["startup", "startup"]}]

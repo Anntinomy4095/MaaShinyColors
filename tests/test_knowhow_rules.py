@@ -482,19 +482,186 @@ class KnowhowWorkflowStaticTests(unittest.TestCase):
     def test_workflow_modules_are_display_only_and_never_claim_probability(self):
         ui = ROOT / "ui" / "components"
         code = lambda t: "\n".join(l for l in t.splitlines() if not l.lstrip().startswith(("//", "*", "/*")))
-        texts = {n: code((ui / n).read_text(encoding="utf-8")) for n in ("knowhow-rules.js", "knowhow-plan.js", "knowhow-workflow.js", "knowhow-ui.js")}
+        texts = {n: code((ui / n).read_text(encoding="utf-8")) for n in (
+            "knowhow-rules.js", "knowhow-plan.js", "knowhow-workflow.js", "knowhow-ui.js", "knowhow-library.js", "knowhow-goals.js", "knowhow-bring.js", "knowhow-compare.js")}
         for name, text in texts.items():
             for forbidden in ("bridge.request", ".request(", "startRun", "setOption", "run.start", "allow_spend", "setPref", "localStorage"):
                 self.assertNotIn(forbidden, text, name)
         for name in ("knowhow-rules.js", "knowhow-plan.js"):
             self.assertNotRegex(texts[name], r"document\.|window\.", name)    # pure modules
-        flow = texts["knowhow-workflow.js"]
-        self.assertIn("不是概率", flow)
-        self.assertIn("不是成功率", flow)
-        self.assertNotRegex(flow, r"成功率\s*\d|概率\s*\d")
+        for name in ("knowhow-workflow.js", "knowhow-bring.js", "knowhow-library.js", "knowhow-goals.js"):
+            self.assertNotRegex(texts[name], r"成功率|概率", name)
+        self.assertIn("预计获得", texts["knowhow-bring.js"])                   # an outcome is an estimate, never a promise
+        self.assertRegex(texts["knowhow-bring.js"], r"import \{[^}]*\bplanBooks\b[^}]*\} from \"./knowhow-rules.js\"")   # one planner
         panel = (ui / "knowhow-panel.js").read_text(encoding="utf-8")
-        self.assertIn("targetBar(ws, ctx.api", panel)                        # active Target shared by all sub-pages
+        for page in ("libraryPage(ctx)", "goalsPage(ctx)", "bringPage(ctx)"):
+            self.assertIn(page, panel)                                       # one context, so one active Target for all pages
         self.assertIn('`${PLAN_KEY}-demo`', panel)                           # preview plan never mixes with the real one
+
+@unittest.skipUnless(NODE, "node not installed")
+class KnowhowBookPlanTests(unittest.TestCase):
+    """planBooks: dig → strip → merge, one P per run (2026-12-24 design, merged from the style lab)."""
+
+    PLAN = ("const t = r.cleanTarget(data.target); const books = B(data.books);\n"
+            "const seats = data.seats || ['櫻木真乃', '', '', '', '', ''];\n"
+            "const team = { idols: seats.filter(Boolean), verified: true };\n"
+            "const opts = { seats, team, roster: data.roster || ['櫻木真乃', '風野灯織', '八宮めぐる', '月岡恋鐘', '田中摩美々'], ...(data.opts || {}) };\n"
+            "if (data.skip) opts.skip = new Set(data.skip); if (data.force) opts.force = new Set(data.force);\n"
+            "if (data.main) opts.mainBook = books.find((b) => b.title === data.main);\n"
+            "if (data.pins) opts.pins = Object.fromEntries(Object.entries(data.pins).map(([k, v]) => [k, books.find((b) => b.title === v)]));\n"
+            "const res = r.planBooks(books, t, opts);\n"
+            "const input = (x) => x.from ? { from: x.from.id } : x.book?.title || null;\n"
+            "const show = (s) => ({ id: s.id, kind: s.kind, final: !!s.final, nth: s.nth, maker: s.maker, barred: [...(s.barred || [])], inputs: s.inputs.map(input),\n"
+            "  makes: (s.makes || []).map((x) => x.name), source: s.source?.title, units: s.units?.map((u) => u.label), issues: s.kind === 'dig' ? [] : r.stepIssues(s, { team }) });\n"
+            "console.log(JSON.stringify({ steps: res.steps.map(show), done: res.done?.title ?? null, base: res.base?.title ?? null,\n"
+            "  ready: res.ready.map((x) => [x.nth, x.book.title]), absent: res.absent.map((u) => u.label), direct: res.direct.map((u) => u.label) }));")
+
+    def plan(self, items, books, **extra):
+        return run_node(self.PLAN, {"target": target(items), "books": books, **extra})
+
+    def test_merge_with_missing_entry_digs_first_and_uses_the_team_p_for_the_final_book(self):
+        out = self.plan([item("甲"), item("乙"), item("丙"), item("丁")],
+                        [bk("a", "月岡恋鐘", [("甲", 5)]), bk("b", "田中摩美々", [("乙", 4)]), bk("c", "白瀬咲耶", [("丙", 3)])])
+        self.assertEqual([s["kind"] for s in out["steps"]], ["dig", "merge"])
+        self.assertEqual(out["steps"][0]["units"], ["丁"])
+        self.assertEqual(out["absent"], ["丁"])
+        final = out["steps"][1]
+        self.assertTrue(final["final"])
+        self.assertEqual(sorted(final["inputs"]), ["a", "b", "c"])
+        self.assertEqual(final["maker"], "櫻木真乃")                 # the book carries the team P's name
+        self.assertEqual(sorted(final["makes"]), sorted(["甲", "乙", "丙"]))
+
+    def test_intermediate_runs_come_first_with_an_owned_p_that_collides_with_nothing(self):
+        idols = ["月岡恋鐘", "田中摩美々", "白瀬咲耶", "三峰結華", "幽谷霧子"]
+        books = [bk(f"b{i}", idols[i], [(name, 5)]) for i, name in enumerate(["甲", "乙", "丙", "丁", "戊"])]
+        roster = ["櫻木真乃", "月岡恋鐘", "風野灯織", "八宮めぐる"]
+        out = self.plan([item(n) for n in ["甲", "乙", "丙", "丁", "戊"]], books, roster=roster, seats=["櫻木真乃", "八宮めぐる", "", "", "", ""])
+        self.assertGreater(len(out["steps"]), 1)
+        self.assertTrue(out["steps"][-1]["final"])
+        seen = set()
+        for step in out["steps"]:
+            for x in step["inputs"]:
+                if isinstance(x, dict):
+                    self.assertIn(x["from"], seen)                    # every brought intermediate book was made before
+            seen.add(step["id"])
+        for step in [s for s in out["steps"] if not s["final"]]:
+            self.assertIn(step["maker"], roster)
+            self.assertNotIn(step["maker"], ["櫻木真乃", "八宮めぐる"])   # not the final P (it could not bring the book), not an S idol
+            self.assertNotIn(step["maker"], step["barred"])
+        # nobody fits: no P is invented
+        none = self.plan([item(n) for n in ["甲", "乙", "丙", "丁", "戊"]], books, roster=["櫻木真乃"])
+        self.assertEqual([s["maker"] for s in none["steps"] if not s["final"]], [None] * (len(none["steps"]) - 1))
+
+    def test_target_larger_than_one_book_becomes_three_complementary_books(self):
+        names = [f"条目{i:02d}" for i in range(24)]
+        out = run_node("const t = r.cleanTarget(data); const parts = r.splitTarget(t);"
+                       "console.log(JSON.stringify(parts.map((x) => ({ id: x.id, req: x.items.filter((i) => i.role === 'required').map((i) => i.name),"
+                       " bad: x.items.filter((i) => i.role === 'excluded').map((i) => i.name) }))));",
+                       target([*(item(n) for n in names), item("ファンの声援", "excluded")]))
+        self.assertEqual([x["id"] for x in out], ["t1-1", "t1-2", "t1-3"])
+        self.assertTrue(all(len(x["req"]) <= 20 for x in out))              # 21 slots with the head
+        self.assertEqual(set().union(*(x["req"] for x in out)), set(names))  # nothing is dropped
+        self.assertTrue(all(x["bad"] == ["ファンの声援"] for x in out))
+        small = run_node("console.log(JSON.stringify(r.splitTarget(r.cleanTarget(data)).map((x) => x.id)));", target([item(n) for n in names[:20]]))
+        self.assertEqual(small, ["t1"])
+
+    def test_entries_of_one_exclusive_group_go_to_different_books(self):
+        names = [f"条目{i:02d}" for i in range(20)]
+        out = run_node("console.log(JSON.stringify(r.splitTarget(r.cleanTarget(data)).map((x) => x.items.map((i) => i.name))));",
+                       target([item("HOPPINJAM(Vo)"), item("HOPPINJAM(Da)"), *(item(n) for n in names)]))
+        self.assertEqual(len(out), 3)
+        self.assertTrue(all(sum(n.startswith("HOPPINJAM") for n in part) <= 1 for part in out))
+        self.assertEqual({n for part in out for n in part if n.startswith("HOPPINJAM")}, {"HOPPINJAM(Vo)", "HOPPINJAM(Da)"})
+
+    def test_messy_books_are_stripped_first_unless_skipped(self):
+        noise = [(f"杂{i}", 1) for i in range(15)]
+        books = [bk("a", "月岡恋鐘", [("甲", 5), *noise]), bk("b", "田中摩美々", [("乙", 5), *[(f"他{i}", 1) for i in range(15)]]), bk("c", "白瀬咲耶", [("丙", 5)])]
+        items = [item("甲"), item("乙"), item("丙")]
+        out = self.plan(items, books)
+        strips = [s for s in out["steps"] if s["kind"] == "strip"]
+        self.assertTrue(strips)
+        self.assertEqual(strips[0]["inputs"][0], strips[0]["source"])
+        self.assertEqual(strips[0]["makes"], ["甲" if strips[0]["source"] == "a" else "乙"])   # only what is kept counts
+        final = out["steps"][-1]
+        self.assertIn({"from": strips[0]["id"]}, final["inputs"])
+        self.assertNotIn("overflow", [i["code"] for i in final["issues"]])
+        kept = self.plan(items, books, skip=["b-a", "b-b"])
+        self.assertEqual([s["kind"] for s in kept["steps"]], ["merge"])
+        self.assertIn("overflow", [i["code"] for i in kept["steps"][-1]["issues"]])
+
+    def test_a_book_that_meets_the_target_or_holds_all_there_is(self):
+        full = [bk("all", "月岡恋鐘", [("甲", 5), ("乙", 5)]), bk("x", "白瀬咲耶", [("甲", 2)])]
+        out = self.plan([item("甲"), item("乙")], full)
+        self.assertEqual(out["done"], "all")
+        part = self.plan([item("甲"), item("乙"), item("丙")], full)
+        self.assertEqual((part["done"], part["base"], part["absent"]), (None, "all", ["丙"]))
+        self.assertEqual(part["steps"][0]["kind"], "dig")
+
+    def test_main_book_is_brought_in_the_final_run(self):
+        books = [bk("m", "月岡恋鐘", [("甲", 3)]), bk("a", "田中摩美々", [("甲", 5), ("乙", 5)]), bk("b", "白瀬咲耶", [("丙", 5)])]
+        out = self.plan([item("甲"), item("乙"), item("丙")], books, main="m")
+        self.assertIn("m", out["steps"][-1]["inputs"])
+
+    def test_non_transferable_entries_are_brought_directly(self):
+        out = self.plan([item("甲"), item("WING優勝"), item("乙")],
+                        [bk("a", "月岡恋鐘", [("甲", 5)]), bk("w", "田中摩美々", [("WING優勝", 5)]), bk("b", "白瀬咲耶", [("乙", 5)])])
+        self.assertEqual(out["direct"], ["WING優勝"])
+        self.assertNotIn("WING優勝", out["steps"][-1]["makes"])
+
+    def test_issues_name_same_group_and_mixed_level_copies_team_and_copies(self):
+        books = [bk("a", "月岡恋鐘", [("思い出(ノウハウ)++", 5), ("甲", 5)]), bk("b", "田中摩美々", [("思い出(ノウハウ)+", 3), ("甲", 2)]),
+                 bk("c", "白瀬咲耶", [("乙", 5)]), bk("p", "櫻木真乃", [("乙", 1)])]
+        items = [item("思い出(ノウハウ)++", group="思い出"), item("思い出(ノウハウ)+", group="思い出"), item("甲"), item("乙")]
+        out = self.plan(items, books, pins={"g0r0:0": "a", "g0r0:1": "b", "g0r0:2": "c"})
+        issues = {i["code"]: i["text"] for i in out["steps"][-1]["issues"]}
+        self.assertIn("exclusive", issues)
+        self.assertIn("仅保留 1 条", issues["exclusive"])
+        self.assertIn("甲 Lv2/5", issues["levels"])
+        self.assertNotIn("乙", issues["levels"])
+        bad = self.plan(items, books, pins={"g0r0:0": "a", "g0r0:1": "a", "g0r0:2": "p"})
+        codes = [i["code"] for i in bad["steps"][-1]["issues"]]
+        self.assertIn("copies", codes)                                      # one physical copy, brought twice
+        self.assertIn("blocked", codes)                                     # same idol as the team P
+
+    def test_plan_texts_have_no_probability(self):
+        source = (ROOT / "ui" / "components" / "knowhow-rules.js").read_text(encoding="utf-8")
+        added = source[source.index("export function neededUnits"):]
+        for word in ("成功率", "概率", "%"):
+            self.assertNotIn(word, "\n".join(line for line in added.splitlines() if "text:" in line))
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class AutoQueueTests(unittest.TestCase):
+    """带书「按目标自动」 (ui/components/knowhow-auto.js)."""
+
+    def run_js(self, body):
+        script = (f"import * as a from {json.dumps((ROOT / 'ui/components/knowhow-auto.js').as_uri())};"
+                  "const book = (n, evalue, rows, more = {}) => ({ title: `【本${n}】櫻木真乃`, idol: '櫻木真乃', fingerprint: `f${n}`, eval_value: evalue, count: 1,"
+                  " stats: { vo: n, da: 1, vi: 1, me: 1 }, complete: true, rows: rows.map(([name, level]) => ({ name, level })), ...more });"
+                  "const target = { id: 't', name: 'x', strategy: 'balanced', items: [{ name: 'Vocal上限++', match: 'exact', min_level: 1, role: 'required' },"
+                  " { name: 'Dance上限++', match: 'exact', min_level: 1, role: 'preferred' }] };" + body)
+        result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_halo_queue_is_ranked_by_the_target(self):
+        out = self.run_js("const books = [book(1, 900, [['Dance上限++', 5]]), book(2, 500, [['Vocal上限++', 1]]), book(3, 400, [['Vocal上限++', 1], ['Dance上限++', 1]]),"
+                          " book(4, 990, [['ファンの声援', 1]]), book(5, 300, [['Vocal上限++', 1]], { eval_value: null })];"
+                          "console.log(JSON.stringify(a.haloQueue(books, target).map((b) => b.vo)));")
+        self.assertEqual(out, [3, 2, 1])          # no hit and unread books are left out
+
+    def test_step_queue_only_uses_the_first_picker_screen(self):
+        out = self.run_js("const books = [...Array(20)].map((_, i) => book(i + 1, 1000 - i, i === 14 || i === 19 ? [['Vocal上限++', 6], ['Dance上限++', 6]] : [['Vocal上限++', 1]]));"
+                          "const q = a.stepQueue(books, target); console.log(JSON.stringify([q.length, q.slice(0, 3).some((b) => b.vo === 15), q.some((b) => b.vo > 15),"
+                          " a.stepQueue(books.slice(0, 2), target).length, a.firstScreen([{ ...books[0], count: 14 }, books[1], books[2]]).length]));")
+        self.assertEqual(out, [15, True, False, 0, 2])
+
+    def test_runs_that_need_a_queue(self):
+        out = self.run_js("const run = (option, enabled = true, name = 'AutoProduce') => a.autoRuns({ tasks: [{ name, enabled, option }] });"
+                          "const halo = { 'Produce剧本': 'say \"Halo\"', 'Halo带书': a.AUTO_CASE };"
+                          "console.log(JSON.stringify([run(halo), run({ ...halo, 'Produce剧本': 'W.I.N.G.' }), run(halo, false),"
+                          " run({ 'Auto核对剧本': 'S.T.E.P.', 'Auto带书': a.AUTO_CASE }, true, 'WeeklyProduce')]));")
+        self.assertEqual(out, [["halo"], [], [], ["step"]])
 
 
 if __name__ == "__main__":

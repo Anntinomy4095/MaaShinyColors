@@ -111,14 +111,23 @@ class ResourceCardsTests(unittest.TestCase):
             "const state = { bridgeKind: 'mock', prefs: { owned_cards: data.owned }, annotations: {}, runReadings: [], readings: [] };"
             "const holdings = { itemScan: m.cleanItemScan(null), cardScan: { cards: [{ id: '2040010010', score: 0.9, frames: 1 }] }, levelScan: data.levels };"
             "const view = m.holdingsView(state, holdings, { onCommit: (next) => commits.push(next) });"
-            "const before = commits.length;"
+            "const before = commits.length; const closed = Boolean(find(view, 'rq-ok-2010010010'));"
+            "click(find(view, 'goto-cards'));"          # the page notice 「N 张卡待确认 · 确认」 opens the 待确认 list
+            "const s = find(view, 'rc-kind-s').getAttribute('aria-pressed');"
+            "const notice = view.childNodes[0].textContent;"
+            "click(find(view, 'rc-filter'));"
             "click(find(view, 'rq-ok-2010010010'));"   # conflict row: 「用识别值」
             "const add = c.applyCardDecision(data.owned, '1040010010', { own: true, level: 99, limit_break: 4 });"
             "const drop = c.applyCardDecision(data.owned, '2010020010', { own: false });"
             "const bad = c.applyCardDecision(data.owned, '2040010010', { own: true, level: 500, limit_break: 9 });"
-            "console.log(JSON.stringify({ before, commits, add, drop, bad, text: view.textContent }));",
+            "click(find(view, 'rc-bulk-menu'));"
+            "const menuText = globalThis.document.body.textContent;"
+            "console.log(JSON.stringify({ before, closed, s, notice, commits, add, drop, bad, text: view.textContent, menuText }));",
             {"owned": OWNED, "levels": LEVELS})
         self.assertEqual(out["before"], 0)                                    # rendering never saves
+        self.assertFalse(out["closed"])                                       # the list opens from the notice / 筛选, not by itself
+        self.assertEqual(out["s"], "true")                                    # the one that needs a decision is an S card
+        self.assertIn("1 张卡待确认", out["notice"])                            # high readings are applied by themselves
         self.assertEqual(len(out["commits"]), 1)
         self.assertEqual(out["commits"][0]["details"]["2010010010"], {"level": 70, "limit_break": 2})
         self.assertEqual(out["commits"][0]["details"]["2010020010"], {"level": 40, "limit_break": 1})  # others untouched
@@ -128,8 +137,11 @@ class ResourceCardsTests(unittest.TestCase):
         self.assertNotIn("2010020010", out["drop"]["details"])
         self.assertIn("2040010010", out["bad"]["s"])
         self.assertNotIn("2040010010", out["bad"].get("details", {}))                                   # invalid values dropped
-        for word in ("用识别值", "修改", "导入持有卡牌", "导入 Lv/凸", "待确认", "已确认", "未识别"):
+        for word in ("用识别值", "修改", "待确认", "已确认", "未识别"):
             self.assertIn(word, out["text"])
+        self.assertIn("导入持有卡牌", out["menuText"])
+        self.assertNotIn("导入持有卡牌", out["text"])
+        self.assertNotIn("导入 Lv/凸", out["menuText"])      # 2026-12-23 user: the bulk Lv/凸 dialog is gone
         self.assertNotIn("null", out["text"])
 
     def test_summary_strip_freshness_and_compact_numbers(self):
@@ -151,7 +163,7 @@ class ResourceCardsTests(unittest.TestCase):
         self.assertFalse(out["recent"]["stale"])
         self.assertEqual(out["compact"], ["9,999", "1.2万", "1769万", "3.5亿"])
         self.assertIn("任务达成", out["text"])          # non-holding readings stay visible under the strip
-        self.assertIn("尚未读取", out["text"])
+        self.assertIn("—", out["text"])                # unobserved 体力: 「—」 (UI conciseness pass 2026-12-16; was 尚未读取)
 
     # ---------------------------------------------------------------- auto-apply (b)
     AUTO_LEVELS = {"generatedAt": "2026-10-08T10:00:00+1100", "cards": [
@@ -293,6 +305,7 @@ class ResourceCardsTests(unittest.TestCase):
             "const ids = m.autoApplyHoldings(state(), actions, holdings, () => {}, quiet);"
             "const ids2 = m.autoApplyHoldings(state(), actions, holdings, () => {}, quiet);"
             "const view = m.holdingsView(state(), holdings, { onUndoAuto: (x) => m.undoAutoApplied(state(), actions, x, () => {}) });"
+            "click(find(view, 'rc-filter'));"
             "const text = view.textContent;"
             "const hasAutoChip = Boolean(find(view, 'rc-st-auto'));"
             "click(find(view, 'rc-auto-undo'));"
@@ -303,7 +316,7 @@ class ResourceCardsTests(unittest.TestCase):
         self.assertEqual(out["ids"], ["2040010010"])
         self.assertEqual(out["ids2"], [])                                         # idempotent: same scan file
         self.assertEqual(out["saves"], 2)                                         # one auto-apply + one undo
-        for word in ("已确认", "撤销本次确认", "待确认"):
+        for word in ("已确认", "已自动确认 1 张", "待确认"):
             self.assertIn(word, out["text"])
         self.assertFalse(out["hasAutoChip"])                                   # auto-confirmed is the same state as 已确认
         self.assertNotIn("2040010010", out["after"]["s"])                         # batch undo restored the list
@@ -322,7 +335,86 @@ class ResourceCardsTests(unittest.TestCase):
         self.assertEqual(out["order"], ["rc-kind-p", "rc-kind-s"])
         self.assertEqual(out["pSelected"], "true")
         self.assertEqual(out["sSelected"], "false")
-        self.assertIn("P 1 · S 4", out["text"])
+        self.assertIn("P 卡1S 卡4", out["text"])
+
+    def test_rarity_attribute_and_sort_fold_behind_filter_toggle(self):
+        # 2026-12-24: one toolbar row (P/S + search + 筛选); status / sort / rarity / attribute open from 筛选 and a chosen
+        # filter keeps applying (and is counted on the toggle) while the drawer is closed. The unit icon of the shown unit
+        # switches to all idols.
+        out = self.run_node(
+            "const state = { bridgeKind: 'mock', prefs: { owned_cards: data.owned }, annotations: {}, runReadings: [], readings: [] };"
+            "const view = m.holdingsView(state, { itemScan: m.cleanItemScan(null), cardScan: { cards: [] }, levelScan: data.levels }, {});"
+            "click(find(view, 'rc-kind-s'));"
+            "const unit = find(view, 'rc-unit-1').getAttribute('aria-pressed');"
+            "const tiles = () => { let n = 0; (function walk(x) { if (/rc-tile/.test(x?.attributes?.class || '')) n += 1; (x?.childNodes || []).forEach(walk); })(view); return n; };"
+            "const inUnit = tiles(); click(find(view, 'rc-unit-1')); const all = tiles(); click(find(view, 'rc-unit-0'));"
+            "const closed = { rar: Boolean(find(view, 'rc-rar-SSR')), sort: Boolean(find(view, 'rc-sort')), status: Boolean(find(view, 'rc-st-all')),"
+            " expanded: find(view, 'rc-filter').getAttribute('aria-expanded'), tiles: tiles() };"
+            "click(find(view, 'rc-filter'));"
+            "const open = { rar: Boolean(find(view, 'rc-rar-SSR')), expanded: find(view, 'rc-filter').getAttribute('aria-expanded') };"
+            "click(find(view, 'rc-rar-SSR'));"
+            "click(find(view, 'rc-filter'));"
+            "const filtered = { rar: Boolean(find(view, 'rc-rar-SSR')), tiles: tiles(), badge: find(view, 'rc-filter').textContent };"
+            "console.log(JSON.stringify({ unit, inUnit, all, closed, open, filtered }));",
+            {"owned": OWNED, "levels": LEVELS})
+        self.assertEqual(out["closed"], {"rar": False, "sort": False, "status": False, "expanded": "false", "tiles": 2})
+        # first unit with P cards = アンティーカ (恋鐘 + 摩美々 S cards); all idols: three of the four rows on page 1
+        self.assertEqual([out["unit"], out["inUnit"], out["all"]], ["true", 2, 3])
+        self.assertEqual(out["open"], {"rar": True, "expanded": "true"})
+        self.assertFalse(out["filtered"]["rar"])
+        self.assertEqual(out["filtered"]["tiles"], 1)                       # the SSR filter still applies with the drawer closed
+        self.assertEqual(out["filtered"]["badge"], "筛选1")
+
+    def test_list_is_paged_to_one_screen(self):
+        # 2026-12-24 user: 「持有卡牌不要太长」 — five cards per idol and three idols per page at 400 x 788; 「+N」 shows one idol's
+        # cards, search and every list turn pages instead of growing.
+        out = self.run_node(
+            "const names = ['月岡恋鐘', '田中摩美々', '白瀬咲耶', '三峰結華', '幽谷霧子'];"
+            "const cards = names.flatMap((n, i) => Array.from({ length: 23 }, (_, k) => ({ id: `20400${i + 1}00${String(k + 1).padStart(2, '0')}`, idol: n, title: 'T', rarity: 'SSR', src: `game-assets/cards/20400${i + 1}00${String(k + 1).padStart(2, '0')}.png` })));"
+            "g.useGameAssets({ cards });"
+            "const state = { bridgeKind: 'mock', prefs: { owned_cards: { p: [], s: cards.map((x) => x.id) } }, annotations: {}, runReadings: [], readings: [] };"
+            "const view = m.holdingsView(state, { itemScan: m.cleanItemScan(null), cardScan: { cards: [] }, levelScan: { cards: [] } }, {});"
+            "const tiles = () => { const ids = []; (function walk(x) { if (/rc-tile/.test(x?.attributes?.class || '')) ids.push(x.dataset.card); (x?.childNodes || []).forEach(walk); })(view); return ids; };"
+            "const unit = tiles(); click(find(view, 'rc-page-3')); const second = tiles();"
+            "click(find(view, 'rc-unit-1')); click(find(view, 'rc-open-月岡恋鐘')); const open = tiles(); click(find(view, 'rc-page-3')); const openLast = tiles();"
+            "click(find(view, 'rc-back'));"
+            "const search = find(view, 'rc-search'); search.value = '霧子'; for (const fn of search.listeners.input) fn({ target: search }); const found = tiles();"
+            "click(find(view, 'rc-clear')); const cleared = tiles();"
+            "console.log(JSON.stringify({ unit, second, open, openLast, found, cleared, sizes: [c.gridSize(400, 788), c.gridSize(752, 788, true), c.gridSize(832, 788, true), c.gridSize(400, 1000)] }));")
+        self.assertEqual(len(out["unit"]), 15)
+        self.assertEqual(len(out["second"]), 10)                       # the unit's other two idols
+        self.assertFalse(set(out["unit"]) & set(out["second"]))
+        self.assertEqual(len(out["open"]), 18)
+        self.assertEqual(len(set(out["open"] + out["openLast"])), 23)  # every card of the idol is reachable
+        self.assertEqual(len(out["found"]), 18)
+        self.assertTrue(all(i.startswith("2040050") for i in out["found"]))
+        self.assertEqual(len(out["cleared"]), 15)
+        self.assertEqual(out["sizes"], [{"cols": 5, "rows": 3}, {"cols": 10, "rows": 5}, {"cols": 12, "rows": 5}, {"cols": 5, "rows": 5}])
+
+    def test_page_order_records_and_card_data_row(self):
+        out = self.run_node(
+            "const acked = []; const closed = [];"
+            "const actions = { ackLedger: (k) => acked.push(k), closeNotes: (n) => closed.push(...n.map((x) => x.key)) };"
+            "const now = Date.parse('2026-12-24T12:00:00+09:00');"
+            "const state = { bridgeKind: 'mock', schema: { tasks: [] }, now: '2026-12-24T12:00:00+09:00', prefs: { owned_cards: data.owned }, annotations: {}, runReadings: [], readings: [],"
+            " ledger: [{ ts: '2026-12-24T10:00:00+09:00', task: 'MatchSkip', status: 'uncertain', note: '跳过 5 次' }, { ts: '2026-12-20T10:00:00+09:00', task: 'Training', status: 'pending', note: '铜券 x1' }] };"
+            "const view = m.holdingsView(state, { itemScan: m.cleanItemScan(null), cardScan: { cards: [] }, levelScan: data.levels }, { actions, now, library: document.createElement('div') });"
+            "const keys = view.childNodes.map((n) => n.dataset.key);"
+            "const records = view.childNodes[1]; const before = records.getAttribute('hidden') !== null;"
+            "click(find(view, 'goto-ledger')); const after = records.hidden;"
+            "click(find(records, 'ack-ledger-2026-12-24T10:00:00+09:00|MatchSkip'));"
+            "console.log(JSON.stringify({ keys, before, after, acked, records: records.textContent, notice: view.childNodes[0].textContent }));",
+            {"owned": OWNED, "levels": LEVELS})
+        self.assertEqual(out["keys"], ["todo", "spent", "stocks", "owned", "folds"])   # what needs the player comes first
+        self.assertTrue(out["before"])
+        self.assertFalse(out["after"])
+        self.assertEqual(out["acked"], ["2026-12-24T10:00:00+09:00|MatchSkip"])
+        for word in ("跳过 5 次", "更早 1 条", "铜券 x1", "已核对"):
+            self.assertIn(word, out["records"])
+        self.assertIn("2 条消耗记录待核对", out["notice"])
+        self.assertIn("1 张卡待确认", out["notice"])
+        panel = (UI / "components" / "resource-panel.js").read_text(encoding="utf-8")
+        self.assertIn('dataset: { fold: "res-card-library", key: "library" }', panel)   # target of app.js openUpdateSection
 
     def test_summary_icons_use_refill_items(self):
         out = self.run_node(
@@ -388,6 +480,7 @@ class ResourceCardsTests(unittest.TestCase):
             "const view = m.holdingsView({ bridgeKind: 'mock', prefs: { owned_cards: owned }, annotations: {}, runReadings: [], readings: [] },"
             " { itemScan: m.cleanItemScan(null), cardScan: { cards: [] }, levelScan: { cards: [] } },"
             " { onCommit: (next, ids) => commits.push({ next, ids }) });"
+            "click(find(view, 'rc-filter'));"
             "click(find(view, 'rc-st-unknown'));"
             "click(find(view, 'rc-batch-toggle'));"
             "click(find(view, 'rc-batch-all'));"

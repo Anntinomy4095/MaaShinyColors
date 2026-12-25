@@ -24,6 +24,7 @@ internal static partial class UiSelfTest
         TeamProposeFaults(checks, folder);
         ProfileFaults(checks, folder);
         PublishFaults(checks, folder);
+        ClosePhase(checks, folder);
 
         var ran = new List<string>();
         checks.Add("F", "failing_close_step_does_not_skip_the_next", !UiHostErrorLog.Guard(folder, "fixture", () => throw WrongThread())

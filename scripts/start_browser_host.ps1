@@ -2,12 +2,18 @@ param(
     [switch]$NoBuild,
     [switch]$OfflineDemo,
     [switch]$BrowserDemo,
+    [switch]$ImmersiveTranslation,
     [string]$BridgeSession,
     [ValidateSet("Debug", "Release")]
-    [string]$Configuration = "Debug"
+    [string]$Configuration = "Debug",
+    [switch]$RecordMissingText
 )
 
 $ErrorActionPreference = "Stop"
+if ($RecordMissingText) { $ImmersiveTranslation = $true }
+if ($ImmersiveTranslation -and ($OfflineDemo -or $BrowserDemo)) {
+    throw '沉浸翻译需要游戏窗口。'
+}
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $projectFile = Join-Path $projectRoot "browser_host\MaaShinyColors.BrowserHost.csproj"
@@ -34,12 +40,21 @@ if ($OfflineDemo) {
 if ($BrowserDemo) {
     $argumentList = @("--browser-demo") + $argumentList
 }
+if ($ImmersiveTranslation) {
+    $argumentList = @("--composition-game", "--immersive-translation") + $argumentList
+}
 if ($BridgeSession) {
     $sessionPath = [System.IO.Path]::GetFullPath($BridgeSession)
     $argumentList += @("--bridge-session", "`"$sessionPath`"")
 }
 
-Start-Process `
-    -FilePath $executable `
-    -ArgumentList $argumentList `
-    -WorkingDirectory $projectRoot
+$previousRecording = $env:MAASC_RECORD_MISSING
+try {
+    if ($RecordMissingText) { $env:MAASC_RECORD_MISSING = '1' }
+    Start-Process `
+        -FilePath $executable `
+        -ArgumentList $argumentList `
+        -WorkingDirectory $projectRoot
+} finally {
+    $env:MAASC_RECORD_MISSING = $previousRecording
+}

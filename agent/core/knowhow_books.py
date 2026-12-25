@@ -30,6 +30,9 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from agent.core.file_replace import replace_file
+from agent.core.idol_names import one_edit as _one_edit, resolve_idol, roster_idol
+
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE_DIR = ROOT / "dev_assets" / "private" / "knowhow"
 INVENTORY_PATH = PRIVATE_DIR / "inventory.json"
@@ -322,7 +325,7 @@ class KnowhowBookRecord:
             unknowns.append("rows.incomplete")
         if any(isinstance(r, Mapping) and r.get("clipped") for r in value.get("rows") or ()):
             unknowns.append("rows.clipped")
-        return cls(title=title, idol=repair_reading(value.get("idol")) or idol_from_title(title), stats=stats, rows=rows,
+        return cls(title=title, idol=resolve_idol(repair_reading(value.get("idol"))) or idol_from_title(title), stats=stats, rows=rows,
                    knowhow_count=_int_in(value.get("knowhow_count"), 0, MAX_ROWS),
                    eval_value=_int_in(value.get("eval_value"), 0, 99999),
                    marked=value.get("marked") if isinstance(value.get("marked"), bool) else None,
@@ -343,9 +346,15 @@ class KnowhowBookRecord:
 
 
 def idol_from_title(title: str | None) -> str | None:
-    """「【ひとつ、はばたく】櫻木真乃」 -> 櫻木真乃; other titles (e.g. 283プロのノウハウブック) -> None."""
-    m = re.fullmatch(r"【[^】]+】(.+)", normalize_name(title)) if title else None
-    return m.group(1) if m else None
+    """「【ひとつ、はばたく】櫻木真乃」 -> 櫻木真乃; other titles (e.g. 283プロのノウハウブック) -> None. The name is resolved to
+    the roster (idol_names), the title itself stays as read: it is part of the stored fingerprints. 】 also OCRs as ]
+    (「【starringF]黛冬優子」, 2026-10-23); such a title only counts when a roster name follows."""
+    name = normalize_name(title) if title else ""
+    m = re.fullmatch(r"【[^】]+】(.+)", name)
+    if m:
+        return resolve_idol(m.group(1))
+    m = re.fullmatch(r"[【\[].+[】\]」](.+)", name)
+    return roster_idol(m.group(1)) if m else None
 
 
 def same_book_title(a: str | None, b: str | None) -> bool:
@@ -374,16 +383,6 @@ def same_book_title(a: str | None, b: str | None) -> bool:
     # name with one slip counts too when the card name before 】 reads identically (>= 2 glyphs).
     card_a, card_b = "".join(parts_a[:-1]), "".join(parts_b[:-1])
     return len(card_a) >= 3 and card_a == card_b and min(len(ia), len(ib)) >= 2 and _one_edit(ia, ib)
-
-
-def _one_edit(a: str, b: str) -> bool:
-    """Levenshtein distance exactly 1."""
-    if abs(len(a) - len(b)) > 1 or a == b:
-        return False
-    if len(a) == len(b):
-        return sum(x != y for x, y in zip(a, b)) == 1
-    short, long_ = (a, b) if len(a) < len(b) else (b, a)
-    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
 
 
 def _idol_slip(a: str, b: str) -> bool:
@@ -659,7 +658,7 @@ def save_inventory(inv: KnowhowInventory, path: Path = INVENTORY_PATH) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(inv.to_dict(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    replace_file(tmp, path)
     return path
 
 
@@ -1705,7 +1704,7 @@ def merge_detail_pages(pages: Sequence[Mapping[str, Any]], shifts: Sequence[int 
     merged: list[dict] = []
     unknowns = list(dict.fromkeys(str(u) for p in pages for u in p.get("unknowns") or ()))
     titles = [p["title"] for p in pages if p.get("title")]
-    idol_reads = [(normalize_name(p["idol"]), idol_from_title(p.get("title"))) for p in pages if p.get("idol")]
+    idol_reads = [(resolve_idol(normalize_name(p["idol"])), idol_from_title(p.get("title"))) for p in pages if p.get("idol")]
     # The normal detail parser derives the idol from its title token. Compare that token once, while still
     # checking separately supplied idol readings (for example when a title is missing).
     idol_conflict = False

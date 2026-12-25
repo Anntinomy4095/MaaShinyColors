@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 import os
 from dataclasses import dataclass
+from heapq import nsmallest
 from itertools import combinations
 from time import perf_counter
 from typing import Mapping
@@ -20,12 +21,21 @@ from .team_v2_features import (APPROXIMATIONS, CardVector, RouteBudget, TeamScor
                                compile_card, compile_route, order_key, score_team)
 
 # Bumped when the v2 search or its fast score changes (team_index.INDEX_VERSION).
-MODEL_VERSION = "v2-role-finalists-20261205-masteries"
+MODEL_VERSION = "v2-two-pass-20261225b"
 COLORS = {"VO": "Vo", "DA": "Da", "VI": "Vi"}
 P_PER_COLOR = 4
 GUEST_SEEDS = 10
 EXCHANGE_LIMIT = 12
 COMPOSITE_PRIOR = 6
+CLIMB_WIDTH = 16         # per slot: this many of the best fast-scored replacements get the slow rating
+CLIMB_PER_ROLE = 1       # and this many of the best untried cards of every role
+CLIMB_STARTS = 1         # the climb starts from this many different finalists
+THOROUGH = (24, 3, 4)    # width / per role / starts of the background precompute, whose best sets every request reuses
+CLIMB_ROUNDS = 4
+COLOUR_MARGIN = 10       # 「自动」: a colour whose best finalist is this far behind is not climbed (a climb adds 3 to 6)
+PREFILTER_PER_ROLE = 28  # 初筛 per slot and colour: the best cards of each role, on top of the stored strong sets
+PREFILTER_TOP = 40       # and the best by the combined prior
+PROMOTE_LIMIT = 3        # an alternative rated above the main team replaces it at most this often
 
 
 @dataclass(frozen=True)
@@ -61,6 +71,23 @@ def _greedy(p: CardVector, guest: CardVector, ordered: tuple[CardVector, ...],
             used.add(idol)
             chosen.append(card)
     return tuple(chosen)
+
+
+def _prefilter(cards: tuple[CardVector, ...], slot: str, keep: frozenset[str],
+               idols: Mapping[str, str]) -> tuple[CardVector, ...]:
+    """初筛: the cards worth trying in a slot. ``keep`` (the stored strong sets and the locks), the best
+    of every role, and each idol's best card, so any P card and any lock still leaves a legal team."""
+    chosen = set(keep)
+    for dim in range(COMPOSITE_PRIOR + 1):
+        order = _ranked(cards, slot, dim)
+        chosen.update(v.feature.card.card_id for v in order[:PREFILTER_TOP if dim == COMPOSITE_PRIOR
+                                                            else PREFILTER_PER_ROLE])
+        if dim == COMPOSITE_PRIOR:
+            best: dict[str, str] = {}
+            for v in order:
+                best.setdefault(idols[v.feature.card.card_id], v.feature.card.card_id)
+            chosen.update(best.values())
+    return tuple(v for v in cards if v.feature.card.card_id in chosen)
 
 
 class _Candidates:
@@ -268,10 +295,83 @@ def _finalists(ranked: list[list[RankedTeam]], limit: int) -> list[RankedTeam]:
     return selected
 
 
+def goal_rating(result: Mapping, proxy: TeamScore, goal: str) -> float:
+    """The slow rating for the run's goal, one scale for every goal. 「只过季门槛」 (``fans``) weighs the early auditions
+    in: it ends at the season lines, and those are lost early or not at all."""
+    if goal != "fans":
+        return result["rating"]
+    return .75 * result["rating"] + 25 * (.7 * min(1, proxy.hand_early / 13400) + .3 * proxy.useful_opening)
+
+
+def _climb(team: tuple[CardVector, ...], rate, finder: _Candidates, ps: tuple[CardVector, ...],
+           locked: frozenset[str], width: int, per_role: int) -> tuple[CardVector, ...]:
+    """One-slot improvement by the slow rating (``rate`` -> comparable tuple, larger is better): every legal card of a
+    slot is fast-scored and the best few are rated. The fast score alone ranks the top teams of a strong account almost
+    at random (review 2026-12-25: +3 to +6 points on the user's Da / Vi teams)."""
+    cid = lambda v: v.feature.card.card_id  # noqa: E731
+    legal = lambda t: len({finder.idols[cid(v)] for v in t}) == 6  # noqa: E731
+    active_ids, guest_ids = {cid(v) for v in finder.active[0]}, {cid(v) for v in finder.guests}
+    best = rate(team)
+    for _ in range(CLIMB_ROUNDS):
+        moved = False
+        for slot in range(6):
+            if cid(team[slot]) in locked or slot == 0 and len(ps) < 2:
+                continue
+            pool = ps if slot == 0 else finder.guests if slot == 5 else finder.active[0]
+            options = [t for v in pool if legal(t := (*team[:slot], v, *team[slot + 1:]))]
+            options.sort(key=lambda t: order_key(*_fast(t, finder.route), tuple(map(cid, t))))
+            tries = options[:width]
+            if slot and per_role:
+                kind, rest = "guest" if slot == 5 else "active", options[width:]
+                extra = {}
+                for dim in range(COMPOSITE_PRIOR + 1):
+                    for t in nsmallest(per_role, rest, key=lambda t: (-t[slot].priors(kind)[dim], cid(t[slot]))):
+                        extra[cid(t[slot])] = t
+                tries += extra.values()
+            if slot == 5 and cid(team[5]) in active_ids:             # the same five cards with another Guest
+                for i in range(1, 5):
+                    if cid(team[i]) in guest_ids:
+                        t = list(team)
+                        t[i], t[5] = t[5], t[i]
+                        tries.append(tuple(t))
+            for t in tries:
+                if (value := rate(t)) > best:
+                    best, team, moved = value, t, True
+        if not moved:
+            break
+    return team
+
+
+def _best_climb(rows: list[tuple[float, dict, RankedTeam]], rate, finders: Mapping[str, _Candidates],
+                p_vectors: Mapping[str, list[CardVector]], locked: frozenset[str], ranked_team,
+                reach: tuple[int, int, int]) -> RankedTeam:
+    """The best team climbed from the top finalist and from the next ones that differ in two or more support cards
+    (one-slot steps stop at a local best, so another start finds teams the first cannot reach)."""
+    width, per_role, limit = reach
+    ids = lambda t: {v.feature.card.card_id for v in (*t.active, t.guest)}  # noqa: E731
+    starts = [rows[0][2]]
+    for _, _, team in rows[1:]:
+        if len(starts) >= limit:
+            break
+        if all(len(ids(team) & ids(s)) <= 3 for s in starts):
+            starts.append(team)
+    if len(starts) == 1:
+        return starts[0]
+    climbed = [_climb((t.p, *t.active, t.guest), rate, finders[t.p.primary], tuple(p_vectors[t.p.primary]), locked,
+                      width, per_role) for t in starts]
+    return ranked_team(max(climbed, key=rate))
+
+
+def _fast(team: tuple[CardVector, ...], route: RouteBudget) -> tuple[float, TeamScore]:
+    score = score_team(team[0], team[1:5], team[5], route)
+    return score.score, score
+
+
 def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_cards: tuple[str, ...], *,
            growth: GrowthConfig, config: SearchConfig, scenarios: tuple[Scenario, ...] = (), exact_limit: int = 18,
            goal: str = "true_end", explain: bool = False, lock: tuple[str, ...] = (), exhaustive: bool | None = None,
-           on_p=None, cores: Mapping[str, list] | None = None, upgrades: Mapping | None = None) -> dict:
+           on_p=None, cores: Mapping[str, list] | None = None, upgrades: Mapping | None = None,
+           thorough: bool = False) -> dict:
     """Return a reproducible experimental proposal. This function never writes a profile or sends input.
 
     ``explain``: also return ``explanation`` (team_v2_explain: counterfactual reasons, risk, alternatives, data gaps,
@@ -289,7 +389,9 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
     ``cores`` ({"Vo"/"Da"/"Vi": [{active, guest}, ...]}, card keys): precomputed S cores replace the
     quick candidate search for that colour: every P is scored with every core, conflicting slots refilled by an exact
     slot scan (``team_v2_cores.apply_cores``); the exhaustive search is then off unless requested. The result always
-    carries ``cores`` from the teams it scored. ``upgrades`` ({key: (CardData at the 凸 cap, Ownership)}) adds
+    carries ``cores`` from the teams it scored, the best slow-rated sets first (with ``rating``); those are rated again
+    with the requested P, whatever the fast score says. ``thorough`` (the background precompute) climbs
+    wider and from several finalists, so that these sets are good. ``upgrades`` ({key: (CardData at the 凸 cap, Ownership)}) adds
     ``training_hints`` for the recommended team (「练级后可入队」)."""
     if (not 1 <= exact_limit <= 48 or goal not in ("true_end", "fans", "win")
             or any(strategy not in COLORS for strategy in config.strategies)):
@@ -321,22 +423,30 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
     p_vectors: dict[str, list[CardVector]] = {}
     compiled_p, expanded_p = set(), set()
     core_stats: dict[str, dict] = {}
+    proven: list[RankedTeam] = []
+    reach = THOROUGH if thorough else (CLIMB_WIDTH, CLIMB_PER_ROLE, CLIMB_STARTS)
+    pools: dict[str, list[int]] = {}
     for strategy in config.strategies:
         primary = COLORS[strategy]
         vectors = {c.card.card_id: compile_card(c, primary, growth) for c in ps}
         for c in (*active, *guests):
             if c.card.card_id not in vectors:
                 vectors[c.card.card_id] = compile_card(c, primary, growth)
-        finder = _Candidates(compile_route(growth, primary, goal=goal),
-                             tuple(vectors[f.card.card_id] for f in active),
-                             tuple(vectors[f.card.card_id] for f in guests), config, idols,
-                             locked=tuple(vectors[k] for k in locked_s), guest_bound=guest_bound)
         color_cores = (cores or {}).get(primary)
+        active_v = tuple(vectors[f.card.card_id] for f in active)
+        guest_v = tuple(vectors[f.card.card_id] for f in guests)
+        if not exhaustive:
+            keep = frozenset(c for core in color_cores or () for c in (*core["active"], core["guest"])) | frozenset(locked_s)
+            active_v, guest_v = _prefilter(active_v, "active", keep, idols), _prefilter(guest_v, "guest", keep, idols)
+        pools[primary] = [len(active_v), len(guest_v)]
+        finder = _Candidates(compile_route(growth, primary, goal=goal), active_v, guest_v, config, idols,
+                             locked=tuple(vectors[k] for k in locked_s), guest_bound=guest_bound)
         if color_cores:
             from .team_v2_cores import apply_cores
             core_stats[primary] = apply_cores([vectors[p.card.card_id] for p in ps], color_cores, vectors, finder.route,
                                               idols, finder.active[0], finder.all_guests, finder.add,
                                               locked=finder.locked, guest_bound=guest_bound)
+            proven += core_stats[primary].pop("proven")
             best_p: dict[str, RankedTeam] = {}
             for team in finder.results.values():
                 pid = team.p.feature.card.card_id
@@ -366,7 +476,13 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
         p_vectors[primary] = sorted((vectors[p.card.card_id] for p in ps),
                                     key=lambda v: (order.get(v.feature.card.card_id, 0.0), v.feature.card.card_id))
     exact_stats = None
-    quick_finalists = _finalists(ranked, exact_limit)
+    # 主属性「自动」 of a fixed P: every colour gets its own finalists and climb, else a colour close to
+    # the best one lost up to half a point against asking for it alone
+    by_colour = len(ps) == 1 and len(ranked) > 1
+    quick_finalists = [t for queue in ranked for t in _finalists([queue], exact_limit)] if by_colour \
+        else _finalists(ranked, exact_limit)
+    known = {t.key for t in quick_finalists}
+    quick_finalists += [t for t in {t.key: t for t in proven}.values() if t.key not in known]
     if exhaustive:
         from .team_v2_exact import ExactStats, TopK, parallel_exact
         top, exact_stats = TopK(exact_limit), ExactStats()
@@ -389,51 +505,83 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
     before_exact = perf_counter()
     if not exhaustive:
         finalists = quick_finalists
-    evaluated = []
-    for team in finalists:
-        p, starters, guest = team.p.feature, tuple(v.feature for v in team.active), team.guest.feature
-        validate_team(p, starters, guest)
-        strategy = team.p.primary.upper()
-        projection = estimate_team_growth(p, starters, guest, strategy, growth, evaluate_sensitivity=False)
-        result = evaluate_team(TeamCandidate(p, starters, guest, strategy, projection),
-                               scenarios, config, trials=config.screening_trials)
-        # Use a common exact rating for the True End benchmark. Other goals use their route proxy
-        # after checking that the full modeled route is feasible, and stay explicitly experimental.
-        rank_score = result["rating"] if goal == "true_end" else team.proxy.score
-        evaluated.append((rank_score, result, team))
-    end = perf_counter()
-    if not evaluated:
-        return blocked
-    # final pick: route feasible first, then the strict order with the slow rating as the primary value
-    evaluated.sort(key=lambda row: (not row[1]["candidate"].projection.route_feasible,
-                                    *order_key(row[0], row[2].proxy, row[2].key)))
-    explanation, explained = None, perf_counter()
-    top = evaluated[0][2]
-    finder = finders[top.p.primary]
+    rated: dict[tuple, tuple[float, dict, RankedTeam]] = {}
+
+    def evaluate(team: RankedTeam) -> tuple[float, dict, RankedTeam]:
+        # 练级提示 rate the same card at another level: the level belongs to the key
+        key = (team.key, tuple(sorted((v.feature.card.card_id, v.feature.ownership.level) for v in (*team.active, team.guest))))
+        if key not in rated:
+            p, starters, guest = team.p.feature, tuple(v.feature for v in team.active), team.guest.feature
+            validate_team(p, starters, guest)
+            strategy = team.p.primary.upper()
+            projection = estimate_team_growth(p, starters, guest, strategy, growth, evaluate_sensitivity=False)
+            result = evaluate_team(TeamCandidate(p, starters, guest, strategy, projection),
+                                   scenarios, config, trials=config.screening_trials)
+            rated[key] = (goal_rating(result, team.proxy, goal), result, team)
+        return rated[key]
+
+    def ranked_team(team: tuple[CardVector, ...]) -> RankedTeam:
+        starters = tuple(sorted(team[1:5], key=lambda v: v.feature.card.card_id))
+        return RankedTeam(team[0], starters, team[5], score_team(team[0], starters, team[5], finders[team[0].primary].route))
 
     def exact(team: tuple[CardVector, ...]) -> float:
-        features = tuple(v.feature for v in team)
-        strategy = team[0].primary.upper()
-        if goal != "true_end":
-            return score_team(team[0], team[1:5], team[5], finder.route).score
-        projection = estimate_team_growth(features[0], features[1:5], features[5], strategy, growth,
-                                          evaluate_sensitivity=False)
-        return evaluate_team(TeamCandidate(features[0], features[1:5], features[5], strategy, projection),
-                             scenarios, config, trials=config.screening_trials)["rating"]
+        return evaluate(ranked_team(team))[0]
 
-    main_rating = evaluated[0][1]["rating"] if goal == "true_end" else top.proxy.score
-    if explain:
+    # final pick: route feasible first, then the strict order with the slow rating as the primary value
+    final_order = lambda row: (not row[1]["candidate"].projection.route_feasible,  # noqa: E731
+                               *order_key(row[0], row[2].proxy, row[2].key))
 
+    def rate(team: tuple[CardVector, ...]) -> tuple[bool, float]:
+        score, result, _ = evaluate(ranked_team(team))
+        return result["candidate"].projection.route_feasible, round(score, 6)
+
+    if not finalists:
+        return blocked
+    rows = sorted(map(evaluate, finalists), key=final_order)
+    fixed = frozenset(locked)
+    if by_colour:
+        climbed = []
+        for primary, finder in finders.items():
+            own = [row for row in rows if row[2].p.primary == primary]
+            if own and own[0][0] > rows[0][0] - COLOUR_MARGIN:
+                start_team = _best_climb(own, rate, finders, p_vectors, fixed, ranked_team, reach)
+                climbed.append(_climb((start_team.p, *start_team.active, start_team.guest), rate, finder,
+                                      tuple(p_vectors[primary]), fixed, *reach[:2]))
+        top = ranked_team(max(climbed, key=rate))
+    else:
+        top = _best_climb(rows, rate, finders, p_vectors, fixed, ranked_team, reach)
+    explanation, explain_seconds = None, 0.0
+    for _ in range(PROMOTE_LIMIT + 1):
+        finder = finders[top.p.primary]
+        top = ranked_team(_climb((top.p, *top.active, top.guest), rate, finder,
+                                 tuple(p_vectors[top.p.primary]), frozenset(locked), *reach[:2]))
+        finder.results.setdefault(top.key, top)             # the S cores keep it too
+        main_rating = evaluate(top)[0]
+        if not explain:
+            break
+        explained = perf_counter()
         explanation = explain_team(top.p, top.active, top.guest, finder.route, idols, finder.active[0], finder.guests,
                                    results=finder.results.values(), exact=exact, keep=frozenset(locked),
-                                   main_rating=evaluated[0][1]["rating"] if goal == "true_end" else top.proxy.score)
-        explanation["main_rating"] = round(evaluated[0][1]["rating"] if goal == "true_end" else top.proxy.score, 4)
-    explained_end = perf_counter()
+                                   main_rating=main_rating)
+        explanation["main_rating"] = round(main_rating, 4)
+        explanation["alternatives"].sort(key=lambda alt: -alt["rating"])
+        explain_seconds += perf_counter() - explained
+        # Two-card alternatives are rated only here: a better one becomes the main team, never a better 备选.
+        vectors_by_id = {v.feature.card.card_id: v for v in (top.p, *finder.active[0], *finder.guests)}
+        better = next((t for alt in explanation["alternatives"]
+                       if rate(t := tuple(vectors_by_id[c] for c in (alt["team"]["p_card"], *alt["team"]["active"],
+                                                                     alt["team"]["guest"]))) > rate((top.p, *top.active, top.guest))),
+                      None)
+        if better is None:
+            break
+        top = ranked_team(better)
+    end = perf_counter() - explain_seconds
+    evaluated = sorted(rated.values(), key=final_order)
+    evaluated.insert(0, evaluated.pop(next(i for i, row in enumerate(evaluated) if row[2].key == top.key)))
     hints, hint_seconds = [], None
     if upgrades:
         from .team_v2_cores import training_hints
         hinted = perf_counter()
-        top = evaluated[0][2]
         levelled = {}
         for key, (card, own) in upgrades.items():
             if key not in inventory or key in p_cards:
@@ -445,16 +593,23 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
             if feature.ready or feature.ready_as_guest:
                 levelled[key] = compile_card(feature, top.p.primary, growth)
         hint_idols = {**idols, **{k: identity(v.feature) for k, v in levelled.items()}}
+        rows = tuple(levelled.values())
+        worth = {v.feature.card.card_id for slot in ("active", "guest")
+                 for v in _prefilter(rows, slot, frozenset(), hint_idols)}
+        levelled = {k: v for k, v in levelled.items() if k in worth}
         hints = training_hints(top, finders[top.p.primary].route, hint_idols, levelled, rate=exact,
                                base_rating=main_rating)
         hint_seconds = round(perf_counter() - hinted, 4)
     summaries, sets = [], set()
     for rank_score, result, team in evaluated:
+        if len(summaries) == 4:                             # the recommendation and three more
+            break
         member_set = team.key[:2] + (frozenset((*team.key[2], team.key[3])),)
         if member_set in sets:
             continue
         sets.add(member_set)
         summary = _summary(result, include_battle=bool(scenarios))
+        summary["ProxyTERating"] = round(rank_score, 4)
         summary.update(goal=goal, goal_score=round(rank_score, 4), evaluation="EXPERIMENTAL_V2",
                        proxy={"early_sp": round(team.proxy.sp_early, 2),
                               "opening_useful": round(team.proxy.useful_opening, 4),
@@ -466,12 +621,12 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
     return {**blocked, "status": "NEEDS_REVIEW", "reason": "bounded_v2_estimate",
             "recommendation": summaries[0], "alternatives": summaries[1:4],
             "search": {"p_eligible": len(ps), "p_probed": len(compiled_p), "p_expanded": len(expanded_p),
-                       "active_pool": len(active), "guest_pool": len(guests),
-                       "proxy_evaluations": sum(map(len, ranked)), "exact_evaluations": len(finalists),
+                       "active_pool": len(active), "guest_pool": len(guests), "prefiltered": pools,
+                       "proxy_evaluations": sum(map(len, ranked)), "exact_evaluations": len(rated),
                        "feature_seconds": round(resolved_at - start, 4),
                        "shortlist_seconds": round(before_exact - resolved_at, 4),
                        "exact_seconds": round(end - before_exact, 4),
-                       "explain_seconds": round(explained_end - explained, 4) if explain else None,
+                       "explain_seconds": round(explain_seconds, 4) if explain else None,
                        "seconds": round(end - start, 4),
                        "finalist_keys": [team.key for team in finalists],
                        "optimal": bool(exhaustive),
@@ -480,6 +635,8 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
                                      "pruned_p": exact_stats.pruned_p, "pruned_guests": exact_stats.pruned_guests,
                                      "seconds": round(exact_stats.seconds, 4)}} if exact_stats else {})},
             "explanation": explanation, "training_hints": hints,
-            "cores": {primary: cores_from_results(f.results.values()) for primary, f in finders.items()},
+            "cores": {primary: cores_from_results(f.results.values(), rated=[(row[0], row[2]) for row in evaluated
+                                                                             if row[2].p.primary == primary])
+                      for primary, f in finders.items()},
             "limitations": [*APPROXIMATIONS, "全库核查证明快评分的前 K 名；完整模型只复评这些队和常规候选，未验证整局胜率"
                             if exhaustive else "限制候选和精排次数，未验证整局胜率"]}

@@ -18,7 +18,9 @@ import re
 from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
+from agent.core import ocr_memo
 from agent.core import shop_task as st
+from agent.core.task_common import resize_numeric
 
 LOGGER = logging.getLogger(__name__)
 THRESHOLD = 0.80
@@ -41,19 +43,6 @@ def image_digest(image):
 
 
 # ---------------------------------------------------------------- reading
-def resize_numeric(image, scale=OCR_SCALE):
-    """Deterministic bilinear enlargement (same arithmetic as the verified training/shop OCR path)."""
-    import numpy as np
-    height, width = image.shape
-    ys, xs = np.linspace(0, height - 1, height * scale), np.linspace(0, width - 1, width * scale)
-    y0, x0 = ys.astype(int), xs.astype(int)
-    y1, x1 = np.minimum(y0 + 1, height - 1), np.minimum(x0 + 1, width - 1)
-    wy, wx = ys - y0, xs - x0
-    top = image[y0[:, None], x0[None, :]] * (1 - wx)[None, :] + image[y0[:, None], x1[None, :]] * wx[None, :]
-    bottom = image[y1[:, None], x0[None, :]] * (1 - wx)[None, :] + image[y1[:, None], x1[None, :]] * wx[None, :]
-    return np.round(top * (1 - wy)[:, None] + bottom * wy[:, None]).astype(np.uint8)
-
-
 def digit_pixels(image, roi, kind, cutoff=OCR_CUTOFF):
     """Fixed crop -> channel -> normalise -> threshold -> bilinear x3 -> pad 6; None on low contrast."""
     import numpy as np
@@ -80,7 +69,7 @@ class Vision:
         return bool(detail is not None and detail.hit)
 
     def digits(self, image, name, position=None):
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         roi, kind, pattern = st.digit_field(name, position)
         for cutoff in (OCR_CUTOFF, 104, 152):
             pixels = digit_pixels(image, roi, kind, cutoff)
@@ -88,8 +77,7 @@ class Vision:
                 return None
             height, width = pixels.shape[:2]
             param = JOCR(expected=[pattern], roi=(0, 0, width, height), threshold=NUM_THRESHOLD, only_rec=True)
-            detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, pixels)
-            results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
+            results = ocr_memo.results(self.context, param, pixels)
             if len(results) == 1 and float(results[0].score) >= NUM_THRESHOLD:
                 text = re.sub(r"\s+", "", results[0].text or "")
                 if re.fullmatch(pattern, text):
@@ -100,11 +88,10 @@ class Vision:
         """Japanese det+rec OCR inside one fixed box; every row must score >= threshold and lie inside the box (+4 px
         margin), otherwise None. A low-score or clipped row is never dropped: the rest would be a truncated name that
         could equal a different catalog entry (34c5c5f dropped such rows; restored 2026-12-16)."""
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         param = JOCR(expected=[".+"], roi=tuple(roi), threshold=threshold)
-        detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, image)
         raw_rows = [{"text": r.text, "score": float(r.score), "box": list(r.box)}
-                    for r in (getattr(detail, "all_results", None) or [])] if detail is not None else []
+                    for r in ocr_memo.results(self.context, param, image)]
         x, y, w, h = roi
         rows = raw_rows
         if not rows or not all(

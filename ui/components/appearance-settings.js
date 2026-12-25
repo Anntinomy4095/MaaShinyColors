@@ -1,7 +1,7 @@
 // 设置 → 外观: 主题 / 主题色 / 字号 / 紧凑度 / 动画 / 面板位置 / 布局. Page prefs live in the profile (prefs.*)
 // and are applied as root attributes (tokens.css); the panel side is a host window preference (window.layout); 布局 is a
 // per-device choice (layout-mode.js).
-import { h } from "./dom.js";
+import { setGroup, setLine as row, setSegments as segmented, switchRow } from "./settings-rows.js";
 import { LAYOUTS, layoutMode } from "./layout-mode.js";
 
 export const THEMES = [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]];
@@ -29,9 +29,10 @@ export function applyAppearance(root, prefs) {
 
 const label = (list, key) => list.find(([k]) => k === key)?.[1] || "";
 
-/** Fold summary: only what differs from the defaults (plus the theme). */
+/** Fold summary: only what differs from the defaults (UI conciseness pass 2026-12-16: 跟随系统 is not named either). */
 export function appearanceSummary(prefs, panelSide, layout = "auto") {
-  const parts = [label(THEMES, lookPref(prefs, "theme"))];
+  const parts = [];
+  if (lookPref(prefs, "theme") !== "system") parts.push(label(THEMES, lookPref(prefs, "theme")));
   if (lookPref(prefs, "accent") !== "pink") parts.push(`${label(ACCENTS, lookPref(prefs, "accent"))}色`);
   if (lookPref(prefs, "font_size") !== "normal") parts.push(`字号${label(FONT_SIZES, lookPref(prefs, "font_size"))}`);
   if (lookPref(prefs, "density") === "compact") parts.push("紧凑");
@@ -41,23 +42,10 @@ export function appearanceSummary(prefs, panelSide, layout = "auto") {
   return parts.join(" · ");
 }
 
-function segmented(name, list, current, onPick, { swatch = false, disabled = false } = {}) {
-  return h("div", { class: `segmented text-seg${swatch ? " accent-seg" : ""}`, role: "radiogroup", "aria-label": name },
-    list.map(([key, text]) => h("button", { class: `segment${current === key ? " is-selected" : ""}`, type: "button", role: "radio",
-      "aria-checked": String(current === key), disabled, dataset: { focusKey: `${name}-${key}` }, onclick: () => onPick(key) },
-      swatch ? h("span", { class: `accent-swatch swatch-${key}`, "aria-hidden": "true" }) : null, h("span", { text }))));
-}
-
-function row(title, control, hint = null) {
-  return h("div", { class: "field form-row", title: hint },
-    h("div", { class: "field-label-row" }, h("span", { class: "field-label", text: title })),
-    h("div", { class: "field-control" }, control));
-}
-
-/** Host layout support (status.update.window): {panel_side, supported}; old hosts have none. */
+/** Host layout support (status.update.window_layout): {panel_side, supported, top_inset}; old hosts have none. */
 export function windowLayout(host) {
   const w = host?.window_layout || {};
-  return { side: panelSide(w.panel_side), supported: w.supported === true };
+  return { side: panelSide(w.panel_side), supported: w.supported === true, inset: Math.min(12, Math.max(0, Number(w.top_inset) || 0)) };
 }
 
 const DOCK_KEY = "sc-ui-dock-side";
@@ -78,21 +66,21 @@ export function panelSide(side) {
 
 export const VISITOR_LABEL = "事务所访客";
 
-export function appearanceView(state, actions, switchRow) {
+export function appearanceView(state, actions) {
   const prefs = state.prefs;
   const pick = (key) => (value) => actions.setPref(key, value);
   const layout = windowLayout(state.host);
   const visitsOn = prefs.hide_chibi_visitor !== true;
-  return [
+  return [setGroup("外观", [
     row("主题", segmented("theme", THEMES, lookPref(prefs, "theme"), pick("theme"))),
     row("主题色", segmented("accent", ACCENTS, lookPref(prefs, "accent"), pick("accent"), { swatch: true })),
     row("字号", segmented("font", FONT_SIZES, lookPref(prefs, "font_size"), pick("font_size"))),
-    row("间距", segmented("density", DENSITIES, lookPref(prefs, "density"), pick("density")), "紧凑：缩小行距和留白，一屏显示更多任务和日志"),
+    row("间距", segmented("density", DENSITIES, lookPref(prefs, "density"), pick("density")), { hint: "紧凑：缩小行距和留白，一屏显示更多任务和日志" }),
+    switchRow("look-chibi-visitor", VISITOR_LABEL, visitsOn, () => actions.setPref("hide_chibi_visitor", visitsOn), { focusKey: "look-chibi-visitor" }),
+  ]), setGroup("面板", [
     row("面板位置", segmented("panel", PANEL_SIDES, layout.side, (side) => actions.windowLayout?.(side), { disabled: !layout.supported }),
-      layout.supported ? "独立窗口：面板单独成窗，可拖到别处；关掉它就放回原来的一侧" : "需要在游戏窗口中使用"),
+      { hint: layout.supported ? "独立窗口：面板单独成窗，可拖到别处；关掉它就放回原来的一侧" : "需要在游戏窗口中使用" }),
     row("布局", segmented("layout", LAYOUTS, layoutMode(state.layoutMode), (mode) => actions.setLayout?.(mode)),
-      "双栏：标签栏在左，分组列表在内容旁，够宽时右侧多一列运行与日志；自动：面板够宽时用双栏"),
-    h("ul", { class: "toggle-list" }, switchRow("look-chibi-visitor", VISITOR_LABEL, visitsOn,
-      () => actions.setPref("hide_chibi_visitor", visitsOn), { focusKey: "look-chibi-visitor" })),
-  ];
+      { hint: "双栏：分组列表在左，内容在右；自动：面板够宽时用双栏" }),
+  ])];
 }

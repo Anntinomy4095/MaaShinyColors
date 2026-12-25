@@ -104,6 +104,8 @@ P_PICKER_0 = P30 + "0939060568Z-capture.png"
 P_PICKER_1 = P30 + "0947579341Z-capture.png"       # ✓ 1020, detail 【オイサラバエル】樋口円香 60/20/20/30
 P_PICKER_2 = P30 + "0956490247Z-capture.png"
 P_PICKER_3 = P30 + "1005404871Z-capture.png"       # 3/3, the other tiles grey, 決定 lit
+P_FILTER_TOP = "live-capture-20261008-knowhow/knowhow_filter_top.png"   # the same 絞り込み popup (514 books)
+P_FILTER_IDOLS = "live-capture-20261008-knowhow/knowhow_filter_03.png"  # wheeled to 円香 / 小糸
 P_BOOKS_FILLED = P30 + "1026564111Z-capture.png"   # slots +60/+20/+20/+30, +110/+30/+30/+40, +100/+30/+40/+40
 # End of an Auto, live 2026-11-01 (LP, host-ui-20261101b, 0 spend): each frame is the real successor of the one before.
 E01 = "wing_samples/2026-11-01/20261101T0"
@@ -293,11 +295,14 @@ CASES = (
          note="带书 ノウハウ页指定：书页→「+」→选书（1020/1010/1000 按評価値点，逐本核对书名与属性）→決定→书页三本属性核对→次へ"
               "（10-30 15:09 实机连续帧；設定前后与道具页为替代帧）"),
     Case("target-book-not-visible-stops", ((W_SCHEDULE_EMPTY, "click"), (W_SELECT_STEP, "click"), (W_UNIT, "click"),
-                                           (P_BOOKS_EMPTY, "click"), (P_PICKER_0, STAY)),
+                                           (P_BOOKS_EMPTY, "click"), (P_PICKER_0, "click"), (P_FILTER_TOP, "click"),
+                                           (P_FILTER_IDOLS, "click"), (P_FILTER_IDOLS, "click"), (P_PICKER_0, STAY)),
          ("weekly-auto-row-set", "weekly-auto-setup-scenario-next", "weekly-auto-setup-unit-next",
-          "weekly-auto-book-slot1"), "stopped", "target_book_not_visible_1", runs=1, scenario="STEP", setup="maa",
+          "weekly-auto-book-slot1", "weekly-auto-picker-filter-open", "weekly-auto-picker-filter-scroll-down",
+          "weekly-auto-picker-filter-idol", "weekly-auto-picker-filter-cancel"), "stopped",
+         "target_book_not_visible_1", runs=1, scenario="STEP", setup="maa",
          books="target", book_plan=({**PICKER_PLAN[0], "eval": 900}, *PICKER_PLAN[1:]),
-         note="指定的书（評価値 900）不在选书第一屏：不点，停止"),
+         note="指定的书（評価値 900）不在选书第一屏：絞り込み→滚到円香→勾选；勾选后件数不变（静态帧）→キャンセル→停止"),
     Case("history-call-without-books-stops", ((W_SCHEDULE_EMPTY, "click"), (W_SELECT_STEP, "click"), (W_UNIT, "click"),
                                               (W_BOOKS_EMPTY, "click"), (W_HISTORY, "click"), (W_BOOKS_EMPTY, "click"),
                                               (W_BOOKS_EMPTY, STAY)),

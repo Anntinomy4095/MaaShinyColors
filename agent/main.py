@@ -58,6 +58,7 @@ def run_agent(socket_id: str) -> int:
     import agent.custom.action.weekly_auto  # noqa: F401  (周常官方 Auto；点击节点全部禁用，无消耗授权)
     import agent.custom.action.resource_read  # noqa: F401  (只读取资源：首页读数，无自己的点击)
     import agent.custom.action.collabo  # noqa: F401  (Collabo Fes；点击/拖动节点全部禁用，无消耗授权)
+    import agent.custom.action.stage283  # noqa: F401  (283 Stage 自动；点击节点全部禁用，会话无输入授权)
 
     Toolkit.init_option(str(PROJECT_ROOT))
     logging.getLogger(__name__).info("Starting MaaShinyColors Agent")

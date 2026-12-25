@@ -10,13 +10,13 @@
 // - An inline pre-start checklist (team-rules.js). Research details (ProxyTERating, battle sim, gaps) and the manual
 //   S/Guest registration (the old six-slot keys, kept for developers and migrated profiles) appear only with 开发者选项.
 // 持有卡牌 counts / Lv imports live on the 资源 page. Nothing here authorises a run.
-import { h, icon, jaText } from "./dom.js";
+import { h, symBtn, icon, jaText } from "./dom.js";
 import { choiceChips, unitPicker } from "./choice.js";
-import { groupNote, optionNote, devMode, caseLabel } from "./display.js";
+import { groupNote, devMode, caseLabel, wingScenario } from "./display.js";
 import { anyCardArt } from "./game-assets.js";
 import { ownedCards } from "./team-store.js";
 import { teamCheck, teamRoles, S_SLOTS, unitNumber } from "./team-rules.js";
-import { openTeamCardPicker, openOwnedPicker, specialtyShort, attrBadge } from "./team-picker.js";
+import { openTeamCardPicker, openOwnedPicker, attrBadge } from "./team-picker.js";
 import { autoProposal, autoProposalStale, requestMatches, chosenCandidate, confirmHint, engineLabel, estimateTag, fallbackLabel, gapSummary, loadTeamProposal,
   noProposalNeedsScan, noProposalText, ownedFingerprint, proposalCandidates, proposalMetrics, proposalOutdated, proposalBasis, proposalWhy, TIE_MARGIN, tiedWithBest,
   recommendReadiness, recordProposalBasis, RECOMMEND_HELP, selectedCandidateId, setSelectedCandidateId, teamProposal } from "./team-proposal.js";
@@ -97,7 +97,7 @@ export function engineInfo(proposal) {
     lines.push(...rec.assumptions.slice(0, 6));
   }
   if (missing) lines.push(`${missing} 张持有卡还没有已解析的卡页数据或映射，未参与推荐（见 tools/auto_team_propose.py 输出的 needs_parsing）`);
-  if (proposal.assume?.lb4_cap) tags.push(h("span", { class: "team-assume-tag", title: "未填凸数按4凸，未填等级按该凸上限；保留已填写值" }, "补全缺失Lv/凸"));
+  if (proposal.assume?.lb4_cap) tags.push(h("span", { class: "team-assume-tag", title: "未填凸数按4凸，未填等级按该凸上限" }, "补全缺失Lv/凸"));
   if (proposal.assume?.p_te_eligible) tags.push(h("span", { class: "team-assume-tag", title: "TE 资格未知的 P 卡按有 TE 计算" }, "假设 P 有 TE"));
   return h("div", { class: "team-engine-block" },
     h("p", { class: "team-engine" }, tags),
@@ -109,11 +109,11 @@ export function engineInfo(proposal) {
 /** Developer head line: the owned counts the proposal was computed from; flags a different owned source. */
 export function proposalHead(proposal, owned) {
   const base = proposal?.ownedCounts;
-  if (!base) return `Maa 从「持有卡牌」中评分提出一队（P ${owned.p.length} / S ${owned.s.length}），不使用游戏推荐编成。`;
+  if (!base) return `Maa 从「持有卡牌」中评分提出一队（P ${owned.p.length} / S ${owned.s.length}）。`;
   const same = base.p === owned.p.length && base.s === owned.s.length;
   const src = same ? "「持有卡牌」" : `提案生成时的持有清单${proposal.ownedSource ? `（${proposal.ownedSource}）` : ""}`;
-  const note = same ? "" : `；与当前「持有卡牌」P ${owned.p.length} / S ${owned.s.length} 不同，采用前请核对`;
-  return `Maa 从${src}中评分提出一队（P ${base.p} / S ${base.s}${note}），不使用游戏推荐编成。`;
+  const note = same ? "" : `；与当前「持有卡牌」P ${owned.p.length} / S ${owned.s.length} 不同`;
+  return `Maa 从${src}中评分提出一队（P ${base.p} / S ${base.s}${note}）。`;
 }
 
 const LB_MAX = 4;
@@ -214,14 +214,14 @@ export function verifyText(snapshot, { check = true } = {}) {
 
 /** One-line description of what 开始 will do with the team, per source. */
 export function modeHint(mode, { unit = null, snapshot = false, check = true } = {}) {
-  if (mode === "recommend") return `开新局时把编队 ${unit || "?"} 改成这套推荐编队（覆盖原编队），核对一致后开始。`;
+  if (mode === "recommend") return `开新局时把编队 ${unit || "?"} 改成这套推荐编队。`;
   const full = snapshot && check;
-  if (mode === "search") return `开始后在编队 1–20 里找${full ? "这套游戏内编队" : "含此 P 偶像的编队"}，找不到就停止。`;
-  return `开始后核对编队 ${unit || "?"} 的 ${full ? "P 和 S/Guest" : "P 偶像"}，不符就停止。`;
+  if (mode === "search") return `开始后在编队 1–20 里找${full ? "这套游戏内编队" : "含此 P 偶像的编队"}。`;
+  return `使用编队 ${unit || "?"}，开始时核对 ${full ? "P 和 S/Guest" : "P 偶像"}。`;
 }
 
 /** Labelled row: the label and the first line of the value share one row height (team.css); card strips go below. */
-function line(label, ...children) {
+export function line(label, ...children) {
   const items = children.flat().filter(Boolean);
   const strip = (c) => c.classList?.contains?.("team-strip");
   return h("div", { class: "team-line" }, h("span", { class: "team-line-label", text: label }),
@@ -229,7 +229,7 @@ function line(label, ...children) {
 }
 
 /** Muted one-line value text of a row. */
-const valueText = (text, cls = "") => h("span", { class: `team-line-text${cls ? ` ${cls}` : ""}` }, jaText(text));
+export const valueText = (text, cls = "") => h("span", { class: `team-line-text${cls ? ` ${cls}` : ""}` }, jaText(text));
 
 // 推荐进度条: while the host's recommender runs it reports one step per compared P card plus 练级提示.
 // The bar reuses common.js's .meter styles (common.js itself registers custom elements, so it is not imported here).
@@ -247,6 +247,63 @@ export function proposeProgress(teamPropose, text) {
   if (bar?.firstChild.style) bar.firstChild.style.width = `${Math.round((done / total) * 100)}%`;
   return h("span", { class: "team-line-text muted team-propose-progress", role: "status", dataset: { proposeProgress: total ? `${done}/${total}` : "" } },
     text, bar, total ? h("span", { class: "num" }, `${done}/${total}`) : null);
+}
+
+/** Owned-card editor of a picker's 「编辑持有」 (P or S list); `onFail` repaints when the save was refused. */
+export function editOwnedCards(state, actions, kind, onFail = null) {
+  const owned = ownedCards(state);
+  const apply = (next) => { if (!saveOwnedCards(state, actions, next)) onFail?.(); };
+  openOwnedPicker({
+    kind, owned: new Set(kind === "P" ? owned.p : owned.s), goResources: actions?.setTab ? () => actions.setTab("resources") : null,
+    onImport: () => openInventoryImport({ owned: ownedCards(state), onApply: apply }),
+    onApply: (ids) => apply({ ...ownedCards(state), [kind === "P" ? "p" : "s"]: ids }),
+  });
+}
+
+/**
+ * The P idol picker (owned P cards) for the team group `group` (2026-12-19: opened by the 培育 summary card; the 编队 fold
+ * no longer has a P row). 推荐编队: a new target P drops the S/Guest recommended for the old one (a new recommendation follows).
+ */
+export function openPPicker({ state, actions, group, keys, values, onChange }) {
+  const note = groupNote(state, group);
+  const roles = teamRoles(state, keys);
+  const team = fieldCheck(state, note, values).team;
+  const used = {};
+  (team?.s || []).forEach((id, i) => { if (id) used[id] = S_SLOTS[i]; });
+  if (team?.guest) used[team.guest] = "Guest";
+  const cleared = Object.fromEntries([...S_SLOTS, "guest"].filter((s) => roles[s]).map((s) => [roles[s], ""]));
+  openTeamCardPicker({ kind: "P", slotLabel: "P 偶像", value: values[roles.P] || "", used, owned: new Set(ownedCards(state).p),
+    editOwned: () => editOwnedCards(state, actions, "P"), goResources: actions?.setTab ? () => actions.setTab("resources") : null,
+    onSelect: (cardId) => {
+      const recommend = fieldCheck(state, note, values).mode === "recommend";
+      onChange(recommend && cardId !== values[roles.P] ? { [roles.P]: cardId, ...cleared } : { [roles.P]: cardId });
+    } });
+}
+
+// 训练后可加入推荐 (2026-10-25 user; was 「练级」): owned S cards that would raise this team once trained to their 凸's
+// cap (never 凸): the card at its target level, the score gain and the slot it would take; details in the tooltip.
+/** Shared by every scenario's recommendation (283 Stage: stage283-auto.js). */
+export function trainingLine(hints, { state, actions, disabled, focusKey }) {
+  const trainEntry = state.profile?.tasks?.find((t) => t.name === "Training") || null;
+  const trainCard = trainEntry?.option?.["训练卡"] || "";
+  const canTrain = Boolean(trainEntry && actions?.setOption);
+  return line("训练后可加入推荐", h("div", { class: "team-strip is-hints", role: "list", "aria-label": "训练后可加入推荐" },
+    hints.map((t, i) => {
+      const slot = t.slot === "guest" ? "Guest" : t.slot;
+      const isCurrent = trainCard === t.cardId;
+      return h("div", { class: "team-pick", role: "listitem",
+        title: `${cardName(t.cardId)}：训练到 Lv${t.targetLevel} 后换下 ${slot} ${cardName(t.replaces)}，评分 +${t.gain.toFixed(1)}` },
+        slotButton({ slot: { slot: t.slot === "guest" ? "guest" : "S", kind: "S", label: `Lv${t.level}→${t.targetLevel}` },
+          value: t.cardId, disabled: true, focusKey: `${focusKey}:hint-${i}`, detail: { level: t.targetLevel, limit_break: t.limitBreak } }),
+        h("span", { class: "team-pick-tags" },
+          h("span", { class: "team-pick-tag is-gain", text: `+${t.gain.toFixed(1)}` }),
+          h("span", { class: "team-pick-tag", text: `换 ${anyCardArt(t.replaces)?.idol || slot}` }),
+          canTrain ? (isCurrent
+            ? h("span", { class: "team-pick-tag is-live", text: "已设训练卡" })
+            : h("button", { type: "button", class: "btn btn-small btn-text team-train-btn", disabled,
+              dataset: { focusKey: `${focusKey}:train-${i}` }, title: "设为此日训练任务的 S 卡",
+              onclick: () => actions.setOption("Training", "训练卡", t.cardId) }, "设为训练卡")) : null));
+    })));
 }
 
 // One automatic proposal attempt per P/主属性 pair per page load (module scope: the field is rebuilt on every change).
@@ -305,30 +362,15 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     const auto = mode === "recommend";
     // 推荐编队 (2026-10-14 user): the player picks the P card as the target; Maa recommends S/Guest for it
     const p = values[roles.P] || "";
-    const pArt = anyCardArt(p);
     const ready = recommendReadiness(owned, p);
     const busy = regenerating || state.host?.team_propose?.state === "running";
-    // P 偶像 (2026-10-13 polish: one highlighted card — thumbnail, idol, card title, specialty, 更换). Both sources: the
-    // player's choice (推荐编队 recommends the other five cards for it).
-    const pLabel = auto ? "P 偶像" : optionNote(state, roles.P).label || "P 偶像";
-    const pRow = h("div", { class: `team-p-card${p ? "" : " is-empty"}${auto ? " is-auto" : ""}` },
-      slotButton({ slot: { slot: "P", kind: "P", label: "P" }, value: p, disabled, focusKey: `${focusKey}:p`, onclick: () => pickP() }),
-      h("div", { class: "team-p-info" },
-        h("span", { class: "team-p-eyebrow", text: pLabel }),
-        h("span", { class: "team-p-name" }, p ? jaText(pArt?.idol || pArt?.idolEn || cardName(p))
-          : h("span", { class: "team-p-missing", text: "未选择" })),
-        p && pArt?.title ? h("span", { class: "team-p-title" }, jaText(`【${pArt.title}】`)) : null,
-        h("div", { class: "team-p-meta" },
-          pArt?.specialty ? h("span", { class: "team-meta-note muted small", title: "P 偶像自身的特长（本次主属性见「培养目标」）" }, "特长", attrBadge(pArt.specialty, { size: 16, cls: "team-attr" }), specialtyShort(pArt.specialty)) : null,
-          h("button", { class: `btn btn-small${p ? " btn-text" : " btn-primary"}`, type: "button", disabled, dataset: { focusKey: `${focusKey}:p-change` }, onclick: () => pickP() }, p ? "更换 P 偶像" : "选择 P 偶像"))));
-
     // 2026-10-24 (user: 一眼看明白): the fold title already names this group; what 开始 does with the team is the tooltip
     // of the 编队来源 / ユニット rows, and the checklist lists only what still blocks 开始.
     const parts = [];
     const noRec = Boolean(p) && requestMatches(proposal, p) && !autoProposal(proposal, p) && !regenerating;
     const why = { recommend: !ready.ok ? ready.text : noRec ? noProposalText(proposal) : "" };
     const modeLine = line("编队来源", modeControl({ mode, disabled, why, focusKey: `${focusKey}:mode`, onPick: pickMode }));
-    parts.push(modeLine, pRow);
+    parts.push(modeLine);   // the P idol is picked on the 培育 summary card (openPPicker), not repeated here
     const unitValue = values[roles.unit] ?? state.schema.options[roles.unit]?.default_case;
     const unitNo = unitNumber(unitValue);
     const unitLine = line("编队", unitChips(state, roles.unit, values[roles.unit], { disabled, focusKey: `${focusKey}:unit`, label: "编队",
@@ -350,17 +392,16 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
       if (team?.source === "snapshot" || (team?.snapshot && !checkSnap)) {
         const snap = team.snapshot;
         const toggleCheck = roles.snapcheck ? h("button", { class: "btn btn-small btn-text", type: "button", disabled, dataset: { focusKey: `${focusKey}:snapcheck` },
-          title: checkSnap ? "在游戏里改过这个编队时用：本次只核对 P，并重新读取" : "开局前按这套编队核对 S/Guest",
+          title: checkSnap ? "在游戏里改过这个编队时用" : "开局前按这套编队核对 S/Guest",
           onclick: () => onChange({ [roles.snapcheck]: checkSnap ? "No" : "Yes" }) }, checkSnap ? "改为只核对 P" : "恢复核对 S/Guest") : null;
         parts.push(line("将核对",
           valueText(verifyText(snap, { check: checkSnap })), toggleCheck,
-          readOnlyStrip([p, ...snap.s_cards, snap.guest], owned, `${focusKey}:snap`, "Maa 读到的游戏内编队（只读）")));
+          readOnlyStrip([p, ...snap.s_cards, snap.guest], owned, `${focusKey}:snap`, "游戏内编队")));
       } else if (team?.source === "registered") {
         parts.push(line("核对用卡",
           valueText("手动登记的 S/Guest（旧设置）"),
-          h("button", { class: "btn btn-small btn-text", type: "button", disabled, dataset: { focusKey: `${focusKey}:reg-clear` },
-            title: "清除后按开局时读到的编队核对", onclick: () => onChange(clearCards()) }, "清除"),
-          readOnlyStrip([p, ...team.s, team.guest], owned, `${focusKey}:reg`, "手动登记的编队（只读）")));
+          symBtn("close", "", "清除", `${focusKey}:reg-clear`, () => onChange(clearCards()), { disabled, title: "清除后按开局时读到的编队核对" }),
+          readOnlyStrip([p, ...team.s, team.guest], owned, `${focusKey}:reg`, "手动登记的编队")));
       }
       // no snapshot yet: nothing to show (the S/Guest are read when the run opens the ユニット)
     }
@@ -373,14 +414,14 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
       if (pick && !proposalStale()) adoptIfNeeded(pick.proposal);
     }
 
-    // 开始前检查: only the items that still block 开始 (the run bar turns ready when none is left); the empty P card
-    // already says 「未选择（必选）」.
+    // 开始前检查: only the items that still block 开始 (the run bar turns ready when none is left); a missing P idol is
+    // shown on the 培育 summary card.
     const failing = check.checks.filter((c) => !c.ok && !c.pending && !(c.text === "未选择 P 偶像" && !p));
     if (failing.length) {
       parts.push(h("ul", { class: "team-checklist", "aria-label": "开始前检查" }, failing.map((c) =>
         h("li", { class: "is-bad" }, h("span", { class: "dot", "aria-hidden": "true" }), h("span", { text: c.text })))));
     }
-    // an error already shown as a red checklist item (or by the empty P card) is not repeated below it
+    // an error already shown as a red checklist item (or by the summary card's empty P) is not repeated below it
     const shown = new Set([...failing.map((c) => c.text), ...(p ? [] : ["未选择 P 偶像"])]);
     const errors = check.errors.filter((n) => !shown.has(n));
     if (errors.length) parts.push(h("ul", { class: "team-notes is-error", role: "alert" }, errors.map((n) => h("li", {}, jaText(n)))));
@@ -399,11 +440,14 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
 
   // U05 follow-up (2026-10-12, user): the proposal follows the selected P and 主属性 by itself; the button stays for a retry.
   // 推荐编队 (2026-10-14 user): the player's P card is the target ("" = not chosen yet: no recommendation); 主属性
-  // 「自动」 = the P card's specialty ("auto").
+  // 「自动」 compares the Vo / Da / Vi teams ("auto").
   const wanted = () => {
     const entry = state.profile?.tasks?.find((t) => t.name === "AutoProduce");
     const primary = entry?.option?.["Produce主属性"] ?? state.schema.options["Produce主属性"]?.default_case;
-    return { pCard: values[roles.P] || "", stat: !primary || primary === "自动" ? "auto" : resolvedPrimary(primary, "").stat };
+    const halo = wingScenario(state, entry) === "halo";      // its team does not depend on the W.I.N.G. 目标
+    const target = entry?.option?.["Produce目标"] ?? state.schema.options["Produce目标"]?.default_case;
+    return { pCard: values[roles.P] || "", stat: !primary || primary === "自动" ? "auto" : resolvedPrimary(primary, "").stat,
+      halo, goal: halo ? "" : target === "只过季门槛" ? "fans" : "true_end" };
   };
   const runPropose = async ({ pCard, stat, lock, exclude }) => {
     const constraints = lock || exclude ? { lock: lock || [], exclude: exclude || [] } : null;
@@ -417,12 +461,15 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     } else failed = true;   // the previous result stays; 「本次未更新」
     render();
   };
-  const proposalStale = () => autoProposalStale(proposal, wanted().stat, ownedCards(state), wanted().pCard);
+  const proposalStale = () => {
+    const { stat, pCard, goal, halo } = wanted();
+    return autoProposalStale(proposal, stat, ownedCards(state), pCard, goal) || (halo && proposal.halo === undefined);
+  };
   const maybeAutoPropose = () => {
     if (fieldCheck(state, note, values).mode !== "recommend") return;     // 指定编队: no recommendation at all
     const want = wanted();
     const owned = ownedCards(state);
-    const key = `${want.pCard}:${want.stat}:${ownedFingerprint(owned)}`;
+    const key = `${want.pCard}:${want.stat}:${want.goal}:${ownedFingerprint(owned)}`;
     if (!proposal || !proposalStale() || !want.pCard || !want.stat || !actions?.teamPropose || disabled || regenerating
       || !recommendReadiness(owned, want.pCard).ok
       || state.host?.team_propose?.state === "running" || autoTried.has(key)) return;
@@ -435,14 +482,12 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     const busy = regenerating || state.host?.team_propose?.state === "running";
     const ready = recommendReadiness(ownedCards(state), pCard);
     const why = !pCard ? "未选择 P 偶像" : !ready.ok ? ready.text : !actions?.teamPropose ? "当前版本不支持重新推荐" : "";
-    return h("button", { class: "btn btn-small btn-text", type: "button", disabled: disabled || busy || Boolean(why), dataset: { focusKey: `${focusKey}:regen` },
-      title: why || `按所选 P 偶像、主属性 ${stat === "auto" ? "自动（P 卡特长）" : stat} 和当前持有卡重新计算；数据没变时结果相同`,
-      onclick: () => runPropose({ pCard, stat }) }, busy ? "推荐中…" : "重新推荐");
+    return symBtn("refresh", "", busy ? "推荐中…" : "重新推荐", `${focusKey}:regen`, () => runPropose({ pCard, stat }), { disabled: disabled || busy || Boolean(why), busy,
+      title: why || busy ? why || "推荐中…" : `按所选 P 偶像、主属性 ${stat === "auto" ? "自动（比较 Vo、Da、Vi）" : stat} 和当前持有卡重新推荐` });
   };
 
   // Lv/凸 are imported on the 资源 page (持有卡牌); the recommendation reads them from there
-  const levelsLink = () => (actions?.setTab ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: `${focusKey}:levels` },
-    title: "在「资源」页的「持有卡牌」导入 Lv/凸；没有 Lv/凸 的卡不参与推荐", onclick: () => actions.setTab("resources") }, "去资源页导入 Lv/凸") : null);
+  const levelsLink = () => (actions?.setTab ? symBtn("next", "", "去资源页填写 Lv/凸", `${focusKey}:levels`, () => actions.setTab("resources"), { title: "去资源页填写 Lv/凸；没有 Lv/凸 的卡不参与推荐" }) : null);
 
   const scanButton = () => h("button", { class: "btn btn-small", type: "button", dataset: { focusKey: `${focusKey}:scan` },
     title: "打开「资源」页，扫描持有的偶像与支援卡", onclick: () => actions?.setTab?.("resources") }, "前往资源扫描");
@@ -474,7 +519,11 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     } else if (!pp && requestMatches(proposal, p)) {
       out.push(line(label, valueText(noProposalText(proposal), "is-warn"), noProposalNeedsScan(proposal) ? scanButton() : null, regenerate()));
     } else if (!pp || (proposalStale() && !busy)) {
-      out.push(line(label, valueText(pp && proposalOutdated(proposal, owned, proposalBasis()) ? "持有卡已更新，需重新推荐" : pp ? "主属性已变，需重新推荐" : "暂无推荐"), regenerate()));
+      out.push(line(label, valueText(pp && proposalOutdated(proposal, owned, proposalBasis()) ? "持有卡已更新，需重新推荐" : pp ? "设置已变，需重新推荐" : "暂无推荐"), regenerate()));
+    } else if (wanted().halo && proposal.halo) {
+      const status = busy ? proposeProgress(state.host?.team_propose, "重新推荐中…")
+        : failed ? h("span", { class: "team-line-text is-warn", role: "status" }, "本次未更新") : null;
+      out.push(line(label, status, regenerate(), proposalStrip(proposal.halo, owned, `${focusKey}:halo`, "推荐编队")));
     } else {
       const all = proposalCandidates(proposal);
       const top = chosen() || all[0];
@@ -498,7 +547,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
         styleTag(top),
         tieTag(all, top),
         status, altButton, estimate ? levelsLink() : null,
-        v2 ? null : proposalStrip(top, owned, `${focusKey}:prop`, "推荐编队（只读）")));
+        v2 ? null : proposalStrip(top, owned, `${focusKey}:prop`, "推荐编队")));
       if (v2) {
         // lock / exclude re-run needs host support (teamPropose has no such parameters yet): `actions.teamConstraints`
         out.push(v2Block({ proposal, top, owned, focusKey: `${focusKey}:v2`, disabled: disabled || busy, canRecalc: Boolean(actions?.teamConstraints && actions?.teamPropose), refine: state.host?.team_propose?.refine || null,
@@ -509,7 +558,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
       if (showAlts() && others.length) out.push(alternativesBlock(others, owned, busy, all));
       const traits = v2 ? null : traitLines(top);
       if (traits) out.push(traits);
-      if (top.main && proposal.trainingHints?.length) out.push(trainingLine(proposal.trainingHints, owned));
+      if (top.main && proposal.trainingHints?.length) out.push(trainingLine(proposal.trainingHints, { state, actions, disabled, focusKey }));
       const metrics = top.main && !v2 ? proposalMetrics(proposal) : [];
       if (metrics.length) {
         out.push(h("div", { class: "team-metrics", role: "group", "aria-label": "预计成长与评分" },
@@ -526,31 +575,6 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
     return out.filter(Boolean);
   };
 
-  // 训练后可加入推荐 (2026-10-25 user; was 「练级」): owned S cards that would raise this team once trained to their 凸's
-  // cap (never 凸): the card at its target level, the score gain and the slot it would take; details in the tooltip.
-  const trainingLine = (hints, owned) => {
-    const trainEntry = state.profile?.tasks?.find((t) => t.name === "Training") || null;
-    const trainCard = trainEntry?.option?.["训练卡"] || "";
-    const canTrain = Boolean(trainEntry && actions?.setOption);
-    return line("训练后可加入推荐", h("div", { class: "team-strip is-hints", role: "list", "aria-label": "训练后可加入推荐" },
-      hints.map((t, i) => {
-        const slot = t.slot === "guest" ? "Guest" : t.slot;
-        const isCurrent = trainCard === t.cardId;
-        return h("div", { class: "team-pick", role: "listitem",
-          title: `${cardName(t.cardId)}：训练到 Lv${t.targetLevel} 后换下 ${slot} ${cardName(t.replaces)}，评分 +${t.gain.toFixed(1)}` },
-          slotButton({ slot: { slot: t.slot === "guest" ? "guest" : "S", kind: "S", label: `Lv${t.level}→${t.targetLevel}` },
-            value: t.cardId, disabled: true, focusKey: `${focusKey}:hint-${i}`, detail: { level: t.targetLevel, limit_break: t.limitBreak } }),
-          h("span", { class: "team-pick-tags" },
-            h("span", { class: "team-pick-tag is-gain", text: `+${t.gain.toFixed(1)}` }),
-            h("span", { class: "team-pick-tag", text: `换 ${slot}` }),
-            canTrain ? (isCurrent
-              ? h("span", { class: "team-pick-tag is-live", text: "已设训练卡" })
-              : h("button", { type: "button", class: "btn btn-small btn-text team-train-btn", disabled,
-                dataset: { focusKey: `${focusKey}:train-${i}` }, title: "设为此日训练任务的 S 卡",
-                onclick: () => actions.setOption("Training", "训练卡", t.cardId) }, "设为训练卡")) : null));
-      })));
-  };
-
   // 「特点 / 取舍」 of a candidate (only what the backend computed; nothing when it sent neither).
   const traitLines = (c) => (c.feature || c.tradeoff ? h("ul", { class: "team-traits" },
     c.feature ? h("li", {}, h("span", { class: "team-trait-key", text: "特点" }), jaText(c.feature)) : null,
@@ -562,7 +586,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
 
   // 「其他编队」: vertical cards (fits the 360–600 px panel); 「应用编队」 adopts at once, the choice survives re-renders.
   const tieTag = (all, c) => (tiedWithBest(all, c) ? h("span", { class: "team-state-tag is-tie",
-    title: `评分只差不到 ${TIE_MARGIN} 分，在估算误差内，可按喜好选` }, "基本持平") : null);
+    title: `评分相差不到 ${TIE_MARGIN} 分` }, "基本持平") : null);
   const alternativesBlock = (others, owned, busy, all = others) => h("div", { class: "team-alts", role: "group", "aria-label": "其他推荐" },
     others.map((c, i) => h("div", { class: "team-alt", dataset: { candidate: c.id } },
       h("div", { class: "team-alt-head" },
@@ -571,7 +595,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
         styleTag(c),
         tieTag(all, c),
         h("button", { class: "btn btn-small", type: "button", disabled: disabled || busy, dataset: { focusKey: `${focusKey}:alt-${i}` },
-          title: "改用这套编队；点开始时按它改写所选编队", onclick: () => { toggleAlts(false); useCandidate(c); } }, "应用编队")),
+          title: "改用这套编队", onclick: () => { toggleAlts(false); useCandidate(c); } }, "应用编队")),
       proposalStrip(c, owned, `${focusKey}:alt-${i}`, `${c.label || "备选"}（只读）`),
       traitLines(c),
       c.reasons.length ? h("details", { class: "team-why" }, h("summary", { class: "small" }, "理由"),
@@ -579,20 +603,6 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
 
   /** 「去资源页」 for a picker without card data / owned cards (资源 → 卡资料, 扫描持有卡). */
   const goResources = () => (actions?.setTab ? () => actions.setTab("resources") : null);
-
-  function pickP() {
-    const team = fieldCheck(state, note, values).team;
-    const used = {};
-    (team?.s || []).forEach((id, i) => { if (id) used[id] = S_SLOTS[i]; });
-    if (team?.guest) used[team.guest] = "Guest";
-    const owned = ownedCards(state);
-    openTeamCardPicker({ kind: "P", slotLabel: "P 偶像", value: values[roles.P] || "", used, owned: new Set(owned.p),
-      editOwned: () => editOwned("P"), goResources: goResources(), onSelect: (cardId) => {
-        // 推荐编队: a new target P drops the S/Guest recommended for the old one (a new recommendation follows)
-        const recommend = fieldCheck(state, note, values).mode === "recommend";
-        onChange(recommend && cardId !== values[roles.P] ? { [roles.P]: cardId, ...clearCards() } : { [roles.P]: cardId });
-      } });
-  }
 
   function pickS(slot) {
     const used = {};
@@ -617,15 +627,7 @@ export function teamField({ state, group, keys, values, disabled, onChange, focu
       } });
   }
 
-  function editOwned(kind) {
-    const owned = ownedCards(state);
-    const apply = (next) => { if (!saveOwnedCards(state, actions, next)) render(); };
-    openOwnedPicker({
-      kind, owned: new Set(kind === "P" ? owned.p : owned.s), goResources: goResources(),
-      onImport: () => openInventoryImport({ owned: ownedCards(state), onApply: apply }),
-      onApply: (ids) => apply({ ...ownedCards(state), [kind === "P" ? "p" : "s"]: ids }),
-    });
-  }
+  const editOwned = (kind) => editOwnedCards(state, actions, kind, render);
 
   // The field is rebuilt on every store render: start from the newest loaded proposal (a regenerated one included) and
   // read the file only before the first load (2026-10-13 live: a re-import returned the page-load copy → 「P 或主属性已变」).

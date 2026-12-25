@@ -16,81 +16,14 @@ except ModuleNotFoundError:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from agent.core.task_common import resize_numeric
+from agent.core.stage283_read import (  # noqa: E402 - shared with the watch worker
+    CHARGE_THRESHOLD as THRESHOLD, CHARGE_X, CHARGE_Y, DIGITS, POSITIONS,
+    read_charge_counters,
+)
 
-
-POSITIONS = ("S", "L", "O", "N")
-CHARGE_X = (964, 1042, 1118, 1196)
-CHARGE_Y = 665
-CHARGE_WIDTH, CHARGE_HEIGHT = 60, 21
 SCREEN_REGION = [13, 0, 160, 86]
 SCREEN_NAMES = {"レッスン": "lesson", "ステージ": "stage"}
-DIGITS = r"[0-9]{1,2}"
-THRESHOLD = 0.95
 DEFAULT_MODEL = ROOT / "dev_assets" / "private" / "models" / "ppocr_v6_small"
-
-
-def _digit_crop(mask):
-    import numpy as np
-
-    rows, columns = np.nonzero(mask)
-    if len(rows) < 10:
-        return None
-    ink = mask[rows.min():rows.max() + 1, columns.min():columns.max() + 1]
-    pixels = np.where(ink, 0, 255).astype(np.uint8)
-    padded = np.pad(resize_numeric(pixels), 6, constant_values=255)
-    return np.ascontiguousarray(np.repeat(padded[:, :, None], 3, axis=2))
-
-
-def _charge_digit_crops(patch):
-    import numpy as np
-
-    blue, green, red = patch.transpose(2, 0, 1)
-    current_mask = (blue > 160) & (green > 100) & (red < 90)
-    dark = (patch.max(axis=2) - patch.min(axis=2) < 45) & (patch.max(axis=2) < 162)
-    columns = np.flatnonzero(dark.any(axis=0))
-    gaps = np.flatnonzero(np.diff(columns) > 1)
-    if not len(gaps):
-        return None, None
-    # The slash is the first separate group of grey columns. Validate its slope
-    # before excluding it, so a joined slash or occluded total cannot turn into a guess.
-    slash_right = columns[gaps[0]]
-    slash = dark[:, :slash_right + 1]
-    slash_rows, slash_columns = np.nonzero(slash)
-    upper = slash_columns[slash_rows < 10]
-    lower = slash_columns[slash_rows >= 10]
-    if not len(upper) or not len(lower) or float(np.median(upper) - np.median(lower)) < 2:
-        return None, None
-    target_mask = dark[:, slash_right + 1:]
-    return _digit_crop(current_mask), _digit_crop(target_mask)
-
-
-def _accepted_integer(recognize_digits, pixels):
-    if pixels is None:
-        return None
-    results = recognize_digits(pixels)
-    if len(results) != 1:
-        return None
-    text, score = results[0]
-    return int(text) if score >= THRESHOLD and re.fullmatch(DIGITS, text) else None
-
-
-def read_charge_counters(image, recognize_digits):
-    """Read displayed values only. None means the slot was unreadable."""
-    if image.shape != (720, 1280, 3):
-        raise ValueError("充能读取仅支持 1280×720 BGR 画面")
-    charge = {}
-    for position, x in zip(POSITIONS, CHARGE_X):
-        patch = image[CHARGE_Y:CHARGE_Y + CHARGE_HEIGHT, x:x + CHARGE_WIDTH]
-        current_pixels, target_pixels = _charge_digit_crops(patch)
-        current = _accepted_integer(recognize_digits, current_pixels)
-        target = _accepted_integer(recognize_digits, target_pixels)
-        charge[position] = (
-            {"current": current, "target": target}
-            if current is not None and target is not None and 0 <= current <= target and target > 0
-            else None
-        )
-    return charge
 
 
 def _recognize_digits(recognizer, pixels):

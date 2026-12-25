@@ -55,9 +55,10 @@ console.log(JSON.stringify({keys:Object.keys(TRAINING_OUTCOME_TEXT),
         self.assertIn('保留值', data['reserve'])
         self.assertIn('本轮预算', data['reserve'])
         self.assertNotIn('coin_', data['reserve'])
-        for name in ('task-panel.js','daily-panel.js'):
-            code = (ROOT / 'ui/components' / name).read_text(encoding='utf-8')
-            self.assertIn('outcomeText(st.reason,', code)
+        # the task page shows the notices of daily-panel.js attentionItems (0.2 定稿)
+        code = (ROOT / 'ui/components/daily-panel.js').read_text(encoding='utf-8')
+        self.assertIn('outcomeText(st.reason,', code)
+        self.assertIn('attentionItems(state, day)', (ROOT / 'ui/components/task-panel.js').read_text(encoding='utf-8'))
 
 
 @unittest.skipUnless(shutil.which('dotnet'), 'dotnet not installed')

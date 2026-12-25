@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -12,89 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from agent.core import stage283_score as score
+from agent.core import stage283_effects, stage283_score as score
 
 ROLE_NAMES = dict(zip(score.ROLE_PRIORITY, ("高牌", "一对", "两对", "三条", "顺子", "同花", "葫芦",
                                            "四条", "同花顺", "六连顺", "五条", "同花葫芦", "同花五条")))
-INSIGHT_CATALOG = ROOT / "docs" / "research" / "STAGE283_EFFECTS.json"
 
 
 def insight_rule_options(names, args):
-    if not names:
-        return {"merge": tuple(args.merge), "confirm_max": args.max_cards}
-    options = {
-        "merge": list(args.merge),
-        "confirm_max": args.max_cards,
-        "card_effects": [],
-        "turn_effects": [],
-    }
-    try:
-        catalog = json.loads(INSIGHT_CATALOG.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise ValueError("无法读取 283 Stage 心得目录") from error
-    if catalog.get("catalog_version") != 1:
-        raise ValueError("283 Stage 心得目录的版本不兼容")
-    lookup = {key: item for item in catalog["insights"] for key in (item["id"], item["name_ja"])}
-    selected = set()
-    # These change the run or subsequent turns. The caller supplies the visible current hand and counters.
-    out_of_turn = {
-        "gain_experience", "learn_insights", "free_practice_refreshes", "assign_photo_effect",
-        "change_exchange_limit", "change_confirm_limit", "change_initial_hand_size", "change_hand_capacity",
-    }
-    for name in names:
-        item = lookup.get(name)
-        if item is None:
-            raise ValueError(f"找不到心得「{name}」，请按游戏原名录入")
-        if item["id"] in selected:
-            raise ValueError(f"心得重复「{item['name_ja']}」")
-        selected.add(item["id"])
-        for effect in item["effects"]:
-            op = effect["op"]
-            if op in out_of_turn:
-                continue
-            if op == "merge_positions":
-                positions = "".join(effect["positions"])
-                if positions not in options["merge"]:
-                    options["merge"].append(positions)
-                continue
-            if op == "score_all_submitted_cards":
-                options["all_submitted_score"] = True
-                continue
-            if op == "add_alphabet_class_to_all_cards":
-                options["all_alphabet"] = True
-                continue
-            if op == "set_role_size":
-                options["flush_straight_size"] = effect["value"]
-                continue
-            if op == "cap_submitted_cards":
-                options["confirm_max"] = min(options["confirm_max"], effect["value"])
-                continue
-            per = effect.get("per", {})
-            when = effect.get("when", {})
-            if (per.get("unit") in ("scoring_card", "first_scoring_card") and not when
-                    and op in ("add_technique", "add_sense", "add_retriggers")):
-                options["card_effects"].append(score.CardEffect(
-                    op, Decimal(str(effect["value"])), ranks=tuple(score.RANKS.index(rank) + 1
-                                                                  for rank in per.get("ranks", ())),
-                    rank_class=per.get("rank_class"), position=per.get("position"),
-                    first=per["unit"] == "first_scoring_card",
-                ))
-                continue
-            if (per or op not in ("add_technique", "add_sense", "multiply_sense")
-                    or set(when) - {"role_contains_any", "submitted_card_count", "exchanges_left"}):
-                raise ValueError(f"心得「{item['name_ja']}」的条件暂无法估算，可用 --preview 折算游戏结算面板")
-            if "exchanges_left" in when:
-                if args.changes_left is None:
-                    raise ValueError(f"心得「{item['name_ja']}」需要填写 --changes-left")
-                thresholds = when["exchanges_left"]
-                if not thresholds.get("gte", 0) <= args.changes_left <= thresholds.get("lte", args.changes_left):
-                    continue
-            options["turn_effects"].append(score.TurnEffect(
-                op, Decimal(str(effect["value"])), roles=tuple(when.get("role_contains_any", ())),
-                max_submitted=when.get("submitted_card_count", {}).get("lte"),
-            ))
-    for key in ("merge", "card_effects", "turn_effects"):
-        options[key] = tuple(options[key])
+    options, _ = stage283_effects.rule_options(names, merge=tuple(args.merge), confirm_max=args.max_cards,
+                                               changes_left=args.changes_left, confirm_left=args.confirms_left,
+                                               battle=vars(args), strict=True)
     return options
 
 
@@ -136,6 +62,13 @@ def main(argv=None):
     parser.add_argument("--target", type=nonnegative, help="当前距离成功所需的分数")
     parser.add_argument("--great", type=nonnegative, help="当前距离大成功所需的分数")
     parser.add_argument("--confirms-left", type=int, help="整段剩余确定次数")
+    parser.add_argument("--scored-role", dest="scored_roles", choices=score.ROLE_PRIORITY, action="append",
+                        help="本场已得分的牌型，可重复")
+    parser.add_argument("--turn", type=int, help="本场回合数，首回合没有已得分牌型")
+    for key, label in (("experience", "当前经验"), ("draw-pile-count", "剩余牌堆张数"),
+                       ("library-cards-with-bonus", "全牌库附加效果张数"), ("library-shortfall", "牌库比初始少的张数"),
+                       ("segment-mental-damage", "本场累计精神伤害")):
+        parser.add_argument("--" + key, type=int, help=label)
     parser.add_argument("--changes-left", type=int, help="整段剩余换牌次数")
     parser.add_argument("--max-cards", type=int, choices=range(1, 6), default=5, help="一次最多允许确定的张数")
     parser.add_argument("--require-five", action="store_true", help="舞台要求恰好提交 5 张才记分")

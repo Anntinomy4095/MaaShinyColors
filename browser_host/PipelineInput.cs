@@ -50,6 +50,16 @@ internal static class PipelineInputPolicy
     /// (<c>drag_to</c>, inside drag_rect) and <c>drag_ms</c>. Drag actions are never clicked plainly.</summary>
     internal const string DragProtocol = "SC.PipelineDrag.v1";
     internal const int DragMinMs = 150, DragMaxMs = 3000;
+    /// <summary>2026-12-24 user (W.I.N.G. 「决策后快速点击几个区域跳过动画」): two fixed non-consuming actions and the short taps
+    /// each verified frame sends at one point: the commu SKIP corner (3) and the commu text box (1, where the Hub may come
+    /// up). Their requests use their own shorter gap and per-minute limit. No other action is ever tapped more than once.</summary>
+    internal const string SkipTapProtocol = "SC.PipelineSkipTap.v2";
+    internal const string SkipTapAction = "wing-skip-tap", SkipOneAction = "wing-skip-one";
+    internal static int SkipTapCount(string action) => action switch { SkipTapAction => 3, SkipOneAction => 1, _ => 0 };
+    internal const int SkipTapHoldMs = 60, SkipTapSpacingMs = 250, SkipTapMinIntervalMs = 250,
+        SkipTapJitterMaxMs = 100, SkipTapPerMinute = 120;
+    internal static bool IsSkipTap(PipelineActionTable table, string action) =>
+        SkipTapCount(action) > 0 && table.IsAction(action) && !table.IsConsuming(action);
     private static readonly string[] RequestKeys = { "action", "capture_seq", "command", "frame_binding_seq", "frame_sha256",
         "nonce", "protocol_version", "source_height", "source_width", "token" };
     private static readonly string[] RunBeginKeys = { "command", "nonce", "protocol_version", "token" };
@@ -97,7 +107,21 @@ internal static class PipelineInputPolicy
             ["card-scan-filter-tick"] = "SC.CardScan.Filter.Tick",
             // W.I.N.G./Halo picker 絞り込み idol checkbox
             ["wing-halo-book-filter-idol"] = "SC.Wing.Click.BookFilter.halo_book_filter_idol",
+            // W.I.N.G./Halo P/S picker 絞り込み idol checkbox
+            ["wing-picker-filter-idol"] = "SC.Wing.Click.TeamFilter.picker_filter_idol",
+            // weekly Auto book picker 絞り込み idol checkbox
+            ["weekly-auto-picker-filter-idol"] = "SC.WeeklyProduce.PickerFilter.Tick",
+            // 283 Stage P/S picker 絞り込み idol checkbox
+            ["stage283-team-filter-tick"] = "SC.Stage283.Click.Team.FilterTick",
         };
+
+    /// <summary>キャンセル / 閉じる of a dialog the W.I.N.G. run did not ask for: one node per screen, the label is the target.</summary>
+    internal const string DismissAction = "wing-dialog-dismiss";
+
+    private static string? DynamicNode(string action, string? node) =>
+        action != DismissAction ? DynamicTargetNodes.GetValueOrDefault(action)
+        : node is not null && Regex.IsMatch(node, "\\ASC\\.Wing\\.Click\\.[A-Za-z]+\\.dialog_dismiss\\z") ? node
+        : "SC.Wing.Click.AbandonDialog.dialog_dismiss";
 
     // Match's observed row can move after scrolling; only its six Plus nodes (and DynamicTargetNodes) may supply a point.
     internal static string? TargetRefusal(PipelineActionTable table, string action, string? node, Point? target)
@@ -105,8 +129,10 @@ internal static class PipelineInputPolicy
         if (target is not Point point) { return null; }
         if (table.IsAction(action) && table.DragOf(action) is not null)
         { return table.Get(action).Rect.Contains(point) ? null : "pipeline_target_out_of_bounds"; }
-        var match = Regex.Match(action, "\\Amatch-skip-plus-([1-6])\\z");
-        string? bound = match.Success ? $"SC.Match.Skip.Plus{match.Groups[1].Value}" : DynamicTargetNodes.GetValueOrDefault(action);
+        var match = Regex.Match(action, "\\Amatch-skip-(plus|minus)-([1-6])\\z");
+        string? bound = match.Success
+            ? $"SC.Match.Skip.{(match.Groups[1].Value == "plus" ? "Plus" : "Minus")}{match.Groups[2].Value}"
+            : DynamicNode(action, node);
         if (bound is null || !table.IsAction(action)) { return "pipeline_target_not_allowed"; }
         if (node != bound) { return "pipeline_target_node_mismatch"; }
         var entry = table.Get(action);
@@ -251,6 +277,7 @@ internal sealed class PipelineInputGate
     private double? _last;
     private double? _first;
     private double _requiredGapMs;
+    private double _skipJitterMs;
     private int _runCount;
     private int _spendCount;
     private int _hostSpendCount;
@@ -304,10 +331,17 @@ internal sealed class PipelineInputGate
     internal string SpendAuditPath(string day) => System.IO.Path.Combine(AuditRoot, $"host-spend-{day}.jsonl");
 
     /// <summary>How long the next gesture must still wait (ms); never negative.</summary>
-    internal double WaitMs()
+    internal double WaitMs(string? action = null)
     {
-        lock (_sync) { return _last is double last ? Math.Max(0, last + _requiredGapMs - _monotonicMs()) : 0; }
+        // The same difference as Admit: last + gap - now can round to 0 while now - last is still below the gap.
+        lock (_sync) { return _last is double last ? Math.Max(0, GapMs(action) - (_monotonicMs() - last)) : 0; }
     }
+
+    internal bool IsSkipTap(string? action) => action is not null && !IsExplore(action) && PipelineInputPolicy.IsSkipTap(Table, action);
+
+    /// <summary>Required gap before <paramref name="action"/>: the skip tap has its own short gap (250 ms + jitter);
+    /// every other action keeps MinIntervalMs + jitter, also right after a skip burst.</summary>
+    private double GapMs(string? action) => IsSkipTap(action) ? PipelineInputPolicy.SkipTapMinIntervalMs + _skipJitterMs : _requiredGapMs;
 
     /// <summary>Validates the vocabulary, grant and limits; commits nonce/grant/rate state only when all pass.</summary>
     internal string? Admit(PipelineClickRequest request)
@@ -347,21 +381,22 @@ internal sealed class PipelineInputGate
             if (Limits.RunMax > 0 && _runCount >= Limits.RunMax) { return "run_cap_reached"; }
             var t = _monotonicMs();
             if (_first is double first && t - first >= Limits.SessionMaxMs) { return "session_time_cap_reached"; }
-            if (_last is double last && t - last < _requiredGapMs) { return "rate_limited_min_interval"; }
+            if (_last is double last && t - last < GapMs(action)) { return "rate_limited_min_interval"; }
             if (!_recent.TryGetValue(action, out var queue)) { queue = new(); _recent[action] = queue; }
             while (queue.Count > 0 && t - queue.Peek() >= 60000) { queue.Dequeue(); }
-            if (queue.Count >= Limits.PerActionPerMinute) { return "rate_limited_per_action_minute"; }
+            if (queue.Count >= (IsSkipTap(action) ? PipelineInputPolicy.SkipTapPerMinute : Limits.PerActionPerMinute)) { return "rate_limited_per_action_minute"; }
             var jitter = _random(Limits.IntervalJitterMaxMs + 1);
             if (jitter < 0 || jitter > Limits.IntervalJitterMaxMs) { return "interval_jitter_invalid"; }
             _nonces.Add(request.Frame.Nonce);
             if (consuming) { _grants.Add(grant!.Hmac); _spendCount++; _hostSpendCount++; }
             _runCount++; _last = t; _first ??= t; queue.Enqueue(t);
             _requiredGapMs = Limits.MinIntervalMs + jitter;
+            _skipJitterMs = Math.Min(jitter, PipelineInputPolicy.SkipTapJitterMaxMs);
             return null;
         }
     }
 
-    /// <summary>A delayed appeal advances the next ordinary gap from its actual Down without a second admission.</summary>
+    /// <summary>A delayed appeal (or each tap of a skip burst) advances the next gap from its actual Down without a second admission.</summary>
     internal void RecordTimedDown()
     {
         lock (_sync) { _last = Math.Max(_last ?? 0, _monotonicMs()); }
@@ -454,13 +489,14 @@ internal sealed class PipelineInputGate
         if (!frameBound(request.Frame)) { return Refuse("frame_binding_guard_failed"); }
         // Only ever slower: wait out the remaining gap, then require the same host state and frame again. A timer may
         // fire a few ms early against the monotonic clock (2026-12-13 issue bundle: a non-consuming キャンセル refused
-        // rate_limited_min_interval right after its wait), so the remainder is waited again, at most 3 rounds.
+        // rate_limited_min_interval right after its wait), so the remainder is waited again, at most 3 rounds. Those later rounds add 2 ms: a remainder under 1 ms was a zero-length delay, which
+        // used up the rounds at once (2026-12-24 live: wing-skip-one refused, the segment stopped).
         for (var round = 0; round < 3; round++)
         {
-            var wait = WaitMs();
+            var wait = WaitMs(request.Action);
             if (wait <= 0) { break; }
             if (wait > Limits.MinIntervalMs + Limits.IntervalJitterMaxMs) { return Refuse("interval_wait_out_of_bounds"); }
-            try { await _delay(wait, cancellation); }
+            try { await _delay(round == 0 ? wait : Math.Ceiling(wait) + 2, cancellation); }
             catch (OperationCanceledException) { return Refuse("cancelled_before_input"); }
             if (hostGuard() is not null || !frameBound(request.Frame)) { return Refuse("frame_changed_during_interval_wait"); }
         }

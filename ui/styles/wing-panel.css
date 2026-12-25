@@ -15,34 +15,33 @@
 .produce-rail-btn { min-height: 28px; padding: 0 var(--sp-2); }
 .produce-rail-more {
   flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 32px; padding: 0 10px;
-  border: 1px solid var(--sc-line); border-radius: var(--r-m); background: var(--sc-surface);
+  border: 1px solid transparent; border-radius: var(--r-m); background: var(--sc-surface-2);
   color: var(--sc-text-2); font: inherit; font-size: var(--fs-12); font-weight: 500; white-space: nowrap; cursor: pointer;
 }
-.produce-rail-more:hover { border-color: var(--sc-primary); color: var(--sc-primary-text); }
+.produce-rail-more:hover { border-color: var(--sc-line-strong); color: var(--sc-text); }
 .produce-rail-more:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 1px; }
 .produce-rail-more.is-open { border-color: var(--sc-line-strong); color: var(--sc-text); }
 .produce-rail-chev { flex: none; transition: transform var(--dur-fast) var(--ease); }
 .produce-rail-more.is-open .produce-rail-chev { transform: rotate(180deg); }
 .produce-rail-drawer {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3);
-  padding: var(--sp-2) var(--sp-3); border: 1px solid var(--sc-line); border-radius: var(--r-m);
-  background: var(--sc-surface-2);
+  padding: var(--sp-2) var(--sp-3); border: 1px solid var(--card-line); border-radius: var(--r-m);
+  background: var(--card-bg);
 }
 .produce-rail-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .produce-rail-group-head { font-size: var(--fs-11); font-weight: 700; color: var(--sc-text-2); }
 .produce-rail-group-list { display: flex; flex-wrap: wrap; gap: 4px; }
 .produce-rail-item {
   flex: none; display: inline-flex; align-items: center; padding: 2px 8px;
-  border: 1px solid var(--sc-line); border-radius: var(--r-pill); background: var(--sc-surface);
+  border: 0; border-radius: var(--r-tag); background: var(--sc-surface-2);
   font-size: var(--fs-12); font-weight: 500; line-height: 1.5; white-space: nowrap; color: var(--sc-text-2);
 }
-.produce-rail-item.is-soon { border-style: dashed; opacity: .7; cursor: default; }
+.produce-rail-item.is-soon { opacity: .7; cursor: default; }
 .produce-rail-soon { margin-left: 4px; font-size: var(--fs-11); font-weight: 400; }
 
 /* ---------- Summary card (P card + 目标 / 主属性 / P 偶像 / 编队 / 开局) ---------- */
 .wing-hero {
-  display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding: var(--sp-3);
-  border: 1px solid var(--sc-line); border-radius: var(--r-l); background: var(--grad-hero); box-shadow: var(--shadow-card);
+  display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding: var(--card-pad);
 }
 .wing-hero-p {
   flex: none; padding: 0; border: none; background: none; border-radius: var(--r-m); cursor: pointer; color: var(--sc-text-2);
@@ -53,7 +52,8 @@
   border: 2px solid var(--rar, var(--sc-primary)); border-radius: var(--r-m); background: var(--sc-surface-2);
 }
 .wing-hero-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.wing-hero-thumb.is-empty { border: 1.5px dashed var(--sc-primary); background: var(--sc-primary-tint); color: var(--sc-primary-text); }
+.wing-hero-thumb.is-empty { border: 1.5px dashed var(--sc-line-strong); background: var(--sc-surface-2); color: var(--sc-text-2); }
+.wing-hero-p:hover .wing-hero-thumb.is-empty { border-color: var(--sc-primary); color: var(--sc-primary-text); }
 .wing-hero-p:hover .wing-hero-thumb { filter: brightness(1.06); }
 .wing-hero-thumb.rar-ur { --rar: var(--rar-ur); }
 .wing-hero-thumb.rar-ssr { --rar: var(--rar-ssr); }
@@ -62,13 +62,12 @@
 .wing-hero-main { flex: 1 1 auto; min-width: 0; }
 .wing-hero-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wing-hero-icon { flex: none; }
-.wing-hero-name { font-family: var(--font-heading); font-size: var(--fs-16); font-weight: 700; letter-spacing: .02em; color: var(--sc-text); }
 .wing-hero-goal {
-  flex: none; padding: 1px 8px; border-radius: var(--r-pill);
-  border: 1px solid transparent; background: var(--sc-primary-tint); color: var(--sc-primary-text); font: inherit; font-size: var(--fs-12); font-weight: 700;
+  flex: none; padding: 1px 8px; border-radius: var(--r-tag);
+  border: 1px solid transparent; background: var(--sc-surface-2); color: var(--sc-text); font: inherit; font-size: var(--fs-12); font-weight: 700;
   white-space: nowrap; cursor: pointer;
 }
-.wing-hero-goal:hover { border-color: var(--sc-primary); }
+.wing-hero-goal:hover { border-color: var(--sc-line-strong); }
 .wing-hero-goal:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 1px; }
 /* 2026-10-24: who (P idol + card) on one line, then one muted line 主属性 · 编队; a value that needs a choice is accented */
 .wing-hero-idol { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; margin-top: 4px; min-width: 0; }
@@ -76,7 +75,7 @@
 .wing-hero-card { min-width: 0; font-size: var(--fs-12); color: var(--sc-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wing-hero-pick {
   margin-top: 4px; padding: 0; border: none; background: none; font: inherit; font-size: var(--fs-14); font-weight: 700;
-  color: var(--sc-accent-text); text-decoration: underline dashed; text-underline-offset: 3px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 2px; color: var(--sc-text); cursor: pointer;
 }
 .wing-hero-pick:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 2px; }
 .wing-hero-facts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; margin-top: 2px; min-width: 0; }
@@ -87,9 +86,9 @@
 }
 .wing-fact:hover { background: var(--sc-surface-2); color: var(--sc-text); }
 .wing-fact:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: -1px; }
-.wing-fact.is-missing { color: var(--sc-accent-text); font-weight: 600; text-decoration: underline dashed; text-underline-offset: 3px; }
-.wing-auto-tag, .seg-sub, .wing-tag {
-  flex: none; padding: 0 5px; border-radius: var(--r-pill); font-size: var(--fs-11); font-weight: 500; line-height: 16px;
+.wing-fact.is-missing { color: var(--sc-accent-text); font-weight: 600; }
+.seg-sub, .wing-tag {
+  flex: none; padding: 0 5px; border-radius: var(--r-tag); font-size: var(--fs-11); font-weight: 500; line-height: 16px;
   background: var(--sc-surface-2); color: var(--sc-text-2); white-space: nowrap;
 }
 
@@ -98,15 +97,13 @@
 .wing-last-label { color: var(--sc-text-2); }
 .wing-last-text { flex: 1 1 auto; min-width: 0; color: var(--sc-text); }
 .wing-panel .task-attention { margin: var(--sp-2) 0 0; }
-.wing-panel .task-attention .attention-card { margin-top: 0; }
 
 /* ---------- Fold cards: quiet heads, value summary while closed, changed dot ---------- */
 .wing-body.task-body { padding: 0; border-top: none; }
-.wing-panel .task-body > .fold, .wing-panel .panel-scroll > .fold { margin-top: var(--sp-2); box-shadow: none; }
+.wing-panel .task-body > .fold, .wing-panel .panel-scroll > .fold { margin-top: var(--sp-2); }
 .wing-panel .task-body .fold-head { min-height: 40px; gap: var(--sp-2); }
 .wing-panel .fold[open] > .fold-head { border-bottom: none; }
 .wing-panel .task-body .fold-body { padding: 0 var(--sp-3) var(--sp-2); }
-.wing-panel .fold-title { font-size: var(--fs-14); }
 .wing-panel .fold:not([open]) > .fold-head .fold-title { color: var(--sc-text); }
 .fold-values { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-text-2); }
 .fold-changed { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--sc-primary); }
@@ -118,8 +115,16 @@
 .wing-panel .form-row { padding: var(--wing-row-gap) 0; border-top-color: var(--wing-rule); gap: 6px var(--sp-3); }
 /* short labels (目标 / 难度 / 主属性): the control gets the room, so 「Beginner · Middle · Master」 stays on one row */
 .wing-panel .form-row.kind-segmented, .wing-panel .form-row.kind-list { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); }
-.wing-panel .form-row.is-child { padding-left: var(--sp-4); border-top-style: solid; }
+/* a child option indents its label only: its control stays on the tab's one control column */
+.wing-panel .form-row.is-child { padding-left: 0; border-top-style: solid; }
+.wing-panel .form-row.is-child > .field-label-row { padding-left: var(--sp-4); }
 .wing-panel .form-row.wing-wide { grid-template-columns: minmax(0, 1fr); }
+/* 编队来源 / 编队 / 自动查找编队 use the same label column as the option rows, so every control in the tab starts on
+   one vertical line and the segmented controls end on the card's right edge */
+.wing-panel .team-line { --team-row-h: var(--wing-ctl-h); grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); column-gap: var(--sp-3); }
+/* and the same row rhythm: control height, gap, hairline (team-control's 10 px gap = --wing-row-gap) */
+.wing-panel .team-line + .team-line { padding-top: var(--wing-row-gap); border-top: 1px solid var(--wing-rule); }
+.wing-panel .team-mode { max-width: none; }
 .wing-panel .field-label { font-size: var(--fs-13); font-weight: 600; color: var(--sc-text); }
 .wing-panel .form-row.is-child .field-label { font-weight: 500; }
 .wing-panel .field-label-row { flex-wrap: wrap; row-gap: 2px; }
@@ -128,11 +133,11 @@
 .wing-panel .field-hint.is-case { color: var(--sc-text); }
 .wing-panel .segmented { min-height: var(--wing-ctl-h); }
 .wing-panel .segment { min-height: calc(var(--wing-ctl-h) - 6px); padding: 0 var(--sp-2); }
-.wing-panel .segment .seg-sub { margin-left: 4px; background: var(--sc-primary-tint); color: var(--sc-primary-text); }
+.wing-panel .segment .seg-sub { margin-left: 4px; background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
 .wing-panel .segment.is-implied:not(.is-selected) { color: var(--sc-primary-text); box-shadow: inset 0 0 0 1px var(--sc-line-strong); }
 .wing-panel .select { min-height: var(--wing-ctl-h); }
 .wing-panel .form-row.kind-switch .field-control { min-height: var(--wing-ctl-h); }
-.wing-panel .toggle { min-height: var(--wing-ctl-h); padding: 0 2px; border-radius: var(--r-pill); }
+.wing-panel .toggle { min-height: var(--wing-ctl-h); padding: 0 2px; border-radius: var(--r-tag); }
 .wing-panel .toggle:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 2px; }
 .wing-panel .btn-small { min-height: 28px; }
 
@@ -143,37 +148,27 @@
 }
 .wing-info:hover, .wing-info.is-open { background: var(--sc-surface-2); color: var(--sc-primary-text); }
 .wing-info:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 0; }
-.wing-note { padding: 6px var(--sp-2); border-radius: var(--r-s); background: var(--sc-surface-2); }
-
-/* SP order 「a → b → c」 as a numbered row */
-.wing-order { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; counter-reset: wing-step; }
-.wing-order li {
-  counter-increment: wing-step; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 3px;
-  border-radius: var(--r-pill); background: var(--sc-surface-2); font-size: var(--fs-12); line-height: 18px; color: var(--sc-text);
-}
-.wing-order li::before {
-  content: counter(wing-step); display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
-  background: var(--sc-primary-tint); color: var(--sc-primary-text); font-size: var(--fs-11); font-weight: 700;
-}
 
 /* Inactive (另一个选择让它不生效) and not-yet-available rows */
 .wing-panel .field.is-inactive .field-label, .wing-panel .field.is-inactive .field-control { opacity: .5; }
-.wing-tag.tone-warning { background: color-mix(in srgb, var(--sc-warning) 18%, transparent); color: var(--sc-text); }
+.wing-tag.tone-warning { background: var(--st-warning-tint); color: var(--sc-text); }
 .wing-tag.tone-muted { background: var(--sc-surface-2); color: var(--sc-text-2); }
 
-/* Group labels inside a fold (行动 / SP / 结束前 / 结算画面) */
+/* Group labels inside a fold (SP / 獲得報酬); .fold-subhead = a former fold's heading inside 「进阶设置」 */
 .wing-subhead {
   display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0;
   font-size: var(--fs-11); font-weight: 700; letter-spacing: .06em; color: var(--sc-text-2);
 }
-.wing-subhead::after { content: ""; flex: 1; height: 1px; background: var(--wing-rule); }
+.wing-subhead::after { content: ""; flex: 1; height: 1px; background: var(--sc-line); }
 .wing-subhead + .form-row { border-top: none; padding-top: 6px; }
+.fold-subhead { margin-top: var(--sp-4); font-size: var(--fs-12); color: var(--sc-text-2); letter-spacing: .04em; }
+.fold-subhead:first-child { margin-top: 0; }
 
 /* ---------- Run bar: state dot, why 开始 is off ---------- */
 .wing-run-bar .run-summary-main { display: flex; align-items: center; gap: 6px; }
 .wing-run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--sc-muted); }
-.wing-run-bar.is-ready .wing-run-dot { background: var(--sc-success); }
-.wing-run-bar.is-blocked .wing-run-dot { background: var(--sc-accent); }
+.wing-run-bar.is-ready .wing-run-dot { background: var(--st-success); }
+.wing-run-bar.is-blocked .wing-run-dot { background: var(--st-warning); }
 .wing-run-bar.is-running .wing-run-dot { background: var(--sc-primary); outline: 3px solid var(--sc-primary-tint); }
 .wing-run-bar .run-summary-sub { flex-wrap: wrap; row-gap: 0; }
 .wing-cost { color: var(--sc-text-2); }
@@ -183,11 +178,15 @@
 /* Narrow panel (< 400 px): option rows stack (label above, control full width) so 4-way choices never wrap; the
    summary facts take one column (two columns clipped 「推荐编队 · 覆盖ユニットN」 and the 自动 tag at 380 px). */
 @media (max-width: 379px) {
+  .wing-panel .produce-rail-btn { padding: 0 6px; }
+  .produce-rail-more { padding: 0 8px; }
   .wing-panel .form-row.kind-segmented, .wing-panel .form-row.kind-list { grid-template-columns: minmax(0, 1fr); }
+  .wing-panel .team-line { grid-template-columns: 5.4em minmax(0, 1fr); column-gap: var(--sp-2); }
   .produce-rail-drawer { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 339px) {
   .wing-hero-thumb { width: 44px; height: 44px; }
 }
 /* 2026-10-14: developer-only facts under an option (e.g. the unverified 大富豪 home entry) read as a side note */
-.wing-hint.is-dev { color: var(--sc-text-2); padding-left: 6px; border-left: 2px dashed var(--sc-border); }
+.wing-hint.is-dev { color: var(--sc-text-2); padding-left: 6px; border-left: 2px solid var(--sc-line); }
+

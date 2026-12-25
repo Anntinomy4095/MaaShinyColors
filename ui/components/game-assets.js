@@ -45,7 +45,7 @@ export const ITEM_DEFAULTS = {
   notice: { label: "お知らせ", icon: "list", tone: "gray", ui: "ui_notice" },
   // 2026-10-09 商店「其他商品」(本日限定 day goods): game names; the pinned enza tiles come from tools/ui_game_assets.py
   // TILE_ITEMS (アイテム一覧 プロデュースアイテム). Keys without a pinned tile yet
-  // (Vo/Da 基礎知識本, 始まりのメッセージカード, seven unit towels) keep this line icon until the user supplies their tiles.
+  // (始まりのメッセージカード) keep this line icon until its tile is identified.
   shop_message_card: { label: "始まりのメッセージカード", icon: "card", tone: "pink" },
   p_morning_bread: { label: "モーニングコミュパン", icon: "card", tone: "amber" },
   p_toilette: { label: "約束のトワレ", icon: "card", tone: "mint" },
@@ -57,14 +57,14 @@ export const ITEM_DEFAULTS = {
   p_aroma_2: { label: "テンションアロマ(2個入り)", icon: "card", tone: "mint" },
   p_tart_yellow_2: { label: "ヒーリングタルト(2個入り)", icon: "card", tone: "amber" },
   p_schedule_note: { label: "予定変更付箋", icon: "calendar", tone: "pink" },
-  towel_illumination: { label: "イルミネーションスターズのタオル", icon: "card", tone: "pink" },
-  towel_antica: { label: "アンティーカのタオル", icon: "card", tone: "violet" },
-  towel_houkura: { label: "放課後クライマックスガールズのタオル", icon: "card", tone: "amber" },
-  towel_alstroemeria: { label: "アルストロメリアのタオル", icon: "card", tone: "pink" },
-  towel_straylight: { label: "ストレイライトのタオル", icon: "card", tone: "gray" },
-  towel_noctchill: { label: "ノクチルのタオル", icon: "card", tone: "mint" },
-  towel_shhis: { label: "シーズのタオル", icon: "card", tone: "gray" },
-  towel_cometik: { label: "コメティックのタオル", icon: "card", tone: "gray" },
+  towel_illumination: { label: "イルミネーションスターズのタオル", icon: "towel", tone: "pink" },
+  towel_antica: { label: "アンティーカのタオル", icon: "towel", tone: "violet" },
+  towel_houkura: { label: "放課後クライマックスガールズのタオル", icon: "towel", tone: "amber" },
+  towel_alstroemeria: { label: "アルストロメリアのタオル", icon: "towel", tone: "pink" },
+  towel_straylight: { label: "ストレイライトのタオル", icon: "towel", tone: "gray" },
+  towel_noctchill: { label: "ノクチルのタオル", icon: "towel", tone: "mint" },
+  towel_shhis: { label: "シーズのタオル", icon: "towel", tone: "gray" },
+  towel_cometik: { label: "コメティックのタオル", icon: "towel", tone: "gray" },
 };
 
 /**

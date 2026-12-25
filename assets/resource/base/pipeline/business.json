@@ -457,8 +457,8 @@
     "SC.Business.Select.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Business.Anchor.Select.Title",
-            "SC.Business.Anchor.Select.Decide"
+            "SC.Business.Anchor.Select.Decide",
+            "SC.Business.Anchor.Select.Title"
         ]
     },
     "SC.Business.Anchor.Change.Title": {
@@ -477,9 +477,9 @@
     "SC.Business.Change.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Business.Anchor.Change.Title",
             "SC.Business.Anchor.Select.Decide",
-            "SC.Business.BackKey.Ready"
+            "SC.Business.BackKey.Ready",
+            "SC.Business.Anchor.Change.Title"
         ]
     },
     "SC.Business.State.Fresh": {
@@ -1116,7 +1116,7 @@
             10
         ],
         "pre_delay": 0,
-        "post_delay": 500,
+        "post_delay": 250,
         "max_hit": 4,
         "timeout": 10000,
         "next": [
@@ -1430,7 +1430,7 @@
             10
         ],
         "pre_delay": 0,
-        "post_delay": 500,
+        "post_delay": 250,
         "max_hit": 4,
         "timeout": 10000,
         "next": [
@@ -1482,7 +1482,7 @@
             9
         ],
         "pre_delay": 0,
-        "post_delay": 500,
+        "post_delay": 250,
         "max_hit": 3,
         "timeout": 10000,
         "next": [

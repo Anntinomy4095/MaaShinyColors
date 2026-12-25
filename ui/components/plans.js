@@ -5,7 +5,7 @@
 // (localStorage, like the ノウハウ wanted-list fallback). A plan is a snapshot of tasks + removed_tasks; it never holds
 // live-input authorisation (applying one goes through sanitizeProfile like any stored profile). Pure helpers first
 // (unit-tested offline), DOM below.
-import { h } from "./dom.js";
+import { h, symBtn } from "./dom.js";
 import { loadLocal, saveLocal } from "./bridge.js";
 import { sanitizeProfile, PROFILE_VERSION } from "./store.js";
 
@@ -292,7 +292,7 @@ export function saveIndicator(state, actions) {
   const items = [];
   if (status.state === "failed") {
     items.push(h("span", { class: "save-state is-failed", role: "status", title: status.error || null }, h("span", { class: "save-dot", "aria-hidden": "true" }), h("span", { text: SAVE_TEXT.failed })));
-    items.push(h("button", { class: "btn btn-text btn-small", type: "button", dataset: { focusKey: "save-retry" }, onclick: () => actions.retrySave() }, "重试"));
+    items.push(symBtn("refresh", "", "重试", "save-retry", () => actions.retrySave()));
   }
   return items;
 }

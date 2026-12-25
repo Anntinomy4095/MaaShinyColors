@@ -17,6 +17,7 @@ internal static class UiDockSelfTest
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    private const int WmQueryEndSession = 0x0011, WmEndSession = 0x0016;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr window, int index);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -68,6 +69,10 @@ internal static class UiDockSelfTest
         }
         int Ready() => dock.Router.Decisions.Count(decision => decision.Command == "log.subscribe" && decision.Accepted);
 
+        // A run that is going stays on the page: it comes back after a crash and goes on until the window is closed.
+        LastEngine = dock.Engine;
+        StartFakeRun(form, dock);
+        var working = await Until(() => (string?)dock.Engine.Current()?["tasks"]?[0]?["status"] == "running");
         var readyBefore = Ready();
         var renderers = dock.Panel.SelfTestRenderers;
         End(renderers);
@@ -76,6 +81,29 @@ internal static class UiDockSelfTest
         var streams = await Until(() => statuses.Count >= count + 2);
         check("crashed_panel_page_comes_back", renderers.Length > 0 && back && streams && dock.Panel.ProcessFailures >= 1
             && form.HostGuardReason is null, new { renderers, back, streams, dock.Panel.LastError });
+        await Task.Delay(1_200);
+        var panelPng = Path.Combine(Path.GetDirectoryName(dock.HostPrefsPath)!, $"panel-after-crash-{(dock.Palette.Background.GetBrightness() < 0.5f ? "dark" : "light")}.png");
+        await dock.Panel.SavePanelPngAsync(panelPng);
+        check("run_goes_on_behind_a_crashed_page", working && dock.Engine.Active && (string?)statuses[^1]["engine_run"]?["run_id"] == dock.Engine.ActiveRunId
+            && (string?)statuses[^1]["engine_run"]?["tasks"]?[0]?["status"] == "running", new { panelPng, run = statuses[^1]["engine_run"]?.ToJsonString() });
+
+        // The page's process is stopped, not ended: it answers nothing, like a page that hangs.
+        var frozen = form.SelfTestRenderers;
+        var sequence = form.CaptureSequence;
+        foreach (var pid in frozen) { Suspend(pid, true); }
+        var watch = Stopwatch.StartNew();
+        string hung;
+        try { hung = "png:" + (await form.SelfTestCaptureAsync().WaitAsync(TimeSpan.FromSeconds(20))).Length; }
+        catch (Exception exception) { hung = exception.GetType().Name + ":" + exception.Message; }
+        var hungMs = watch.ElapsedMilliseconds;
+        var unbound = form.CaptureSequence == sequence;
+        foreach (var pid in frozen) { Suspend(pid, false); }
+        string answered;
+        try { answered = "png:" + (await form.SelfTestCaptureAsync().WaitAsync(TimeSpan.FromSeconds(20))).Length; }
+        catch (Exception exception) { answered = exception.GetType().Name + ":" + exception.Message; }
+        check("hung_game_page_ends_the_capture_in_time", frozen.Length > 0 && hung.StartsWith("TimeoutException:截图超时") && hungMs < 6_000 && unbound
+            && answered.StartsWith("png:"), new { frozen, hung, hungMs, unbound, answered });
+
 
         renderers = form.SelfTestRenderers;
         End(renderers);
@@ -95,6 +123,32 @@ internal static class UiDockSelfTest
             new { lost, streams, form.HostGuardReason });
     }
 
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] private static extern int NtSuspendProcess(IntPtr process);
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] private static extern int NtResumeProcess(IntPtr process);
+    private static void Suspend(int pid, bool on)
+    { using var process = Process.GetProcessById(pid); _ = on ? NtSuspendProcess(process.Handle) : NtResumeProcess(process.Handle); }
+
+    private static Ui.UiEngineSupervisor? LastEngine { get; set; }
+
+    /// <summary>tests/fixtures/ui/fake_engine.py as the engine of this window: never Maa, never a click. Its run folder is under
+    /// the self-test output, not in the user's history.</summary>
+    private static void StartFakeRun(CompositionDemoForm form, Ui.UiGameDock dock)
+    {
+        var root = Ui.UiPaths.RepoRoot();
+        void Set(string name, object value) => typeof(Ui.UiEngineSupervisor)
+            .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(dock.Engine, value);
+        Set("_runsRoot", Path.ChangeExtension(dock.HostPrefsPath, ".runs"));
+        Set("_command", (Func<Ui.UiEngineLaunch, ProcessStartInfo>)(launch =>
+        {
+            var info = Ui.UiEngineSupervisor.NewStartInfo(root, Path.Combine(root, ".venv", "Scripts", "python.exe"));
+            foreach (var argument in new[] { "-X", "utf8", Path.Combine(root, "tests", "fixtures", "ui", "fake_engine.py"), "--scenario", "stop_bridge" })
+            { info.ArgumentList.Add(argument); }
+            Ui.UiEngineSupervisor.AddEngineArguments(info, launch);
+            return info;
+        }));
+        dock.Engine.Start("read_only", JsonNode.Parse("[{\"name\":\"Startup\",\"enabled\":true},{\"name\":\"Shop\",\"enabled\":true}]")!.AsArray(), null, form.BridgeSessionPath, null);
+    }
+
     private static void RunTheme(string output, string theme, List<object> checks)
     {
         var profile = Path.Combine(output, "webview2-game-demo-" + theme);
@@ -109,6 +163,10 @@ internal static class UiDockSelfTest
         var form = new CompositionDemoForm(options) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) };
         uint gameBrowser = 0, uiBrowser = 0;
         var closingSeen = false;
+        var closeStarted = new Stopwatch();
+        var longestGap = 0L;
+        string? waitNotice = null;
+        LastEngine = null;
         form.FormClosing += (_, _) => closingSeen = true;
         form.Shown += async (_, _) =>
         {
@@ -198,12 +256,36 @@ internal static class UiDockSelfTest
                 var frame = Path.Combine(output, $"window-frame-{theme}.png");
                 Check("frame_screenshot", Ui.UiSelfTest.SaveFramePng(form, frame), frame);
                 await dock.Panel.SavePanelPngAsync(Path.Combine(output, $"panel-dock-{theme}.png"));
+                Check("footer_shows_connection", form.ChromeFooter!.Status == ("已连接", Ui.UiHostChrome.Tone.Success), form.ChromeFooter.Status.Text);
                 await FramelessChecks(form, output, Check);
                 await ProcessLossChecks(form, dock, statuses, Check);
             }
             catch (Exception exception) { Check("no_exception", false, exception.ToString()); }
             finally
             {
+                // Windows asks to shut down and another program cancels it (messages to this window only): the run goes on, and the
+                // 关闭 below still waits for it.
+                if (!form.IsDisposed && LastEngine is { } engine)
+                {
+                    var wasRunning = engine.Active;
+                    var allowed = SendMessage(form.Handle, WmQueryEndSession, IntPtr.Zero, IntPtr.Zero);
+                    SendMessage(form.Handle, WmEndSession, IntPtr.Zero, IntPtr.Zero);
+                    Check("cancelled_shutdown_leaves_the_run_going", wasRunning && allowed == 1 && form.Visible && engine.Active
+                        && (bool?)engine.Current()?["stopping"] == false && !form.ClosingAfterWork && form.UiDock?.Router.Closing == false,
+                        new { wasRunning, allowed = (long)allowed, form.Visible, engine.Active, form.ClosingAfterWork });
+                    closingSeen = false;
+                }
+                closeStarted.Start();
+                var beat = new System.Windows.Forms.Timer { Interval = 50 };
+                var last = 0L;
+                beat.Tick += (_, _) =>
+                {
+                    longestGap = Math.Max(longestGap, closeStarted.ElapsedMilliseconds - last);
+                    last = closeStarted.ElapsedMilliseconds;
+                    waitNotice ??= form.ClosingAfterWork ? form.ChromeHeader?.Notice : null;
+                };
+                beat.Start();
+                form.FormClosed += (_, _) => beat.Dispose();
                 // close through the host-painted 关闭 button (a left-click message on it), i.e. the normal FormClosing path.
                 var buttons = form.WindowButtons;
                 if (buttons is not null && !form.IsDisposed)
@@ -217,6 +299,11 @@ internal static class UiDockSelfTest
         };
         Application.Run(form);
         checks.Add(new { check = theme + ":close_button_uses_form_closing", pass = closingSeen, detail = (object?)null });
+        // 关闭 (pressed twice above) with a run active: the child gets its answer from the window, stops by itself and is not killed.
+        var ending = LastEngine?.History.FirstOrDefault();
+        checks.Add(new { check = theme + ":close_waits_for_the_run_with_the_window_alive", pass = (bool?)ending?["killed"] == false && (bool?)ending["events_complete"] == true
+            && LastEngine?.Active == false && longestGap < 2_000 && closeStarted.ElapsedMilliseconds < 15_000 && waitNotice == "正在停止任务，停止后关闭",
+            detail = (object)new { ending = ending?.ToJsonString(), longestGap, ms = closeStarted.ElapsedMilliseconds, waitNotice } });
         // The window size left by the resize checks was saved on close (host-owned prefs next to the self-test profile).
         var saved = Ui.UiHostPrefs.Load(Path.ChangeExtension(uiProfile, ".host-window.json"));
         checks.Add(new { check = theme + ":window_prefs_saved_on_close", pass = saved.Width == LastClient.Width
@@ -295,8 +382,13 @@ internal static class UiDockSelfTest
         check("background_run_missing_key_off", !Ui.UiHostPrefs.Load(path).BackgroundRun, File.ReadAllText(path));
         File.WriteAllText(path, "{\"width\": 1700, \"height\": 800, \"background_run\": true}");
         check("background_run_on_kept", Ui.UiHostPrefs.Load(path).BackgroundRun, File.ReadAllText(path));
+        // 翻译球 (v0.2): off for an old file without the key, kept when saved on.
+        check("translation_ball_missing_key_off", !Ui.UiHostPrefs.Load(path).TranslationBall, File.ReadAllText(path));
+        File.WriteAllText(path, "{\"width\": 1700, \"height\": 800, \"translation_ball\": true}");
+        check("translation_ball_on_kept", Ui.UiHostPrefs.Load(path).TranslationBall, File.ReadAllText(path));
         File.WriteAllText(path, "{\"width\": 10, \"height\": 99999, \"maximized\": \"yes\", \"muted\": 1}");
-        check("prefs_out_of_range_fall_back", Ui.UiHostPrefs.Load(path) == Ui.UiHostPrefs.Default, File.ReadAllText(path));
+        // a saved file without stage283_role_target keeps the old "flush" goal; only a new install starts on "auto"
+        check("prefs_out_of_range_fall_back", Ui.UiHostPrefs.Load(path) == Ui.UiHostPrefs.Default with { Stage283RoleTarget = "flush" }, File.ReadAllText(path));
         File.WriteAllText(path, "not json");
         check("prefs_invalid_json_default", Ui.UiHostPrefs.Load(path) == Ui.UiHostPrefs.Default, null);
         check("prefs_missing_default", Ui.UiHostPrefs.Load(path + ".missing") == Ui.UiHostPrefs.Default, null);
@@ -510,6 +602,36 @@ internal static class UiDockSelfTest
         await Task.Delay(300);
         size = form.Size;
         check("back_to_1_to_1", form.DisplayScale == 1 && form.GameViewport.Bounds == new Rectangle(0, GameDisplay.HeaderPx(1, form.ChromeScale), 1280, 720) && Consistent(), Describe());
+        // Footer size button: shows the displayed size, opens the list, resizes the window with the panel's
+        // width kept; the bottom edge below it still resizes; the guard accepts the new display.
+        var footer = form.ChromeFooter!;
+        var sizeButton = footer.ToolBounds(Ui.UiHostChrome.Tool.Size);
+        SendMessage(footer.Handle, WmLButtonDown, (IntPtr)1, Lp(Center(sizeButton)));
+        SendMessage(footer.Handle, WmLButtonUp, IntPtr.Zero, Lp(Center(sizeButton)));
+        await Task.Delay(400);
+        var sizeMenu = form.SizeMenu;
+        var entries = sizeMenu?.Items.Cast<ToolStripItem>().Select(item => item.Text).ToArray() ?? [];
+        check("size_button_opens_list", footer.Label == "1280 × 720" && sizeMenu is { Visible: true } && entries.Contains("960 × 540")
+            && sizeMenu.Items.OfType<ToolStripMenuItem>().Single(item => item.Checked).Text == "1280 × 720"
+            && HitTest(footer, Center(sizeButton)) == HtClient && HitTest(footer, new Point(sizeButton.Left + 4, footer.Height - 1)) == HtTransparent,
+            new { label = footer.Label, visible = sizeMenu?.Visible, entries, button = sizeButton.ToString() });
+        if (sizeMenu is { Visible: true })
+        {
+            using var picture = new Bitmap(sizeMenu.Width, sizeMenu.Height);
+            sizeMenu.DrawToBitmap(picture, new Rectangle(Point.Empty, picture.Size));
+            picture.Save(Path.Combine(output, $"size-menu-{theme}.png"));
+        }
+        var panelKept = panel.Width;
+        sizeMenu?.Items.Cast<ToolStripItem>().Single(item => item.Text == "960 × 540").PerformClick();
+        await Task.Delay(500);
+        check("size_list_resizes_window", form.DisplaySize == new Size(960, 540) && footer.Label == "960 × 540" && panel.Width == panelKept
+            && Consistent() && work.Contains(form.Bounds) && Ui.UiHostPrefs.Load(dock.HostPrefsPath).Width == form.ClientSize.Width
+            && await GuardSettled() is null, Describe() + " guard " + form.HostGuardReason);
+        var sizePng = Path.Combine(output, $"window-size-960-{theme}.png");
+        check("size_960_screenshot", Ui.UiSelfTest.SaveWindowPng(form, sizePng), sizePng);
+        var sizedBack = form.SetGameSize(1280);
+        await Task.Delay(500);
+        check("size_list_back_to_default", sizedBack && form.DisplayScale == 1 && form.Size == size && Consistent() && await GuardSettled() is null, Describe());
         // 2026-10-16 面板位置 left: the dock mirrors (game column at the right, panel on the left), the guard still accepts
         // the game view, the header keeps its icons left of the window buttons, the left edge is a resize handle; then back.
         var leftApplied = form.SetPanelLeft(true);
@@ -519,7 +641,8 @@ internal static class UiDockSelfTest
         check("panel_left_mirrors", leftApplied == true && form.PanelLeft && Consistent() && panel.Left < form.GameViewport.Left
             && form.GameViewport.Right == form.ClientSize.Width && buttons.Right == form.ClientSize.Width && header.RightInset == buttons.Width
             && muteRight <= buttons.Left && HitTest(form, new Point(1, 400)) == HtLeft
-            && dock.Router.PanelSide?.Invoke() == "left" && await GuardSettled() is null,
+            && dock.Router.PanelSide?.Invoke() == "left" && dock.Router.PanelTopInset?.Invoke() == (int)Math.Round(panel.Top / form.ChromeScale)
+            && await GuardSettled() is null,
             new { layout = Describe(), muteRight, buttonsLeft = buttons.Left, inset = header.RightInset, guard = form.HostGuardReason,
                 consistent = Consistent(), left = HitTest(form, new Point(1, 400)), status = dock.Router.PanelSide?.Invoke() });
         var leftPng = Path.Combine(output, $"window-panel-left-{theme}.png");

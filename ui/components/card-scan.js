@@ -33,7 +33,7 @@ export const REASON_TEXT = {
   overlap_lost: "滚动后与上一页对不上（页面可能还在加载或有弹窗）",
   content_stuck: "列表滚不动了（没到底）",
   abort: "中途离开了列表页面",
-  card_library_missing: "本机还没有卡牌数据：先在「资源 → 卡牌数据」下载",
+  card_library_missing: "缺少卡牌数据：在「资源 → 卡牌数据」下载",
   user_stop: "你停止了扫描",
   deadline: "超过预定时长（50 分钟）",
   killed_after_stop: "停止后进程未退出，已被终止",
@@ -105,7 +105,7 @@ export function cardScanGate(policy, host) {
       ? "读取 S/P 卡的持有、Lv 和凸数 · 约 10–20 分钟"
       : running ? "扫描进行中"
       : blocker ? `现在不能扫描：${blockText}`
-      : "此功能暂不可用：需要更新程序",
+      : "此功能暂不可用：需更新程序",
     // Developer view only (设置 → 开发者): the exact condition behind 暂不可用.
     detail: policyReady ? "" : `动作与入口仍禁用，需监督校准（单格滚轮位移与完整扫描）后开放${reason ? `（${reason}）` : ""}`,
   };
@@ -117,13 +117,13 @@ export function gateTitle(gate, developer = false) {
 ${gate.detail}` : gate?.title || "";
 }
 
+// UI conciseness pass: one line; low-confidence cards go to 「待确认」 (said on the result, not here)
 export const CONFIRM_LINES = [
-  "扫描时勿触碰游戏；可随时停止并保留进度",
-  "不确定的卡放入「待确认」",
+  "扫描时请勿操作游戏",
 ];
 
 // 2026-11-23 (user): the scan compares every tile with the local card images; without them it downloads them first.
-export const LIBRARY_LINE = "本机还没有卡图：先自动下载（约 5 分钟），完成后开始扫描";
+export const LIBRARY_LINE = "先下载卡图（约 5 分钟）再扫描";
 
 function scopeKeyOf(tabs) {
   if (!Array.isArray(tabs) || tabs.length === 0 || tabs.length >= 2) return "all";
@@ -233,9 +233,9 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
   const renderControls = () => {
     const willResume = matchesPending(currentSelection());
     if (resumeHint) {
-      resumeHint.textContent = willResume
-        ? "点「继续扫描」接续上次断点，也可调整下方范围后从头扫描"
-        : "已更改范围，将按新选择从头扫描";
+      // the 继续扫描 / 从头扫描 buttons say the choice; only a changed scope needs a word
+      resumeHint.textContent = willResume ? "" : "范围已改，从头扫描";
+      resumeHint.hidden = willResume;
     }
     if (restartBtn) restartBtn.hidden = !willResume;
     ssrToggle.classList.toggle("is-on", stopBelowSsr);
@@ -337,7 +337,7 @@ export function cardScanProgress(scan, { onStop } = {}) {
     h("span", { class: "card-scan-title small", text: stopping ? "正在停止扫描…" : "扫描持有卡中，请勿操作游戏" }),
     h("span", { class: "card-scan-line muted small num", dataset: { cardScanLine: "1" }, text: progressText(scan) }),
     h("button", { type: "button", class: "btn btn-small btn-emergency", disabled: stopping ? "" : null, dataset: { focusKey: "holdings-card-scan-stop" },
-      title: "停止扫描：回到首页后结束，已读进度与结果会保存，下次可续扫", onclick: () => onStop?.() }, stopping ? "停止中…" : "停止"));
+      onclick: () => onStop?.() }, stopping ? "停止中…" : "停止"));
 }
 
 /** Per-second tick: refresh only the progress line in place (no panel rebuild, so icons never flicker). */

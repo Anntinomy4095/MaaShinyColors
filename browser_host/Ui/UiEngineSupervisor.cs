@@ -27,7 +27,8 @@ internal sealed record UiEngineLimits(
 
 /// <summary>Everything one run needs on disk; all paths live in a fresh private run folder and never reach the page.</summary>
 internal sealed record UiEngineLaunch(string RunId, string RunFolder, string ProfilePath, string EventsPath, string StopPath,
-    string SummaryPath, string? SessionPath, string? FramesPath, bool Wing = false, bool AllowProduceSpend = false, bool Daily = false);
+    string SummaryPath, string? SessionPath, string? FramesPath, bool Wing = false, bool AllowProduceSpend = false, bool Daily = false,
+    bool Stage283 = false, bool AllowStage283Spend = false);
 
 /// <summary>
 /// 2026-10-11 readiness gate for the supervised W.I.N.G. run from the 任务 page (run.start mode supervised_wing), the
@@ -102,6 +103,27 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     internal event Action<string, JsonObject>? Output;
 
     internal bool Active => _run is not null;
+
+    /// <summary>status.update.engine_run: the active run for a page that was loaded again (null = none).</summary>
+    internal JsonObject? Current()
+    {
+        if (_run is not { Finalized: false } run) { return null; }
+        var tasks = new JsonArray();
+        foreach (var task in run.Tasks)
+        {
+            var known = run.EventStatus.TryGetValue(task, out var result);
+            tasks.Add(new JsonObject
+            {
+                ["name"] = task, ["status"] = known ? result.Status : run.TasksStarted.Contains(task) ? "running" : "pending",
+                ["reason"] = known ? result.Reason : null,
+            });
+        }
+        return new JsonObject
+        {
+            ["run_id"] = run.Launch.RunId, ["mode"] = run.Mode, ["stopping"] = run.StopRequestedMs is not null || run.EngineStopSeen,
+            ["started_at"] = run.StartedAt.ToString("O", CultureInfo.InvariantCulture), ["tasks"] = tasks,
+        };
+    }
     internal string? ActiveRunId => _run?.Launch.RunId;
     internal IReadOnlyList<JsonObject> History => _history;
     internal string RunsRoot => _runsRoot;
@@ -156,11 +178,26 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         // ANN-17 supervised daily (run.start supervised_daily): ui_engine runs the ticked tasks live as one supervised
         // sequence; the spend actions come only from the ticked tasks' own spend options in the run profile.
         else if (launch.Daily && launch.SessionPath is not null) { info.ArgumentList.Add("--daily"); }
+        // v0.2 supervised 283 Stage (run.start supervised_stage283): ui_engine runs Stage283Auto live; the spend flag
+        // only when the page asked to allow starting a new run (30 natural stamina).
+        else if (launch.Stage283 && launch.SessionPath is not null)
+        {
+            info.ArgumentList.Add("--stage283");
+            if (launch.AllowStage283Spend) { info.ArgumentList.Add("--allow-stage283-spend"); }
+        }
     }
 
     internal const string WingMode = "supervised_wing";
     internal const string DailyMode = "supervised_daily";
+    internal const string Stage283Mode = "supervised_stage283";
     internal const string WingTask = "AutoProduce";
+    internal const string Stage283Task = "Stage283Auto";
+    private const double Stage283TaskTimeoutS = 2 * 3600;
+    private const double Stage283ExtraRunS = 2 * 3600;
+
+    /// <summary>Planned 283 Stage runs (saved stage283_auto.runs): 1–5, 1 when absent or out of range.</summary>
+    internal static int Stage283Runs(JsonObject? stage283Auto) =>
+        stage283Auto?["runs"] is JsonValue value && value.TryGetValue<int>(out var runs) && runs is >= 1 and <= 5 ? runs : 1;
     /// <summary>run_tasks names the supervised entry "Wing"; the page knows the row as AutoProduce.</summary>
     private const string WingEngineTask = "Wing";
     // 2026-10-11 review P1-4: tools/ui_engine.py loops W.I.N.G. segments (each <=60 min, 35 s apart, total <=210 min).
@@ -186,10 +223,10 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     /// Exactly one of <paramref name="sessionPath"/> (read-only against the host) and <paramref name="framesPath"/> (offline).
     /// </summary>
     internal string Start(string mode, JsonArray tasks, double? taskTimeoutS, string? sessionPath, string? framesPath,
-        bool allowProduceSpend = false, JsonObject? ownedCards = null)
+        bool allowProduceSpend = false, JsonObject? ownedCards = null, bool allowStage283Spend = false, JsonObject? stage283Auto = null)
     {
         if (_run is not null) { throw new InvalidOperationException("已有运行进行中。"); }
-        if (mode is not ("read_only" or "offline_replay" or WingMode or DailyMode)) { throw new InvalidOperationException("不支持的运行方式。"); }
+        if (mode is not ("read_only" or "offline_replay" or WingMode or DailyMode or Stage283Mode)) { throw new InvalidOperationException("不支持的运行方式。"); }
         if ((sessionPath is null) == (framesPath is null)) { throw new InvalidOperationException("运行来源无效。"); }
         var enabled = tasks.Where(item => item?["enabled"]?.GetValue<bool>() == true).Select(item => (string)item!["name"]!).ToList();
         if (enabled.Count == 0) { throw new InvalidOperationException("没有启用的任务。"); }
@@ -200,7 +237,12 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         var daily = mode == DailyMode;
         if (daily && (sessionPath is null || enabled.Contains(WingTask)))
         { throw new InvalidOperationException("实机日常只能在游戏窗口中运行，且不含 W.I.N.G.。"); }
+        var stage283 = mode == Stage283Mode;
+        if (stage283 && (sessionPath is null || enabled.Count != 1 || enabled[0] != Stage283Task))
+        { throw new InvalidOperationException("283 Stage 需要单独运行，且只能在游戏窗口中运行。"); }
+        if (allowStage283Spend && !stage283) { throw new InvalidOperationException("283 Stage 体力授权只用于 283 Stage。"); }
         if (wing) { taskTimeoutS = WingTaskTimeoutS + (WingRuns(tasks) - 1) * WingExtraRunS; }
+        if (stage283) { taskTimeoutS = Stage283TaskTimeoutS + (Stage283Runs(stage283Auto) - 1) * Stage283ExtraRunS; }
 
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         var runId = $"ui-{stamp}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3)).ToLowerInvariant()}";
@@ -208,11 +250,13 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         Directory.CreateDirectory(_runsRoot);
         Directory.CreateDirectory(folder);
         var launch = new UiEngineLaunch(runId, folder, Path.Combine(folder, "profile.json"), Path.Combine(folder, "events.jsonl"),
-            Path.Combine(folder, "stop.flag"), Path.Combine(folder, "summary.json"), sessionPath, framesPath, wing, wing && allowProduceSpend, daily);
+            Path.Combine(folder, "stop.flag"), Path.Combine(folder, "summary.json"), sessionPath, framesPath, wing, wing && allowProduceSpend, daily,
+            stage283, stage283 && allowStage283Spend);
         var profile = new JsonObject { ["schema_version"] = 1, ["tasks"] = tasks.DeepClone() };
         // Wing modelling and the daily Auto 自动编队 use only the saved, sanitised ownership snapshot; other engine runs
         // still carry tasks only.
-        if ((wing || daily) && ownedCards is not null) { profile["owned_cards"] = UiProfileStore.SanitizeOwnedCards(ownedCards); }
+        if ((wing || daily || stage283) && ownedCards is not null) { profile["owned_cards"] = UiProfileStore.SanitizeOwnedCards(ownedCards); }
+        if (stage283 && stage283Auto is not null) { profile["stage283_auto"] = stage283Auto.DeepClone(); }
         if (taskTimeoutS is { } timeout) { profile["task_timeout_s"] = timeout; }
         using (var stream = new FileStream(launch.ProfilePath, FileMode.CreateNew, FileAccess.Write))
         { stream.Write(Encoding.UTF8.GetBytes(profile.ToJsonString(UiMessageRouter.JsonOptions))); }
@@ -237,11 +281,13 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         run.Process = process;
         _run = run;
         Emit("run.update", new JsonObject { ["run_id"] = runId, ["state"] = "starting", ["task"] = null });
-        Log(wing || daily ? "warn" : "info", null, "run", wing
-            ? $"开始：W.I.N.G.（实机，会点击游戏；{(launch.AllowProduceSpend ? "没有进行中的一局时会开新一局，消耗体力 30" : "只接着跑进行中的一局，不开新一局")}）。请不要触碰游戏画面。"
+        Log("info", null, "run", wing
+            ? "开始 W.I.N.G." + (launch.AllowProduceSpend ? "，开新局消耗：体力 30" : "，接续进行中的一局")
+            : stage283
+            ? "开始 283 Stage" + (launch.AllowStage283Spend ? (Stage283Runs(stage283Auto) > 1 ? $"，最多 {Stage283Runs(stage283Auto)} 局" : "") + "，开新局消耗：每局体力 30" : "，接续进行中的一局")
             : daily
-            ? $"开始：{enabled.Count} 个日常任务（实机，按方案顺序点击游戏；只有勾选且打开消耗选项的任务会消耗）。请不要触碰游戏画面。"
-            : $"开始：{enabled.Count} 个任务（{(mode == "offline_replay" ? "离线回放" : "识别")}，不点击、不消耗）");
+            ? $"开始日常，{enabled.Count} 个任务"
+            : $"开始{(mode == "offline_replay" ? "离线回放" : "识别")}，{enabled.Count} 个任务");
         return runId;
     }
 
@@ -258,12 +304,10 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             run.GraceMs = Math.Min(run.GraceMs ?? long.MaxValue, emergency ? _limits.EmergencyGraceMs : _limits.CooperativeGraceMs);
             if (!TouchStopFile(run))
             {
-                Log("error", null, "stop", "无法写入停止文件；将在宽限期后终止引擎，结果不确定");
+                Log("error", null, "stop", "停止请求写入失败，稍后强制终止，结果不确定");
             }
             Emit("run.update", new JsonObject { ["run_id"] = run.Launch.RunId, ["state"] = "stopping", ["task"] = null, ["reason"] = emergency ? "emergency" : "cooperative" });
-            Log(emergency ? "error" : "warn", null, "stop", emergency
-                ? "紧急停止：已请求整轮停止；若引擎未及时退出将被终止，本次结果需人工核对"
-                : "已请求停止：当前任务按中断结算，后续任务不再开始");
+            Log(emergency ? "warn" : "info", null, "stop", emergency ? "紧急停止，正在结束运行" : "正在停止，后续任务不再开始");
         }
         return true;
     }
@@ -310,13 +354,13 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         if (!run.SawRunStarted && run.StopRequestedMs is null && now - run.StartedMs > _limits.StartupTimeoutMs)
         {
             run.TimeoutReason = "引擎启动超时";
-            Log("error", null, "timeout", "引擎在限定时间内没有开始运行，正在停止");
+            Log("error", null, "timeout", "启动超时，正在停止");
             RequestStop("cooperative");
         }
         else if (run.StopRequestedMs is null && now - run.StartedMs > run.DeadlineMs)
         {
             run.TimeoutReason = "整轮运行超时";
-            Log("error", null, "timeout", "整轮运行超过时限，正在停止");
+            Log("error", null, "timeout", "运行超时，正在停止");
             RequestStop("cooperative");
         }
         if (run.StopRequestedMs is { } stopAt && now - stopAt > run.GraceMs
@@ -326,7 +370,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             run.Killed = true;
             run.KillAttempts++;
             run.KilledMs = now;
-            if (first) { Log("error", null, "kill", "引擎未在宽限期内退出，已强制终止；本次结果不确定，需人工核对，不会自动重试"); }
+            if (first) { Log("error", null, "kill", "程序未响应，已强制终止，结果不确定"); }
             try { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException)
             { Log("error", null, "kill", "强制终止失败：" + exception.GetType().Name); }
@@ -376,7 +420,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
     {
         if (run.EventsBroken is not null) { return; }
         run.EventsBroken = reason;
-        Log("error", null, "events", $"运行事件无效（{reason}），本次结果按不确定处理");
+        Log("error", null, "events", $"运行记录读取失败（{reason}），结果不确定");
         if (!run.Finalized && run.Process is { } process)
         {
             bool alive;
@@ -430,7 +474,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
                 }
                 reason = UiTaskResult.Reason(task, status, reason, run.Readings);
                 if (status == "failed" && UiTaskResult.IsUncertainOutcome(reason)) { status = "uncertain"; }
-                run.EventStatus[task] = (status, raw);
+                run.EventStatus[task] = (status, raw, reason);
                 // Live display only; the final result is reconciled with the summary when the run ends.
                 Emit("run.update", new JsonObject { ["run_id"] = id, ["state"] = "running", ["task"] = task, ["status"] = status, ["reason"] = reason });
                 Log(status switch { "failed" => "error", "uncertain" => "warn", _ => "info" }, task, "task_end", $"结束：{StatusText(status)}{(reason is null ? "" : "（" + reason + "）")}");
@@ -458,8 +502,10 @@ internal sealed partial class UiEngineSupervisor : IDisposable
                 var node = Str(row["node"]);
                 var state = Str(row["status"]);
                 if (node is null || !Identifier().IsMatch(node) || state is not ("succeeded" or "failed")) { break; }
+                // Each task's step dispatcher passes on every step: the same line a dozen times per task.
+                if (state == "succeeded" && (node.EndsWith(".Main", StringComparison.Ordinal) || node == "SC.Common.GoHome")) { break; }
                 if (run.NodeLogs++ >= _limits.MaxNodeLogs) { break; }
-                Log(state == "failed" ? "warn" : "debug", task, "node", $"{node} {(state == "failed" ? "未通过" : "通过")}");
+                Log("debug", task, "node", $"{node} {(state == "failed" ? "未通过" : "通过")}");
                 break;
             }
             case "click.request":
@@ -469,16 +515,16 @@ internal sealed partial class UiEngineSupervisor : IDisposable
                 var result = Str(row["result"]);
                 var safeAction = action is not null && Identifier().IsMatch(action) ? action : "?";
                 var safeResult = result is not null && Identifier().IsMatch(result) ? result : "?";
-                Log(safeResult is "sent" or "intent" ? "info" : "warn", task, "click", $"点击 {safeAction}：{safeResult}");
+                Log("debug", task, "click", $"点击 {safeAction}：{safeResult}");
                 break;
             }
             case "refusal":
-                Log("warn", task, "refusal", "任务报告拒绝或失败");
+                Log("debug", task, "refusal", "任务报告拒绝或失败");
                 break;
             case "run.stop_requested":
                 run.EngineStopSeen = true;
                 Emit("run.update", new JsonObject { ["run_id"] = id, ["state"] = "stopping", ["task"] = null, ["reason"] = run.Emergency ? "emergency" : "cooperative" });
-                Log("warn", null, "stop", "引擎已锁存停止：" + (Str(row["reason"]) is { } why && Identifier().IsMatch(why) ? why : "unknown"));
+                Log("debug", null, "stop", "停止原因：" + (Str(row["reason"]) is { } why && Identifier().IsMatch(why) ? why : "unknown"));
                 break;
             case "run.finished":
                 run.SawRunFinished = true;
@@ -566,7 +612,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             if (string.IsNullOrWhiteSpace(line)) { continue; }
             if (line.Contains("\"spend_deferred\"", StringComparison.Ordinal))
             {
-                Log("info", null, "spend", "消耗开关已记录；界面运行（识别 / 离线回放）不点击、不消耗");
+                Log("info", null, "spend", "识别与离线回放不点击、不消耗");
                 continue;
             }
             if (run.ForwardedOutput++ >= _limits.MaxForwardedOutputLines) { continue; }
@@ -633,6 +679,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             else if (hasEvent && fromSummary is { } s)
             {
                 var consistent = fromEvent.Status == s.Status
+                    || (fromEvent.Raw == "interrupted" && s.Status == "skipped" && run.EngineStopSeen && !run.Killed)
                     || (fromEvent.Status == "failed" && s.Status == "uncertain" && UiTaskResult.IsUncertainOutcome(s.Reason));
                 final = consistent ? (s.Status, s.Reason) : ("uncertain", "事件与运行摘要不一致，需人工核对");
             }
@@ -674,7 +721,8 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         };
         if (summaryProblem is not null && !refusedBeforeStart) { Log("warn", null, "summary", summaryProblem); }
         Log(result switch { "succeeded" => "info", "stopped" => "warn", _ => "error" }, null, "run",
-            $"运行结束：{reason}（退出码 {(run.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "未知")}）");
+            $"运行结束：{reason}");
+        Log("debug", null, "exit", $"退出码 {(run.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "未知")}");
         var record = new JsonObject
         {
             ["id"] = run.Launch.RunId,
@@ -690,13 +738,13 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             ["readings"] = new JsonArray(run.Readings.Select(item => (JsonNode)item.DeepClone()).ToArray()),
         };
         WriteRecord(run, record);
-        if (run.Launch.Wing && PublishGameAsset(run, "team-snapshot.js", 64 * 1024)) { Log("info", WingTask, "snapshot", "已更新 W.I.N.G. 编队快照（上次读取）"); }
-        if (run.Launch.Wing && PublishGameAsset(run, "produce-end-last.js", 256 * 1024)) { Log("info", WingTask, "end", "已更新 Produce 结束摘要"); }
-        if (run.Launch.Wing && PublishGameAsset(run, "wing-recap-last.js", 256 * 1024)) { Log("info", WingTask, "recap", "已更新 Produce 决策复盘"); }
+        if (run.Launch.Wing && PublishGameAsset(run, "team-snapshot.js", 64 * 1024)) { Log("debug", WingTask, "snapshot", "编队快照已更新"); }
+        if (run.Launch.Wing && PublishGameAsset(run, "produce-end-last.js", 256 * 1024)) { Log("debug", WingTask, "end", "结算已更新"); }
+        if (run.Launch.Wing && PublishGameAsset(run, "wing-recap-last.js", 256 * 1024)) { Log("debug", WingTask, "recap", "评分记录已更新"); }
         // 2026-10-12: 獲得報酬 books of the W.I.N.G. run (agent/core/knowhow_books.py export) -> the ノウハウ page.
-        if (run.Launch.Wing && PublishGameAsset(run, "knowhow.js", 4 * 1024 * 1024)) { Log("info", WingTask, "knowhow", "已更新ノウハウ记录"); }
+        if (run.Launch.Wing && PublishGameAsset(run, "knowhow.js", 4 * 1024 * 1024)) { Log("info", WingTask, "knowhow", "书库已更新"); }
         // ANN-17: passive readings written by this run (agent/core/reading_store.py) -> the 资源 page.
-        if (run.Launch.SessionPath is not null && PublishGameAsset(run, "passive-readings.js", 8 * 1024 * 1024)) { Log("info", null, "readings", "已更新资源读数"); }
+        if (run.Launch.SessionPath is not null && PublishGameAsset(run, "passive-readings.js", 8 * 1024 * 1024)) { Log("info", null, "readings", "资源读数已更新"); }
         _history.Insert(0, record);
         while (_history.Count > MaxHistory) { _history.RemoveAt(_history.Count - 1); }
         Emit("run.update", new JsonObject { ["run_id"] = run.Launch.RunId, ["state"] = "finished", ["task"] = null, ["reason"] = reason, ["outcome"] = result });
@@ -749,11 +797,16 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         var incomplete = task["reports_incomplete"] is JsonValue inc && inc.TryGetValue<bool>(out var yes) && yes;
         if (incomplete) { return ("uncertain", "报告不完整，需人工核对"); }
 
+        if (raw == "interrupted" && name is WingTask or Stage283Task && UiTaskResult.StoppedMidRun(task))
+        { return ("skipped", "已停止，再次开始会接着跑"); }
+
         var mapped = MapTaskStatus(raw);
         mapped = (mapped.Status, UiTaskResult.Reason(name, mapped.Status, mapped.Reason, readings));
         // W.I.N.G. stops: the wing report's outcome code (+ wing_nav's Chinese detail text) instead of no reason.
         if (name == WingTask && mapped.Status is "failed" or "takeover" or "uncertain" && UiTaskResult.WingReason(task) is { } wing)
         { mapped = (mapped.Status, Redact(wing)); }
+        if (name == Stage283Task && mapped.Status is "failed" or "takeover" or "uncertain" && UiTaskResult.Stage283Reason(task) is { } stage283)
+        { mapped = (mapped.Status, Redact(stage283)); }
         if (mapped.Status == "failed" && UiTaskResult.IsUncertainOutcome(mapped.Reason))
         { mapped = ("uncertain", mapped.Reason); }
         // Preserve LayoutHint over generic/stop reasons, then named StopReason, then ScreenHint (page / title OCR).
@@ -796,7 +849,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
             var path = Path.Combine(run.Launch.RunFolder, "result.json");
             var temp = path + ".tmp";
             File.WriteAllText(temp, record.ToJsonString(new JsonSerializerOptions(UiMessageRouter.JsonOptions) { WriteIndented = true }), new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
+            SafeFile.Replace(temp, path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
     }
@@ -849,7 +902,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         }
         var startedAt = Str(source["started_at"]);
         if (startedAt is null || !DateTimeOffset.TryParse(startedAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) { return null; }
-        var mode = Str(source["mode"]) is "read_only" or "offline_replay" or WingMode or DailyMode ? Str(source["mode"]) : "read_only";
+        var mode = Str(source["mode"]) is "read_only" or "offline_replay" or WingMode or DailyMode or Stage283Mode ? Str(source["mode"]) : "read_only";
         var outcome = Str(source["outcome"]) is "succeeded" or "failed" or "stopped" or "uncertain" or "refused" ? Str(source["outcome"]) : "uncertain";
         return new JsonObject
         {
@@ -914,7 +967,20 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         return null;
     }
 
-    /// <summary>Host shutdown: request a stop, wait a bounded time, then kill. The run is recorded as uncertain if killed.</summary>
+    /// <summary>Ends the child without waiting (the window is closing); the next <see cref="Tick"/> records the run as uncertain.</summary>
+    internal void End()
+    {
+        if (_run is not { Finalized: false, Process: { } process } run) { return; }
+        run.Killed = true;
+        run.KillAttempts++;
+        run.KilledMs = _clockMs();
+        Log("error", null, "kill", "程序未响应，已强制终止，结果不确定");
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException) { }
+    }
+
+    /// <summary>Host shutdown (last resort; <see cref="UiCloseGate"/> normally has ended the run by then): request a stop, wait a
+    /// bounded time, then kill. The run is recorded as uncertain if killed.</summary>
     public void Dispose()
     {
         var run = _run;
@@ -922,7 +988,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         RequestStop("cooperative");
         try
         {
-            if (!run.Process.WaitForExit(15_000))
+            if (!run.Process.WaitForExit(run.Killed ? _limits.KillWaitMs : 15_000))
             {
                 run.Killed = true;
                 run.Process.Kill(entireProcessTree: true);
@@ -968,7 +1034,7 @@ internal sealed partial class UiEngineSupervisor : IDisposable
         internal string? EngineFinishStatus { get; set; }
         internal bool EngineStopSeen { get; set; }
         internal HashSet<string> TasksStarted { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, (string Status, string Raw)> EventStatus { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, (string Status, string Raw, string? Reason)> EventStatus { get; } = new(StringComparer.Ordinal);
         internal List<JsonObject> Readings { get; } = new();
         internal int NodeLogs { get; set; }
         internal long? StopRequestedMs { get; set; }

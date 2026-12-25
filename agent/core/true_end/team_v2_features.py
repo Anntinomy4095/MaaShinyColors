@@ -175,9 +175,10 @@ class TeamScore:
 
 
 # Strict ranking: primary value (fast score, or the slow rating for the final pick), then unsaturated
-# measures that the score caps away -- the margin over the TE lines (final Me + effective primary stat), the SP at the
-# two key weeks, the raw audition hand (early + final × passive) -- then the card ids. Rounded so float noise never
-# decides; the same order is used by the quick search, the cores, the exact search and the cache.
+# measures that the score damps -- the margin over the TE lines (final Me + effective primary stat), the SP at the
+# two key weeks, the raw audition hand (early + final × passive) -- then fewer unmodelled effects, then the card ids.
+# Rounded so float noise never decides; the same order is used by the quick search, the cores, the exact search and the
+# cache.
 RANK_DIGITS = 6
 
 
@@ -187,8 +188,18 @@ def tie_measures(s: "TeamScore") -> tuple[float, float, float]:
             s.hand_early + s.hand_final * (1 + min(.65, s.passive)))
 
 
-def rank_measures(primary: float, s: "TeamScore") -> tuple[float, float, float, float]:
-    return tuple(round(float(x), RANK_DIGITS) for x in (primary, *tie_measures(s)))
+def rank_measures(primary: float, s: "TeamScore") -> tuple[float, float, float, float, float]:
+    return tuple(round(float(x), RANK_DIGITS) for x in (primary, *tie_measures(s), -s.unknown))
+
+
+# Past its line a measure keeps this share of its worth. With a hard cap every strong account's best teams scored the
+# same and the count of unmodelled effects decided (a 1凸 P beat the 4凸 one; review 2026-12-25).
+OVER_LINE = .05
+
+
+def damped(value: float, line: float) -> float:
+    """``value`` up to ``line``, then :data:`OVER_LINE` of the rest (increasing, so the exact search's bounds hold)."""
+    return value if value <= line else line + OVER_LINE * (value - line)
 
 
 def order_key(primary: float, s: "TeamScore", ids) -> tuple:
@@ -616,16 +627,15 @@ def score_team(p: CardVector, active: tuple[CardVector, ...], guest: CardVector,
     effective = min(stat + plan.stat, start_cap + cap + plan.cap)
     useful, hand = _deck(plan.moves, active, effective, 33)
     passive = _supported_passives(plan, active)
-    # A small coverage penalty breaks ties without treating a new unmodeled card as weak.
+    # Unmodelled effects only break ties (order_key): a new card is not weak because its text is not parsed yet.
     unknown = sum(c.unknown for c in team) - (len(guest.feature.unknowns) - len(guest.feature.guest_unknowns))
-    early_power = (.28 * min(1, hand_early / 13400) + .09 * useful_early
-                   + .08 * min(1, mental_early / 290))
-    late_power = (.30 * min(1.4, hand * (1 + min(.65, passive)) / 24000) + .08 * useful
-                  + .17 * min(1, mental / 330))
+    early_power = (.28 * damped(hand_early / 13400, 1) + .09 * useful_early
+                   + .08 * damped(mental_early / 290, 1))
+    late_power = (.30 * damped(hand * (1 + min(.65, passive)) / 24000, 1.4) + .08 * useful
+                  + .17 * damped(mental / 330, 1))
     early_weight = 1.45 if route.goal == "fans" else .8 if route.goal == "win" else 1
     late_weight = .75 if route.goal == "fans" else 1.2 if route.goal == "win" else 1
     value = (early_weight * early_power + late_weight * late_power) * 100
-    value -= min(2., unknown * .025)
     return TeamScore(value, sp_early, useful_early, passive, unknown, effective, unit_effect,
                      tuple(m.name for m in plan.moves if m.name), sp, useful, start_cap + cap + plan.cap,
                      tuple(plan.log), hand_early, hand, mental)

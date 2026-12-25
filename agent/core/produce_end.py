@@ -225,7 +225,7 @@ class ProduceEndSummary:
     trust_level: int | None = None
     communication_level: tuple[int, int] | None = None
     wing_won: bool | None = None
-    true_end: bool | None = None                   # True: TE commu / mission seen; False: flow ended without it
+    true_end: bool | None = None                   # True: 優勝 with 500,000 fans, or the TE commu / mission seen
     fes_idol_created: bool | None = None
     screens_seen: tuple[str, ...] = ()
     # 獲得報酬 review (wing_nav, 2026-10-10): what Maa did there (read / protected / rerolled) and its limits.
@@ -285,6 +285,7 @@ class EndCollector:
         self.scenario = scenario
         self.wing_won = wing_won
         self.true_end_seen = bool(true_end_seen)
+        self.true_end_met: bool | None = None      # W.I.N.G.: 優勝 with 500,000 fans (wing_nav.wing_result)
         self.values: dict[str, Any] = {}
         self.screens: list[str] = []
         self.conflicts: list[str] = []
@@ -302,7 +303,7 @@ class EndCollector:
             if key in values:
                 values[key] = [dataclasses.asdict(item) for item in values[key]]
         return {"scenario": self.scenario, "wing_won": self.wing_won, "true_end_seen": self.true_end_seen,
-                "values": values, "screens": list(self.screens), "conflicts": list(self.conflicts),
+                "true_end_met": self.true_end_met, "values": values, "screens": list(self.screens), "conflicts": list(self.conflicts),
                 "finished": self.finished}
 
     @classmethod
@@ -314,6 +315,7 @@ class EndCollector:
         out = cls(data.get("scenario", "wing"), data.get("wing_won"), data.get("true_end_seen", False))
         out.screens, out.conflicts = list(data["screens"]), list(data["conflicts"])
         out.finished = data.get("finished") is True
+        out.true_end_met = data.get("true_end_met") if isinstance(data.get("true_end_met"), bool) else None
         values = dict(data["values"])
         if "ex_skills" in values:
             values["ex_skills"] = tuple(ExSkill(**item) for item in values["ex_skills"])
@@ -411,7 +413,7 @@ class EndCollector:
     def summary(self) -> ProduceEndSummary:
         v = self.values
         sp_lost = v.get("sp_lost", v.get("sp_at_birth"))
-        true_end = True if self.true_end_seen else (False if self.finished else None)
+        true_end = True if self.true_end_seen or self.true_end_met else (False if self.finished or self.true_end_met is False else None)
         fields = {
             "rank": v.get("rank"), "final_fans": v.get("final_fans"), "affection": v.get("affection"),
             "stats": v.get("stats", {}), "stat_caps": v.get("stat_caps", {}), "sp_lost": sp_lost,
@@ -427,7 +429,9 @@ class EndCollector:
         # reached True End, and the TE commu plays after 獲得報酬 where Maa hands over. ``true_end`` stays None (no
         # evidence) and is reported as info, not as an unread field.
         unknowns += [f"conflict:{c}" for c in dict.fromkeys(self.conflicts)]
-        return ProduceEndSummary(scenario=self.scenario, wing_won=self.wing_won, true_end=true_end,
+        # W.I.N.G. True End only follows a 優勝
+        won = True if self.wing_won is None and true_end and self.scenario == "wing" else self.wing_won
+        return ProduceEndSummary(scenario=self.scenario, wing_won=won, true_end=true_end,
                                  fes_idol_created=v.get("fes_idol_created"), screens_seen=tuple(self.screens),
                                  unknowns=tuple(unknowns), reward_review=v.get("reward_review"), **fields)
 
@@ -536,8 +540,8 @@ def notifications(summary: ProduceEndSummary, prefs: Mapping[str, Any] | None = 
         lv = f"（Lv.{max(levels)}）" if levels else ""
         out.append({"key": "knowhow_book", "tone": "info", "message": f"获得ノウハウブック {count} 冊{lv}；売却/保護 请在游戏内自行决定"})
     if summary.true_end is True:
-        out.append({"key": "true_end", "tone": "success", "message": "已看到 True End"})
-    elif summary.scenario == "wing":
+        out.append({"key": "true_end", "tone": "success", "message": "达成 True End"})
+    elif summary.scenario == "wing" and summary.wing_won is not False:
         # Not a warning: the game skips the TE scene for a P card that already reached it, and it plays after
         # 獲得報酬 (where Maa normally hands over).
         out.append({"key": "true_end_unseen", "tone": "info",

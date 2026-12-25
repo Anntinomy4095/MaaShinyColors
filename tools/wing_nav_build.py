@@ -27,6 +27,7 @@ from agent.core import wing_nav as nav  # noqa: E402
 from agent.core.wing_screen import PRIORITY as NAV_PRIORITY  # noqa: E402
 from agent.core import wing_team_edit as wte  # noqa: E402
 from agent.core import wing_sp_view as wsv  # noqa: E402
+from agent.core import wing_skip  # noqa: E402
 
 OUTPUT = ROOT / "assets" / "resource" / "base" / "pipeline" / "wing.json"
 ACTION_TABLE = ROOT / "assets" / "input" / "pipeline_actions.json"
@@ -37,6 +38,10 @@ CLICK = "SC.Wing.Click."
 REQUEUE = "SC.Wing.Requeue"
 IS = "SC.Wing.Is."
 HALTED = "SC.Wing.Halted"
+LOOP = "SC.Wing.Nav.Loop"
+SKIP_LOOP = [CLICK + "Loop." + intent for intent in wing_skip.INTENTS]
+SKIP_STATES = {wing_skip.INTENT: "SC.Wing.State.Skip", wing_skip.SINGLE: "SC.Wing.State.SkipOne"}
+SKIP_AGAIN = "SC.Wing.SkipAgain."
 
 
 def ocr(roi, expected, threshold=0.5, replace=None):
@@ -149,6 +154,20 @@ ANCHORS = {
     # Third demo (2026-10-06): home アイドル一覧, the Hub's ホームに戻る・諦める
     # dialog, team-edit dialogs on ユニット編成, popups over フェスアイドル詳細, the 獲得報酬 page variants (book selected /
     # Ex tab) and its 売却 mode (売却する sits exactly where OK is).
+    # 活动页 (冬のアイドル強化週間 / 寒空ぽかぽか散歩旅, live 2026-12-24): same header on both kinds of event
+    "EventPage.Period": ocr([20, 176, 310, 42], [r"^開催期限"]),
+    "EventPage.Rewards": ocr([176, 222, 154, 50], [r"^報酬アイ(ド|ト)ル$"]),
+    # Unrecognised pages (last in dispatch order): the game's ← button (light key, dark arrow) and a dialog's キャンセル /
+    # 閉じる. captures-20261011-164549Z: arrow pixels 400+ on the 123 pages with ←, at most 200 on the other 945 frames.
+    "Unknown.BackKey": {
+        "recognition": "ColorMatch", "roi": [20, 628, 74, 66], "lower": [235, 235, 235],
+        "upper": [255, 255, 255], "count": 1800, "method": 4, "connected": False, "enabled": False,
+    },
+    "Unknown.BackArrow": {
+        "recognition": "ColorMatch", "roi": [40, 648, 44, 28], "lower": [86, 74, 90],
+        "upper": [106, 94, 110], "count": 300, "method": 4, "connected": False, "enabled": False,
+    },
+    "Unknown.Dismiss": ocr([385, 380, 385, 325], [r"^(キャンセル|閉じる)$"]),
     "IdolList.Title": ocr([30, 8, 250, 50], [r"^アイ(ド|ト)ル(一|ー|-)"]),
     "IdolList.KnowhowTab": ocr([15, 515, 175, 60], [r"ノウハウブック"]),
     # 2026-11-01 say "Halo" dialog: title at y 193-225 and body line 3 at y 333-360, so both ROIs reach lower.
@@ -209,6 +228,10 @@ ANCHORS = {
     # picker 絞り込み popup (live 20261128T115007): title and 「該当するノウハウブック」 (the library's popup says the same)
     "BookFilter.Title": ocr([190, 40, 140, 44], [r"^絞り込み$"]),
     "BookFilter.Label": ocr([826, 44, 176, 36], [r"該当するノウハウ"]),
+    # the P/S pickers' popup (captures-20261221-111312Z #120/#123): the title is centred there
+    # centred over the プロデュース picker, top left over the サポート picker (live 2026-12-24)
+    "TeamFilter.Title": ocr([190, 34, 530, 52], [r"^絞り込み$"]),
+    "TeamFilter.Label": ocr([826, 40, 176, 40], [r"当するアイドル"]),
     "BookHistory.Title": ocr([38, 10, 400, 52], [r"^ノウハウブック設定履"]),
     "BookHistory.Call": ocr([1000, 150, 140, 55], [r"^呼び出し$"]),
     "BookPreset.Title": ocr([355, 25, 340, 45], [r"^ノウハウブックプリセット$"]),
@@ -356,6 +379,7 @@ READS = {
     "IdolPicker.SortKey": reader([968, 108, 168, 44]),
     "IdolPicker.Direction": reader([1144, 108, 100, 44]),
     "IdolPicker.FilterText": reader([760, 108, 170, 44]),
+    "Dismiss": reader([385, 380, 385, 325]),
     "PickerSort.Popup": reader([350, 105, 582, 505]),
     "ActiveSkills.List": reader([265, 125, 750, 425]),
     "Options.List": reader([455, 95, 400, 510]),          # プロデュース設定 row labels (wing_options.LIST_ROI)
@@ -434,6 +458,9 @@ SCREENS = {
     "ReplaceDialog": ["ReplaceDialog.Title", "ReplaceDialog.Warning"],
     "EndDestructiveDialog": ["EndDialog.Marker", "EndDialog.Button"],
     "IdolList": ["IdolList.Title", "IdolList.KnowhowTab"],
+    "EventPage": ["EventPage.Period", "EventPage.Rewards"],
+    "UnknownDialog": ["Unknown.Dismiss"],
+    "UnknownPage": ["Unknown.BackKey", "Unknown.BackArrow"],
     "AbandonDialog": ["Abandon.Title", "Abandon.Body"],
     "HaloHub": ["HaloHub.Goal", "HaloHub.Team", "HaloHub.GiveUp"],
     "HaloLesson": ["Schedule.Title", "HaloLesson.Advice"],
@@ -458,6 +485,7 @@ SCREENS = {
     "BookHistory": ["BookHistory.Title", "BookHistory.Call"],
     "BookPicker": ["BookSelect.Title", "BookPicker.Count"],
     "BookFilter": ["BookFilter.Title", "BookFilter.Label"],
+    "TeamFilter": ["TeamFilter.Title", "TeamFilter.Label"],
     "BookSelect": ["BookSelect.Title", "BookSelect.Auto"],
     "FesBirthSkillDialog": ["FesBirth.SkillTitle", "FesBirth.SkillBody"],
     "ProduceEndCommu": ["EndCommu.Speaker", "EndCommu.Text"],
@@ -486,6 +514,23 @@ def custom_act(name, recognition="DirectHit", **param):
 HOT_SCREENS = ("Review", "Live", "Schedule", "Hub", "ScheduleBusy", "OnAir", "Loading", "CommuSkip", "Commu",
                "LearnConfirm", "AuditionTab", "Choice", "RankPyramid", "ResultJudge", "CommuFastForwardOff",
                "PassCommu", "Owned", "ResultList", "WeekCard", "AuditionPass", "RankUpCommu", "TimeCard")
+
+def add_skip_nodes(out: dict, screen: str, on_result: list, on_error: str) -> tuple[list, str]:
+    """The skip taps (agent/core/wing_skip.py): ``(click nodes, again node)`` for a next list. The guard is the Agent's
+    skip window on this very frame: a decision tap proven sent and no page that waits for a decision (transition frames
+    have no screen anchor of their own). Only the first capture of a polling batch may carry a click
+    (pipeline_frame_guard), so while the window is open a pass without a hit goes through Again to a new batch."""
+    again = SKIP_AGAIN + screen
+    clicks = [CLICK + f"{screen}.{intent}" for intent in wing_skip.INTENTS]
+    after = [*clicks, *on_result, again]
+    for click, intent in zip(clicks, wing_skip.INTENTS):
+        out[click] = {"recognition": "And", "all_of": [SKIP_STATES[intent], "SC.Wing.State.Active"],
+                      "action": "Click", "target": list(nav.TARGETS[intent][0]), "pre_delay": 0, "post_delay": 0,
+                      "rate_limit": 100, "timeout": 20000, "next": after, "on_error": [on_error], "enabled": False}
+    out[again] = {**custom_reco("SC.Wing.State", want="skip_wait"), "action": "DoNothing", "pre_delay": 0, "post_delay": 0,
+                  "rate_limit": 100, "timeout": 20000, "next": after, "on_error": [on_error], "enabled": False}
+    return clicks, again
+
 
 def build() -> dict:
     out: dict = {}
@@ -522,9 +567,12 @@ def build() -> dict:
     out[NAV_PRIORITY] = {"recognition": "DirectHit", "action": "DoNothing",
                          "next": ["SC.Wing.On." + s for s in priority], "enabled": False}
     out["SC.Wing.Nav.Loop"] = {"recognition": "DirectHit", "action": "DoNothing", "pre_delay": 0, "post_delay": 0,
-                               "next": ["SC.Wing.On." + s for s in hot + [s for s in priority if s not in hot]]
-                               + [HALTED],
+                               "next": SKIP_LOOP + ["SC.Wing.On." + s for s in hot + [s for s in priority if s not in hot]]
+                               + [HALTED, SKIP_AGAIN + "Loop"],
                                "timeout": 30000, "on_error": ["SC.Wing.Stop.Lost"], "enabled": False}
+    out.update({name: custom_reco("SC.Wing.State", want=intent) for intent, name in SKIP_STATES.items()})
+    # Transition pages (wait screens): after a burst the same handlers as the loop's own next list, all positive guards.
+    add_skip_nodes(out, "Loop", out[LOOP]["next"][len(SKIP_LOOP):-1], "SC.Wing.Stop.Lost")
     for reason in ("Begin", "Lost", "ActRefused", "Uncertain", "NoDecision", "ClickUnconfirmed"):
         out["SC.Wing.Stop." + reason] = custom_act("SC.Wing.Stop", reason=reason[0].lower() + reason[1:])
     # The screen vanished between the handler and the click frame: nothing was clicked, classify again (bounded by the
@@ -544,7 +592,9 @@ def build() -> dict:
             out["SC.Wing.State.Wait." + screen] = custom_reco("SC.Wing.State", want="active", screen=screen, wait=True)
             # Speed: no native guard here (Is = the classification); a wait sends nothing.
             on["all_of"] = ["SC.Wing.State.Wait." + screen]
-            on.update(action="DoNothing", post_delay=500, next=["SC.Wing.Nav.Loop"])
+            on.update(action="DoNothing", post_delay=nav.wait_poll_ms(screen), next=["SC.Wing.Nav.Loop"])
+            if screen in nav.FAST_TRANSITIONS:
+                on["pre_delay"] = 0
         elif rule.kind in ("stop", "finish"):
             on.update(action="Custom", custom_action="SC.Wing.Stop" if rule.kind == "stop" else "SC.Wing.Finish",
                       custom_action_param={"screen": screen, "reason": rule.reason})
@@ -567,7 +617,10 @@ def build() -> dict:
                     **({"box_index": 0, "target": True} if intent in nav.DYNAMIC_INTENTS
                        else {"target": list(nav.TARGETS[intent][0])}),
                     "action": "Click", "pre_delay": 0, "post_delay": 200,
-                   
+                    # Poll for the result sooner. This rate_limit controls next-list recognition, not gesture pacing.
+                    **({"rate_limit": 250} if intent not in nav.CONSUMING_INTENTS and intent != "live_appeal_timing"
+                       else {}),
+
                     "max_hit": 1 if intent in ("fes_birth", "fes_birth_ok", "trust_level_max_next",
                                                *nav.CONSUMING_INTENTS) else 999,
                     # on_error: the click was refused (gate/host) or no expected screen followed within the timeout;
@@ -577,6 +630,12 @@ def build() -> dict:
                     "enabled": False,
                 }
                 clicks.append(click)
+            triggers = wing_skip.TRIGGERS.get(screen, ())
+            if triggers:
+                # Unrecognised transition frames between the tap and the next page.
+                skips, again = add_skip_nodes(out, screen, ["SC.Wing.After." + screen], "SC.Wing.Stop.ClickUnconfirmed")
+                for intent in triggers:
+                    out[CLICK + f"{screen}.{intent}"]["next"] = [*skips, "SC.Wing.After." + screen, again]
             on.update(action="DoNothing", pre_delay=0, post_delay=0, next=clicks + [hold, REQUEUE, HALTED],
                       on_error=["SC.Wing.Stop.NoDecision"])
             # Speed (2026-10-09c): the success guard is the Agent's classification of the new frame from one
@@ -585,7 +644,8 @@ def build() -> dict:
             expect_param = {"screens": list(rule.expect), **({"loose": True} if rule.loose else {})}
             out["SC.Wing.Expect." + screen] = custom_reco("SC.Wing.State", want="expect", **expect_param)
             out["SC.Wing.After." + screen] = {
-                "recognition": "And", "all_of": ["SC.Wing.Expect." + screen, "SC.Wing.State.Progress"],
+                # An unchanged action frame cannot prove success. Reject it before running screen recognition.
+                "recognition": "And", "all_of": ["SC.Wing.State.Progress", "SC.Wing.Expect." + screen],
                 "action": "DoNothing", "pre_delay": 0, "post_delay": 0, "timeout": 20000, "next": ["SC.Wing.Nav.Loop"],
                 "on_error": ["SC.Wing.Stop.Uncertain"], "enabled": False,
             }
@@ -700,6 +760,14 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
             source = (f"wing_nav.TARGETS[{intent}] (picker grid geometry of captures-20261011-164549Z / card_inventory "
                       "idol_list; UNVERIFIED: Agent gate refuses; enable with "
                       "tools/wing_picker_enable.py after a supervised live check)")
+        elif intent in wte.FILTER_INTENTS.values():
+            source = (f"wing_nav.TARGETS[{intent}] (P/S picker 絞り込み by idol, the popup and rects of the 283 "
+                      "pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left "
+                      "of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24")
+        elif intent == "dialog_dismiss":
+            source = ("wing_nav.TARGETS[dialog_dismiss] (キャンセル / 閉じる of a dialog the run did not ask for, ; "
+                      "dynamic box = the OCR'd label; 諦める dialog frames 20261224T062929318010Z / 063111893795Z: キャンセル "
+                      "[381,440,164,77], 諦める starts at x 737); supervised live check pending")
         elif intent == wte.SORT_OPEN_INTENT or intent in wte.SORT_POPUP_INTENTS:
             evidence = PICKER_EVIDENCE.get(intent)
             source = (f"wing_nav.TARGETS[{intent}] (picker 並び替え, agent/core/picker_sort.py; RunOptions.picker_sort "
@@ -724,6 +792,14 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
             source = (f"wing_nav.TARGETS[{intent}] (captures-20261223-063826Z #156 -> #161 -> #166: "
                       "1/1 -> 0/1, stamina 210 -> 120; offline replay; "
                       + ("confirmation consumes 30 or 90 stamina)" if consuming else "opens confirmation only)"))
+        elif intent == wing_skip.INTENT:
+            source = ("wing_nav.TARGETS[skip_tap] (both W.I.N.G. demo recordings: the player taps (1220,68) every 0.31-0.33 s "
+                      "after a decision; rect = commu SKIP); three taps, never when the Hub can come up (live 2026-12-24: 諦める "
+                      "icon); RunOptions.skip_taps only")
+        elif intent == wing_skip.SINGLE:
+            source = ("wing_nav.TARGETS[skip_one] (demo 2: the player taps through the morning conversation on the text box; "
+                      "empty desk on the Hub); one tap per frame, never on the way into a Live; RunOptions.skip_taps only "
+                      ", supervised live check pending")
         elif intent == "trust_level_max_next":
             source = (f"wing_nav.TARGETS[{intent}] (full-screen trust Lv.10, advance arrow visible in all three "
                       "2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)")
@@ -778,9 +854,13 @@ def sync_action_table(text: str, enabled: bool = False) -> str:
     """The action-table JSON text with its ``wing-*`` families/entries replaced by ``action_catalog()`` (other
     entries untouched, same 4-space layout as the committed file)."""
     data = json.loads(text)
-    data["families"] = [f for f in data["families"] if not f.startswith("wing-")] + list(nav.WING_FAMILIES)
-    kept = [a for a in data["actions"] if not a["family"].startswith("wing-")]
-    data["actions"] = kept + action_catalog(enabled=enabled)
+    # Keep the original insertion point. Later families (283 Stage) have their own generator.
+    def replace_block(items, family, replacement):
+        first = next((i for i, item in enumerate(items) if family(item).startswith("wing-")), len(items))
+        return items[:first] + list(replacement) + [item for item in items[first:] if not family(item).startswith("wing-")]
+
+    data["families"] = replace_block(data["families"], str, nav.WING_FAMILIES)
+    data["actions"] = replace_block(data["actions"], lambda a: a["family"], action_catalog(enabled=enabled))
     return render_table(data)
 
 

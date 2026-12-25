@@ -96,18 +96,23 @@ class TaskPageJsTests(unittest.TestCase):
                        "const s = { ...base, taskStatus: { Shop: { status: 'uncertain' }, Training: { status: 'succeeded' },"
                        " MatchSkip: { status: 'guard_refused' } } };"
                        "console.log(JSON.stringify(m.taskAttention(s)));")
-        self.assertEqual([(i["kind"], i["name"], i.get("status")) for i in out],
-                         [("status", "Shop", "uncertain"), ("status", "MatchSkip", "guard_refused")])
+        self.assertEqual([(i["key"], i["tone"], i["ack"]) for i in out], [("task:Shop", "uncertain", "Shop"), ("task:MatchSkip", "warning", None)])
         self.assertIn("商店", out[0]["text"])
 
     def test_panel_wiring(self):
         panel = read("components/task-panel.js")
-        # 已核对 moved into the attention card; it still only hides the reminder (ackStatus), never retries.
-        self.assertIn('focusKey: `ack-${item.name}`', panel)
-        self.assertIn("onclick: () => actions.ackStatus(item.name)", panel)
-        self.assertIn("const listParts = [bulk, list, empty, undoBar(state, actions), addTaskEntry(state, actions)];", panel)
-        self.assertIn('attention ? h("div", { class: "task-attention" }, attention) : null,', panel)
+        # 0.2 定稿: the same notice card as 主页 (shared keys); 已核对 only hides the reminder (ackStatus), never retries.
+        self.assertIn("{ onClose: () => actions.closeNotes(items) }", panel)
+        self.assertIn("onclick: () => actions.ackStatus(item.ack)", read("components/notice-card.js"))
+        self.assertIn("const listParts = [bulk, list, empty, undoBar(state, actions), addTaskEntry(state, actions), scheduleSection(state, actions)];", panel)
+        self.assertIn('attention ? h("div", { class: "task-attention page" }, attention) : null,', panel)
         self.assertIn("foldSection({ key: `task-${task.name}-${g.id}`", panel)
+        # UI conciseness pass: one place per warning — a closed task's blocker is in the attention card,
+        # an open task's beside its settings; a result needing the user is spelled out only in the attention card.
+        self.assertIn('!(kind === "block" && settingsOpen(state, name))', panel)
+        self.assertIn("taskNotices(state, task, entry, conflict, { errors: !pick && expanded })", panel)
+        self.assertIn('!["pending", "running", ...ATTENTION_STATUSES].includes(status.status)', panel)
+        self.assertNotIn("task-detail-reason", panel)
         self.assertNotIn("bridge.", panel)
         add = read("components/task-add.js")
         self.assertIn("已在方案中 · ${added}", add)
@@ -144,16 +149,27 @@ class StaticPageTests(unittest.TestCase):
             self.assertIn(name, tokens | local, name)
 
     def test_home_is_one_screen_without_tile_grids(self):
-        # 2026-10-09: hero (today + reset + 开始日常) → attention → checklist → resource strip → weekly; no 2 × 2 tiles.
+        # 0.2 定稿: 今日日常 (card) → 提醒 (notice card) → 资源与进度 → 本周 → 生日; the last three sit on the
+        # page itself, without cards. No 2 × 2 tiles.
         home = read("components/home-panel.js")
-        for needle in ("hero(state, actions,", 'ribbon("已选任务"', 'ribbon("资源"', 'ribbon("本周与进度")', "gachaBanner(gacha)",
-                       "resIcon(state, c.id", "cardsToConfirm(cardEntries("):
+        self.assertIn('dataset: { scrollKey: "home" } }, card, timed, notice, look, weekly, bday)', home)
+        for needle in ("resArt(c.id)", "cardsToConfirm(cardEntries("):
             self.assertIn(needle, home)
-        for gone in ("summaryTile", "sum-grid", "statCard("):
+        for gone in ("summaryTile", "sum-grid", "statCard(", "ribbon(", "homeBlock(", "setDailyManual", "free-draw"):
             self.assertNotIn(gone, home)
-        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote", "addTask", "setEnabled",
-                                                                       "openUpdateSection"})   # 0.1.13: 「去导出」 → 设置 → 更新与关于
-        self.assertNotIn("free-draw", home)        # 2026-10-12: the manual 免费十连 tick is gone (read-only ガシャ reminder)
+
+    def test_home_has_one_progress_line_and_no_green(self):
+        # Too many green lines and blocks. One line for today, a small tick for done, light sticks for the week.
+        home, css = read("components/home-panel.js"), read("styles/page.css")
+        self.assertEqual(home.count('class: "day-line"'), 1)
+        self.assertEqual(home.count("penlight()"), 1)
+        for gone in ("step-bar", "meterbar"):
+            self.assertNotIn(gone, home + css)
+        for rule in re.findall(r"^  \.(?:day-line|track|days|stick|pl-trio|pair|face|today)[^\n]*", css, re.M):
+            self.assertNotIn("--st-success", rule)
+            self.assertNotIn("--sc-success", rule)
+        art = read("components/idol-art.js")
+        self.assertIn('fill: "currentColor"', art[art.index("export function resArt"):][:600])   # one colour, like the task icons
 
     def test_no_page_has_the_forced_four_tile_header(self):
         # 「每个tab不要都像资源一样强行加四个格子在最上方」. Only the 资源 tab keeps its compact stat strip.
@@ -163,16 +179,22 @@ class StaticPageTests(unittest.TestCase):
             self.assertNotIn("summaryTile", text, rel)
             self.assertNotIn("sum-grid", text, rel)
         self.assertNotIn(".sum-grid", read("styles/pages.css"))
-        self.assertIn("factLine([", read("components/knowhow-panel.js"))
+        self.assertIn('class: "segmented sub"', read("components/knowhow-panel.js"))   # 书库 opens with its tabs
 
-    def test_settings_live_card_is_read_only(self):
+    def test_settings_groups_without_live_card(self):
         panel = read("components/settings-panel.js")
-        live = panel[panel.index("function liveCard(state)"):panel.index("class SettingsPanel")]
-        self.assertNotIn("actions.", live)
-        self.assertNotIn("onclick", live)
-        for key in ("settings-look", "settings-notify", "settings-live", "settings-dev", "settings-about"):
+        # 2026-12-18 (user): the read-only 游戏操作 group was removed; readiness shows on 任务 / 主页
+        self.assertNotIn("function liveCard(state)", panel)
+        self.assertNotIn('key: "settings-live"', panel)
+        for key in ("settings-look", "settings-notify", "settings-dev", "settings-about"):
             self.assertIn(f'key: "{key}"', panel)
         self.assertIn("hint: NOTIFY_HINT[key]", panel)
+        # every group is built from settings-rows.js rows: no button stands on a line of its own
+        for name in ("settings-panel", "appearance-settings", "support-settings", "game-data", "storage"):
+            text = read(f"components/{name}.js")
+            self.assertIn('from "./settings-rows.js"', text, name)
+            for old in ("btn-row", "toggle-list", "form-row", "notify-group-label"):
+                self.assertNotIn(old, text, f"{name}: {old}")
 
     def test_wing_rename_everywhere_in_the_ui(self):
         for rel in ("components/header.js", "components/settings-panel.js", "annotations.json",
@@ -183,10 +205,15 @@ class StaticPageTests(unittest.TestCase):
         self.assertEqual(task["name"], "AutoProduce")          # internal identifier unchanged
 
     def test_knowhow_folds_and_first_page(self):
-        panel = read("components/knowhow-panel.js")
-        self.assertIn("const LIBRARY_PAGE = 30;", panel)
-        for key in ("kh-pending", "kh-review", "kh-wanted", "kh-catalog", "kh-coverage"):
-            self.assertIn(f'key: "{key}"', panel)
+        library, views = read("components/knowhow-library.js"), read("components/knowhow-views.js")
+        self.assertIn("export const PER = { shelf: PER_PAGE, list: 8 };", library)     # first page, not 600 rows
+        self.assertRegex(views, r"GRID_COLS = 5\b[\s\S]*GRID_ROWS = 3\b[\s\S]*export const PER_PAGE = GRID_COLS \* GRID_ROWS;")   # 5×3, the same page as 一覧
+        self.assertIn("keyed(pager(lib.page, pages,", library)
+        # 宽屏: still 5 per row, more rows while the window has the height; the narrow page never changes
+        self.assertIn("if (!wide) return PER[mode];", library)
+        self.assertIn("lib.page = Math.floor((lib.page * lib.per) / per);", library)   # same first book after a resize
+        for name, key in (("goals", "kh-coverage"), ("workflow", "kh-history"), ("bring", "kh-rest")):
+            self.assertIn(f'openKey: "{key}"', read(f"components/knowhow-{name}.js"))  # long lists start closed
 
 
 if __name__ == "__main__":

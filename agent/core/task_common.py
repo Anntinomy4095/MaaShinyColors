@@ -54,6 +54,21 @@ def normalize_text(text):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
 
 
+def symbols_misread(read, name):
+    """True when ``read`` is ``name`` with its symbols (♡ ☆ ♪ ： … any S*/P* character except the brackets 【】) each
+    dropped or read as one other character; every letter, kana, kanji and digit must be equal. 2026-12-24 live: the
+    detail page of 【Happy♡place】市川雛菜 reads 「【Happyplace】市川雛菜」. The caller still proves no other card fits."""
+    read, name = normalize_text(read), normalize_text(name)
+    parts, letters = [], 0
+    for ch in name:
+        if ch not in "【】" and unicodedata.category(ch)[0] in "SP":
+            parts.append(".?")
+        else:
+            parts.append(re.escape(ch))
+            letters += ch not in "【】"
+    return letters >= 2 and re.fullmatch("".join(parts), read) is not None
+
+
 def to_int(text):
     """'22,614' / '22614' / 'x22614' -> int; None when absent or malformed."""
     if not isinstance(text, str):
@@ -143,9 +158,9 @@ def resize_numeric(image, scale=OCR_SCALE):
     y0, x0 = ys.astype(int), xs.astype(int)
     y1, x1 = np.minimum(y0 + 1, height - 1), np.minimum(x0 + 1, width - 1)
     wy, wx = ys - y0, xs - x0
-    top = image[y0[:, None], x0[None, :]] * (1 - wx)[None, :] + image[y0[:, None], x1[None, :]] * wx[None, :]
-    bottom = image[y1[:, None], x0[None, :]] * (1 - wx)[None, :] + image[y1[:, None], x1[None, :]] * wx[None, :]
-    return np.round(top * (1 - wy)[:, None] + bottom * wy[:, None]).astype(np.uint8)
+    # Each source row uses the same horizontal interpolation for both vertical neighbours.
+    horizontal = image[:, x0] * (1 - wx) + image[:, x1] * wx
+    return np.round(horizontal[y0] * (1 - wy)[:, None] + horizontal[y1] * wy[:, None]).astype(np.uint8)
 
 
 def otsu_cutoff(gray):
@@ -153,17 +168,19 @@ def otsu_cutoff(gray):
     values = np.round(gray).astype(int).ravel()
     histogram = np.bincount(values, minlength=256).astype(float)
     levels = np.arange(256)
-    best, cutoff = -1.0, 128
-    for candidate in range(1, 255):
-        low, high = histogram[:candidate + 1], histogram[candidate + 1:]
-        if low.sum() == 0 or high.sum() == 0:
-            continue
-        mean_low = (low * levels[:candidate + 1]).sum() / low.sum()
-        mean_high = (high * levels[candidate + 1:]).sum() / high.sum()
-        spread = low.sum() * high.sum() * (mean_low - mean_high) ** 2
-        if spread > best:
-            best, cutoff = spread, candidate
-    return cutoff
+    counts = histogram.cumsum()
+    sums = (histogram * levels).cumsum()
+    low = counts[1:255]
+    high = counts[-1] - low
+    valid = (low > 0) & (high > 0)
+    if not valid.any():
+        return 128
+    low_count, high_count = low[valid], high[valid]
+    low_sum = sums[1:255][valid]
+    separation = low_sum / low_count - (sums[-1] - low_sum) / high_count
+    spread = low_count * high_count * separation ** 2
+    # argmax keeps the earliest threshold when several splits have the same score.
+    return int(np.flatnonzero(valid)[spread.argmax()] + 1)
 
 
 def numeric_pixels(image, crop, kind, cutoff=128, variant=None):

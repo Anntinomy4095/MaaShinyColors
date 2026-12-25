@@ -12,7 +12,7 @@ The upper bound relaxes ``score_team`` term by term (each relaxation can only ra
   effective stat ≤ min(stat + all stat panels, cap + all cap panels), the P hand holds the four strongest Live skills
   available, passives sum their full strength (stack conditions assumed met);
 * for the open slots each additive measure takes the sum of the k largest values among the remaining candidates and
-  each starter's own-skill value the largest one (idol distinctness ignored), and the unknown-data penalty the k
+  each starter's own-skill value the largest one (idol distinctness ignored), and the unknown-data tie-break the k
   smallest counts;
 * the deck formula (expected best-of-three and mean) is non-decreasing in every card value, and its "useful opening"
   term uses a lower bound on cards without an attack.
@@ -28,7 +28,7 @@ from time import perf_counter
 from typing import Callable, Mapping, Sequence
 
 from ..support_effects import event_probability_scale
-from .team_v2_features import RANK_DIGITS, CardVector, RouteBudget, TeamScore, order_key, score_team
+from .team_v2_features import RANK_DIGITS, CardVector, RouteBudget, TeamScore, damped, order_key, score_team
 
 _K_TOP = 5          # at most five open S slots
 
@@ -228,11 +228,11 @@ class TeamBound:
             useful, hand = _deck_bound(p_raw, a_raw, misses)
             out.append((useful, hand, projected_me, effective, projected_sp))
         (useful_e, hand_e, me_e, _, sp_e), (useful_f, hand_f, me_f, eff_f, sp_f) = out
-        early = .28 * min(1, hand_e / 13400) + .09 * useful_e + .08 * min(1, me_e / 290)
-        late = .30 * min(1.4, hand_f * (1 + passive) / 24000) + .08 * useful_f + .17 * min(1, me_f / 330)
-        score = (self.early_weight * early + self.late_weight * late) * 100 - min(2., unknown * .025)
+        early = .28 * damped(hand_e / 13400, 1) + .09 * useful_e + .08 * damped(me_e / 290, 1)
+        late = .30 * damped(hand_f * (1 + passive) / 24000, 1.4) + .08 * useful_f + .17 * damped(me_f / 330, 1)
+        score = (self.early_weight * early + self.late_weight * late) * 100
         # upper bounds of the tie-break measures (team_v2_features.tie_measures), same relaxations
-        return (score, me_f + eff_f, sp_e + sp_f, hand_e + hand_f * (1 + passive))
+        return (score, me_f + eff_f, sp_e + sp_f, hand_e + hand_f * (1 + passive), -unknown)
 
 
 @dataclass
@@ -246,7 +246,7 @@ class ExactStats:
 
 class TopK:
     """The K best complete teams in the strict order (``team_v2_features.order_key``). ``floor``: the rank measures
-    (score, margin, SP, hand) of the K-th best, or ``minimum`` (a parent's floor) until K are held; None = no floor."""
+    (score, margin, SP, hand, -unmodelled) of the K-th best, or ``minimum`` (a parent's floor) until K are held; None = no floor."""
 
     def __init__(self, k: int, minimum: tuple | None = None):
         self.k, self.rows, self.keys, self.minimum = k, [], set(), minimum
@@ -299,7 +299,7 @@ class TopK:
 
 
 def rank_from_order(okey: tuple) -> tuple:
-    return tuple(-x for x in okey[:4])
+    return tuple(-x for x in okey[:5])
 
 
 def exact_search(p: CardVector, route: RouteBudget, active: Sequence[CardVector], guests: Sequence[CardVector],

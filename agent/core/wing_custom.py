@@ -31,13 +31,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.core import diag_policy
+from agent.core import ocr_memo
 from agent.core import task_common as tc
 from agent.core import wing_ledger as wl
 from agent.core import wing_nav as nav
 from agent.core import wing_numbers as wnum
 from agent.core import wing_options as wo
 from agent.core import wing_screen as wsc
+from agent.core import wing_skip
 from agent.core import wing_speed as wspeed
+from agent.core.file_replace import replace_file
 from agent.core.wing_live_feed import WingFeed
 
 LOGGER = logging.getLogger(__name__)
@@ -115,12 +118,11 @@ class MaaContextBackend(wsc.BoxBackend):
         self.context = context
 
     def ocr(self, node, frame):
-        from maa.pipeline import JOCR, JRecognitionType
+        from maa.pipeline import JOCR
         # ``only_rec``: the ROI is one text line (no detector), e.g. wing_screen.status_digit_rois' SP digits.
         param = JOCR(expected=[], roi=tuple(node.get("roi", [0, 0, *wsc.CANVAS])),
                      threshold=float(node.get("threshold", 0.3)), only_rec=bool(node.get("only_rec", False)))
-        detail = self.context.run_recognition_direct(JRecognitionType.OCR, param, frame.image_bgr)
-        results = list(getattr(detail, "all_results", None) or []) if detail is not None else []
+        results = ocr_memo.results(self.context, param, frame.image_bgr)
         return [(wsc.apply_replace(r.text, node.get("replace")), tuple(r.box)) for r in results
                 if getattr(r, "text", None)]
 
@@ -149,17 +151,48 @@ class FrameOcrBackend(wsc.BoxBackend):
 class RoiOcrBackend(wsc.BoxBackend):
     """ROI OCR (``ocr: roi``) for the decision readers. A whole-frame read (``SC.Wing.Read.*.Full``: same ROI and
     threshold as FrameOcrBackend.FULL) takes the frame's whole-frame OCR when the guard or the classifier already ran
-    it, and stores it otherwise; every other node is its own ROI OCR."""
+    it, and stores it otherwise. Local reads can reuse the latest successful result for the same OCR settings
+    when every pixel inside the requested crop is identical. Screen and action guards use separate backends."""
     name = "maa_context"
+    ROI_CACHE_SIZE = 32
+    ROI_MAX_BYTES = 1024 * 1024
 
-    def __init__(self, inner, cache: dict, digest: str, alias: str | None = None):
+    def __init__(self, inner, cache: dict, digest: str, alias: str | None = None, *, roi_cache=None):
         self.inner, self.cache, self.digest, self.alias = inner, cache, digest, alias
+        self.roi_cache = roi_cache
+
+    def _read_roi(self, node, frame, roi, threshold):
+        image = getattr(frame, "image_bgr", None)
+        width, height = wsc.CANVAS
+        if (self.roi_cache is None or getattr(image, "shape", None) != (height, width, 3)
+                or image.dtype.name != "uint8" or len(roi) != 4 or not all(type(v) is int for v in roi)):
+            return self.inner.ocr(node, frame)
+        x, y, w, h = roi
+        if not (0 <= x < x + w <= width and 0 <= y < y + h <= height and 3 * w * h <= self.ROI_MAX_BYTES):
+            return self.inner.ocr(node, frame)
+
+        key = (roi, threshold, bool(node.get("only_rec", False)), tuple(tuple(pair) for pair in node.get("replace") or ()))
+        pixels = image[y:y + h, x:x + w].tobytes()
+        cached = self.roi_cache.get(key)
+        if cached is not None and cached[0] == pixels:
+            self.roi_cache.move_to_end(key)
+            return list(cached[1])
+
+        result = self.inner.ocr(node, frame)
+        # An empty read can be a transient backend failure. The next frame must have a chance to read it again.
+        if result:
+            self.roi_cache[key] = (pixels, tuple(result))
+            self.roi_cache.move_to_end(key)
+            if len(self.roi_cache) > self.ROI_CACHE_SIZE:
+                self.roi_cache.popitem(last=False)
+        return result
 
     def ocr(self, node, frame):
         full = FrameOcrBackend.FULL
-        if (list(node.get("roi", full["roi"])) != full["roi"]
-                or float(node.get("threshold", full["threshold"])) != full["threshold"]):
-            return self.inner.ocr(node, frame)
+        roi = tuple(node.get("roi", full["roi"]))
+        threshold = float(node.get("threshold", full["threshold"]))
+        if roi != tuple(full["roi"]) or threshold != full["threshold"]:
+            return self._read_roi(node, frame, roi, threshold)
         if self.digest not in self.cache and self.alias in self.cache:
             # Same view as the frame classified this round (WingSession._full_alias): its whole-frame OCR.
             return [(wsc.apply_replace(t, node.get("replace")), b) for t, b in self.cache[self.alias]]
@@ -178,7 +211,7 @@ def atomic_write_json(path: Path, data) -> None:
         fh.write(json.dumps(data, ensure_ascii=False, indent=1, default=str))
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(temp, path)
+    replace_file(temp, path)
 
 
 def archive_memory(path: Path | None, reason: str) -> Path | None:
@@ -284,6 +317,7 @@ class WingSession:
         self.sleep = time.sleep
         self.spend_resolved = None     # spend key whose ledger entry no longer needs a running-Produce proof
         self.ocr_cache = {}            # frame digest -> whole-frame OCR boxes (FrameOcrBackend)
+        self.roi_cache = collections.OrderedDict()  # successful local reads of the current Produce run
         self.screens = {}              # frame digest -> classified screen (SC.Wing.State want is/expect)
         # Classification shortcuts (agent/core/wing_speed.py, 2026-10-25): the last full/hint classification and its
         # thumbnail (cleared by every approved click), the screen that followed each (screen, intent) click, counts.
@@ -314,6 +348,7 @@ class WingSession:
         self.number_raw = None         # this decision's number fields as read, before wing_numbers
         self.numbers = wnum.NumberGuard()   # plausibility + two-capture agreement of the number readings
         self.appeal_followup = None
+        self.skip = wing_skip.SkipWindow(lambda: self.clock())   # animation skip taps (RunOptions.skip_taps)
         self.live_feed = WingFeed()    # display only: decision log -> UI 「运行中」 view (agent.core.live_status)
         # Spend ledger (agent.core.wing_ledger): the launcher passes the private file for live runs; otherwise an
         # in-memory ledger (offline replay / tests) with the same rules inside this session.
@@ -356,6 +391,7 @@ class WingSession:
         if ocr not in ("roi", "frame"):
             raise ValueError("ocr 只能为 roi/frame")
         self.ocr_mode = ocr
+        self.roi_cache.clear()
         options = nav.RunOptions.from_params(run, input_enabled=self.input_enabled,
                                              allow_start_spend=self.allow_start_spend,
                                              allow_reward_reroll=self.allow_reward_reroll)
@@ -402,6 +438,7 @@ class WingSession:
         self.requeues = self.decisions = 0
         self.pending_act, self.round_pre, self.unsent, self.stale_decisions = None, None, {}, 0
         self.numbers = wnum.NumberGuard()
+        self.skip.reset()
         if self.settings_store is not None:
             try:
                 record, settings_error = self.settings_store.load(), None
@@ -510,6 +547,10 @@ class WingSession:
 
     def observe(self, screen) -> None:
         """A classified screen of a fresh frame: resolves the spend ledger on proof of a running Produce."""
+        rule = nav.RULES.get(screen)
+        # An unrecognised page (transitions show one for a moment) is waited on like a transition.
+        kind = None if rule is None else "wait" if screen in nav.UNKNOWN_SCREENS else rule.kind
+        self._log_skip(self.skip.observe(screen, kind))
         if screen not in nav.IN_PRODUCE_SCREENS and screen != "ResumeDialog":
             return
         rt = self.runtime
@@ -646,7 +687,7 @@ class WingSession:
     def backend(self, context, digest, alias=None):
         inner = self.backend_factory(context)
         return (FrameOcrBackend(inner, self.ocr_cache, digest) if self.ocr_mode == "frame"
-                else RoiOcrBackend(inner, self.ocr_cache, digest, alias))
+                else RoiOcrBackend(inner, self.ocr_cache, digest, alias, roi_cache=self.roi_cache))
 
     def _full_alias(self, screen, image):
         """Digest of this round's whole-frame classification whose OCR may answer the decision frame's whole-frame
@@ -683,13 +724,14 @@ class WingSession:
                 classifier = wsc.ScreenClassifier(self.load_nodes(), backend, {"SC.Wing.State": lambda p, f: True})
                 screen = classifier.classify(frame_of(image)).screen
                 how = "full" if hint is None or hint not in wspeed.HINT_CONFUSERS else "hint_miss"
-                self.view_ref = (screen, view) if screen is not None and view is not None else None
+                known = screen is not None and screen not in nav.UNKNOWN_SCREENS     # an unknown page is read afresh
+                self.view_ref = (screen, view) if known and view is not None else None
                 self.full_ref = (screen, view, digest) if self.view_ref is not None else None
-                if screen is None:
+                if not known:
                     self._keep_unknown(image, digest)
             self.screens[digest] = screen
             self.classify_counts[how] += 1
-            if screen is not None:
+            if screen is not None and screen not in nav.UNKNOWN_SCREENS:
                 self.last_screen = screen
         screen = self.screens[digest]
         if screen != "HazukiCommu":
@@ -782,6 +824,8 @@ class WingSession:
             rt.memory.numbers = {}
         self.number_raw = wnum.flatten(readings)     # as read (the eval sample keeps the misread)
         verdict = self.numbers.check(screen, readings, rt.memory.numbers, capture, rt.memory.lesson_probe)
+        if verdict.hold:
+            self.roi_cache.clear()  # rerun the OCR on the next capture when a number needs confirmation
         rt.log.extend(verdict.events)
         self.number_events = [e for e in verdict.events if e["event"] != "number_confirmed"]
         return verdict
@@ -890,6 +934,19 @@ class WingSession:
         if self.frame_seen is None or self.frame_seen[0] != key:
             self.frame_seen = (key, self.clock())
 
+    def _log_skip(self, entry) -> None:
+        if entry is not None:
+            self.runtime.log.append(entry)
+
+    def _skip_state(self, want, image) -> bool:
+        """``SC.Wing.State {want: skip_tap | skip_one}``: that skip tap on this frame. Only while the last decision tap is proven
+        sent (``settle_act`` ran just before and closed the window otherwise) and its transition still runs.
+        ``skip_wait``: no tap on this frame, but the window goes on (a new capture batch)."""
+        rt = self.runtime
+        if not (self.skip.active and rt.is_active() and rt.options.skip_taps and rt.options.input_enabled):
+            return False
+        return want == "skip_wait" or self.skip.wants_tap(image, want, self.frame_seen and self.frame_seen[0])
+
     def _frame_started(self, image, fallback):
         try:
             key = hashlib.sha256(image[::16, ::16].tobytes()).hexdigest()
@@ -913,6 +970,8 @@ class WingSession:
             # ``active`` part of the Click And itself, which runs before the click is sent.
             self.settle_act()
             self._keep_appeal_frame(image)
+        if want in (*wing_skip.INTENTS, "skip_wait"):
+            return self._skip_state(want, image)
         if want == "is":
             # Cheap pre-guard of SC.Wing.On.<Screen>: the native screen guard after it still has to hit.
             if context is None or not rt.is_active():
@@ -937,7 +996,7 @@ class WingSession:
                     return False
             # Narrowed / widened per sent intent and the run's プロデュース設定 (WingNavRuntime.expect_screens).
             if screen in rt.expect_screens(params.get("screens") or ()):
-                if self.last_act is not None:
+                if self.last_act is not None and screen not in nav.UNKNOWN_SCREENS:
                     self.successors[self.last_act] = screen    # the hint for this click next time
                 return True
             if params.get("loose") and screen is not None and screen in nav.RULES:
@@ -1031,6 +1090,8 @@ class WingSession:
         outcome = self._click_outcome(pending["mark"])
         rt.log.append({"event": "act_result", "screen": pending["screen"], "intent": pending["intent"],
                        "sent": outcome})
+        if outcome != "sent":
+            self.skip.close()
         key = (pending["screen"], pending["intent"])
         if pending.get("ledger"):
             if outcome == "sent":
@@ -1376,6 +1437,9 @@ class WingSession:
             mark = mark() if callable(mark) else None
         except Exception:
             mark = None
+        self._log_skip(self.skip.close())
+        if rt.options.skip_taps:
+            self.skip.open(screen, intent)
         self.pending_act = {"screen": screen, "intent": intent, "mark": mark, "pre": self.round_pre,
                             "ledger": self.spend_key if intent == "start_confirm_ok" else None}
         return decision

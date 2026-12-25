@@ -195,6 +195,22 @@ class LiveStatusTests(unittest.TestCase):
         self.assertIsNone(ls.current())
         self.assertEqual(self.read()["outcome_text"], "全部完成")
 
+    def test_segmented_run_shows_its_held_result(self):
+        # 2026-12-24 live: a finished W.I.N.G. showed 「出错停止」 because its segment result was still held back.
+        import run_tasks
+        import ui_engine
+        for status, text in (("succeeded", "全部完成"), ("failed", "有未完成")):
+            control = ui_engine.SegmentControl()
+            live = run_tasks.start_live_status(self.path, control, {"tasks": ["Wing"]})
+            control.emit("task.started", task="Wing")
+            control.emit("task.finished", task="Wing", status=status)
+            control.emit("run.finished", status=status, succeeded=1, failed=0)
+            run_tasks.stop_live_status(live, control)
+            snap = self.read()
+            self.assertEqual((snap["state"], snap["outcome_text"]), ("finished", text))
+            self.assertNotEqual(snap["tasks"][0]["text"], "中断")
+            self.assertEqual((control._held_task or {}).get("status"), status)     # still held for the loop
+
     def test_takeover_and_paused_task_results_and_shared_live_status_ownership(self):
         import run_tasks
         control = rc.RunControl()

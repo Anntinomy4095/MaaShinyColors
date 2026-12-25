@@ -64,6 +64,9 @@ class ResourceReadRuntime:
         gacha = ro.gacha_reading(vision, image)
         if gacha is not None:
             detail["gacha"] = gacha
+        business = ro.business_reading(vision, image)   # 2026-12-24: the home 营业 card stayed 「—」 after a refresh
+        if business is not None:
+            detail["business"] = business
         self.result = detail
         return detail
 
@@ -74,7 +77,7 @@ class ResourceReadRuntime:
             self.sink.add("resources", {"ok": False, "source": SOURCE, "layout": "home_counters", "error": "no_read"})
             return False
         payload = {"ok": detail["ok"], "source": SOURCE, "layout": "home_counters", "observed_at": self.now().isoformat(),
-                   **{key: detail[key] for key in ("items", "rejected", "missing", "frames", "refused", "gacha")
+                   **{key: detail[key] for key in ("items", "rejected", "missing", "frames", "refused", "gacha", "business")
                       if key in detail}}
         self.sink.add("resources", payload)
         LOGGER.info("ResourceRead: %s", json.dumps(payload, ensure_ascii=False))

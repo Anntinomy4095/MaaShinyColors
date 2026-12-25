@@ -33,6 +33,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from agent.core.file_replace import replace_file
+
 JST = _dt.timezone(_dt.timedelta(hours=9), "JST")
 DAILY_RESET_HOUR = 5
 CANVAS = (1280, 720)
@@ -593,7 +595,7 @@ class PresentLedger:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"version": 1, "records": self.records}, ensure_ascii=False, indent=1),
                        encoding="utf-8")
-        tmp.replace(self.path)
+        replace_file(tmp, self.path)
 
     def block_reason(self, cycle: str, since: int = 0) -> str | None:
         """The latest blocking record of ``cycle`` among ``records[since:]`` (``since``: the run's first record)."""

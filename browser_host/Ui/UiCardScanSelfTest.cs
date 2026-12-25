@@ -304,7 +304,7 @@ internal static partial class UiSelfTest
                 && status["imported"]!.GetValue<bool>() && (int)status["cards"]! == 233 && (int)status["unconfirmed"]! == 0 && (int)status["finished_seq"]! == 1
                 && File.Exists(Path.Combine(outAssets, "owned-levels.js")) && File.Exists(Path.Combine(outAssets, "inventory-scan.js")), status);
             checks.Add(P, "scan_status_has_no_paths", !status.ToJsonString().Contains(":\\", StringComparison.Ordinal) && !status.ToJsonString().Contains("/dev_assets", StringComparison.Ordinal));
-            checks.Add(P, "scan_logs_plain_chinese", logs.Count >= 2 && logs.Any(l => l.Contains("只读", StringComparison.Ordinal)));
+            checks.Add(P, "scan_logs_plain_chinese", logs.Count >= 2 && logs.Any(l => l.Contains("开始扫描", StringComparison.Ordinal)));
 
             scenario = "scanned_no_files";
             Directory.Delete(outAssets, true);

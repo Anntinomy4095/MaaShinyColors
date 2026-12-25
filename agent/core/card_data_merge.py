@@ -482,17 +482,23 @@ def merge_card(db_card: Mapping[str, Any], wiki_card: Mapping[str, Any]) -> dict
     return merged
 
 
-def with_owned_level(card: Mapping[str, Any], level: int, limit_break: int | None = None) -> dict[str, Any]:
+def with_owned_level(card: Mapping[str, Any], level: int, limit_break: int | None = None, *,
+                     estimate: bool = False) -> dict[str, Any]:
     """Copy of an S card whose ``levels`` holds a row for the owned ``level`` (the True End extractor reads only the
     exact owned row).  Priority: an in-game reading (``IN_GAME_STATS_VERIFIED``) > a stored row > the
     ``card_stats`` formula between two stored rows (``derived``, recorded in ``merge.derived_levels`` with method,
-    anchors and evidence).  Nothing is estimated: without both anchors the row stays absent (unknown).  A level above
-    the owned limit break's cap is refused (``merge.owned_level_error``) and nothing is added."""
-    out = copy.deepcopy(dict(card))
+    anchors and evidence).  Without both anchors the row stays absent (unknown), unless ``estimate`` asks for
+    ``card_stats.estimate_from_max`` (the low end of its range, status ``estimated``; 推荐编队 only: the library stores the
+    top row alone, so every card below it was left out).  A level above the owned limit break's cap is refused
+    (``merge.owned_level_error``) and nothing is added."""
+    out = dict(card)                       # only ``levels`` and ``merge`` change: the rest is shared, not copied
     if out.get("kind") != "S":
         return out
     level = int(level)
-    meta = out.setdefault("merge", {})
+    out["levels"] = dict(out.get("levels") or {})
+    meta = out["merge"] = dict(out.get("merge") or {})
+    if "derived_levels" in meta:
+        meta["derived_levels"] = dict(meta["derived_levels"])
     cap = card_stats.level_cap(out.get("rarity"), limit_break) if limit_break is not None else None
     caps = _max_levels(out)
     if limit_break is not None and caps.get(int(limit_break)) is not None:
@@ -508,10 +514,14 @@ def with_owned_level(card: Mapping[str, Any], level: int, limit_break: int | Non
         meta.setdefault("derived_levels", {})[str(level)] = {"status": "in_game", "evidence": verified.get("evidence")}
         return out
     value = card_stats.stats_at_level(levels, level, rarity=out.get("rarity"), max_levels=out.get("max_levels"))
-    if value.status == "derived":
+    if value.status == "unknown" and estimate and levels:
+        top = max(levels, key=int)
+        guess = card_stats.estimate_from_max(int(top), levels[top], level, rarity=out.get("rarity"))
+        value = guess if guess.status == "estimated" else value
+    if value.status in ("derived", "estimated"):
         levels[str(level)] = {s: float(v) for s, v in value.stats.items()}
         meta.setdefault("derived_levels", {})[str(level)] = {
-            "status": "derived", "method": value.method, "anchors": list(value.anchors), "evidence": value.evidence}
+            "status": value.status, "method": value.method, "anchors": list(value.anchors), "evidence": value.evidence}
     elif value.status == "unknown":
         meta.setdefault("derived_levels", {})[str(level)] = {"status": "unknown", "method": value.method}
     return out

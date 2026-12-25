@@ -134,9 +134,12 @@ export function cleanProposal(data) {
   out.reasons = (Array.isArray(data.reasons) ? data.reasons : []).filter((r) => typeof r === "string").slice(0, 20).map((r) => r.slice(0, 80));
   out.generatedAt = typeof data.generated_at === "string" ? data.generated_at.slice(0, 32) : "";
   out.requestedP = /^1\d{9}$/.test(data.requested_p_card || "") ? data.requested_p_card : "";
-  // 推荐编队: Maa picked the P card (requested_p_card "auto"); requested_primary "auto" = each P card's specialty
+  // 推荐编队: Maa picked the P card (requested_p_card "auto"); requested_primary "auto" = the Vo / Da / Vi teams compared
   out.requestedAuto = data.requested_p_card === "auto";
   out.requestedPrimary = ["Vo", "Da", "Vi", "auto"].includes(data.requested_primary) ? data.requested_primary : "";
+  // 主属性「自动」 of a v2 file made before 2026-12-25 only searched the P card's specialty: out of date
+  out.comparedAll = data.engine !== "team_v2" || data.requested_primary !== "auto" || ["Vo", "Da", "Vi"].every((s) => data.compared_primaries?.includes?.(s));
+  out.requestedGoal = data.requested_goal === "fans" ? "fans" : "true_end";
   const cands = data.recommender?.p_candidates;
   out.pCandidates = (Array.isArray(cands) ? cands : []).filter((c) => P_ID.test(c?.p_card || "") && typeof c.rating === "number")
     .slice(0, 12).map((c) => ({ p_card: c.p_card, primary: ["Vo", "Da", "Vi"].includes(c.primary) ? c.primary : "", rating: c.rating }));
@@ -159,6 +162,10 @@ export function cleanProposal(data) {
   out.trainingHints = out.proposal ? cleanTrainingHints(data.training_hints) : [];
   // v2 (2026-12-05 recommender): reasons / risk / swap alternatives / data gaps; version-1 files leave `v2` null.
   out.v2 = data.version === 2 && out.proposal ? cleanV2(data, out) : null;
+  // say "Halo" team for the same P: undefined = an older file, null = none could be built
+  const halo = cleanTeam(data.halo?.proposal);
+  out.halo = data.halo === undefined ? undefined : halo && halo.p_card === out.proposal?.p_card
+    ? { proposal: halo, cardTags: cleanCardTags(data.halo.card_tags) } : null;
   return out;
 }
 
@@ -241,7 +248,8 @@ export function cleanV2(data, main) {
   const timing = data.timing && typeof data.timing === "object" ? data.timing : {};
   const truncated = [data.truncated, timing.truncated, timing.timed_out, data.recommender?.truncated].some((v) => v === true);
   const optimal = typeof data.search?.optimal === "boolean" ? data.search.optimal : null;   // false = fast result, true = exact search done
-  return { reasons, risk, swaps, gaps, roles, truncated, optimal, learnPlan: Array.isArray(data.learn_plan) ? data.learn_plan.length : 0,
+  const estimated = new Set(cardIds(data.estimated_cards, 40));   // stats estimated from the top level
+  return { reasons, risk, swaps, gaps, roles, estimated, truncated, optimal, learnPlan: Array.isArray(data.learn_plan) ? data.learn_plan.length : 0,
     seconds: num(timing.seconds ?? timing.total_seconds), score: num(data.recommender?.ProxyTERating) };
 }
 
@@ -587,20 +595,19 @@ export function proposalWhy(proposal) {
 
 /** Contextual help for the recommendation criteria (the 推荐编队 row's 「依据」). */
 export const RECOMMEND_HELP = [
-  "范围：已扫描的持有卡中，有卡牌资料且 Lv/凸 已知的卡；资料不全的卡不参与。",
-  "以所选 P 偶像为目标，搜索 4 张 S 卡 + Guest，同一偶像只出现一次。",
-  "主属性为「自动」时按 P 卡特长估算 32 周成长（主属性、Me、SP、可学技能、50 万粉丝路线），取评分最高的一队。",
-  "数据相同时结果相同；「重新推荐」按当前持有卡与主属性重新计算。",
-  "评分是估计值。开新局时 Maa 把所选编队改成这套编队。",
+  "范围：Lv/凸 已知的持有卡。",
+  "为所选 P 偶像搜索 4 张 S 卡 + Guest，偶像不重复。",
+  "按 32 周成长估算（主属性、Me、SP、可学技能、50 万粉丝路线），取评分最高的一队。",
+  "开新局时把所选编队改成这套编队。",
 ];
 
 /** 「待确认」 tooltip: what the recommendation assumed (null when it assumed nothing). Pure. */
 export function confirmHint(proposal) {
   if (proposal?.status !== "needs_confirmation") return null;
   const parts = [];
-  if (proposal.assume?.lb4_cap) parts.push("未填凸数按4凸，未填等级按该凸上限；保留已填写值");
+  if (proposal.assume?.lb4_cap) parts.push("未填凸数按4凸，未填等级按该凸上限");
   if (proposal.assume?.p_te_eligible) parts.push("P 的 TE 资格未知，按有 TE 计算");
-  return `推荐是估算${parts.length ? `（${parts.join("；")}）` : ""}；点开始即按这套编队改写所选编队`;
+  return parts.join("；") || null;
 }
 
 /**
@@ -629,10 +636,11 @@ export function requestMatches(proposal, pCard = "") {
   return pCard ? proposal.requestedP === pCard : proposal.requestedAuto === true;
 }
 
-/** Whether a loaded 推荐编队 proposal no longer fits the wanted 主属性 ("auto" or Vo/Da/Vi) or owned list. Pure. */
-export function autoProposalStale(proposal, stat, owned, pCard = "") {
+/** Whether a loaded 推荐编队 proposal no longer fits the wanted 主属性 ("auto" or Vo/Da/Vi), 目标 ("" = any) or owned list. Pure. */
+export function autoProposalStale(proposal, stat, owned, pCard = "", goal = "") {
   if (!requestMatches(proposal, pCard)) return true;
-  if (stat === "auto" ? proposal.requestedPrimary !== "auto" : (proposal.requestedPrimary || proposal.primary) !== stat) return true;
+  if (goal && proposal.requestedGoal !== goal) return true;
+  if (stat === "auto" ? proposal.requestedPrimary !== "auto" || proposal.comparedAll === false : (proposal.requestedPrimary || proposal.primary) !== stat) return true;
   return proposalOutdated(proposal, owned, proposalBasis());
 }
 

@@ -124,6 +124,23 @@ class OfficeNativePreparationTests(unittest.TestCase):
         self.assertEqual(report["modelPath"], "spine/idols/cb_costume/1940010010/")
         self.assertEqual(native.write_index()["mano"]["models"], {"idol-road": model})
 
+    def test_white_wing_uses_casual_clothes_for_both_listing_types(self):
+        for dress_type in ("Anniversary", "P_SR"):
+            with self.subTest(dress_type):
+                directory = [
+                    {"enzaId": "1930010010", "dressType": dress_type, "dressName": "【白いツバサ】櫻木真乃", "assets": {"idols": [
+                        {"type": "cb_costume", "path": "spine/idols/cb_costume/1930010010/"},
+                    ]}},
+                ]
+                (self.cache / "dresslist.json").write_text(json.dumps(directory), encoding="utf-8")
+                self.cache_model(self.cache / "white-wing")
+                model = native.prepare_character("mano", False, "white-wing")
+                report = json.loads((self.cache / "white-wing/report.json").read_text(encoding="utf-8"))
+                self.assertEqual(model["cardId"], "1930010010")
+                self.assertEqual(model["wardrobe"]["category"], "casual")
+                self.assertEqual(report["modelPath"], "spine/idols/cb/1930010010/")
+                self.assertEqual(native.write_index()["mano"]["models"], {"white-wing": model})
+
     def test_fetch_only_first_normal_stand_not_costume_or_second_outfit(self):
         expected = {"data.json": json.dumps(self.skeleton).encode(),
                     "data.atlas": b"\ndata.png\nsize: 1,1\n", "data.png": b"\x89PNG\r\n\x1a\nfixture"}
@@ -141,6 +158,77 @@ class OfficeNativePreparationTests(unittest.TestCase):
         entry = native.write_index()["mano"]
         self.assertNotIn("module", entry)
         self.assertEqual(set(entry["models"]), {"stand"})
+
+    def test_chronological_extra_casual_and_fes_selection_and_wardrobe_metadata(self):
+        directory = [
+            {"enzaId": f"10400100{i}0", "dressType": "P_SSR", "dressName": f"【服{i}】真乃"}
+            for i in (1, 2, 3, 4, 5, 6)
+        ]
+        (self.cache / "dresslist.json").write_text(json.dumps(directory), encoding="utf-8")
+        # mano uses overrides {3: 4} -> CASUAL_ORDERS uses 1, 2, 4 -> extras must be 3 and 5
+        skel = {
+            "skeleton": {"spine": "3.6.53", "width": 300, "height": 500},
+            "bones": [
+                {"name": "root"},
+                {"name": "neck", "parent": "root"},
+                {"name": "head", "parent": "neck", "x": 23.4, "y": 0.1, "scaleX": 1, "scaleY": 1},
+            ],
+            "slots": [
+                {"name": "hair_B", "bone": "head"},
+                {"name": "body", "bone": "root"},
+                {"name": "head", "bone": "head"},
+            ],
+            "skins": {"default": {}, "normal": {"hair_B": {"h": {}}, "body": {"b": {}}, "head": {"hd": {}}}},
+            "animations": {"wait": {}, "ok": {}},
+        }
+        with patch.object(native.urllib.request, "urlopen", side_effect=AssertionError("offline")):
+            for kind, expected_card in (
+                ("casual-extra-3", "1040010030"),
+                ("casual-extra-4", "1040010050"),
+                ("fes-extra-1", "1040010010"),
+                ("fes-extra-2", "1040010020"),
+            ):
+                target = self.cache / kind / expected_card
+                target.mkdir(parents=True, exist_ok=True)
+                (target / "data.json").write_text(json.dumps(skel), encoding="utf-8")
+                (target / "data.atlas").write_text("\ndata.png\nsize: 1,1\n", encoding="utf-8")
+                (target / "data.png").write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+                meta = native.prepare_character("mano", False, kind)
+                self.assertEqual(meta["cardId"], expected_card)
+                self.assertIn("wardrobe", meta)
+                self.assertTrue(meta["wardrobe"]["canHead"])
+                self.assertTrue(meta["wardrobe"]["canBody"])
+            index = native.write_index()
+        self.assertEqual(set(index["mano"]["models"]), {"casual-extra-3", "casual-extra-4", "fes-extra-1", "fes-extra-2"})
+
+    def test_matching_fes_kinds_and_pur_fes_cb_selection(self):
+        directory = [
+            {"enzaId": f"10400100{i}0", "dressType": "P_SSR", "dressName": f"【服{i}】真乃"}
+            for i in (1, 2, 3, 4, 5, 6)
+        ]
+        # Non-UR cb: fes-cb must return None
+        self.assertIsNone(native.select_chronological_card("mano", "fes-cb", directory))
+        # mano casuals: 1, 2, 4 (overrides) + extras 3, 5; fes-extra-1/2 cover 1, 2 -> match 3..5 = 4, 3, 5; extra-6 = None
+        self.assertEqual(native.select_chronological_card("mano", "fes-extra-3", directory)["enzaId"], "1040010040")
+        self.assertEqual(native.select_chronological_card("mano", "fes-extra-4", directory)["enzaId"], "1040010030")
+        self.assertEqual(native.select_chronological_card("mano", "fes-extra-5", directory)["enzaId"], "1040010050")
+        self.assertIsNone(native.select_chronological_card("mano", "fes-extra-6", directory))
+        # P_UR cb card (105...) must be selected for fes-cb
+        with_ur = [
+            {"enzaId": "1050020010", "dressType": "P_UR", "dressName": "【胸の奥に灯る】風野灯織",
+             "assets": {"idols": [{"type": "cb", "path": "spine/idols/cb/1050020010/"}]}},
+            *[{"enzaId": f"10400200{i}0", "dressType": "P_SSR", "dressName": f"【服{i}】灯織"} for i in (1, 2, 3, 4, 5)],
+        ]
+        self.assertEqual(native.select_chronological_card("hiori", "fes-cb", with_ur)["enzaId"], "1050020010")
+        # Replaced casual idol (kogane: 1040040010 replaced by 4, 6, 3, extra 2, 5): fes-extra-1/2 cover 1, 2 -> 3..6 = 4, 6, 3, 5
+        kogane_dir = [
+            {"enzaId": f"10400400{i}0", "dressType": "P_SSR", "dressName": f"【恋鐘{i}】"}
+            for i in (1, 2, 3, 4, 5, 6)
+        ]
+        self.assertEqual(native.select_chronological_card("kogane", "fes-extra-3", kogane_dir)["enzaId"], "1040040040")
+        self.assertEqual(native.select_chronological_card("kogane", "fes-extra-4", kogane_dir)["enzaId"], "1040040060")
+        self.assertEqual(native.select_chronological_card("kogane", "fes-extra-5", kogane_dir)["enzaId"], "1040040030")
+        self.assertEqual(native.select_chronological_card("kogane", "fes-extra-6", kogane_dir)["enzaId"], "1040040050")
 
 
 if __name__ == "__main__":

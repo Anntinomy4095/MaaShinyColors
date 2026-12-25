@@ -14,6 +14,7 @@ from unittest import mock
 
 from agent.core import card_inventory as ci
 from agent.core import pipeline_actions as pa
+from agent.core import task_common as tc
 from agent.core import training_select as ts
 from agent.core import training_task as tt
 
@@ -66,6 +67,16 @@ class ConfigTests(unittest.TestCase):
                 tt.TrainingConfig.from_params({"card_id": bad})
         with self.assertRaises(Exception):
             tt.TrainingConfig.from_params({"card": "【別】カード"})
+
+    def test_symbols_may_be_dropped_or_misread_but_letters_must_match(self):
+        fits = tc.symbols_misread
+        for read, name in (("【Happyplace】市川雛菜", "【Happy♡place】市川雛菜"), ("【オフレコ】黛冬優子", "【オ♡フ♡レ♡コ】黛冬優子"),
+                           ("【LovexDestiny】鈴木羽那", "【Love∞Destiny】鈴木羽那"), ("【SIDEK】月岡恋鐘", "【SIDE：K】月岡恋鐘")):
+            self.assertTrue(fits(read, name), name)
+        for read, name in (("【Hapyplace】市川雛菜", "【Happy♡place】市川雛菜"), ("【SIDEY】月岡恋鐘", "【SIDE：K】月岡恋鐘"),
+                           ("【Happyplace】和泉愛依", "【Happy♡place】市川雛菜"), ("Happyplace市川雛菜", "【Happy♡place】市川雛菜"),
+                           ("【】", "【♡】")):
+            self.assertFalse(fits(read, name), name)
 
     def test_identity_uses_the_bound_name_and_never_an_empty_one(self):
         config = tt.TrainingConfig.from_params({"card_id": MANO})
@@ -253,6 +264,10 @@ class RuntimeTests(unittest.TestCase):
     NAMES = {10: "【ほわっと】櫻木真乃", 11: "【くっつく、くっつかない】芹沢あさひ"}
 
     def setUp(self):
+        # a cold card index on a busy computer is not a slow list (that would defer the answer to the next frame)
+        slow = mock.patch("agent.core.training_custom.SLOW_DECISION_S", float("inf"))
+        slow.start()
+        self.addCleanup(slow.stop)
         self.root = PRIVATE / "run_logs" / ("_unittest_tany_" + self.id().rsplit(".", 1)[-1])
         shutil.rmtree(self.root, ignore_errors=True)
         self.addCleanup(shutil.rmtree, self.root, True)
@@ -594,6 +609,32 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(run.finished)
         self.assertFalse(self.runtime.check_identity(None, frame(10)))      # same card: continue to the Zero page
         self.assertTrue(self.runtime.check_identity(None, frame(11)))       # another card later: stop, no spend
+        self.assertEqual(run.outcome, "identity_mismatch")
+
+    def heart_cards(self, *more):
+        meta = self.runtime.card_index().meta
+        for card_id, title in (("2030230100", "Happy♡place"), *more):
+            meta[card_id] = {"title": title, "idol": "市川雛菜", "rarity": "S_SR"}
+        self.NAMES = {**self.NAMES, 14: "【Happyplace】市川雛菜"}      # 2026-12-24 live reading
+
+    def test_a_dropped_symbol_is_the_same_card_unless_another_card_fits(self):
+        for more, reasons in (((), []), ((("2030230110", "Happy☆place"),), ["identity_mismatch"])):
+            with self.subTest(more=more):
+                run = self.start(card_id="2030230100")
+                self.heart_cards(*more)
+                self.runtime._all_names = None
+                run.target_id, run.target_name, run.target_mode = "2030230100", "【Happy♡place】市川雛菜", "explicit"
+                self.assertEqual(self.runtime.identity(None, frame(14)), reasons)
+
+    def test_default_mode_takes_the_card_the_detail_page_names(self):
+        run = self.start()
+        run.target_id, run.target_name, run.target_mode = MANO, "【ほわっと】櫻木真乃", "default"
+        self.heart_cards()
+        with mock.patch.object(ts, "detail_s_badge", return_value=True):
+            self.assertFalse(self.runtime.check_identity(None, frame(14)))
+        self.assertEqual((run.target_id, run.target_name), ("2030230100", "【Happy♡place】市川雛菜"))
+        self.assertFalse(self.runtime.check_identity(None, frame(14)))
+        self.assertTrue(self.runtime.check_identity(None, frame(11)))       # it changed again: stop, no spend
         self.assertEqual(run.outcome, "identity_mismatch")
 
     def test_default_detail_name_unknown_to_the_db_binds_without_an_id(self):

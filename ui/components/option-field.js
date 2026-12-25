@@ -6,12 +6,12 @@
 // reveals the remaining cases as pills grouped by area. Explanations stay out of the layout (2026-10-24: the layout carries the
 // information): the option description, an annotation `note` and `hints[case]` are tooltips; only a 「消耗：…」 statement
 // stays visible under the control, and a note starting with 暂不可用 locks the control with a 「未开放」 tag.
-import { h, icon, clear, jaText, nextId, focusAfterRender } from "./dom.js";
+import { h, symBtn, icon, clear, jaText, nextId, focusAfterRender } from "./dom.js";
 import { choiceChips, listPicker, unitPicker } from "./choice.js";
 import { optionLabel, caseLabel, visibleCases, optionNote, groupNote, teamDisplayText } from "./display.js";
-import { cardArt, itemIcon, itemKeyFor, itemSpec } from "./game-assets.js";
+import { itemIcon, itemKeyFor, itemSpec } from "./game-assets.js";
 import { pickerButton, openItemPicker, groupSummary } from "./card-picker.js";
-import { trainingCardButton, openTrainingCardPicker, trainingCardWarnings } from "./team-picker.js";
+import { trainingCardButton, openTrainingCardPicker } from "./team-picker.js";
 import { teamField } from "./team-field.js";
 import { ownedCards } from "./team-store.js";
 import { cleanWanted, loadKnowhowData } from "./knowhow-data.js";
@@ -28,7 +28,7 @@ export function optionControlKind(spec, cases = spec.cases, note = {}) {
   if (note.control === "stage_target" && (note.quick_cases || []).length) return "stage";
   if (note.control === "unit_grid" && cases.length > 1) return "units";
   const names = cases.map((c) => c.name);
-  if (note.control === "segmented" && names.length > 1 && names.length <= 5) return "segmented";  // annotations override
+  if (note.control === "segmented" && names.length > 1 && names.length <= 6) return "segmented";  // annotations override
   if (spec.type === "switch" && names.length === 2 && names.includes("Yes") && names.includes("No")) return "switch";
   // annotations `control: "switch"` + `switch_on`: a two-case on/off select shown as a toggle (case names unchanged)
   if (note.control === "switch" && names.length === 2 && names.includes(note.switch_on)) return "switch";
@@ -47,11 +47,10 @@ export function caseText(spec, value) {
   return value ?? "—";
 }
 
-/** visible: the 「消耗：…」 part of a note (the only text kept under a control); tip: the whole note for the tooltip. */
+/** visible stays null (rules live in the label tooltip); flags unavailable & unverified notes via tags. */
 export function splitNote(text) {
-  if (!text) return { visible: null, tip: null, unavailable: false };
-  const at = text.indexOf("消耗：");
-  return { visible: at >= 0 ? text.slice(at) : null, tip: text, unavailable: text.startsWith("暂不可用") };
+  if (!text) return { visible: null, tip: null, unavailable: false, unverified: false };
+  return { visible: null, tip: text, unavailable: text.startsWith("暂不可用"), unverified: /还没实机采样/.test(text) };
 }
 
 /** The note of an option for its current value (annotations `keep_cases`, else `keep`); shown in the label tooltip. */
@@ -78,7 +77,8 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
   const labelRow = h("div", { class: "field-label-row", title: tip },
     item ? itemIcon(item, { size: 20, label: "" }) : null,
     h(labelTag, { class: "field-label", for: labelTag === "label" ? id : null, id: `${id}-label` }, jaText(optionLabel(state, key))),
-    split.unavailable ? h("span", { class: "field-tag", text: "未开放" }) : null,
+    split.unavailable ? h("span", { class: "field-tag", text: "未开放" })
+      : split.unverified ? h("span", { class: "field-tag", title: split.tip, text: "未采样" }) : null,
     isDefault ? null : h("span", { class: "field-changed", title: `默认：${caseLabel(state, key, spec.default_case)}`, role: "img", "aria-label": "已修改" }));
   let control;
   let extra = null;
@@ -97,12 +97,7 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
     const notes = [];
     if (!ownedS.length) {
       notes.push(h("p", { class: "field-hint field-prereq" }, jaText("持有卡牌为空"),
-        goScan ? h("button", { class: "btn btn-small btn-text", type: "button", dataset: { focusKey: `${focusKey}:scan` }, onclick: goScan }, "去扫描") : null));
-    }
-    // 2026-10-26 role-play D11: the chosen card may lack a live training sample (a card that left 持有卡牌 is flagged under
-    // the task row itself, task-panel.js taskNotices)
-    for (const warning of trainingCardWarnings(value, { art: cardArt(value), owned: ownedS })) {
-      if (warning.key === "uncalibrated") notes.push(h("p", { class: "field-hint is-warn", dataset: { warning: warning.key } }, jaText(warning.text)));
+        goScan ? symBtn("next", "", "去扫描", `${focusKey}:scan`, goScan) : null));
     }
     extra = notes.length ? notes : null;
   } else if (kind === "switch") {
@@ -115,7 +110,7 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
       onclick: () => onChange(on ? offName : onName),
     }, h("span", { class: "toggle-track" }, h("span", { class: "toggle-thumb" })));
   } else if (kind === "segmented") {
-    control = h("div", { class: "segmented text-seg", role: "radiogroup", "aria-labelledby": `${id}-label` },
+    control = h("div", { class: `segmented text-seg${cases.length === 6 ? " is-three" : ""}`, role: "radiogroup", "aria-labelledby": `${id}-label` },
       cases.map((c, i) => {
         const selected = c.name === value;
         return h("button", {
@@ -157,9 +152,8 @@ export function optionField({ state, key, value, disabled, onChange, focusKey, a
   // annotations `heading`: a small group title above this option; hidden with the option.
   const heading = note.heading ? h("div", { class: "field-heading", role: "heading", "aria-level": "4", text: note.heading }) : null;
   if (heading) ensureSectionStyles();
-  const hint = kind !== "stage" && split.visible ? h("p", { class: "field-hint" }, jaText(split.visible)) : null;
   const target = key === TARGET_OPTION && (value ?? spec.default_case) === TARGET_CASE ? targetPreview(state) : null;
-  return h("div", { class: `field form-row kind-${kind}${heading ? " has-heading" : ""}` }, heading, labelRow, h("div", { class: "field-control" }, control), extra, hint, target);
+  return h("div", { class: `field form-row kind-${kind}${heading ? " has-heading" : ""}` }, heading, labelRow, h("div", { class: "field-control" }, control), extra, target);
 }
 
 // 剧本「按目标词条」: the scenario the run will pick for the missing wanted entries, and how many of them

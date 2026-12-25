@@ -8,6 +8,7 @@ It never imports Maa, never connects to a host and never clicks. Scenarios:
 ok          every enabled task succeeds; summary agrees; exit 0
 fail_one    the second enabled task fails (fail_reasons: a diagnostic line, then "maintenance"); exit 1
 stop        first task waits for the stop file, then interrupted; the rest skipped; exit 1
+stop_bridge as stop, but it first needs an answer from the host window (as a real task does to leave the game safely)
 crash       first task starts, then the process exits 3 without finishing
 hang        first task starts, then ignores the stop file and sleeps (the supervisor must kill it)
 refuse      prints {"passed": false, "error": ...} and exits 2 before any event
@@ -54,6 +55,19 @@ def summary(path, tasks, run_id, stop=False):
     Path(path).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
+def host_answers(session):
+    """One read-only status request to the host's screenshot bridge; a window thread that is blocked never answers it."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from agent.core.browser_bridge import BrowserBridge
+    try:
+        BrowserBridge.from_file(session).status()
+    except (RuntimeError, ValueError):   # answered, but the page is not ready or the fields differ
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--scenario", required=True)
@@ -77,17 +91,19 @@ def main(argv=None):
     if scenario == "garbage":
         events.raw("{not json\n")
     for index, name in enumerate(names):
-        if scenario in ("stop", "crash", "hang") and index == 0:
+        if scenario in ("stop", "stop_bridge", "crash", "hang") and index == 0:
             events.emit("task.started", task=name, entry=f"SC.{name}.Entry")
             if scenario == "crash":
                 sys.stdout.flush()
                 return 3
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
-                if scenario == "stop" and Path(args.stop_file).exists():
+                if scenario in ("stop", "stop_bridge") and Path(args.stop_file).exists():
                     break
                 time.sleep(0.05)
             if scenario == "hang":
+                time.sleep(3600)
+            if scenario == "stop_bridge" and not host_answers(args.session):
                 time.sleep(3600)
             events.emit("run.stop_requested", task=name, reason="stop_file_requested")
             events.emit("task.finished", task=name, status="interrupted", reports_complete=True)

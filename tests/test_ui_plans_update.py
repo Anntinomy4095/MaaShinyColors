@@ -66,7 +66,7 @@ class NamedPlanTests(unittest.TestCase):
     def test_indicator_shows_only_a_failed_save_with_retry(self):
         out = run_node(
             "const P = await import('./ui/components/plans.js');"
-            "const text = (nodes) => nodes.map((n) => n.textContent).join('|');"
+            "const text = (nodes) => nodes.map((n) => n.getAttribute?.('aria-label') || n.textContent).join('|');"
             "console.log(JSON.stringify({ saved: text(P.saveIndicator({ saveStatus: { state: 'saved' } }, {})),"
             "  failed: text(P.saveIndicator({ saveStatus: { state: 'failed', error: 'x' } }, {})) }));")
         self.assertEqual(out["saved"], "")                                           # 2026-10-28: saved needs no line
@@ -170,11 +170,12 @@ class ResourceUpdateTests(unittest.TestCase):
         # Three clearly different things; 只读取资源 is an ordinary run.start (no new host command).
         self.assertEqual(out["choices"], [["page", None], ["resources", "resources"], ["cards", "resources"]])
 
-    def test_home_shows_last_read_and_entry_without_a_new_bridge_request(self):
+    def test_home_shows_last_read_and_leaves_reading_to_maa(self):
         home = (UI / "components" / "home-panel.js").read_text(encoding="utf-8")
         self.assertIn("lastReadSummary(counters", home)
-        self.assertIn("更新资源", home)
-        self.assertIn("尚未读取", home)
+        for gone in ("openResourceUpdate", '"全部"', '"更新"', "上次运行"):    # Maa reads by itself, the 资源 tab is one click
+            self.assertNotIn(gone, home, gone)
+        self.assertIn("未读取", home)
         self.assertNotIn("home-counter-age", home)      # no per-resource orange line under each value
         self.assertNotIn("bridge.request", home)
         update = (UI / "components" / "resource-update.js").read_text(encoding="utf-8")
@@ -211,16 +212,19 @@ class CopyPassTests(unittest.TestCase):
     def test_knowhow_empty_library_leads_with_read_and_new_books(self):
         panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
         scan = (UI / "components" / "knowhow-scan.js").read_text(encoding="utf-8")
-        self.assertIn("尚未读取书库", panel)
-        self.assertIn("`新获得 ${data.pending.length} 本`", panel)
-        # 完全一致 / 前缀 / 包含 live behind 「更多」 in the item editor
-        more = panel.index('details("更多"')
-        self.assertGreater(panel.index('"名称匹配方式"'), more)
+        library, goals, bring = ((UI / "components" / f"knowhow-{n}.js").read_text(encoding="utf-8") for n in ("library", "goals", "bring"))
+        for page, key in ((library, "kh-empty-scan"), (bring, "kh-bring-scan")):
+            self.assertRegex(page, r'"尚未读取书库"\), ctx\.scan\.line\("' + key + r'", \{ primary: true \}\)')
+        self.assertIn("`新获得 ${ctx.data.pending.length} 本`", bring)
+        self.assertIn("const all = [...data.pending, ...books];\n", library)       # new books show on the shelf before any read
+        # 完全一致 / 开头一致 / 包含 live in the editor an entry opens, not in the list
+        self.assertGreater(goals.index('setRow("匹配"'), goals.index("function editor(i)"))
+        self.assertLess(goals.index('setRow("匹配"'), goals.index("function catalog()"))
         self.assertNotIn("待切换动作表", scan)
-        self.assertIn("此功能暂不可用：需要更新程序", scan)
+        self.assertIn("此功能暂不可用：需更新程序", scan)
         # The template is optional: nothing is applied silently when nothing was saved.
-        self.assertRegex(panel, r"const wanted = draft \? \[\] : wantedList\(state\)")
-        self.assertNotIn("kh-tpl-save", panel)
+        self.assertIn("const wanted = wantedNeverSaved(state) ? [] : wantedList(state);", panel)
+        self.assertIn('"存为目标", "kh-goal-keep"', bring)
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ import copy
 import dataclasses
 import re
 
-from agent.core import task_common as tc
+from agent.core import match_stage_target as mst, task_common as tc
 
 SPEND_ACTION = "match-play-live-start"
 APPROVER = "SC.Match.Play.Want.LiveStart"
@@ -64,6 +64,7 @@ ENGAGE_PAGES = ("main", "stages", "info", "unit", "result", "lose_notice")
 
 # boxes (x, y, w, h) on the 1280x720 canvas
 AREA_HEADERS = ((28, 218, 188, 42), (28, 354, 188, 42))   # 「エリア1 Normal」: top (selected) card, next card
+AREA_LABELS = ((35, 269, 135, 46), (35, 405, 135, 46))   # body text remains readable under the header glint
 NEXT_LOCK = (108, 379, 280, 39)                         # 「エリア2のステージをすべてクリア」 over a locked next card
 MAIN_RIGHTS = (1132, 545, 115, 32)                      # 「20/20+0」 on the スキップ button
 STAGE_AREA = (30, 88, 120, 42)                          # 「エリア2」
@@ -88,7 +89,8 @@ CLICK_NODES = {"area_next": "SC.Match.Play.AreaNext", "area_open": "SC.Match.Pla
                "omakase": "SC.Match.Play.Omakase", "unit_back": "SC.Match.Play.UnitBack",
                "info_back": "SC.Match.Play.InfoBack", "live_start": "SC.Match.Play.LiveStart",
                "touch": "SC.Match.Play.Touch", "skip": "SC.Match.Play.Skip",
-               "next_stage": "SC.Match.Play.NextStage", "area_select": "SC.Match.Play.AreaSelect",
+               "next_stage": "SC.Match.Play.NextStage", "retry": "SC.Match.Play.Retry",
+               "area_select": "SC.Match.Play.AreaSelect",
                "lose_close": "SC.Match.Play.LoseClose"}
 
 
@@ -105,6 +107,8 @@ class Decision:
 
 # ---------------------------------------------------------------- parsing
 def parse_area_header(text):
+    if text == "エリアEXHard":
+        return mst.EX_AREA
     match = re.fullmatch(r"エリア([1-9][0-9]?)(?:Normal|Hard|VeryHard)", text or "")
     return int(match[1]) if match else None
 
@@ -115,8 +119,10 @@ def parse_lock(text):
 
 
 def parse_area(text):
+    if text == "エリアEX":
+        return mst.EX_AREA
     match = re.fullmatch(r"エリア([1-9][0-9]?)", text or "")
-    return int(match[1]) if match else None
+    return int(match[1]) if match and int(match[1]) != mst.EX_AREA else None
 
 
 def parse_stage(text):
@@ -133,6 +139,21 @@ def parse_rights(text):
 def _patch(image, box):
     x, y, w, h = box
     return image[y:y + h, x:x + w].astype(int)
+
+
+def _area_bright(image, row):
+    """The pale card body, away from text. Locked cards can show their name through a dark overlay."""
+    y = AREA_HEADERS[row][1] + 57
+    return float((image[y:y + 35, 160:295].min(axis=2) > 185).mean()) >= 0.90
+
+
+def _top_selected(image):
+    # Pink top and bottom borders of the selected area, never a next card passing through during a scroll.
+    for y in (211, 325):
+        b, g, r = image[y:y + 7, 50:360].transpose(2, 0, 1)
+        if int(((r > 215) & (g < 160) & (b > 145)).sum()) < 500:
+            return False
+    return True
 
 
 def gold_pixels(image, box):
@@ -179,9 +200,29 @@ class Reader:
         return next((page for node, page in PAGES if self.hit(node, image)), "unknown")
 
     def main(self, image, rights=False):
-        top, nxt = (parse_area_header(self.text(image, box)) for box in AREA_HEADERS)
-        return {"top": top, "next": nxt, "lock": parse_lock(self.text(image, NEXT_LOCK)),
-                "rights": parse_rights(self.text(image, MAIN_RIGHTS)) if rights else None}
+        state = {"top": None, "next": None, "lock": None,
+                 "rights": parse_rights(self.text(image, MAIN_RIGHTS)) if rights else None}
+        if getattr(image, "shape", None) != (720, 1280, 3) or not _top_selected(image) or not _area_bright(image, 0):
+            return state
+        for row, key in enumerate(("top", "next")):
+            if row and not _area_bright(image, row):
+                state["lock"] = parse_lock(self.text(image, NEXT_LOCK))
+                break
+            header = parse_area_header(self.text(image, AREA_HEADERS[row]))
+            if header is None or header == mst.EX_AREA:
+                label = self.text(image, AREA_LABELS[row])
+                area = parse_area(label)
+                if header is not None and area != header:
+                    break
+                state[key] = area
+            else:
+                state[key] = header
+            if state[key] is None:
+                break
+            if row == 0 and state[key] == mst.EX_AREA:
+                state["terminal_ex"] = True   # the selected EX card itself, never inferred from a missing next row
+                break
+        return state
 
     def stages(self, image):
         return {"area": parse_area(self.text(image, STAGE_AREA)), "stage": parse_stage(self.text(image, STAGE_NAME)),
@@ -221,6 +262,7 @@ class MatchPlay:
         self.reason = None
         self.outcome = None
         self.unit_ready = False
+        self.opened_area = None
         self.target = None          # (area or None, stage) being played; stage numbers run across areas
         self.lives = []             # one record per ライブ開始
         self.losses = {}            # stage -> confirmed losses
@@ -230,6 +272,7 @@ class MatchPlay:
         self.live = None
         self.nav_taps = self.area_taps = self.return_taps = self.waits = 0
         self.unit_taps = {"tab": 0, "omakase": 0}
+        self.retry_result = False
 
     # -- helpers
     def snapshot(self):
@@ -257,11 +300,13 @@ class MatchPlay:
 
     def _end(self, reason):
         """The play part ends; the pages lead back to Match main, where the Skip part starts."""
+        self.retry_result = False
         if self.phase in ("navigate", "live"):
             self.phase, self.reason, self.waits, self.after = "returning", reason, 0, None
             self._log({"event": "play_end", "reason": reason, **self.summary()})
 
     def _fail(self, outcome, reason):
+        self.retry_result = False
         self.phase, self.outcome, self.reason = "ended", outcome, reason
         self._log({"event": "play_" + outcome, "reason": reason, **self.summary()})
         return Decision("none", reason)
@@ -338,11 +383,14 @@ class MatchPlay:
         return handler(reader, image)
 
     def _main(self, reader, image):
-        state = reader.main(image, rights=self.verify is not None)
+        self.retry_result = False
+        state = reader.main(image, rights=self.verify is not None or (self.phase == "navigate" and not self.area_taps))
         if (decision := self._verify(state["rights"])) is not None:
             return decision
         if self.verify is not None:
             return self._wait("rights_unread")
+        if self.phase == "navigate" and state["rights"] is not None and state["rights"][0] <= self.config.rights_reserve:
+            self._end("rights_used")
         sig = (state["top"], state["next"], state["lock"])
         if (decision := self._settled("main", sig)) is not None:
             return decision
@@ -352,7 +400,8 @@ class MatchPlay:
         top, nxt, lock = sig
         if top is None:
             return self._wait("area_unread")
-        if lock == top:
+        if lock == top or (top == mst.EX_AREA and state.get("terminal_ex")):
+            self.opened_area = top
             return self._tap("area_open", "main", sig, f"A{top}")
         if nxt == top + 1:
             self.area_taps += 1
@@ -364,6 +413,7 @@ class MatchPlay:
         return self._wait("frontier_area_unread")
 
     def _stages(self, reader, image):
+        self.retry_result = False
         state = reader.stages(image)
         if (decision := self._verify(state["rights"])) is not None:
             return decision
@@ -375,6 +425,12 @@ class MatchPlay:
         area, stage, cleared = sig
         if area is None or stage is None or cleared is None:
             return self._wait("stage_unread")
+        if self.opened_area is not None and self.opened_area != area:
+            return self._wait("area_changed")
+        if self.target is not None and self.target[1] != stage:
+            return self._wait("stage_changed")
+        if area == mst.EX_AREA and stage not in mst.EX_STAGES:
+            return self._wait("ex_stage_unread")
         if cleared == "cleared":
             self._end("frontier_cleared")
             return self._tap("stage_back", "stages", sig)
@@ -413,6 +469,7 @@ class MatchPlay:
         return self._tap("unit_back", "unit", sig, f"unit_{shown}")
 
     def _info(self, reader, image):
+        self.retry_result = False
         state = reader.info(image)
         if (decision := self._verify(state["rights"])) is not None:
             return decision
@@ -421,6 +478,8 @@ class MatchPlay:
             return decision
         if self.phase == "returning":
             return self._tap("info_back", "info", sig)
+        if self.target is not None and state["stage"] != self.target[1]:
+            return self._wait("info_stage_changed")
         if not self.unit_ready:
             return self._tap("unit_open", "info", sig)
         stage, cleared, rights = sig
@@ -518,16 +577,27 @@ class MatchPlay:
         sig = ("result",)
         if word == "win":
             # 次のステージへ may cross into the next area (live 10-31: ステージ6 エリア2 -> 7 エリア3): area unknown
+            self.opened_area = None
             self.target = (None, record["stage"] + 1)
             after = (record["rights_before"][0] - 1, record["rights_before"][1])
             stop = self._budget(after, record["stage"] + 1)
+            if stop is None and record["stage"] == max(mst.EX_STAGES):
+                stop = "frontier_cleared"
             if stop is None and self.config.count_mode == "fixed" and self.consumed + 1 >= self.config.count:
                 stop = "count_reached"
             if stop is None:
                 return self._tap("next_stage", "result", sig, f"S{record['stage'] + 1}")
             self._end(stop)
             return self._tap("area_select", "result", sig)
-        return self._tap("area_select", "result", sig, self._loss(record["stage"]))
+        reason = self._loss(record["stage"])
+        if self.phase == "navigate":
+            stop = self._budget(record["rights_before"], record["stage"])
+            if stop is not None:
+                self._end(stop)
+            else:
+                self.retry_result = True
+                return self._tap("retry", "result", sig, reason)
+        return self._tap("area_select", "result", sig, reason)
 
     def _loss(self, stage):
         self.losses[stage] = self.losses.get(stage, 0) + 1
@@ -542,6 +612,12 @@ class MatchPlay:
         self._log({"event": "play_result", **record})
         self.phase, self.live, self.nav_taps = "navigate", None, 0
         reason = self._loss(record["stage"])
+        if self.phase == "navigate":
+            stop = self._budget(record["rights_before"], record["stage"])
+            if stop is not None:
+                self._end(stop)
+            else:
+                self.retry_result = True
         return self._tap("lose_close", "lose_notice", ("lose_notice",), reason)
 
     def _lose_page(self, reader, image):
@@ -552,8 +628,10 @@ class MatchPlay:
         return self._tap("lose_close", "lose_notice", sig)
 
     def _result_page(self, reader, image):
-        """A result page outside a live of this run, or one the last tap did not leave: エリア選択へ."""
+        """A result page after a LOSE notice (retry directly if retries remain) or a leftover result (エリア選択へ)."""
         sig = ("result",)
         if (decision := self._settled("result", sig)) is not None:
             return decision
+        if self.retry_result and self.phase == "navigate":
+            return self._tap("retry", "result", sig, "retry_loss")
         return self._tap("area_select", "result", sig)

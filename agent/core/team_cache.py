@@ -2,8 +2,9 @@
 
 After the card library or the owned cards change, ``tools/team_precompute.py`` builds the S cores (strong 4 出战 +
 Guest sets per colour, ``true_end/team_v2_cores``) and stores them here (``cores.json``). Each recommendation then scores
-its P (or every candidate P for 推荐编队) against these cores instead of searching S teams again. A fixed-P result
-computed on demand is also stored (``p-<id>-<primary>.json``) and read back for the same request.
+its P (or every candidate P for 推荐编队) against these cores instead of searching S teams again. A fixed-P result is
+also stored (``p-<id>-<primary>.json``; ``-fans`` for 「只过季门槛」) and read back for the same request; the precompute
+stores the one for the profile's P card.
 
 Layout (local only, under the private data root): ``team_v2_cache/<fingerprint>/{manifest.json, p-<id>-<primary>.json}``
 and ``team_v2_cache/current.json`` (the fingerprint and progress of the latest precompute, read by the host status).
@@ -19,6 +20,8 @@ from hashlib import sha256
 from pathlib import Path
 from time import time
 from typing import Any, BinaryIO, Mapping
+
+from agent.core.file_replace import replace_file
 
 CACHE_VERSION = "cache-1"
 
@@ -44,8 +47,8 @@ def fingerprint(index_key: str, owned: Mapping[str, Any], assume: Mapping[str, b
     return sha256(body.encode("utf-8")).hexdigest()[:24]
 
 
-def _entry_name(p_card: str, primary: str) -> str:
-    return f"p-{p_card}-{primary}.json"
+def _entry_name(p_card: str, primary: str, goal: str = "true_end") -> str:
+    return f"p-{p_card}-{primary}{'' if goal == 'true_end' else '-' + goal}.json"
 
 
 def _lock_file(handle: BinaryIO) -> None:
@@ -67,18 +70,19 @@ class TeamCache:
         self._lock: BinaryIO | None = None
 
     # ---- entries ----
-    def read(self, p_card: str, primary: str) -> dict | None:
+    def read(self, p_card: str, primary: str, goal: str = "true_end") -> dict | None:
         try:
-            data = json.loads((self.dir / _entry_name(p_card, primary)).read_text(encoding="utf-8"))
+            data = json.loads((self.dir / _entry_name(p_card, primary, goal)).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         return data if isinstance(data, dict) and data.get("cache_fingerprint") == self.fp else None
 
-    def write(self, p_card: str, primary: str, result: Mapping[str, Any]) -> None:
+    def write(self, p_card: str, primary: str, result: Mapping[str, Any], goal: str = "true_end") -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.dir / (_entry_name(p_card, primary) + ".tmp")
+        name = _entry_name(p_card, primary, goal)
+        tmp = self.dir / f"{name}.{os.getpid()}.tmp"       # the precompute and a request may write the same entry
         tmp.write_text(json.dumps({**result, "cache_fingerprint": self.fp}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.dir / _entry_name(p_card, primary))
+        replace_file(tmp, self.dir / name)
 
     def entries(self, primary: str = "auto") -> list[dict]:
         out = []
@@ -106,7 +110,7 @@ class TeamCache:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / "cores.json.tmp"
         tmp.write_text(json.dumps({"cache_fingerprint": self.fp, "cores": cores}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.dir / "cores.json")
+        replace_file(tmp, self.dir / "cores.json")
 
     # ---- progress ----
     def manifest(self) -> dict:
@@ -123,7 +127,7 @@ class TeamCache:
             # Separate temp names for overlapping precomputes of different fingerprints.
             tmp = path.with_name(f"{path.name}.{self.fp}.tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, path)
+            replace_file(tmp, path)
         return data
 
     def complete(self) -> bool:

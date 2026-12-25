@@ -1,4 +1,4 @@
-import { h, formatTime } from "./dom.js";
+import { h, symBtn, formatTime } from "./dom.js";
 import { cardScanGate, gateTitle, openCardScanConfirm } from "./card-scan.js";
 
 const count = (value) => Number.isInteger(value) && value >= 0 ? value : 0;
@@ -245,41 +245,40 @@ function barRow(key, bar, text, complete) {
     h("span", { class: "cl-bar-count small num", text: `${complete ? "✓ " : ""}${text}` }));
 }
 
-export function cardLibraryView(state, actions) {
+/** One row (title, status, button) plus the two bars while a download is under way; `title` = the row's name on 资源. */
+export function cardLibraryView(state, actions, { title = null } = {}) {
   const model = cardLibraryModel(state.host);
   const card = cardLibraryCard(model);
   const supported = model.supported;
   const gate = cardScanGate(state.policy, state.host);
   const checkedAt = model.last?.checked_at;
-  const scanButton = h("button", { type: "button", class: "btn btn-small btn-text", disabled: gate.ready ? null : "", title: gateTitle(gate),
-    dataset: { focusKey: "card-library-scan" },
-    onclick: () => { if (gate.ready) openCardScanConfirm({ onConfirm: (options) => actions.cardScanStart?.(options), pendingResume: state.host?.card_scan?.pending_resume || null }); } }, "去扫描");
+  const scanButton = symBtn("next", "", "去扫描", "card-library-scan", () => { if (gate.ready) openCardScanConfirm({ onConfirm: (options) => actions.cardScanStart?.(options), pendingResume: state.host?.card_scan?.pending_resume || null }); },
+    { disabled: !gate.ready, title: gateTitle(gate) });
   let button;
   if (card.action === "pause") {
     button = h("button", { type: "button", class: "btn btn-small", disabled: model.pausing ? "" : null,
-      title: "当前请求结束后暂停，已下载的保留", dataset: { focusKey: "card-library-pause" },
+      dataset: { focusKey: "card-library-pause" },
       onclick: () => actions.cardLibraryPause?.() }, model.pausing ? "正在暂停" : "暂停");
   } else if (card.action === "resume") {
     button = h("button", { type: "button", class: "btn btn-small btn-primary", disabled: !supported ? "" : null,
-      title: "从已保存的进度继续", dataset: { focusKey: "card-library-resume" }, onclick: () => actions.cardLibraryResume?.() }, "继续");
+      dataset: { focusKey: "card-library-resume" }, onclick: () => actions.cardLibraryResume?.() }, "继续");
   } else {
     const first = card.kind === "fresh";
     button = h("button", { type: "button", class: `btn btn-small${first || card.todo ? " btn-primary" : ""}`, disabled: !supported ? "" : null,
-      title: !supported ? "需要更新程序" : first ? "下载公开卡牌数据与图片（不含持有卡、Lv、凸），约 35 分钟，可暂停"
-        : "检查新卡并补齐缺少的资料和图片",
+      title: !supported ? "需更新程序" : first ? "下载卡牌数据与图片，约 35 分钟" : "检查新卡并补齐缺少的资料和图片",
       dataset: { focusKey: "card-library-update" }, onclick: () => actions.cardLibraryUpdate?.() },
     first ? "下载" : card.action === "retry" ? "重试" : "更新");
   }
   const { icons, data } = card.bars || {};
+  const checked = checkedAt && !model.busy && card.kind !== "fresh" ? `最近检查：${formatTime(checkedAt)}` : null;
   return h("div", { class: `card-library is-${card.kind}`, dataset: { state: card.kind } },
     h("div", { class: "cl-head" },
-      h("span", { class: "cl-title", text: "卡牌数据" }),
-      card.head ? h("span", { class: "cl-status small muted", role: "status", text: card.head }) : null,
-      h("span", { class: "grow" }),
+      title ? h("b", { class: "cl-title", text: title }) : null,
+      h("span", { class: "cl-text num", title: checked },
+        card.head ? h("span", { class: "cl-status small muted", role: "status", text: card.head }) : null,
+        card.line ? h("span", { class: "cl-line small muted", text: card.line }) : null),
       button),
     icons ? barRow("icons", icons, icons.total ? `${icons.done}/${icons.total}` : "准备中", icons.complete) : null,
     data ? barRow("data", data, data.text, false) : null,
-    card.hint ? h("p", { class: "cl-hint small muted" }, "卡图已就绪，可扫描持有卡 ", scanButton) : null,
-    card.line ? h("p", { class: "cl-line small muted", text: card.line }) : null,
-    checkedAt && !model.busy && card.kind !== "fresh" ? h("p", { class: "cl-line small muted", text: `最近检查：${formatTime(checkedAt)}` }) : null);
+    card.hint ? h("p", { class: "cl-hint small muted" }, "卡图已就绪，可扫描持有卡 ", scanButton) : null);
 }

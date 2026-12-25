@@ -243,7 +243,8 @@ export function restoreTaskToPlan(profile, undo) {
 export function profileToRunConfig(schema, profile) {
   const removed = new Set(profile.removed_tasks || []);
   return {
-    tasks: profile.tasks.map((item) => {
+    // W.I.N.G. / Halo / 283 Stage rows are runs of their own (own-runs.js)
+    tasks: profile.tasks.filter((item) => !schema.tasks.find((t) => t.name === item.name)?.ui?.own_run).map((item) => {
       const task = schema.tasks.find((t) => t.name === item.name);
       const option = {};
       for (const key of task?.options || []) {

@@ -34,11 +34,11 @@ const profile = S.addTaskToPlan(schema, S.profileFromPreset(schema,'daily'), 'Au
 const base = {schema, annotations, profile, prefs:{developer:true}, run:{active:false}, taskStatus:{}};
 // 2026-10-13: W.I.N.G. starts from the 「Produce」 tab (startRun(WING_TASK) -> wingRun) and its run bar is wingRunBar.
 const section = app.slice(app.indexOf('      const profile = s.profile;'), app.indexOf('      const config = profileToRunConfig'));
-const resolve = new Function('s','wingRun','wingOnly','devMode',section + 'return {mode,wing};');
+const resolve = new Function('s','wingRun','wingOnly','devRunMode','scheduled',section + 'return {mode,wing};');
 const out = [];
 for (const runMode of ['read_only','offline_replay','supervised_daily']) {
   const selected = D.singleTaskState({...base,runMode},'AutoProduce');
-  out.push({runMode,...resolve(selected,true,D.wingOnly,D.devMode), summary:D.wingRunBar(selected)});
+  out.push({runMode,...resolve(selected,true,D.wingOnly,D.devRunMode,false), summary:D.wingRunBar(selected)});
 }
 console.log(JSON.stringify(out));
 """)

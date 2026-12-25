@@ -69,13 +69,53 @@ class LatestNavigationTests(unittest.TestCase):
         maxed = dataclasses.replace(last, rows=tuple(dataclasses.replace(r, plus_enabled=False) if r.stage == (1, 15)
                                                      else r for r in last.rows))
         self.assertEqual((held.step(maxed).kind, held.pressed), ('confirm', 19))
-        # a host without long press: the same ＋ is one ordinary tap
+        # a host without long press: the same ＋ is one ordinary tap, and later ticks stay single taps
         other = ml.SkipListLatestPlanner(mt.MatchConfig(stage='latest', count=19, count_mode='fixed', sample_only=False))
         for index, (stages, thumb) in enumerate((((1, 2, 3), (193, 326)), ((2, 3, 4), (300, 433)),
                                                 ((3, 4, 15), (426, 560))), 10):
             other.step(page(stages, thumb, index, cost=(0, 19)))
         other.hold_unavailable()
-        self.assertEqual((other.last, other.pressed), ('plus', 1))
+        self.assertEqual((other.last, other.pressed, other.hold_stalled), ('plus', 1, True))
+        after_unavail = page((3, 4, 15), (426, 560), 21, cost=(1, 19))
+        after_unavail = dataclasses.replace(after_unavail, rows=tuple(
+            dataclasses.replace(r, count=1) if r.stage == (1, 15) else r for r in after_unavail.rows))
+        self.assertEqual((other.step(after_unavail).kind, other.last, other.pressed), ('plus', 'plus', 2))
+
+    def test_hold_duration_and_repeat_or_stall_behavior(self):
+        from agent.core import match_observed as mo, webview_controller as wc
+        self.assertEqual(mo.HOLD_MS, 4000)
+        for rem in range(3, 41):
+            ms = mo.hold_ms_for(rem)
+            self.assertTrue(wc.HOLD_MIN_MS <= ms <= wc.HOLD_MAX_MS, (rem, ms))
+        self.assertEqual(mo.hold_ms_for(20), 4000)
+        self.assertEqual(mo.hold_ms_for(7), 2140)
+        # Partial hold 0 -> 13 of 20/20 issues a second proportional hold, then confirms at 20
+        planner = ml.SkipListLatestPlanner(mt.MatchConfig(stage='latest', count=20, count_mode='fixed', sample_only=False))
+        for index, (stages, thumb) in enumerate((((1, 2, 3), (193, 326)), ((2, 3, 4), (300, 433)),
+                                                ((3, 4, 15), (426, 560))), 10):
+            decision = planner.step(page(stages, thumb, index, cost=(0, 20)))
+        self.assertEqual((decision.kind, planner.last, planner.hold_ms, planner.holds), ('plus', 'hold', 4000, 1))
+        mid = page((3, 4, 15), (426, 560), 20, cost=(13, 20))
+        mid = dataclasses.replace(mid, rows=tuple(dataclasses.replace(r, count=13) if r.stage == (1, 15) else r for r in mid.rows))
+        # After 0 -> 13 in 4000 ms, observed rate_ms ≈ 275.4 ms/tick -> 2nd hold for 7 ticks adapts to 2910 ms
+        self.assertEqual((planner.step(mid).kind, planner.last, planner.hold_ms, planner.holds), ('plus', 'hold', 2910, 2))
+        done = page((3, 4, 15), (426, 560), 21, cost=(20, 20))
+        done = dataclasses.replace(done, rows=tuple(dataclasses.replace(r, count=20, plus_enabled=False) if r.stage == (1, 15) else r for r in done.rows))
+        self.assertEqual((planner.step(done).kind, planner.pressed), ('confirm', 20))
+        # Stalled hold 0 -> 0 falls back to single taps
+        stalled = ml.SkipListLatestPlanner(mt.MatchConfig(stage='latest', count=10, count_mode='fixed', sample_only=False))
+        for index, (stages, thumb) in enumerate((((1, 2, 3), (193, 326)), ((2, 3, 4), (300, 433)),
+                                                ((3, 4, 15), (426, 560))), 10):
+            stalled.step(page(stages, thumb, index, cost=(0, 10)))
+        zero = page((3, 4, 15), (426, 560), 20, cost=(0, 10))
+        self.assertEqual((stalled.step(zero).kind, stalled.last, stalled.hold_stalled, stalled.pressed), ('plus', 'plus', True, 1))
+        # Partial target (count < available) now uses a conservative dynamic hold (overshoot recovered by －)
+        partial = ml.SkipListLatestPlanner(mt.MatchConfig(stage='latest', count=15, count_mode='fixed', sample_only=False))
+        for index, (stages, thumb) in enumerate((((1, 2, 3), (193, 326)), ((2, 3, 4), (300, 433)),
+                                                ((3, 4, 15), (426, 560))), 10):
+            partial.step(page(stages, thumb, index, cost=(0, 20)))
+        self.assertEqual((partial.last, partial.holds, partial.hold_ms),
+                         ('hold', 1, mo.hold_ms_for(15, clamp_at_cap=False)))
 
     def test_latest_scan_passes_an_unread_covered_row_but_never_presses_on_one(self):
         from tests.test_match_scan import blank

@@ -109,7 +109,7 @@ console.log(JSON.stringify([
         self.assertEqual(ok["label"], "读取书库")
         self.assertFalse(missing["ready"])
         self.assertEqual(missing["reason"], "knowhow_scan_actions_missing")
-        self.assertEqual(missing["title"], "此功能暂不可用：需要更新程序")
+        self.assertEqual(missing["title"], "此功能暂不可用：需更新程序")
         self.assertIn("动作表", missing["detail"])  # developer view only
         self.assertEqual(card["blocker"], "card_scan_active")
         self.assertTrue(running["running"] and not running["ready"])
@@ -118,8 +118,9 @@ console.log(JSON.stringify([
     def test_confirmation_never_mentions_sell_or_protect_as_actions(self):
         out = node("console.log(JSON.stringify(m.CONFIRM_LINES));")
         self.assertEqual(set(out), {"scan", "newest"})        # 2026-11-27: 校准 left the UI
-        for lines in out.values():
-            self.assertTrue(any("不修改书库" in line for line in lines))
+        for lines in out.values():                            # 2026-12-23 user: what to do, not what Maa refrains from
+            self.assertIn("扫描时请勿操作游戏", lines)
+            self.assertNotRegex("".join(lines), "売却|保護|不修改")
 
     def test_result_notes(self):
         out = node("""
@@ -225,7 +226,7 @@ console.log(JSON.stringify({
   idleEmpty,
 }));""")
         self.assertIn("120 / 508", out["confirmText"])
-        self.assertIn("从断点续扫", out["confirmText"])
+        self.assertIn("上次扫描读到 120 / 508 本，从这里继续", out["confirmText"])
         self.assertIn("120 / 508", out["idleText"])
         self.assertIn("从断点继续", out["idleText"])
         self.assertIsNone(out["idleEmpty"])

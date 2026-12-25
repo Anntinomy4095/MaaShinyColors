@@ -29,6 +29,11 @@ def run_node(body, data=None):
     return json.loads(result.stdout)
 
 
+LIBRARY = ("const { makePage } = await import(new URL('tests/fixtures/ui/knowhow_ctx.mjs', base));\n"
+           "const { libraryPage, lib, showBook } = await import(new URL('ui/components/knowhow-library.js', base));\n"
+           "const p = await import(new URL('ui/components/knowhow-plan.js', base));\n")
+
+
 def bk(title, idol, rows, ev=None, count=1, total=None, **extra):
     return {"fingerprint": f"b-{title}", "title": title, "idol": idol, "stats": {"vo": 1, "da": 1, "vi": 1, "me": 1},
             "rows": [{"name": n, "level": lv} for n, lv in rows], "knowhow_count": len(rows) if total is None else total,
@@ -179,10 +184,9 @@ class KnowhowViewTests(unittest.TestCase):
         out = run_node(
             "const bs = d.cleanBooks({ books: data.books }); const r = v.reviewFacts(bs, data.wanted);\n"
             "console.log(JSON.stringify({ facts: r.facts.map((f) => [f.book.title, f.by.map((b) => b.title), f.copies]),\n"
-            " excluded: r.excluded, note: v.REVIEW_NOTE }));", data)
+            " excluded: r.excluded }));", data)
         self.assertEqual(out["facts"], [["a", ["b"], 0], ["g", [], 1]])
         self.assertEqual(out["excluded"], {"protected": 1, "marked": 1, "incomplete": 1, "wanted": 1})
-        self.assertEqual(out["note"], "是否出售由你决定，Maa 不会出售")
 
     def test_pending_notes_compare_with_library(self):
         out = run_node("console.log(JSON.stringify(v.pendingNotes(pending, books, v.templateList('both'))"
@@ -267,18 +271,15 @@ class KnowhowPanelStaticTests(unittest.TestCase):
         self.assertNotIn("sell_candidates", panel)
         self.assertNotIn("extras.pending", panel)    # pending books come from the real data module, not the fixture path
         self.assertNotIn("fixtures/knowhow-demo.js", views[views.index("export async function loadExtras"):].split("if (!demo)")[0])
-        self.assertIn("this.scanControl()", panel)            # 「扫描ノウハウ」 (knowhow-scan.js)
-        self.assertNotIn("kh-k4", panel)    # 2026-10-24: no disabled 打マーク option (Maa never marks books)
-        self.assertIn("RECOMMENDED_ITEMS", panel)          # 添加条目 = the researched recommended entries
-        flow = (UI / "components" / "knowhow-workflow.js").read_text(encoding="utf-8")
-        for text in (panel, flow):
-            self.assertNotIn("selectEl(", text)               # 2026-10-24: pills and the inline book picker, no dropdowns
-        self.assertIn("REVIEW_NOTE", panel)
-        for text in (panel, views):
+        self.assertIn("scan: this.scanControl(books, data)", panel)            # 「读取书库」 (knowhow-scan.js)
+        pages = {n: (UI / "components" / f"knowhow-{n}.js").read_text(encoding="utf-8") for n in ("library", "goals", "bring", "workflow", "compare")}
+        self.assertIn("RECOMMENDED_ITEMS", pages["goals"])          # 添加条目 = the researched recommended entries
+        for name, text in {"panel": panel, "views": views, **pages}.items():
+            self.assertNotIn("kh-k4", text, name)    # 2026-10-24: no 打マーク option (Maa never marks books)
             for forbidden in ("bridge.request", ".request(", "startRun", "setOption", "run.start", "allow_spend"):
-                self.assertNotIn(forbidden, text)
+                self.assertNotIn(forbidden, text, name)
         # setTab = navigation only (编队未设置 → Produce page)
-        self.assertEqual(set(re.findall(r"actions\??\.(\w+)", panel)), {"setPref", "setTab", "knowhowScanStart", "knowhowScanStop"})
+        self.assertEqual(set(re.findall(r"actions\??\.(\w+)", panel)), {"setPref", "setTab", "closeNotes", "readTeamScreen", "knowhowScanStart", "knowhowScanStop"})
         self.assertNotRegex(views, r"\bdocument\.|\bwindow\.")  # pure module
 
 
@@ -406,24 +407,69 @@ class KnowhowCompactViewTests(unittest.TestCase):
         self.assertEqual(typed["errors"], ["有条目不在词条列表里"])
         self.assertEqual(nolv["errors"], ["有一行没有选 Lv"])
         self.assertEqual(empty["errors"], ["至少一条"])
-        panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
-        edit = panel[panel.index("  editTable(book, ctx) {"):panel.index("  /**\n   * 条目相同")]
-        self.assertNotIn("textarea", edit)                     # no free text: entries and 名义 are picked
-        self.assertNotIn('type: "text"', edit)
+
+    def test_manual_edit_picks_entries_and_idol_without_free_text(self):
+        book = bk("A", "福丸小糸", [("Dance上限UP", 5)], ev=900, total=3)
+        out = run_node(LIBRARY + """
+const page = makePage(libraryPage, { books: [data] });
+showBook(data.fingerprint); page.draw();
+page.click('kh-edit-' + data.fingerprint); page.click('kh-edit-row-0');
+const edit = page.all('book-edit')[0];
+const fields = page.nodes(edit).filter((n) => ['TEXTAREA', 'INPUT', 'SELECT'].includes(n.tagName)).map((n) => [n.tagName, n.getAttribute('type')]);
+const choices = page.nodes(edit).filter((n) => n.dataset?.focusKey?.startsWith('kh-edit-e')).length;
+page.click('kh-edit-lv-0-4'); page.click('kh-edit-save');
+console.log(JSON.stringify({ fields, choices, rows: page.plan.userBooks.map((b) => [b.replaces, b.rows.map((r) => [r.name, r.level])]) }));
+""", book)
+        self.assertNotIn("TEXTAREA", [t for t, _ in out["fields"]])
+        self.assertTrue(all(kind == "search" for _, kind in out["fields"]), out["fields"])   # only the entry search, never a typed entry
+        self.assertGreater(out["choices"], 1)
+        self.assertEqual(out["rows"], [["b-A", [["Dance上限UP", 4]]]])   # the scanned record stays; the edit stands in for it
 
     def test_library_has_no_book_source_filter(self):
         # 2026-11-28 (user): a book's origin scenario is not recorded; an entry tag (「WING優勝」) says nothing about the book.
-        panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
-        self.assertNotIn("来源剧本", panel)
-        self.assertNotIn("view.src", panel)
-        self.assertNotIn("kh-lib-src", panel)
-        # 书本对比 is a view of 书库 (not inside 整理复核); the 新获得 notice closes per viewer and comes back for new books
-        self.assertIn('const LIB_MODES = [["list", "全部书"], ["compare", "书本对比"]];', panel)
-        self.assertNotIn("compareTool", panel[panel.index("  reviewSection("):])
-        self.assertIn("saveLocal(PENDING_HIDDEN_KEY, data.pending.map((b) => b.fingerprint))", panel)
-        self.assertIn("data.pending.some((b) => !hidden.includes(b.fingerprint))", panel)
-        # 重新读取 only opens the existing 读取书库 confirmation (no new host message)
-        self.assertIn('openKnowhowScanConfirm({ mode: "scan", onConfirm: (mode) => actions.knowhowScanStart?.(mode) }) }, "重新读取")', panel)
+        library = (UI / "components" / "knowhow-library.js").read_text(encoding="utf-8")
+        for gone in ("来源剧本", "lib.src", "kh-lib-src"):
+            self.assertNotIn(gone, library)
+        book = bk("A", "福丸小糸", [("Dance上限UP", 5)], ev=900, total=3)
+        out = run_node(LIBRARY + """
+const { pickedCount } = await import(new URL('ui/components/knowhow-compare.js', base));
+const page = makePage(libraryPage, { books: data.books });
+page.click('kh-filter');
+const filters = page.all('filter-row').map((n) => n.childNodes[0].textContent);
+// 对比 is a view of 书库: pick two books on the shelf, then look at them side by side
+page.click('kh-compare'); page.click('kh-row-b-A'); page.click('kh-row-b-B');
+const picked = pickedCount(d.cleanBooks({ books: data.books }));
+lib.select = false; page.draw(); page.click('kh-compare');
+const both = page.text(); lib.compare = false;
+// 重新读取 only opens the existing 读取书库 confirmation (no new host message)
+showBook('b-A'); page.draw(); page.click('kh-reread-b-A');
+console.log(JSON.stringify({ filters, picked, both: ['福丸小糸', '樋口円香'].every((n) => both.includes(n)), opened: page.opened, saved: page.saved }));
+""", {"books": [book, bk("B", "樋口円香", [("歌姫", 3)], ev=800)]})
+        self.assertEqual(out["filters"], ["状态", "条目"])       # idol / unit icons, state, entries: no origin
+        self.assertEqual(out["picked"], 2)
+        self.assertTrue(out["both"])
+        self.assertEqual(out["opened"], ["scan"])
+        self.assertEqual(out["saved"], [])
+
+    def test_shelf_and_list_page_through_the_same_books_and_jump_by_idol(self):
+        # 2026-12-24: 5×3 shelf (the same page as 一覧) or 8 rows; the count is 书库 N; units and idols jump to their page
+        idols = ["櫻木真乃", "福丸小糸", "斑鳩ルカ"]
+        books = [bk(f"{i}", idols[i // 12], [("歌姫", 1 + i % 5), (f"条目{i}", 1)], ev=1000 - i) for i in range(36)]
+        out = run_node(LIBRARY + """
+const page = makePage(libraryPage, { books: data, pending: [{ ...data[0], fingerprint: 'new', eval_value: 700 }] });
+const rows = () => page.nodes().filter((n) => n.dataset?.focusKey?.startsWith('kh-row-')).map((n) => n.dataset.focusKey.slice(7));
+const count = () => page.nodes().find((n) => n.dataset?.count).dataset.count;
+const shelf = [rows().length, rows()[0], count()];
+page.click('kh-view-list'); const list = [rows().length, count()];
+page.click('kh-view-shelf');
+Object.assign(lib, { sort: 'idol', page: 0, at: '', open: null }); page.draw();
+const unit = d.IDOL_UNITS.find(([, l]) => l.includes('福丸小糸'))[0];
+page.all('unit').find((n) => n.getAttribute('aria-label') === unit).listeners.click[0]();
+console.log(JSON.stringify({ shelf, list, has: rows().includes('b-12') }));
+""", books)
+        self.assertEqual(out["shelf"], [15, "new", "37"])       # new books first; 36 + 1
+        self.assertEqual(out["list"], [8, "37"])
+        self.assertTrue(out["has"])
 
     def test_auto_step_book_entries(self):
         books = [{"title": "【ポシェットの中には】 福丸小糸", "stats": {"vo": 110, "da": 30, "vi": 30, "me": 40}, "eval_value": 1010},
@@ -436,61 +482,35 @@ class KnowhowCompactViewTests(unittest.TestCase):
         self.assertEqual(out[0], {"title": "【ポシェットの中には】福丸小糸", "vo": 110, "da": 30, "vi": 30, "me": 40, "eval": 1010})
         self.assertEqual(out[1:], [None, None, None, None])
         panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
-        self.assertIn('actions.setPref("auto_step_books", entries)', panel)
-        self.assertIn('"设为 Auto 带书"', panel)
-        self.assertIn("loc.position > PER_PAGE", panel)   # Auto only looks at the picker's first screen
+        bring = (UI / "components" / "knowhow-bring.js").read_text(encoding="utf-8")
+        self.assertIn('setPref("auto_step_books", entries)', panel)
+        self.assertIn('"设为 Auto 带书"', bring)
+        self.assertIn("ctx.autoBooks.set(entries), { disabled: !ready", bring)
+        self.assertIn("loc.position > PER_PAGE", bring)   # Auto only looks at the picker's first screen
 
     def test_library_can_set_halo_book_without_a_target_and_distinguish_copies(self):
         first = bk("【A】福丸小糸", "福丸小糸", [("Dance上限UP", 5)], ev=880)
         second = {**first, "fingerprint": "b-copy", "stats": {**first["stats"], "da": 2}}
-        out = run_node("""
-await import('./tests/fixtures/ui/fake_dom.mjs');
-const createElement = document.createElement;
-document.createElement = (tag) => Object.assign(createElement(tag), { style: {} });
-globalThis.HTMLElement = class {};
-const registry = new Map();
-globalThis.customElements = { define: (key, cls) => registry.set(key, cls) };
-await import('./ui/components/knowhow-panel.js');
-const panel = new (registry.get('sc-knowhow-panel'))();
-const chosen = [];
-const state = { prefs: {} };
-panel._data = { state, actions: { setPref(key, value) {
-  chosen.push([key, value]);
-  const { title, ...fields } = value[0];
-  state.prefs[key] = [{ ...fields, title }];
-} } };
-panel.compareList = () => [];
-panel.locate = () => ({ approx: true, text: '評価値 880' });
-panel.go = (patch) => { panel.nextView = patch; };
-const entries = d.cleanBooks({ books: data });
-const [one, two] = entries;
-const ctx = { team: {}, wanted: [], ws: { books: entries, plan: { runs: [] } } };
-const nodes = (root) => [root, ...root.childNodes.flatMap(nodes)];
-const button = (root, key) => nodes(root).find((n) => n.dataset?.focusKey === key);
-const click = (node) => (node.listeners.click || []).forEach((fn) => fn());
-const single = panel.sheetRow({ book: one, hits: [] }, ctx);
-const available = button(panel.bookDetail(one, [], ctx), `kh-halo-book-${one.fingerprint}`);
-click(available);
-const pair = v.copyRecords({ book: one, same: [two] });
-const picker = button(panel.bookDetail(one, [], ctx, pair), `kh-halo-book-${two.fingerprint}`);
-click(picker);
-const summary = panel.haloBookSelection();
-click(button(summary, 'kh-halo-library'));
-const missing = panel.haloBookButton({ ...one, eval_value: null });
-click(missing);
-console.log(JSON.stringify({ chosen, selected: [panel.isHaloBook(one), panel.isHaloBook(two)],
-  idleTag: single.textContent.includes('Halo 带书'),
-  activeTag: panel.sheetRow({ book: one, same: [two], hits: [] }, ctx).textContent.includes('Halo 带书'),
-  summary: summary.textContent, nextView: panel.nextView,
+        unread = bk("【B】福丸小糸", "福丸小糸", [("Dance上限UP", 5)], ev=None)
+        out = run_node(LIBRARY + """
+const page = makePage(libraryPage, { books: data });
+const [one, two, blank] = data.map((b) => b.fingerprint);
+const see = (fp) => { showBook(fp); page.draw(); };
+see(one); const idle = page.text().includes('Halo 带书'); page.click('kh-halo-book-' + one);
+const afterOne = { tag: page.text().includes('Halo 带书'), again: Boolean(page.key('kh-halo-book-' + one)) };
+see(two); const other = page.text().includes('Halo 带书'); page.click('kh-halo-book-' + two);
+const afterTwo = page.text().includes('Halo 带书'); see(one); const back = Boolean(page.key('kh-halo-book-' + one));
+see(blank); const missing = page.key('kh-halo-book-' + blank);
+console.log(JSON.stringify({ chosen: page.saved, idle, afterOne, other, afterTwo, back,
   disabled: missing.getAttribute('disabled'), reason: missing.getAttribute('title') }));
-""", [first, second])
-        self.assertEqual([key for key, _ in out["chosen"]], ["halo_book", "halo_book"])
+""", [first, second, unread])
+        self.assertEqual([key for key, _ in out["chosen"]], ["halo_book", "halo_book"])   # no Target needed, nothing else saved
         self.assertEqual([value[0]["da"] for _, value in out["chosen"]], [1, 2])
-        self.assertEqual(out["selected"], [False, True])
-        self.assertFalse(out["idleTag"])
-        self.assertTrue(out["activeTag"])
-        self.assertIn("【A】福丸小糸 · 評価値 880", out["summary"])
-        self.assertEqual(out["nextView"], {"sub": "library", "libMode": "list"})
+        self.assertFalse(out["idle"])
+        self.assertEqual(out["afterOne"], {"tag": True, "again": False})
+        self.assertFalse(out["other"])                            # same name and entries, another copy: told apart
+        self.assertTrue(out["afterTwo"])
+        self.assertTrue(out["back"])                              # the first copy is no longer the chosen one
         self.assertEqual(out["disabled"], "")
         self.assertIn("評価値", out["reason"])
 
@@ -502,39 +522,21 @@ console.log(JSON.stringify({ chosen, selected: [panel.isHaloBook(one), panel.isH
             {"grid_index": 0, "sort": "獲得順", "reason": "unknown_reason", "title": None, "cover_name": "透",
              "eval_value": None, "knowhow_count": None},
         ]
-        out = run_node("""
-await import('./tests/fixtures/ui/fake_dom.mjs');
-const createElement = document.createElement;
-document.createElement = (tag) => Object.assign(createElement(tag), { style: {} });
-globalThis.HTMLElement = class {};
-const registry = new Map();
-globalThis.customElements = { define: (key, cls) => registry.set(key, cls) };
-await import('./ui/components/knowhow-panel.js');
-const panel = new (registry.get('sc-knowhow-panel'))();
-panel._data = { state: { prefs: {} } };
-panel.compareList = () => [];
-panel.reviewSection = () => null;
-const library = { books: d.cleanBooks({ books: [data.book] }), pending: [], scan: d.cleanScan({ review: data.review }), loaded: true };
-const ctx = { data: library, wanted: [], ws: {} };
-let page;
-panel.render = () => { page = panel.libraryPage(ctx); };
-const nodes = (root) => [root, ...root.childNodes.flatMap(nodes)];
-const button = (key) => nodes(page).find((n) => n.dataset?.focusKey === key);
-const list = () => nodes(page).find((n) => n.tagName === 'UL' && n.getAttribute('aria-label') === '需核对');
-const click = (key) => (button(key).listeners.click || []).forEach((fn) => fn());
-const hasPartialBook = () => Boolean(button('kh-row-' + data.book.fingerprint));
-panel.render();
-const before = { review: button('kh-st-review').textContent, incomplete: button('kh-st-incomplete').textContent, all: button('kh-st-all').textContent,
-  hidesRecords: !list() };
-click('kh-st-review');
-const reviewView = { rows: list().childNodes.map((row) => row.textContent), containsButton: nodes(list()).some((n) => n.tagName === 'BUTTON'),
-  hidesBook: !hasPartialBook(), hidesBookSearch: !button('kh-lib-search') };
-click('kh-st-incomplete');
-const incompleteView = { holdsBook: hasPartialBook(), hidesRecords: !list(), hasBookSearch: Boolean(button('kh-lib-search')) };
-const reviewOnly = panel.libraryPage({ ...ctx, data: { ...library, books: [] } });
-library.scan = d.cleanScan({});
-panel.render();
-console.log(JSON.stringify({ before, reviewView, incompleteView, reviewOnly: reviewOnly.textContent, supportsOldExport: !button('kh-st-review') }));
+        out = run_node(LIBRARY + """
+const fp = data.book.fingerprint;
+const page = makePage(libraryPage, { books: [data.book], scan: { review: data.review } });
+const list = () => page.nodes().find((n) => n.tagName === 'UL' && n.getAttribute('aria-label') === '需核对');
+const hasBook = () => Boolean(page.key('kh-row-' + fp));
+page.click('kh-filter');
+const before = { review: page.key('kh-st-review').textContent, incomplete: page.key('kh-st-incomplete').textContent, all: page.key('kh-st-all').textContent, hidesRecords: !list() };
+page.click('kh-st-review');
+const reviewView = { rows: list().childNodes.map((row) => row.textContent), containsButton: page.nodes(list()).some((n) => n.tagName === 'BUTTON'),
+  hidesBook: !hasBook(), hidesBookSearch: !page.key('kh-lib-search') };
+page.click('kh-st-incomplete');
+const incompleteView = { holdsBook: hasBook(), hidesRecords: !list(), hasBookSearch: Boolean(page.key('kh-lib-search')) };
+const reviewOnly = makePage(libraryPage, { scan: { review: data.review } }).text();
+lib.status = 'all'; const old = makePage(libraryPage, { books: [data.book] });
+console.log(JSON.stringify({ before, reviewView, incompleteView, reviewOnly, supportsOldExport: Boolean(old.key('kh-st-all')) && !old.key('kh-st-review') }));
 """, {"book": book, "review": review})
         self.assertEqual(out["before"], {"review": "需核对2", "incomplete": "未读完1", "all": "全部1", "hidesRecords": True})
         reviews = out["reviewView"].pop("rows")

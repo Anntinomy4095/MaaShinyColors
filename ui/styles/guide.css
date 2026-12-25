@@ -1,0 +1,19 @@
+/* 新手指引（components/guide.js）：全屏压暗层 + 当前区域的亮框 + 说明卡 */
+.guide { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--sc-text); overflow: hidden; }
+.guide::backdrop { background: none; }
+.guide-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.guide-dim { fill: var(--guide-dim); }
+.guide-ring { fill: none; stroke: var(--shine-1); stroke-width: 2; }
+.guide-card { position: absolute; width: min(328px, calc(100vw - 24px)); padding: 14px 16px 12px; border-radius: var(--r-l); background: var(--sc-surface); box-shadow: var(--shadow-dialog); }
+.guide-card h2 { flex: 1; margin: 0; font-size: var(--fs-16); font-weight: 700; line-height: 1.4; }
+.guide-card .row { display: flex; align-items: baseline; gap: 8px; }
+.guide-card .dim { color: var(--sc-text-2); font-size: var(--fs-12); }
+.guide-card p { margin: 4px 0 12px; font-size: var(--fs-13); line-height: 1.6; }
+.guide-card dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: -4px 0 14px; font-size: var(--fs-12); line-height: 1.5; }
+.guide-card dt { color: var(--sc-text-2); }
+.guide-card dd { margin: 0; }
+.guide-card [hidden] { display: none; }
+.guide-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.guide-foot .btn { min-height: 34px; font-size: var(--fs-13); }
+.guide-foot .btn-primary { min-width: 84px; }
+.guide-skip { margin-right: auto; color: var(--sc-text-2); }

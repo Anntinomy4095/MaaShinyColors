@@ -47,6 +47,11 @@ def sent(rt, screen, d):
     return rt.expect_screens(nav.RULES[screen].expect)
 
 
+def after_tap(expect, screen):
+    """The After guard's screens: the tap's own plus the pages a stray tap can open."""
+    return expect | (nav.DETOUR_SCREENS - {screen})
+
+
 def overlaps(a, b):
     return not (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
 
@@ -123,15 +128,15 @@ class Gate(unittest.TestCase):
             self.assertEqual(rt.decide("Hub", {}).intent, "hub_schedule")
             self.assertEqual(sum(e["event"] == "produce_settings_ok" for e in rt.log), 1)
 
-    def test_user_opened_page_updates_record_and_stops(self):
+    def test_page_the_run_did_not_open_updates_the_record_and_is_left(self):
         rt = runtime()
         top = {k: GOOD[k] for k in ("idol_touch", "unread_ff_release", "cutin_ff_release", "rest_confirm")}
         d = rt.decide("Options", {"produce_options": {**dict.fromkeys(wo.ROWS), **top}})
-        self.assertEqual(d.reason, "produce_settings_incomplete")
+        self.assertEqual((d.intent, d.reason), ("options_back", "detour"))
         self.assertTrue(rt.settings.dirty)
         rt2 = runtime(rt.settings.record)            # next run, user scrolled to the bottom
         d = rt2.decide("Options", {"produce_options": {"live_confirm": "OFF", "wing_warning_popup": "ON"}})
-        self.assertEqual(d.reason, "produce_settings_checked")
+        self.assertEqual((d.intent, d.reason), ("options_back", "detour"))
         self.assertTrue(runtime(rt2.settings.record).settings.status()["ok"])
         self.assertEqual(rt2.settings.value("live_confirm"), "OFF")
         self.assertEqual(runtime(rt2.settings.record).decide("Options", {"options_dialog": "変更を保存しますか"}).reason,
@@ -177,7 +182,7 @@ class ReadPath(unittest.TestCase):
         self.assertNotEqual(rt.decide("Home", {}).reason, "produce_settings_unverified")   # deferred to the Hub
         d = rt.decide("Hub", {})
         self.assertEqual((d.intent, d.reason), ("hub_options", "produce_settings_read"))
-        self.assertEqual(sent(rt, "Hub", d), {"Options", "Loading"})
+        self.assertEqual(sent(rt, "Hub", d), after_tap({"Options", "Loading"}, "Hub"))
         self.assertEqual(rt.decide("Loading", {}).action, "wait")
         trail = []
         for tops, values in (self.TOP, self.TOP, self.MID, self.MID, self.BOTTOM, self.BOTTOM):
@@ -185,8 +190,8 @@ class ReadPath(unittest.TestCase):
             trail.append(d.intent or d.action)
             if d.action == "click":
                 after = sent(rt, "Options", d)
-                self.assertEqual(after, {"Options"} if d.intent == "options_scroll_down" else {"Hub", "HubBanner",
-                                                                                             "Loading"})
+                own = {"Options"} if d.intent == "options_scroll_down" else {"Hub", "HubBanner", "Loading"}
+                self.assertEqual(after, after_tap(own, "Options"))
         self.assertEqual(trail, ["wait", "options_scroll_down", "wait", "options_scroll_down", "wait", "options_back"])
         self.assertEqual(rt.settings.status()["values"],
                          {"rest_confirm": "ON", "live_confirm": "OFF", "wing_warning_popup": "ON"})
@@ -258,12 +263,14 @@ class ReadPath(unittest.TestCase):
         rt.decide("Options", self.page(tops, {}))
         self.assertEqual(rt.decide("Options", self.page(tops, {})).reason, "options_scroll_budget")
 
-    def test_options_after_back_stops(self):
+    def test_options_after_back_goes_back_again_then_stops(self):
         rt = runtime()
         rt.decide("Hub", {})
         for tops, values in (self.BOTTOM, self.BOTTOM):
             d = rt.decide("Options", self.page(tops, values))
         self.assertEqual(d.intent, "options_back")
+        for _ in range(nav.DETOUR_LIMIT):
+            self.assertEqual(rt.decide("Options", self.page(*self.BOTTOM)).intent, "options_back")
         self.assertEqual(rt.decide("Options", self.page(*self.BOTTOM)).reason, "options_back_unconfirmed")
 
     def test_pipeline_click_nodes(self):
@@ -426,7 +433,7 @@ class RecordingReplay(unittest.TestCase):
             self.assertEqual(set(r["produce_options_rows"]), set(want), n)
             self.assertIsNone(r["options_dialog"], n)
             d = rt.decide(screen, r)
-        self.assertEqual(d.reason, "produce_settings_checked")
+        self.assertEqual((d.intent, d.reason), ("options_back", "detour"))
         self.assertEqual(rt.settings.record["values"], GOOD)
 
     @mock.patch.dict(nav.TARGETS, READ_PATH_VERIFIED)
@@ -437,7 +444,7 @@ class RecordingReplay(unittest.TestCase):
         self.assertEqual(screen, "Hub")
         d = rt.decide(screen, r)
         self.assertEqual(d.intent, "hub_options")
-        self.assertEqual(sent(rt, screen, d), {"Options", "Loading"})
+        self.assertEqual(sent(rt, screen, d), after_tap({"Options", "Loading"}, screen))
         for n in (296, 298):
             self.assertEqual(self.read(n)[0], "Loading", n)
         trail = []
@@ -467,7 +474,7 @@ class RecordingReplay(unittest.TestCase):
         self.assertEqual(r["produce_options"]["wing_warning_popup"], "ON")
         rt = runtime(record())
         d = rt.decide(screen, r)
-        self.assertEqual(d.reason, "produce_settings_checked")
+        self.assertEqual(d.intent, "options_back")
         self.assertEqual(rt.settings.value("wing_warning_popup"), "ON")
 
     def test_other_pages_read_nothing(self):

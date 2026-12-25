@@ -43,14 +43,15 @@ class ActionTableTests(unittest.TestCase):
                "grade-difficulty-normal", "grade-difficulty-hard", "grade-bulk-toggle", "grade-tension-confirm", "grade-fes-resume",
                "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
                *(f"grade-unit-edit-tab-{n}" for n in range(1, 11)), "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open",
-               "match-skip-cancel", "nav-match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2", "match-skip-plus-3", "match-skip-plus-4",
-               "match-skip-plus-5", "match-skip-plus-6", "match-skip-clear", "match-skip-confirm", "match-skip-review", "match-skip-review-cancel",
+               "match-skip-cancel", "nav-match-skip-cancel", "nav-fes-ticket-result-close", "nav-fes-ticket-confirm-cancel", "nav-fes-ticket-dialog-cancel", "match-skip-plus-1", "match-skip-plus-2", "match-skip-plus-3", "match-skip-plus-4",
+               "match-skip-plus-5", "match-skip-plus-6", *[f"match-skip-minus-{i}" for i in range(1, 7)],
+               "match-skip-clear", "match-skip-confirm", "match-skip-review", "match-skip-review-cancel",
                "match-skip-result-close", "match-skip-scroll-down",
                "match-skip-scroll-up",
                # 2026-10-31 Match 推进 (match_play): node-bound; ライブ開始 consumes one フェス参加権.
                "match-play-area-next", "match-play-area-open", "match-play-stage-decide", "match-play-back", "match-play-unit-open",
                *(f"match-play-unit-{n}" for n in range(1, 11)), "match-play-omakase", "match-play-live-start", "match-play-touch",
-               "match-play-skip", "match-play-next-stage", "match-play-area-select", "match-play-lose-close", "live-card-1", "live-card-2", "live-card-3", "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo",
+               "match-play-skip", "match-play-next-stage", "match-play-area-select", "match-play-retry", "match-play-lose-close", "fes-ticket-skip-open", "fes-ticket-dialog-open", "fes-ticket-plus", "fes-ticket-dialog-cancel", "fes-ticket-review", "fes-ticket-use", "fes-ticket-confirm-cancel", "fes-ticket-result-close", "fes-ticket-skip-cancel", "fes-ticket-empty-close", "live-card-1", "live-card-2", "live-card-3", "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo",
                "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle", "live-report-ok", "live-record-dismiss",
                "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
                "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
@@ -111,7 +112,9 @@ class ActionTableTests(unittest.TestCase):
                   # 2026-10-30 ループ with リカバリーソーダ (ADR-013); 2026-10-31 带书「ノウハウ页指定」 book picker.
                   "weekly-auto-loop-on", "weekly-auto-soda-30", "weekly-auto-soda-60", "weekly-auto-soda-100",
                   "weekly-auto-recovery-cancel", "weekly-auto-soda-start", "weekly-auto-book-slot1",
-                  "weekly-auto-picker-decide", *(f"weekly-auto-picker-tile-r{r}c{c}" for r in range(3) for c in range(5))]
+                  "weekly-auto-picker-decide", *(f"weekly-auto-picker-filter-{k}" for k in (
+                      "open", "reset", "idol", "apply", "cancel", "scroll-down", "scroll-up")),
+                  *(f"weekly-auto-picker-tile-r{r}c{c}" for r in range(3) for c in range(5))]
         # 2026-11-18 Collabo Fes: node-bound, shipped disabled; テンション決定 consumes one コラボフェスパス, the panel
         # move is the first drag-only action (SC.PipelineDrag.v1).
         collabo = [a["id"] for a in json.loads(TABLE_PATH.read_text(encoding="utf-8"))["actions"]
@@ -120,8 +123,16 @@ class ActionTableTests(unittest.TestCase):
         self.assertEqual([i for i in collabo if self.table.get(i).consuming], ["collabo-tension-decide"])
         self.assertEqual([i for i in collabo if self.table.get(i).drag_rect], ["collabo-panel-drag"])
         detail_tiles = [f"card-scan-tile-b{b}c{c}" for b in range(1, 10) for c in range(1, 8)]
+        # 2026-12-19 283 Stage executor (tools/stage283_exec_build.py): the last entries, one consuming start.
+        stage283 = [a.id for a in self.table.actions if a.family in ("stage283", "stage283-start")]
+        stage283_team = [a.id for a in self.table.actions if a.family == "stage283-team"]
+        self.assertEqual(len(stage283), 345)  # + 12 route cells, 25 心得 drags, 心得詳細 close, 4 portraits, skill dialog close / fire
+        self.assertEqual(len(stage283_team), 72)  # 自动编队 (opened 2026-12-23), non-consuming
+        self.assertTrue(all(self.table.get(i).enabled and not self.table.get(i).consuming for i in stage283_team))
+        self.assertTrue({f"stage283-card-pick-slot{i}" for i in range(1, 11)}.issubset(stage283))
+        self.assertEqual([i for i in stage283 if self.table.get(i).consuming], ["stage283-produce-start"])
         self.assertEqual([i for i in self.table.ids if not i.startswith("wing-")],
-                         ids + reserved + knowhow + present + mission + weekly + collabo + detail_tiles + ["fes-recovery-entry", "fes-recovery-plus1", "fes-recovery-plus5", "fes-recovery-review", "fes-recovery-use", "fes-recovery-close"])
+                         ids + reserved + knowhow + present + mission + weekly + collabo + detail_tiles + stage283 + stage283_team)
         for action_id in weekly:
             action = self.table.get(action_id)
             self.assertEqual(action.enabled, action_id != "weekly-auto-skip", action_id)   # 2026-10-29: all but スキップ
@@ -130,11 +141,13 @@ class ActionTableTests(unittest.TestCase):
             self.assertTrue(action.nodes[0].startswith("SC.WeeklyProduce."), action_id)
             self.assertEqual(action.consuming, action_id in ("weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start"),
                              action_id)
-        # W.I.N.G.: generated catalog appended last, bound to SC.Wing.Click.* only. 2026-10-10/11: after the
+        # W.I.N.G.: generated catalog before 283 Stage, bound to SC.Wing.Click.* only. 2026-10-10/11: after the
         # supervised live win the user approved the W.I.N.G. operations, so live-verified wing-* actions ship enabled;
         # Explicit user approval after offline replay also covers the two W.I.N.G. event cut-ins.
         from tools import wing_nav_build
         catalog = wing_nav_build.action_catalog()
+        table = TABLE_PATH.read_text(encoding="utf-8")
+        self.assertEqual(wing_nav_build.sync_action_table(table, enabled=True), table)
         self.assertEqual([i for i in self.table.ids if i.startswith("wing-")], [a["id"] for a in catalog])
         raw_actions = {a["id"]: a for a in json.loads(TABLE_PATH.read_bytes())["actions"]}
         from agent.core import wing_nav as wnav
@@ -189,8 +202,9 @@ class ActionTableTests(unittest.TestCase):
         self.assertEqual(sorted(self.table.consuming_ids), sorted(["shop-exchange-confirm", "training-start",
                                                                  "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard",
                                                                    "grade-tension-confirm", "match-skip-confirm",
-                                                                   "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
-                                                                   "wing-produce-start", "wing-reward-reroll-confirm", "collabo-tension-decide", "fes-recovery-use"]))
+                                                                   "match-play-live-start", "fes-ticket-use", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
+                                                                   "wing-produce-start", "wing-reward-reroll-confirm", "collabo-tension-decide",
+                                                                   "stage283-produce-start"]))
         self.assertEqual(self.table.get("match-skip-scroll-down").wheel, -60)
         self.assertIsNone(self.table.get("match-skip-plus-1").wheel)
         self.assertEqual(set(self.table.families), {"startup", "popup", "nav", "mission", "shop-money", "training-bronze",
@@ -198,7 +212,7 @@ class ActionTableTests(unittest.TestCase):
                                                     "card-scan-detail", "knowhow-scan",
                                                     "present", "mission-claim", "weekly-auto", "wing-nav", "wing-week", "wing-live",
                                                     "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup",
-                                                    "wing-halo", "collabo-fes"})
+                                                    "wing-halo", "stage283", "stage283-start", "stage283-team", "collabo-fes"})
         self.assertEqual(self.table.get("training-start").nodes, ("SC.Training.Confirm.Start",))
         self.assertEqual(self.table.get("grade-tension-confirm").nodes, ("SC.Grade.Unit.Confirm",))
         self.assertFalse(self.table.get("grade-difficulty-normal").consuming)

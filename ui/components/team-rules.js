@@ -13,6 +13,7 @@
 import { anyCardArt, idolNumber } from "./game-assets.js";
 import { ownedCards } from "./team-store.js";
 import { teamSnapshot } from "./team-snapshot.js";
+import { wingScenario } from "./display.js";
 import { autoProposal, matchingCandidate, noProposalText, requestMatches, teamProposal } from "./team-proposal.js";
 
 /** The team group of a task (annotations option_groups with control "team"): {group, note, keys} or null. */
@@ -151,11 +152,12 @@ export function teamCheck(state, taskName, entry) {
   const goal = value(state, entry, "Produce目标");
   const difficulty = value(state, entry, "Produce难度");
   if (goal === "True End" && difficulty === "Beginner") errors.push("True End 需要 Middle 或 Master");
-  // produce_config: 主属性「自动」 follows the P card's one main specialty; a known card without one (均衡 / unread) needs Vo / Da / Vi
+  // produce_config: 主属性「自动」 of 指定编队 follows the P card's one main specialty; a known card without one (均衡 / unread)
+  // needs Vo / Da / Vi. 推荐编队 compares the three (say "Halo" keeps the specialty).
   const hasPrimary = state.schema.tasks.find((t) => t.name === taskName)?.options?.includes("Produce主属性");
   const primary = value(state, entry, "Produce主属性");
   const art = p ? anyCardArt(p) : null;
-  if (hasPrimary && art && (!primary || primary === "自动") && !/^\s*(Vocal|Dance|Visual)\b/.test(art.specialty || "")) {
+  if (hasPrimary && art && !(auto && wingScenario(state, entry) !== "halo") && (!primary || primary === "自动") && !/^\s*(Vocal|Dance|Visual)\b/.test(art.specialty || "")) {
     errors.push("P 卡无单一特长：主属性需选 Vo / Da / Vi");
   }
   // Each item says its current state (a red 「P 卡已持有」 read as the opposite). 推荐编队 waits for Maa's P (neutral).

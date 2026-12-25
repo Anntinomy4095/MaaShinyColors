@@ -102,6 +102,18 @@ internal static partial class UiSelfTest
         var savedBooks = store.Load()["prefs"]?["auto_step_books"]?.AsArray();
         checks.Add(P, "auto_step_books_saved", Ok(booksSave) && savedBooks is { Count: 3 } && (int?)savedBooks[2]?["eval"] == 1000
             && (string?)savedBooks[0]?["title"] == "【オイサラバエル】樋口円香", booksSave + " " + savedBooks?.ToJsonString());
+        // Another program holds the settings file: a short lock is waited out, a lasting one fails and keeps the old file.
+        var held = new FileStream(store.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var release = Task.Run(() => { Thread.Sleep(70); held.Dispose(); });
+        var waited = SaveBooks(trio);
+        release.Wait();
+        checks.Add(P, "profile_save_waits_out_a_short_lock", Ok(waited), waited);
+        using (new FileStream(store.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            var refused = SaveBooks(string.Join(",", StepBook("a", 1), StepBook("b", 2), StepBook("c", 3)));
+            checks.Add(P, "profile_save_lasting_lock_reported", !Ok(refused) && refused.Contains("UnauthorizedAccess"), refused);
+        }
+        checks.Add(P, "profile_kept_after_a_refused_save", (int?)store.Load()["prefs"]?["auto_step_books"]?[2]?["eval"] == 1000);
         foreach (var (name, bad) in new[] {
             ("two", StepBook("a", 1) + "," + StepBook("b", 2)), ("path", trio.Replace("樋口円香", "..\\\\/x")),
             ("eval_high", trio.Replace("1020", "2001")), ("extra_key", trio.Replace("\"eval\":1000", "\"eval\":1000,\"allow\":true")) })
@@ -121,6 +133,11 @@ internal static partial class UiSelfTest
         checks.Add(P, "halo_book_refused:two", !Ok(haloTwo) && !haloTwo.Contains("请求过于频繁", StringComparison.Ordinal), haloTwo);
         var strayHalo = store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"halo_book\":[" + StepBook("x", 2001) + "]}}"));
         checks.Add(P, "halo_book_dropped_on_load", strayHalo["prefs"]?["halo_book"] is null, strayHalo.ToJsonString());
+        // 带书「按目标自动」: ranked lists of 1..12 (Halo) and 3..15 (S.T.E.P.) books.
+        string Queue(int n) => string.Join(",", Enumerable.Range(1, n).Select(i => StepBook("本" + i, 1000 - i)));
+        JsonNode? Kept(string key, int n) => store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"" + key + "\":[" + Queue(n) + "]}}"))["prefs"]?[key];
+        checks.Add(P, "book_queues_bounded", Kept("halo_book_queue", 12) is JsonArray { Count: 12 } && Kept("halo_book_queue", 13) is null
+            && Kept("auto_step_queue", 15) is JsonArray { Count: 15 } && Kept("auto_step_queue", 2) is null, "");
     }
 
     internal static ProcessStartInfo FakeWorker(string directory, params string[] arguments)
@@ -274,6 +291,10 @@ internal static partial class UiSelfTest
             && UiTeamPropose.ResolveEngine(null, "{\"prefs\": {\"team_engine\": 2}}") == "v2"
             && UiTeamPropose.ResolveEngine("old", "{\"prefs\": {\"team_engine\": \"v2\"}}") == "old"
             && UiTeamPropose.ResolveEngine("v2", "not json") == "v2" && UiTeamPropose.ResolveEngine(null, "not json") == "v2");
+        var teamPropose = new UiTeamPropose(root, () => Path.Combine(output, "team-profile.json"));
+        checks.Add(P, "team_propose_engine_arguments",
+            teamPropose.Arguments("auto", "auto", "old").TakeLast(2).SequenceEqual(new[] { "--engine", "old" })
+            && teamPropose.Arguments("auto", "auto", "v2").TakeLast(2).SequenceEqual(new[] { "--engine", "v2" }));
         // 2026-12-05 常驻推荐进程 / 锁定排除: the worker's done line, a refused lock's code, and the card id lists.
         checks.Add(P, "team_propose_worker_lines", UiTeamPropose.ParseWorkerDone("{\"worker_done\": 4, \"exit\": 0, \"ms\": 812.4}") is (4, 0)
             && UiTeamPropose.ParseWorkerDone("{\"worker_done\": null, \"exit\": 2}") is null && UiTeamPropose.ParseWorkerDone("{\"progress\": [1, 2]}") is null
@@ -377,6 +398,19 @@ internal static partial class UiSelfTest
             ["reports"] = new JsonArray(new JsonObject { ["kind"] = "resources" },
                 new JsonObject { ["kind"] = "wing", ["outcome"] = outcome, ["stop_text"] = text })
         };
+        (string, string?) stopped(string task, string kind, JsonObject? ledger, string outcome = "running")
+        {
+            var row = new JsonObject { ["status"] = "interrupted",
+                ["reports"] = new JsonArray(new JsonObject { ["kind"] = kind, ["outcome"] = outcome, ["spend_ledger"] = ledger }) };
+            return UiEngineSupervisor.SummaryRow(task, row, "interrupted", []);
+        }
+        JsonObject spend(bool open) => new() { ["uncertain"] = open };
+        checks.Add(P, "user_stop_mid_run_is_not_uncertain",
+            stopped("AutoProduce", "wing", spend(false)) == ("skipped", "已停止，再次开始会接着跑")
+            && stopped("Stage283Auto", "stage283", spend(false)) == ("skipped", "已停止，再次开始会接着跑")
+            && stopped("AutoProduce", "wing", spend(true)).Item1 == "uncertain"
+            && stopped("AutoProduce", "wing", null).Item1 == "uncertain"
+            && stopped("Shop", "shop", spend(false)).Item1 == "uncertain");
         checks.Add(P, "wing_stop_reason", UiTaskResult.WingReason(wingTask("produce_settings_mismatch", " 体力回復演出：应为 ON ")) == "produce_settings_mismatch：体力回復演出：应为 ON"
             && UiTaskResult.WingReason(wingTask("click_unavailable:home_minigame_menu", "x")) == "click_unavailable:home_minigame_menu"
             && UiTaskResult.WingReason(wingTask("screen_unstable", null)) == "screen_unstable"
@@ -516,6 +550,81 @@ internal static partial class UiSelfTest
         wingBlock = null;
         wingSession = null;
         checks.Add(P, "daily_needs_session", Daily(true, DailyTasks, "[]").Contains("游戏画面", StringComparison.Ordinal) && !wingEngine.Active);
+
+        // v0.2 283 Stage live status whitelist, engine CLI args, and router refusals (fresh router avoids 20 msg/s cap).
+        var liveSnap = UiLiveStatusReader.Parse("{\"version\":1,\"run_id\":\"r1\",\"state\":\"running\",\"stage283\":{\"season\":1,\"week\":2},\"unknown\":1}");
+        checks.Add(P, "live_status_keeps_stage283", liveSnap?["stage283"]?["season"]?.GetValue<int>() == 1 && liveSnap?["unknown"] is null, liveSnap);
+        var s283Args = new ProcessStartInfo("python.exe");
+        UiEngineSupervisor.AddEngineArguments(s283Args, new UiEngineLaunch("ui-1", runs, "p.json", "e.jsonl", "s.flag", "sum.json",
+            "sess.json", null, Stage283: true, AllowStage283Spend: true));
+        checks.Add(P, "engine_args_stage283", s283Args.ArgumentList.Contains("--stage283") && s283Args.ArgumentList.Contains("--allow-stage283-spend"),
+            string.Join(" ", s283Args.ArgumentList));
+        var s283ArgsNoSpend = new ProcessStartInfo("python.exe");
+        UiEngineSupervisor.AddEngineArguments(s283ArgsNoSpend, new UiEngineLaunch("ui-2", runs, "p.json", "e.jsonl", "s.flag", "sum.json",
+            "sess.json", null, Stage283: true, AllowStage283Spend: false));
+        checks.Add(P, "engine_args_stage283_no_spend", s283ArgsNoSpend.ArgumentList.Contains("--stage283")
+            && !s283ArgsNoSpend.ArgumentList.Contains("--allow-stage283-spend"), string.Join(" ", s283ArgsNoSpend.ArgumentList));
+        var s283Router = new UiMessageRouter(UiProtocol.LoadEmbedded(), schema, store, engine: wingEngine,
+            hostStatus: () => new JsonObject { ["connected"] = true }, sessionPath: () => wingSession, wingBlocker: () => wingBlock);
+        string S283(bool confirmed, string tasks, string flags) => (string?)Reply(s283Router.Handle(Home, Req("run.start",
+            $"{{\"mode\":\"supervised_stage283\",\"confirmed\":{(confirmed ? "true" : "false")},\"config\":{{\"tasks\":{tasks}}},\"spend_flags\":{flags}}}")))["error"] ?? "";
+        const string S283Tasks = "[{\"name\":\"Stage283Auto\",\"enabled\":true}]";
+        checks.Add(P, "s283_needs_confirmation", S283(false, S283Tasks, "[]").Contains("确认", StringComparison.Ordinal));
+        checks.Add(P, "s283_wrong_task", S283(true, "[{\"name\":\"Startup\",\"enabled\":true}]", "[]").Contains("单独", StringComparison.Ordinal));
+        wingBlock = "pipeline_input_disabled";
+        checks.Add(P, "s283_blocker_refuses", S283(true, S283Tasks, "[]").Contains("无法开始", StringComparison.Ordinal));
+        wingBlock = null;
+        checks.Add(P, "s283_needs_session", S283(true, S283Tasks, "[]").Contains("游戏画面", StringComparison.Ordinal));
+        // v0.2 283 Stage 局数 / 路线 / 结算分组 preferences: kept in range, sorted, everything else dropped.
+        var s283Prefs = store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"team\":\"unit\",\"runs\":3,\"route\":2,\"groups\":[3,1,3]}}}"))["prefs"]?["stage283_auto"];
+        checks.Add(P, "s283_prefs_runs_route_groups", s283Prefs?["runs"]?.GetValue<int>() == 3 && s283Prefs?["route"]?.GetValue<int>() == 2
+            && s283Prefs?["groups"] is JsonArray keptGroups && keptGroups.Count == 2 && keptGroups[0]?.GetValue<int>() == 1 && keptGroups[1]?.GetValue<int>() == 3, s283Prefs);
+        var s283Least = store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"route\":4,\"order\":true,\"skills\":true}}}"))["prefs"]?["stage283_auto"];
+        checks.Add(P, "s283_prefs_least_risk", s283Least?["route"]?.GetValue<int>() == 4 && s283Least?["order"] is null
+            && s283Least?["skills"] is null, s283Least);
+        static JsonNode? Clock(UiProfileStore from, string value) => from.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"schedule\":" + value + "}}"))["prefs"]?["schedule"];
+        const string TimedRun = "{\"id\":\"t1\",\"on\":true,\"time\":\"14:00\",\"days\":[6,7],\"tasks\":[\"Shop\",\"WingRun\",\"Stage283Run\"],\"since\":1766620800000}";
+        var clockKept = Clock(store, "[" + TimedRun + "," + TimedRun + "]");
+        checks.Add(P, "schedule_entry_kept_once", clockKept?.ToJsonString() == "[" + TimedRun + "]", clockKept);
+        var clockBad = Clock(store, "[{\"id\":\"a\",\"time\":\"25:00\",\"days\":[1]},{\"id\":\"B!\",\"time\":\"09:00\",\"days\":[1]},"
+            + "{\"id\":\"c\",\"on\":\"yes\",\"time\":\"09:00\",\"days\":[9,2,2],\"tasks\":[\"HaloRun\",\"Nope\",7,\"HaloRun\"]}]");
+        checks.Add(P, "schedule_bad_entries_dropped", clockBad is JsonArray { Count: 1 } left && left[0]?["on"]?.GetValue<bool>() == false
+            && left[0]?["days"]?.ToJsonString() == "[2]" && left[0]?["tasks"]?.ToJsonString() == "[\"HaloRun\"]" && left[0]?["since"]?.GetValue<long>() > 1_700_000_000_000, clockBad);
+        var s283P = store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"team\":\"auto\",\"p\":\"1040010010\"}}}"))["prefs"]?["stage283_auto"];
+        var s283NotP = store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"team\":\"auto\",\"p\":\"2040010010\"}}}"))["prefs"]?["stage283_auto"];
+        checks.Add(P, "s283_prefs_chosen_p", s283P?["p"]?.GetValue<string>() == "1040010010" && s283NotP?["p"] is null, s283P);
+        static JsonNode? PickOf(UiProfileStore from, string cards) => from.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"team\":\"auto\",\"pick\":" + cards + "}}}"))["prefs"]?["stage283_auto"]?["pick"];
+        const string PickedCards = "[\"1040010010\",\"2040020010\",\"2040030010\",\"2040040010\",\"2040050010\"]";
+        checks.Add(P, "s283_prefs_chosen_team", PickOf(store, PickedCards)?.ToJsonString() == PickedCards
+            && PickOf(store, PickedCards.Replace("2040050010", "2040040010", StringComparison.Ordinal)) is null
+            && PickOf(store, PickedCards.Replace("1040010010", "2040010010", StringComparison.Ordinal)) is null && PickOf(store, "[1,2,3,4,5]") is null);
+        var s283Bad = store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"runs\":9,\"route\":5,\"groups\":[0,4]}}}"))["prefs"]?["stage283_auto"];
+        checks.Add(P, "s283_prefs_out_of_range_dropped", s283Bad?["runs"] is null && s283Bad?["route"] is null
+            && s283Bad?["groups"] is JsonArray emptyGroups && emptyGroups.Count == 0, s283Bad);
+        checks.Add(P, "s283_runs_helper", UiEngineSupervisor.Stage283Runs(new JsonObject { ["runs"] = 4 }) == 4
+            && UiEngineSupervisor.Stage283Runs(new JsonObject { ["runs"] = 9 }) == 1 && UiEngineSupervisor.Stage283Runs(null) == 1);
+        wingSession = Path.Combine(output, "no-session.json");
+        checks.Add(P, "s283_extra_spend_refused", S283(true, S283Tasks, "[\"allow_grade_spend\"]").Contains("不接受其他消耗", StringComparison.Ordinal)
+            && !wingEngine.Active);
+        var prevProfile = store.Load();
+        store.Save(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"stage283_auto\":{\"team\":\"auto\",\"slot\":2,\"stat\":\"Vo\"}}}")!.AsObject());
+        // A new run needs the shown preview; taking over the run in progress (no spend flag) does not.
+        var takeover = new JsonObject { ["team"] = "auto", ["p"] = "1040010010", ["pick"] = new JsonArray("1040010010"), ["slot"] = 2 };
+        UiMessageRouter.Stage283TakeoverTeam(takeover);
+        checks.Add(P, "s283_takeover_keeps_the_team", takeover["team"]?.GetValue<string>() == "unit" && takeover["p"] is null && takeover["pick"] is null
+            && takeover["slot"]?.GetValue<int>() == 2, takeover);
+        checks.Add(P, "s283_auto_team_refused", S283(true, S283Tasks, "[\"allow_stage283_spend\"]").Contains("自动编队", StringComparison.Ordinal) && !wingEngine.Active);
+        store.Save(prevProfile);
+        // v0.2 Batch 2: Stage283StrategyGet forwards role_target into supervised run options.
+        var rtRouter = new UiMessageRouter(UiProtocol.LoadEmbedded(), schema, store, engine: wingEngine,
+            hostStatus: () => new JsonObject { ["connected"] = true }, sessionPath: () => wingSession, wingBlocker: () => wingBlock)
+        {
+            Stage283Strategy = (g, s, rt) => new JsonObject { ["goal"] = g, ["style"] = s, ["role_target"] = rt ?? "auto" },
+            Stage283StrategyGet = () => ("success", "safe", "full_house"),
+        };
+        var rtReply = Reply(rtRouter.Handle(Home, Req("stage283.strategy.set", "{\"goal\":\"great\",\"style\":\"balanced\",\"role_target\":\"straight\"}")));
+        checks.Add(P, "s283_router_strategy_role_target", (bool?)rtReply["ok"] == true
+            && (string?)rtReply["result"]?["strategy"]?["role_target"] == "straight", rtReply);
     }
 
     private static bool Throws(Action action)

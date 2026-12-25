@@ -224,6 +224,50 @@ class ExtractorTests(unittest.TestCase):
         self.assertEqual(rr.gacha_hint({"state": "no_tag", "kind": None}), {"state": "no_tag", "kind": None})
         self.assertEqual(rs.stale_after("gacha.home"), rs.DAY)
 
+    def test_business_status_from_home_and_task_reports(self):
+        from agent.core import business_task as bt
+        self.assertEqual(bt.parse_remaining_seconds(["完了まで", "あと 7:15"]), 7 * 3600 + 15 * 60)
+        self.assertEqual(bt.parse_remaining_seconds(["あと１１時間５９分"]), 11 * 3600 + 59 * 60)
+        self.assertEqual(bt.parse_remaining_seconds(["残り 45分"]), 45 * 60)
+        self.assertIsNone(bt.parse_remaining_seconds(["所要時間：12時間00分"]))
+
+        base_at = "2026-12-20T10:00:00+00:00"
+        self.tap({"kind": "resources", "ok": True, "source": "passive_observer", "observed_at": base_at,
+                  "items": {}, "business": {"state": "running", "remaining_s": 45 * 60}})
+        self.assertEqual(self.keys()["business.status"], {
+            "state": "running", "remaining_s": 2700, "ends_at": "2026-12-20T10:45:00+00:00"})
+
+        self.tap({"kind": "business", "observed_at": "2026-12-20T11:00:00+00:00",
+                  "outcome": "collected_and_redispatched", "config": {"duration_hours": 12}})
+        self.assertEqual(self.keys()["business.status"], {
+            "state": "running", "remaining_s": 43200, "duration_s": 43200,
+            "ends_at": "2026-12-20T23:00:00+00:00"})
+
+        self.tap({"kind": "business", "observed_at": "2026-12-20T12:00:00+00:00",
+                  "outcome": "no_completed_slot",
+                  "decisions": [{"stage": "Top", "kinds": ["other", "other", "other"],
+                                 "texts": [["雑誌インタビュー", "あと 5:30"], ["TV出演", "あと 1:10"], ["ミニライブ", "あと 2:00"]]}]})
+        self.assertEqual(self.keys()["business.status"], {
+            "state": "running", "remaining_s": 4200, "duration_s": 21600,
+            "ends_at": "2026-12-20T13:10:00+00:00"})
+
+        self.tap({"kind": "business", "observed_at": "2026-12-20T13:00:00+00:00",
+                  "outcome": "sampled", "decisions": [{"stage": "Top", "kinds": ["empty", "empty", "locked"], "texts": []}]})
+        self.assertEqual(self.keys()["business.status"], {"state": "empty"})
+
+        self.tap({"kind": "business", "observed_at": "2026-12-20T14:00:00+00:00",
+                  "outcome": "tea_time_wait",
+                  "decisions": [{"stage": "Top", "kinds": ["tea_time", "other", "other"],
+                                 "texts": [["ティータイム残り", "1時間36分"], [], []]}]})
+        self.assertEqual(self.keys()["business.status"], {
+            "state": "tea_time", "remaining_s": 96 * 60, "ends_at": "2026-12-20T15:36:00+00:00"})
+
+        self.tap({"kind": "business", "observed_at": "2026-12-20T15:00:00+00:00",
+                  "outcome": "needs_sampling", "decisions": [{"stage": "Top", "kinds": ["completed", "other", "other"], "texts": []}]})
+        self.assertEqual(self.keys()["business.status"], {
+            "state": "completed", "remaining_s": 0, "ends_at": "2026-12-20T15:00:00+00:00"})
+        self.assertEqual(rs.stale_after("business.status"), 12 * 3600.0)
+
     def test_present_rows_resources_and_wing_hub(self):
         self.tap({"kind": "present", "outcome": "box_empty", "page": {"tab": "unclaimed", "count": 2, "rows": [
             {"name": "マニー", "quantity": 50000, "kind": "money", "button": "受け取る", "deadline": None, "y": 100}]}})

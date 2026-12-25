@@ -168,8 +168,8 @@ class CollaboCheckboxAndEventTests(unittest.TestCase):
         self.assertNotIn("EVENT_NOTICE_KEY", app)
         home = (UI / "components" / "home-panel.js").read_text(encoding="utf-8")
         self.assertIn("eventOffer(passiveEventHints()", home)
-        self.assertIn('item.event.action === "add" ? "添加任务" : "勾选"', home)
-        self.assertIn("key: `event:${offer.task}`", home)                          # × closes it for the game day (closeNote / openNotes)
+        self.assertIn('item.event.action === "add" ? "添加" : "勾选"', (UI / "components" / "notice-card.js").read_text(encoding="utf-8"))
+        self.assertIn("key: `event:${offer.task}`", home)                          # × closes it for the game day (closeNotes / openNotes)
 
     def test_home_banner_signal_is_positive_only(self):
         def rows(text, score=0.8):
@@ -267,7 +267,7 @@ class WeekdayAndPresetTests(unittest.TestCase):
         self.assertNotIn("已新建方案「${name}」", app[app.index("const commitProfile"):app.index("const settleDay")])   # no auto-created 「自定义」
         panel = (UI / "components" / "task-panel.js").read_text(encoding="utf-8")
         self.assertIn("visiblePresets(state.schema.presets", panel)
-        self.assertIn("今天已完成，明天 05:00 自动重新勾选", panel)
+        self.assertIn("今天已完成，勾选可再次运行", panel)
         self.assertIn("今天未完成，仍会运行", panel)
 
     def test_daily_is_lowest_priority_and_the_fallback_even_when_cleared(self):

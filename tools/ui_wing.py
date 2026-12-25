@@ -35,7 +35,6 @@ from __future__ import annotations
 import copy
 import datetime as _dt
 import json
-import os
 import re
 from pathlib import Path
 
@@ -96,11 +95,12 @@ def load_snapshot(path=SNAPSHOT_FILE):
 
 
 def _atomic_write(path, text):
+    from agent.core.file_replace import replace_file
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(temp, path)
+    replace_file(temp, path)
 
 
 def save_snapshot(snapshot, path=SNAPSHOT_FILE, module=SNAPSHOT_MODULE):
@@ -185,7 +185,7 @@ def minigame_choice(pref, team, proposal, recommend):
 
 def _same_team(pp, team):
     return isinstance(pp, dict) and pp.get("p_card") == team.get("p_card") and pp.get("guest") == team.get("guest") \
-        and list(pp.get("s_cards") or []) == list(team.get("s_cards") or [])
+        and sorted(filter(None, pp.get("s_cards") or [])) == sorted(filter(None, team.get("s_cards") or []))
 
 
 def adopted_learn_plan(proposal, team) -> list:
@@ -195,19 +195,24 @@ def adopted_learn_plan(proposal, team) -> list:
     proposal = proposal if isinstance(proposal, dict) else {}
     if proposal.get("version") != 2 or proposal.get("engine") != "team_v2":
         return []
-    wanted_s = sorted(c for c in team.get("s_cards") or [] if c)
-    candidates = [proposal] + [a for a in proposal.get("alternatives") or [] if isinstance(a, dict)]
-    for row in candidates:
-        cand = row.get("proposal")
-        if not isinstance(cand, dict):
-            continue
-        if cand.get("p_card") == team.get("p_card") and cand.get("guest") == team.get("guest") \
-                and sorted(c for c in cand.get("s_cards") or [] if c) == wanted_s:
+    for row in [proposal] + [a for a in proposal.get("alternatives") or [] if isinstance(a, dict)]:
+        if _same_team(row.get("proposal"), team):
             try:
                 return pc.clean_learn_plan(row.get("learn_plan") or [])
             except ValueError:
                 return []
     return []
+
+
+def adopted_primary(proposal, team) -> str | None:
+    """Vo / Da / Vi of the proposal candidate ``team`` matches (an alternative without its own: the main team's)."""
+    from agent.core import produce_config as pc
+    proposal = proposal if isinstance(proposal, dict) else {}
+    for row in [proposal] + [a for a in proposal.get("alternatives") or [] if isinstance(a, dict)]:
+        if _same_team(row.get("proposal"), team):
+            stat = row.get("primary") or proposal.get("primary")
+            return stat if stat in pc.PRIMARY_STATS else None
+    return None
 
 
 def _adopted_candidate(proposal, team):
@@ -257,20 +262,21 @@ def _raw_new_run(schema, profile):
     return _raw_option(schema, profile, NEW_RUN_OPTION, "Yes") == "Yes"
 
 
-def wing_team_s_cards(schema, profile, *, interface=None):
-    """The S cards of the profile's W.I.N.G. (AutoProduce) team, ticked or not; () when it has none or is invalid."""
+def wing_team_cards(schema, profile, *, interface=None):
+    """(P card or None, S cards with the Guest last) of the profile's W.I.N.G. (AutoProduce) team, ticked or not;
+    (None, ()) when it has none or is invalid."""
     from agent.core import produce_config as pc
     from tools import ui_schema
 
     item = next((t for t in profile.get("tasks") or [] if isinstance(t, dict) and t.get("name") == TASK), None)
     if item is None:
-        return ()
+        return None, ()
     try:
         config = ui_schema._profile_to_run_config(schema, {**profile, "tasks": [{**item, "enabled": True}]})
         team = pc.ProduceConfig.from_task_options(dict(produce_attach(config["tasks"][0], interface))).team
     except ValueError:
-        return ()
-    return tuple(c for c in team.get("s_cards") or () if c)
+        return None, ()
+    return team.get("p_card"), tuple(c for c in (*(team.get("s_cards") or ()), team.get("guest")) if c)
 
 
 def auto_team_choice(schema, profile, owned_cards, *, interface=None, snapshot=None, cards=None, scenario="",
@@ -333,7 +339,8 @@ def team_prep_run_config(schema, profile, team, unit, *, interface=None, owned_c
     data["unit_preset"] = f"unit{unit}"
     data = pc.ProduceConfig.from_dict(data).data
     option = {"mode": "start", "from_home": True, "sp_mode": launch["sp_mode"], "ocr": "roi", "produce_config": data,
-              "memory_file": _rel(memory_file), "team_edit": True, "edit_only": True, "picker_sort": True}
+              "memory_file": _rel(memory_file), "team_edit": True, "edit_only": True, "picker_sort": True,
+              "picker_filter": True}
     _require(owned_cards is None or isinstance(owned_cards, dict), "持有卡资料须为对象")
     owned = sanitize_owned_cards(owned_cards)
     if owned is not None:
@@ -344,9 +351,32 @@ def team_prep_run_config(schema, profile, team, unit, *, interface=None, owned_c
     return run
 
 
+def halo_recommended_team(team, proposal, owned_cards, cards=None):
+    """The 推荐编队 team of a say "Halo" run: the W.I.N.G. recommendation is adopted into the shared team keys, so the
+    Halo team (agent/core/halo_team.py) comes from the shown proposal for the same P card, else it is chosen again from
+    the owned cards. None when it cannot be built (the caller keeps ``team``)."""
+    from agent.core import halo_team
+    from agent.core.card_inventory import sanitize_owned_cards
+
+    proposal = proposal if isinstance(proposal, dict) else {}
+    owned = sanitize_owned_cards(owned_cards)
+    same_p = isinstance(proposal.get("proposal"), dict) and proposal["proposal"].get("p_card") == team["p_card"]
+    found = ((proposal.get("halo") or {}).get("proposal") if same_p else None) or None
+    if found and (owned is None or {*found["s_cards"], found["guest"]} <= set(owned["s"])):
+        return found
+    if not owned or not owned["s"]:
+        return None
+    if cards is None:
+        from agent.core.team_recommend import load_library
+        cards = load_library()["cards"]
+    built = halo_team.choose(owned, cards, team["p_card"], lock=proposal.get("lock") or () if same_p else (),
+                             exclude=proposal.get("exclude") or () if same_p else ())
+    return built and built["proposal"]
+
+
 def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=None, snapshot=None,
                     memory_file=MEMORY_FILE, ledger=None, team_edit=False, read_team=False, owned_cards=None,
-                    proposal=None, wanted=None, halo_book_plan=None):
+                    proposal=None, wanted=None, halo_book_plan=None, halo_book_queue=None):
     """UI profile -> (run config for ``run_tasks --live --supervised-task``, info). Raises ValueError with a short
     Chinese reason when the profile cannot start W.I.N.G. (nothing has run)."""
     from agent.core import produce_config as pc
@@ -369,6 +399,9 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
         _require(team.get("p_card") and len([c for c in team.get("s_cards") or () if c]) == 4 and team.get("guest"),
                  "推荐编队未生成：等推荐完成，或改用指定ユニット")
         team["mode"] = "manual"
+        if halo:
+            proposal = load_proposal() if proposal is None else proposal
+            team.update(halo_recommended_team(team, proposal, owned_cards) or {})
     _require(team.get("p_card"), "未选择 P 偶像")
     new_run = _raw_new_run(schema, profile)
     _require(new_run and bool(allow_produce_spend), "未授权开新局（消耗：体力 30）：在「Produce」页点开始")
@@ -390,6 +423,14 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
     if recommend and isinstance(data.get("manual"), dict):
         if proposal is None:
             proposal = load_proposal()
+        if team.get("primary_stat") == "auto":
+            # 主属性「自动」: the attribute the adopted team was chosen for; say "Halo" and an unmatched
+            # team keep the P card's specialty
+            stat = (None if halo else adopted_primary(proposal, team)) or pc.card_specialty(team["p_card"])
+            _require(stat or not pc.card_info_known(team["p_card"]),
+                     "主属性「自动」无法从这张 P 卡判断（特长为均衡或未知），请在主属性里选 Vo/Da/Vi")
+            if stat:
+                data["manual"] = {**data["manual"], "strategy": f"{stat.lower()}_score", "primary_stat": stat}
         learn_plan = adopted_learn_plan(proposal, team)
         if learn_plan:
             data["manual"] = {**data["manual"], "learn_plan": learn_plan}
@@ -400,7 +441,7 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
         data["caps"]["max_runs"] = 1           # say "Halo" (H2c batch 5): one Produce per start; 局数 is hidden there
     runs = data["caps"]["max_runs"]
     _require(runs == 1 or pc.wing_params(pc.ProduceConfig.from_dict(data))["end"]["press_ok"] is True,
-             "连跑需开启「读取后自动确认」")
+             "连跑需开启「读取后确认」")
     pending = spend_pending(ledger)
     spend = new_run and "unreadable" not in pending
     mode = "start" if spend else "attach"
@@ -425,6 +466,7 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
         # 2026-10-14: sort the サポート picker by the wanted card's attribute before scanning (wing_nav picker_sort;
         # disabled sort targets make the planner skip sorting, so this never adds an unverified tap)
         option["picker_sort"] = True
+        option["picker_filter"] = True          # 絞り込み by the wanted idols (live 2026-12-24: 5 cards in 158-183 s)
     if read_team:
         option["read_team"] = True
     # 开局前大富豪 (start mode only; wing_nav plays it from the home screen before プロデュース, from_home is always set)
@@ -440,6 +482,8 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
     end = pc.wing_params(pc.ProduceConfig.from_dict(data))["end"]
     if spend and not halo and end["read"] and end["reroll"]:
         option["allow_reward_reroll"] = True
+    if not halo:
+        option["skip_taps"] = True               # tap through animations (live W.I.N.G. to the True End, 2026-12-24)
     if halo:
         # say "Halo" (H2c batch 5, 2026-11-04): the dig route (the only one since 2026-11-07) and the book source; its
         # goals come from the wanted list (prefs.knowhow_wanted).
@@ -451,6 +495,15 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
             plan = weekly_auto.load_halo_book() if halo_book_plan is None else halo_book_plan
             _require(plan is not None, "带书「ノウハウ页指定」需要先在ノウハウ页点「设为 Halo 带书」")
             option["halo_book_plan"] = plan
+        elif launch["halo_book"] == "rank":
+            # 带书「按目标自动」: the list the ノウハウ page ranked for the Target when 开始 was pressed
+            from agent.core import weekly_auto
+
+            queue = weekly_auto.load_book_queue("halo_book_queue") if halo_book_queue is None else halo_book_queue
+            if queue:
+                option["halo_book_queue"] = [dict(b) for b in queue][:12]
+            else:
+                option["halo_book"] = "auto"        # no book of the library fits: the game's おまかせ編成
         if launch["halo_route"] == "dig":
             from agent.core import halo_policy, knowhow_books
 
@@ -471,7 +524,8 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
             "difficulty": data["difficulty"], "primary_stat": (data.get("manual") or {}).get("primary_stat"),
             "primary_stat_auto": team.get("primary_stat") == "auto", "unit_search": "unit_search" in option,
             "team_edit": bool(option.get("team_edit")), "read_team": bool(option.get("read_team")),
-            "picker_sort": bool(option.get("picker_sort")),
+            "picker_sort": bool(option.get("picker_sort")), "picker_filter": bool(option.get("picker_filter")),
+            "skip_taps": bool(option.get("skip_taps")),
             "snapshot": used_snapshot is not None, "spend": spend, "sp_mode": option["sp_mode"],
             "team_source": "recommend" if recommend else "search" if "unit_search" in option else "unit",
             "overwrite_unit": data["unit_preset"] if option.get("team_edit") else None,

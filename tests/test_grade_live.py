@@ -49,6 +49,15 @@ NAV_ACTIONS = ["home-fes", "fes-grade-entry", "grade-join-open", "grade-mode-gra
                "grade-tension-confirm", "grade-tension-confirm"]
 
 
+class NumericPreprocessingTests(unittest.TestCase):
+    def test_otsu_retains_first_split_and_constant_fallback(self):
+        import numpy as np
+
+        self.assertEqual(tc.otsu_cutoff(np.array([17, 17, 17])), 128)
+        self.assertEqual(tc.otsu_cutoff(np.array([0, 127, 254])), 1)
+        self.assertEqual(tc.otsu_cutoff(np.array([25, 25, 235, 235])), 25)
+
+
 def judge(attribute, rank, interest=0, alive=True):
     return pol.Judge(attribute, alive, interest if alive else None, rank, {1: 2.0, 2: 1.5, 3: 1.0}[rank])
 
@@ -1004,8 +1013,8 @@ class LiveFilesTests(unittest.TestCase):
                          # 2026-10-12: NEW RECORD overlay close, staged until the live run releases the table
                          + (["live-record-dismiss"] if "live-record-dismiss" in TABLE.ids else []))
         self.assertTrue(all(not a.consuming and a.wheel is None for a in live))
-        # 再抽選 consumes rights / items: no Grade/daily action at all (W.I.N.G.'s 獲得報酬 再抽選 is its own opt-in family)
-        self.assertNotIn("reroll", " ".join(i for i in TABLE.ids if not i.startswith("wing-")))
+        # 再抽選 consumes rights / items: no Grade/daily action at all (W.I.N.G. reward reroll & 283 Stage in-run EXP reroll are separate families)
+        self.assertNotIn("reroll", " ".join(i for i in TABLE.ids if not i.startswith(("wing-", "stage283-"))))
         # B5j: LIVE REPORT OK has its own action (the reused training-submit rect touched the button's left edge).
         self.assertEqual(TABLE.get("live-report-ok").nodes, ("SC.Grade.Live.Report.Ok",))
         self.assertNotIn("SC.Grade.Live.Report.Ok", TABLE.get("training-submit").nodes)

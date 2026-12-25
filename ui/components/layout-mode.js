@@ -6,7 +6,7 @@
 import { loadLocal, saveLocal } from "./bridge.js";
 
 export const LAYOUTS = [["auto", "自动"], ["single", "单栏"], ["double", "双栏"]];
-export const WIDE_MIN = 880;
+export const WIDE_MIN = 720;
 export const DOUBLE_MIN = 640;
 export const ASIDE_MIN = 1200;
 const KEY = "sc-ui-layout";

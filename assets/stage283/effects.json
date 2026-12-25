@@ -1,0 +1,156 @@
+{
+  "catalog_version": 1,
+  "scenario": "283_stage_axe8",
+  "checked_on": "2026-12-03",
+  "scope": "complete_public_wiki_insight_table_and_documented_photo_effects",
+  "insight_default_source": "wiki_insights",
+  "positions": {"S":"Stella","L":"Luna","O":"Sol","N":"Nova"},
+  "sources": {
+    "wiki_insights": {
+      "url": "https://wikiwiki.jp/shinycolors/283%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B8#knowledge-list",
+      "kind": "community_table"
+    },
+    "wiki_insight_rules": {
+      "url": "https://wikiwiki.jp/shinycolors/283%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B8#knowledge-effect",
+      "kind": "community_rules"
+    },
+    "wiki_photo_effects": {
+      "url": "https://wikiwiki.jp/shinycolors/283%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B8#photocard-effect",
+      "kind": "community_rules"
+    },
+    "wiki_score_examples": {
+      "url": "https://wikiwiki.jp/shinycolors/283%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B8#score-clc",
+      "kind": "historical_community_examples"
+    },
+    "player_release_20260828": {
+      "url": "https://note.com/jolly_zinnia744/n/n5227036ac105",
+      "kind": "release_player_report"
+    },
+    "player_flash_route": {
+      "url": "https://note.com/klungo002_note/n/nf9ced47421a8",
+      "kind": "release_player_report"
+    },
+    "player_all_mighty_20261111": {
+      "url": "https://note.com/ideal_newt31/n/n2a44dec5eb91",
+      "kind": "release_player_report"
+    },
+    "player_flash_20261112": {
+      "url": "https://note.com/lize_dcc/n/n5d4232639fa3",
+      "kind": "release_player_report"
+    },
+    "player_afterglow_20261127": {
+      "url": "https://note.com/lize_dcc/n/n0c071c92aae6",
+      "kind": "release_player_report"
+    },
+    "player_achievements_20260921": {
+      "url": "https://note.com/ebi_otoko/n/n647061dd84cb",
+      "kind": "release_player_report"
+    },
+    "player_double_card_20260829": {
+      "url": "https://wikiwiki.jp/kojinmemo/%E6%97%A5%E8%A8%98/20260829#No01",
+      "kind": "release_player_report"
+    },
+    "player_score_order": {
+      "url": "https://note.com/biratori_tomato/n/n10a0f1045802",
+      "kind": "historical_scoring_example"
+    }
+  },
+  "insights": [
+    {"id":"sense_budding","name_ja":"センスの芽生え","stars":1,"effects":[{"op":"add_sense","value":4}]},
+    {"id":"sense_growth","name_ja":"センスの急成長","stars":1,"effects":[{"op":"add_sense","value":6}]},
+    {"id":"daily_training","name_ja":"日課のトレーニング","stars":1,"effects":[{"op":"add_technique","value":30},{"op":"gain_experience","value":100,"event":"segment_end"}]},
+    {"id":"all_submitted_score","name_ja":"フィルムに焼き付く一瞬","stars":1,"effects":[{"op":"score_all_submitted_cards"}]},
+    {"id":"breath_before_stage","name_ja":"登壇前の一呼吸","stars":1,"effects":[{"op":"learn_insights","value":2,"event":"segment_start","stars":1,"requires_free_slots":true}]},
+    {"id":"minimalist","name_ja":"ミニマリスト","stars":1,"effects":[{"op":"add_sense","value":10,"when":{"draw_pile_count":{"lte":30}}}]},
+    {"id":"modest_potential","name_ja":"控えめポテンシャル","stars":1,"effects":[{"op":"add_sense","value":15,"when":{"experience":{"lte":400}},"event":"confirm"}]},
+    {"id":"first_take","name_ja":"ファーストテイク","stars":1,"effects":[{"op":"add_sense","value":10,"when":{"exchanges_left":{"lte":0}}}]},
+    {"id":"curiosity","name_ja":"好奇心旺盛","stars":1,"effects":[{"op":"add_sense","value":10,"when":{"exchanges_left":{"gte":1}}}]},
+    {"id":"pair_technique","name_ja":"一対一","stars":1,"effects":[{"op":"add_technique","value":60,"when":{"role_contains_any":["pair"]}}]},
+    {"id":"two_pair_technique","name_ja":"二重のアンサンブル","stars":1,"effects":[{"op":"add_technique","value":80,"when":{"role_contains_any":["two_pair"]}}]},
+    {"id":"three_kind_technique","name_ja":"三重奏のシンクロ","stars":1,"effects":[{"op":"add_technique","value":150,"when":{"role_contains_any":["three_kind"]}}]},
+    {"id":"four_kind_technique","name_ja":"四位一体パフォーマンス","stars":1,"effects":[{"op":"add_technique","value":200,"when":{"role_contains_any":["four_kind"]}}]},
+    {"id":"straight_technique","name_ja":"流れるようなモーション","stars":1,"effects":[{"op":"add_technique","value":160,"when":{"role_contains_any":["straight"]}}]},
+    {"id":"flush_technique","name_ja":"輝くワントーン","stars":1,"effects":[{"op":"add_technique","value":100,"when":{"role_contains_any":["flush"]}}]},
+    {"id":"pair_sense","name_ja":"響き合う星々","stars":1,"effects":[{"op":"add_sense","value":6,"when":{"role_contains_any":["pair"]}}]},
+    {"id":"two_pair_sense","name_ja":"交錯するファンサービス","stars":1,"effects":[{"op":"add_sense","value":8,"when":{"role_contains_any":["two_pair"]}}]},
+    {"id":"stella_sense","name_ja":"ポジション：ステラ","stars":1,"effects":[{"op":"add_sense","value":4,"per":{"unit":"scoring_card","position":"S"}}]},
+    {"id":"luna_sense","name_ja":"ポジション：ルーナ","stars":1,"effects":[{"op":"add_sense","value":4,"per":{"unit":"scoring_card","position":"L"}}]},
+    {"id":"sol_sense","name_ja":"ポジション：ソール","stars":1,"effects":[{"op":"add_sense","value":4,"per":{"unit":"scoring_card","position":"O"}}]},
+    {"id":"nova_sense","name_ja":"ポジション：ノヴァ","stars":1,"effects":[{"op":"add_sense","value":4,"per":{"unit":"scoring_card","position":"N"}}]},
+    {"id":"merge_stella_luna","name_ja":"ポジション：星と月","stars":1,"effects":[{"op":"merge_positions","positions":["S","L"]}]},
+    {"id":"merge_sol_nova","name_ja":"ポジション：太陽と新星","stars":1,"effects":[{"op":"merge_positions","positions":["O","N"]}]},
+    {"id":"number_technique","name_ja":"アピールテクニック","stars":1,"effects":[{"op":"add_technique","value":40,"per":{"unit":"scoring_card","rank_class":"number"}}]},
+    {"id":"secret_photos","name_ja":"秘蔵写真","stars":1,"effects":[{"op":"gain_experience","value":20,"per":{"unit":"retained_card","rank_class":"alphabet"}},{"op":"add_technique","value":30}]},
+    {"id":"number_sense","name_ja":"思い出の数々","stars":1,"effects":[{"op":"add_sense","value":3,"per":{"unit":"scoring_card","rank_class":"number"}}]},
+    {"id":"shiny_ranks","name_ja":"輝きはシャイニー","stars":1,"effects":[{"op":"add_sense","value":4,"per":{"unit":"scoring_card","ranks":["4","A","2"]}},{"op":"add_technique","value":12,"per":{"unit":"scoring_card","ranks":["4","A","2"]}}]},
+    {"id":"effort_reward","name_ja":"頑張りの報酬","stars":1,"effects":[{"op":"gain_experience","value":300,"event":"segment_end"}]},
+    {"id":"keep_going","name_ja":"くじけない気持ち","stars":1,"effects":[{"op":"add_technique","value":1,"per":{"unit":"segment_mental_damage"}}]},
+    {"id":"proud_repertoire","name_ja":"自慢の引き出し","stars":1,"effects":[{"op":"change_initial_hand_size","value":1},{"op":"add_technique","value":30}]},
+    {"id":"steady_technique","name_ja":"ブレないテクニック","stars":1,"effects":[{"op":"add_technique","value":60}]},
+    {"id":"showy_steps","name_ja":"ステップの魅せ方","stars":1,"effects":[{"op":"add_technique","value":30},{"op":"add_sense","value":2}]},
+    {"id":"grow_to_glow","name_ja":"Grow to Glow","stars":1,"exclusive_to":"〖Grow to Glow〗桑山千雪","effects":[{"op":"change_exchange_limit","value":2},{"op":"add_sense","value":10,"when":{"role_contains_any":["flush"]}}]},
+    {"id":"natural_sense","name_ja":"天性のセンス","stars":2,"effects":[{"op":"add_sense","value":8}]},
+    {"id":"one_more_practice","name_ja":"居残りもう一回！","stars":2,"effects":[{"op":"add_sense","value":3},{"op":"free_practice_refreshes","value":1,"event":"practice_visit"}]},
+    {"id":"encore","name_ja":"アンコール","stars":2,"effects":[{"op":"multiply_sense","value":1.4,"when":{"role_scored_earlier_in_segment":true}}]},
+    {"id":"full_position","name_ja":"フルポジション","stars":2,"effects":[{"op":"multiply_sense","value":1.8,"when":{"role_contains_positions":["S","L","O","N"]}}]},
+    {"id":"important_first_step","name_ja":"重要な一歩目","stars":2,"effects":[{"op":"add_retriggers","value":2,"per":{"unit":"first_scoring_card"}}]},
+    {"id":"quick_appeal","name_ja":"クイックアピール","stars":2,"effects":[{"op":"multiply_sense","value":1.5,"when":{"submitted_card_count":{"lte":3}}}]},
+    {"id":"curtain_call","name_ja":"カーテンコールの奇跡","stars":2,"effects":[{"op":"multiply_sense","value":2,"when":{"last_turn_of_segment":true}}]},
+    {"id":"overcome_weakness","name_ja":"弱点の克服","stars":2,"effects":[{"op":"add_sense","value":2,"per":{"unit":"lowest_retained_rule_rank"}}]},
+    {"id":"proof_of_experience","name_ja":"経験の証","stars":2,"effects":[{"op":"add_technique","value":3,"per":{"unit":"card_left_in_draw_pile"}}]},
+    {"id":"fruit_of_effort","name_ja":"頑張りの賜物","stars":2,"effects":[{"op":"add_sense","value":10,"when":{"scoring_rule_rank_sum":{"gte":30}}}]},
+    {"id":"symmetry","name_ja":"シンメトリー","stars":2,"effects":[{"op":"add_technique","value":50,"per":{"unit":"same_rank_as_previous_scoring_event"}}]},
+    {"id":"inspiration_thought","name_ja":"ひらめきの為の熟考","stars":2,"effects":[{"op":"change_exchange_limit","value":3}]},
+    {"id":"inspiration_repertoire","name_ja":"ひらめきの引き出し","stars":2,"effects":[{"op":"change_exchange_limit","value":2}]},
+    {"id":"fierce_appeal","name_ja":"猛烈なアピール","stars":2,"effects":[{"op":"change_confirm_limit","value":3},{"op":"change_exchange_limit","value":-5}]},
+    {"id":"careful_choice","name_ja":"慎重な選択","stars":2,"effects":[{"op":"cap_submitted_cards","value":3},{"op":"add_technique","value":60},{"op":"add_sense","value":8}]},
+    {"id":"hearts_together","name_ja":"心を重ねて","stars":2,"effects":[{"op":"add_sense","value":3,"per":{"unit":"owned_insight"}}]},
+    {"id":"flowing_gaze","name_ja":"流れるような熱視線","stars":2,"effects":[{"op":"add_sense","value":10,"when":{"role_contains_any":["straight","flush"]}}]},
+    {"id":"take_a_breath","name_ja":"ちょっと一息","stars":2,"effects":[{"op":"assign_photo_effect","value":20,"photo_effect":"add_technique","event":"turn_end","target":{"unit":"scoring_card","rank_class":"number"},"can_replace_existing":true}],"additional_sources":["player_flash_route"]},
+    {"id":"shooting_ok","name_ja":"撮影OK！","stars":2,"effects":[{"op":"add_technique","value":50,"per":{"unit":"scoring_card","rank_class":"alphabet"}}]},
+    {"id":"everyone_is_a_star","name_ja":"主役はみんな！","stars":2,"effects":[{"op":"add_alphabet_class_to_all_cards"}]},
+    {"id":"bond_283","name_ja":"２８３の絆","stars":2,"effects":[{"op":"add_sense","value":6,"per":{"unit":"retained_card","ranks":["2","8","3"]}}]},
+    {"id":"rhythm_count","name_ja":"リズムカウント","stars":2,"effects":[{"op":"add_sense","value":3,"per":{"unit":"scoring_card","rank_class":"alphabet"}}]},
+    {"id":"connected_hearts","name_ja":"繋がる心","stars":2,"effects":[{"op":"set_role_size","value":4,"roles":["straight","straight_flush","flush"]}]},
+    {"id":"overflowing_ideas","name_ja":"溢れるアイディア","stars":2,"effects":[{"op":"change_initial_hand_size","value":2},{"op":"change_confirm_limit","value":-1}]},
+    {"id":"complex_technique","name_ja":"複雑なテクニック","stars":2,"effects":[{"op":"add_technique","value":100}]},
+    {"id":"best_plan","name_ja":"描くベストプラン","stars":2,"effects":[{"op":"change_exchange_limit","value":1},{"op":"change_initial_hand_size","value":1}]},
+    {"id":"leisure_and_harmony","name_ja":"ゆとりと調和","stars":2,"effects":[{"op":"change_initial_hand_size","value":1},{"op":"add_sense","value":10,"when":{"role_contains_any":["full_house"]}}]},
+    {"id":"fill_the_gap","name_ja":"間を埋めるアドリブ","stars":2,"effects":[{"op":"allow_straight_rank_gap","value":1,"roles":["straight","six_straight"]}],"additional_sources":["player_achievements_20260921"]},
+    {"id":"heavy_heavy_rain","name_ja":"Heavy,Heavy Rain","stars":2,"exclusive_to":"〖Heavy,Heavy Rain〗小宮果穂","effects":[{"op":"change_hand_capacity","value":1},{"op":"add_sense","value":15,"when":{"role_contains_any":["straight"]}}]},
+    {"id":"soliloquy","name_ja":"SOL!LOQUY","stars":2,"exclusive_to":"〖SOL!LOQUY〗市川雛菜","effects":[{"op":"add_sense","value":4,"per":{"unit":"same_rank_as_previous_scoring_event"}}]},
+    {"id":"afterglow","name_ja":"残光","stars":2,"exclusive_to":"〖残光〗田中摩美々","effects":[{"op":"add_retriggers","value":1,"per":{"unit":"scoring_card","ranks":["4","5","6","7","8"]}}],"additional_sources":["player_afterglow_20261127"]},
+    {"id":"bonus_synergy","name_ja":"ボーナスシナジー","stars":3,"effects":[{"op":"multiply_sense","value":1.5,"when":{"library_cards_with_bonus":{"gte":8}}}]},
+    {"id":"overflowing_stars_and_moon","name_ja":"溢れる星と月","stars":3,"effects":[{"op":"multiply_sense","value":1.8,"when":{"all_retained_cards_match_positions":["S","L"]}}]},
+    {"id":"bright_nova_and_sun","name_ja":"眩い新星と太陽","stars":3,"effects":[{"op":"multiply_sense","value":1.8,"when":{"all_retained_cards_match_positions":["O","N"]}}]},
+    {"id":"stoic_start","name_ja":"ストイックスタート","stars":3,"effects":[{"op":"add_technique","value":200},{"op":"change_initial_hand_size","value":-1}]},
+    {"id":"two_star_resonance","name_ja":"ふたつの共鳴","stars":3,"effects":[{"op":"multiply_sense","value":0.5,"per":{"unit":"owned_insight","stars":2}}]},
+    {"id":"cheer_from_the_past","name_ja":"過去からのエール","stars":3,"effects":[{"op":"add_sense","value":2,"per":{"unit":"card_below_initial_library_size"},"event":"segment_start"}]},
+    {"id":"graceful_melody","name_ja":"流麗メロディ","stars":3,"effects":[{"op":"multiply_sense","value":1.8,"when":{"role_contains_any":["straight"]}}]},
+    {"id":"perfect_harmony","name_ja":"完璧な統一感","stars":3,"effects":[{"op":"multiply_sense","value":1.5,"when":{"role_contains_any":["flush"]}}]},
+    {"id":"last_stand","name_ja":"背水の陣","stars":3,"effects":[{"op":"multiply_sense","value":1.6,"when":{"exchanges_left":{"lte":0}}}]},
+    {"id":"follow_the_example","name_ja":"憧れの背中","stars":3,"effects":[{"op":"add_technique","value":12,"per":{"unit":"retained_card","ranks":["Q"]}},{"op":"add_sense","value":13,"per":{"unit":"retained_card","ranks":["K"]}}]},
+    {"id":"super_technician","name_ja":"スーパーテクニシャン","stars":3,"effects":[{"op":"add_technique","value":130}]},
+    {"id":"synergy_resonance","name_ja":"シナジー共鳴","stars":3,"effects":[{"op":"multiply_sense","value":1.8,"when":{"role_contains_any":["full_house"]}}]},
+    {"id":"retry_more","name_ja":"もっとリトライ！","stars":3,"effects":[{"op":"add_retriggers","value":1,"per":{"unit":"scoring_card","rank_class":"alphabet"}}]},
+    {"id":"double_appeal","name_ja":"ダブルアピール","stars":3,"effects":[{"op":"add_retriggers","value":1,"per":{"unit":"scoring_card","rank_class":"number"}}],"additional_sources":["player_flash_route"]},
+    {"id":"bunkei","name_ja":"分景","stars":3,"exclusive_to":"〖分景〗風野灯織","effects":[{"op":"multiply_sense","value":1.5,"when":{"role_contains_any":["two_pair"]}}]}
+  ],
+  "photo_effects": [
+    {"id":"gain_experience","label_ja":"経験","on":"confirm","values":[],"sources":["wiki_photo_effects","player_all_mighty_20261111"]},
+    {"id":"add_technique","label_ja":"テクニック加算","on":"score_card","values":[{"value":20,"source":"player_flash_20261112"},{"value":40,"source":"wiki_score_examples"}]},
+    {"id":"add_sense","label_ja":"センス加算","on":"score_card","values":[{"value":4,"source":"wiki_photo_effects"},{"value":6,"source":"wiki_score_examples"}]},
+    {"id":"multiply_sense","label_ja":"センス乗算","on":"score_card","order_sensitive":true,"values":[{"value":1.1,"mental_delta":-10,"source":"player_all_mighty_20261111"},{"value":1.4,"mental_delta":-10,"source":"wiki_score_examples"}]},
+    {"id":"retrigger","label_ja":"再発動","on":"score_card","scoring_passes":2,"passes_with_one_insight_retrigger":4,"sources":["wiki_photo_effects","player_release_20260828"]},
+    {"id":"double_card","label_ja":"ダブルカード","on":"form_role","submitted_card_count":1,"logical_rank_count":2,"rank_samples":[{"ranks":["A","K"],"source":"player_double_card_20260829"}],"sources":["wiki_photo_effects","player_flash_20261112","player_achievements_20260921"]},
+    {"id":"all_mighty","label_ja":"オールマイティ","on":"form_role","matches_positions":["S","L","O","N"],"retains_printed_rank":true,"sources":["wiki_photo_effects","player_all_mighty_20261111"]}
+  ],
+  "unresolved": [
+    {"topic":"photo_effect_pool","status":"incomplete","missing":["experience_amounts","full_magnitude_ranges","rank_position_effect_combinations","draw_weights"]},
+    {"topic":"multiply_technique","status":"single_player_report","sample":{"value":1.1,"mental_delta":-10},"sources":["player_all_mighty_20261111"]},
+    {"topic":"all_mighty_position_insight","status":"conflicting_sources","wiki":"matches_all_positions","player":"does_not_trigger_position_sense_plus_4","sources":["wiki_photo_effects","player_all_mighty_20261111"]},
+    {"topic":"all_mighty_position_debuff","status":"needs_replay","sources":["wiki_photo_effects"]},
+    {"topic":"photo_scoring_order_rounding_and_retriggers","status":"needs_replay","sources":["wiki_insight_rules","wiki_photo_effects","player_score_order"]},
+    {"topic":"insight_boundary_cases","status":"needs_replay","examples":["empty_retained_hand","zero_two_star_insights","straight_gap_with_straight_flush","partial_slot_capacity_when_learning_two"]}
+  ]
+}

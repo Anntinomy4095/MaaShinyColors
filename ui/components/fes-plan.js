@@ -8,6 +8,7 @@ const MESSAGES = {
   mixed_mode_not_supported: "正式 Fes 与彩排分开运行，每次选一种。",
   recovery_policy_disabled: "回复券未开放：关闭「参加权不足时用回复券」",
   recovery_cap_exceeds_policy: "回复券上限超出允许范围",
+  recovery_uncertain: "回复券结果不确定，请核对参加权",
   over_allocated: "参加权不足，按任务顺序优先",
   over_allocated_capacity: "参加权不足，按任务顺序优先",
 };
@@ -72,6 +73,13 @@ export function fesAllocation(state, now = new Date()) {
   return { order, ...alloc };
 }
 
+/** 1-right tickets that make at least one more run possible (fes_allocation.tickets_short). */
+function ticketsShort(want, reserve, current, cost, cap) {
+  const n = want > 0 ? Math.min(cap, want + reserve - current, CAPACITY - current) : 0;
+  const runs = (rights) => Math.floor(Math.max(0, rights - reserve) / cost);
+  return n > 0 && runs(current + n) > runs(current) ? n : 0;
+}
+
 /** {status, match, grade, rehearsal, total, errors: [code], messages: [text], summary} — same rules as fes_allocation.plan. */
 export function fesPlan(state, observed = null, now = new Date()) {
   const a = fesAllocation(state, now);
@@ -99,33 +107,22 @@ export function fesPlan(state, observed = null, now = new Date()) {
   let balance = bound, tickets = 0;
   if (available !== null && (a.match?.recovery || a.grade?.recovery)) {
     for (const name of a.order) {
+      const part = name === "GradeFes" ? a.grade : a.match, cap = part.recovery ? Math.min(3 - tickets, part.cap) : 0;
+      let used, spent;
       if (name === "GradeFes") {
-        const g = a.grade;
-        let used = 0;
-        for (let i = 0; i < g.runs + g.rehearsal; i++) {
-          if (!balance && !g.reserve && g.recovery && tickets < 3 && used < g.cap) {
-            balance += g.bulk;
-            shortfall -= g.bulk;
-            used++;
-            tickets++;
-          }
-          if (balance < g.bulk + g.reserve) break;
-          balance -= g.bulk;
-        }
-      } else if (name === "MatchSkip") {
-        const keep = matchAll && gradePart && a.order[0] === name ? gradePart + reserve : a.match.reserve;
-        const target = Math.min(CAPACITY, keep + (matchAll ? 1 : fixedMatch));
-        let used = 0;
-        while (balance >= keep && balance < target && a.match.recovery && tickets < 3 && used < a.match.cap) {
-          const points = target - balance >= 5 ? 5 : 1;
-          balance += points;
-          shortfall -= points;
-          used++;
-          tickets++;
-        }
-        if (matchAll) match = Math.max(0, Math.min(a.match.count, balance - keep));
-        balance -= Math.min(match, Math.max(0, balance - keep));
+        const runs = part.runs + part.rehearsal;
+        used = ticketsShort(runs * part.bulk, part.reserve, balance, part.bulk, cap);
+        spent = Math.min(runs, Math.floor(Math.max(0, balance + used - part.reserve) / part.bulk)) * part.bulk;
+      } else {
+        const keep = matchAll && gradePart && a.order[0] === name ? gradePart + reserve : part.reserve;
+        const want = !matchAll ? fixedMatch : balance === keep ? cap : 0;
+        used = balance < keep ? 0 : ticketsShort(want, keep, balance, 1, cap);
+        if (matchAll) match = Math.max(0, Math.min(part.count, balance + used - keep));
+        spent = Math.min(match, Math.max(0, balance + used - keep));
       }
+      tickets += used;
+      shortfall -= used;
+      balance += used - spent;
     }
   }
   // warning, not a refusal (fes_allocation.shortfall_message): the earlier task in the list gets its full share first

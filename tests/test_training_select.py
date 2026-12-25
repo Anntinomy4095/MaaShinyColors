@@ -9,6 +9,7 @@ identity re-check after the tap and the 「未选择」 default card. No device,
 import dataclasses
 import datetime as dt
 import shutil
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -282,9 +283,10 @@ class RuntimeTests(unittest.TestCase):
             self.locates.append(marker)
             return self.views[marker]
 
-        patcher = mock.patch.object(ts, "locate", fake_locate)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(ts, "locate", fake_locate),
+                        mock.patch.object(training_custom, "SLOW_DECISION_S", float("inf"))):   # a busy machine is not a slow list
+            patcher.start()
+            self.addCleanup(patcher.stop)
         now = dt.datetime(2026, 10, 7, 3, 0, tzinfo=dt.timezone.utc)
         self.runtime = training_custom.TrainingRuntime(log_root=self.root, now=lambda: now, vision=Vision,
                                                        card_index=object(), reference_loader=lambda spec: "ref",
@@ -293,6 +295,39 @@ class RuntimeTests(unittest.TestCase):
     def start(self, **config):
         self.runtime.run = tt.TrainingRun(tt.TrainingConfig(tt.CARD_ID, **config), self.runtime.log)
         return self.runtime.run
+
+    def test_prepare_index_and_training_share_one_load_without_replacing_injected_index(self):
+        index, started = object(), threading.Event()
+        runtime = training_custom.TrainingRuntime(log_root=self.root)
+
+        def load_index():
+            started.set()
+            return index
+
+        with (mock.patch.object(training_custom.TrainingRuntime, "_shared_index", None),
+              mock.patch.object(training_custom, "_default_card_index", side_effect=load_index) as load):
+            self.runtime.prepare_index()
+            load.assert_not_called()
+            runtime.prepare_index()
+            self.assertTrue(started.wait(3))
+            self.assertIs(runtime.card_index(), index)
+            self.assertIs(training_custom.TrainingRuntime(log_root=self.root).card_index(), index)
+            load.assert_called_once_with()
+
+    def test_candidate_nodes_share_one_reading_but_next_capture_rechecks_identical_pixels(self):
+        self.start()
+        image = frame(1)
+        capture = 11
+        self.runtime.capture_seq = lambda: capture
+        hold = ts.Decision("hold", "list_settling"), None
+        with (mock.patch.object(self.runtime, "_list_decision", return_value=hold) as read,
+              mock.patch.object(tc, "image_digest", side_effect=AssertionError("unexpected full-frame hash"))):
+            for _ in range(50):
+                self.assertEqual(self.runtime.list_decision(None, image), hold)
+            self.assertEqual(read.call_count, 1)
+            capture += 1
+            self.runtime.list_decision(None, image)
+            self.assertEqual(read.call_count, 2)
 
     def step(self, marker, **p):
         if "node" not in p and p.get("want") == "open":
@@ -389,6 +424,45 @@ class RuntimeTests(unittest.TestCase):
     def popup(self, want, context, image, **p):
         node = {"sort_apply": ts.SORT_APPLY_NODE}.get(want, ts.SORT_KEY_NODES.get(p.get("action")))
         return self.runtime.list_step(context, image, {"want": want, "node": node, **p})
+
+    def test_sort_popup_reuses_exact_pixels_but_rechecks_binding_and_discards_on_input(self):
+        self.runtime._table = KEY_TABLE
+        run = self.start()
+        run.sort_key_phase = "open_requested"
+        ctx, image = self.popup_context(), self.popup_frame()
+        ctx.run_recognition = mock.Mock(wraps=ctx.run_recognition)
+        target = "training-sort-key-r3c3"
+        for action in ts.SORT_KEY_ACTIONS:
+            if action != target:
+                self.assertFalse(self.popup("sort_pick", ctx, image.copy(), action=action))
+        self.assertEqual(ctx.run_recognition.call_count, 1)
+        self.assertFalse(self.popup("sort_pick", ctx, image, action=target, node=ts.SORT_KEY_NODES["training-sort-key-r1c1"]))
+        self.assertEqual(run.sort_key_phase, "open_requested")
+        self.assertEqual(ctx.run_recognition.call_count, 1)
+        changed = image.copy()
+        changed[0, 1, 0] ^= 1
+        self.assertFalse(self.popup("sort_pick", ctx, changed, action="training-sort-key-r1c1"))
+        self.assertEqual(ctx.run_recognition.call_count, 2)
+        self.assertTrue(self.popup("sort_pick", ctx, changed, action=target))
+        self.assertIsNone(run.sort_popup_frame)
+        self.assertFalse(self.popup("sort_apply", ctx, changed))  # same pixels after approved pick: read again
+        self.assertEqual(ctx.run_recognition.call_count, 3)
+        self.assertTrue(self.popup("sort_apply", ctx, self.popup_frame(target)))
+        self.assertEqual(ctx.run_recognition.call_count, 4)
+        self.assertIsNone(run.sort_popup_frame)
+
+    def test_sort_popup_retries_an_unreadable_frame(self):
+        self.runtime._table = KEY_TABLE
+        run = self.start()
+        run.sort_key_phase = "open_requested"
+        ctx, image = self.popup_context(), self.popup_frame()
+        original = ctx.run_recognition
+        ctx.run_recognition = mock.Mock(side_effect=lambda *args: None if ctx.run_recognition.call_count == 1
+                                        else original(*args))
+        target = "training-sort-key-r3c3"
+        self.assertFalse(self.popup("sort_pick", ctx, image, action=target))
+        self.assertTrue(self.popup("sort_pick", ctx, image, action=target))
+        self.assertEqual(ctx.run_recognition.call_count, 2)
 
     def test_default_key_opens_the_popup_picks_lv_and_applies_once(self):
         self.runtime._table, self.runtime._levels = KEY_TABLE, {}

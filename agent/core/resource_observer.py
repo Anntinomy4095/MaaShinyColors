@@ -35,6 +35,7 @@ import threading
 import time
 
 from agent.core import gacha_hint as gh
+from agent.core import home_business as hb
 from agent.core import home_event as he
 from agent.core import item_inventory as ii
 
@@ -138,6 +139,15 @@ def event_reading(vision, image):
         return he.read(image, vision.ocr)
     except Exception:
         LOGGER.exception("home event read failed")
+        return None
+
+
+def business_reading(vision, image):
+    """Read-only Home 「営業」 button status (completed badge or remaining timer), else None. Never raises."""
+    try:
+        return hb.read(image, vision.ocr)
+    except Exception:
+        LOGGER.exception("home business read failed")
         return None
 
 
@@ -330,18 +340,19 @@ class ResourceObserver:
         items, rejected = readings_from_result(result, self.options["min_ocr"])
         gacha = gacha_reading(vision, image)
         event = event_reading(vision, image)
-        if not items and gacha is None and event is None:
+        business = business_reading(vision, image)
+        if not items and gacha is None and event is None and business is None:
             return self._refuse("no_confident_counter")
-        self._emit("home_counters", items, rejected, gacha, event)
+        self._emit("home_counters", items, rejected, gacha, event, business)
         return None
 
-    def _emit(self, layout, items, rejected, gacha=None, event=None):
+    def _emit(self, layout, items, rejected, gacha=None, event=None, business=None):
         clock = self.clock()
-        if ((items, gacha, event) == self.last_items and self.last_emit is not None
+        if ((items, gacha, event, business) == self.last_items and self.last_emit is not None
                 and clock - self.last_emit < self.options["refresh_s"]):
             self._refuse("unchanged")
             return
-        self.last_items, self.last_emit = (items, gacha, event), clock
+        self.last_items, self.last_emit = (items, gacha, event, business), clock
         self.emitted += 1
         payload = {"ok": True, "source": "passive_observer", "layout": layout,
                    "observed_at": self.now().isoformat(), "items": items, "rejected": rejected}
@@ -349,6 +360,8 @@ class ResourceObserver:
             payload["gacha"] = gacha
         if event is not None:
             payload["event"] = event
+        if business is not None:
+            payload["business"] = business
         if self.sink is not None:
             self.sink.add("resources", payload)
 

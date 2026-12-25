@@ -66,25 +66,59 @@ DYNAMIC_TARGETS = {"training-filter-idol": ("SC.Training.Filter.Tick",
                    # W.I.N.G./Halo picker 絞り込み idol checkbox: box of SC.Wing.Decide (box_index 0)
                    "wing-halo-book-filter-idol": ("SC.Wing.Click.BookFilter.halo_book_filter_idol",
                                                   ["SC.Wing.Pick.BookFilter.halo_book_filter_idol",
-                                                   "SC.Wing.Screen.BookFilter", "SC.Wing.State.Settled"])}
-DYNAMIC_BOX_INDEX = {"wing-halo-book-filter-idol": 0}
+                                                   "SC.Wing.Screen.BookFilter", "SC.Wing.State.Settled"]),
+                   # W.I.N.G./Halo P/S picker 絞り込み idol checkbox
+                   "wing-picker-filter-idol": ("SC.Wing.Click.TeamFilter.picker_filter_idol",
+                                               ["SC.Wing.Pick.TeamFilter.picker_filter_idol",
+                                                "SC.Wing.Screen.TeamFilter", "SC.Wing.State.Settled"]),
+                   # weekly Auto book picker 絞り込み idol checkbox: box of SC.WeeklyProduce.Check
+                   "weekly-auto-picker-filter-idol": ("SC.WeeklyProduce.PickerFilter.Tick",
+                                                      ["SC.WeeklyProduce.Want.PickerFilterTick",
+                                                       "SC.WeeklyProduce.PickerFilter.Guard"]),
+                   # 283 Stage picker 絞り込み idol checkbox: box of SC.Stage283.Decide
+                   "stage283-team-filter-tick": ("SC.Stage283.Click.Team.FilterTick",
+                                                 ["SC.Stage283.Pick.Team.FilterTick", "SC.Stage283.Guard.PopupTeamFilter"])}
+DYNAMIC_BOX_INDEX = {"wing-halo-book-filter-idol": 0, "wing-picker-filter-idol": 0, "stage283-team-filter-tick": 0,
+                     "weekly-auto-picker-filter-idol": 0}
+
+
+# キャンセル / 閉じる label of a dialog the W.I.N.G. run did not ask for (2026-12-24, wing_nav._decide_dismiss): one action,
+# one node per screen; box of SC.Wing.Decide.
+DISMISS_ACTION = "wing-dialog-dismiss"
+_DISMISS_NODE = re.compile(r"SC\.Wing\.Click\.([A-Za-z]+)\.dialog_dismiss")
+
+
+def is_dynamic_node(action_id, name):
+    """``name`` may send ``action_id``'s recognised box (DYNAMIC_TARGETS and the dismiss nodes)."""
+    if action_id == DISMISS_ACTION:
+        return _DISMISS_NODE.fullmatch(name or "") is not None
+    return action_id in DYNAMIC_TARGETS and name == DYNAMIC_TARGETS[action_id][0]
 
 
 def is_dynamic_target_action(action_id):
-    return action_id in DYNAMIC_TARGETS or any(action_id == f"match-skip-plus-{i}" for i in range(1, 7))
+    return action_id in DYNAMIC_TARGETS or action_id == DISMISS_ACTION or any(
+        action_id in (f"match-skip-plus-{i}", f"match-skip-minus-{i}") for i in range(1, 7)
+    )
 
 
 def is_match_row_target(name, node, action_id):
-    """Only the six Match + nodes (and ``DYNAMIC_TARGETS``) may click their observed box instead of a fixed rectangle."""
+    """Only the six Match ＋/－ nodes (and ``DYNAMIC_TARGETS``) may click their observed box instead of a fixed rectangle."""
+    dismiss = _DISMISS_NODE.fullmatch(name)
+    if dismiss:
+        screen = dismiss.group(1)
+        return (action_id == DISMISS_ACTION and node.get("target") is True and node.get("recognition") == "And"
+                and node.get("box_index") == 0 and node.get("all_of") == [
+                    f"SC.Wing.Pick.{screen}.dialog_dismiss", f"SC.Wing.Screen.{screen}", "SC.Wing.State.Settled"])
     for action, (bound, all_of) in DYNAMIC_TARGETS.items():
         if name == bound:
             return (action_id == action and node.get("target") is True and node.get("recognition") == "And"
                     and node.get("box_index") == DYNAMIC_BOX_INDEX.get(action, 1) and node.get("all_of") == all_of)
     for slot in range(1, 7):
-        if name == f"SC.Match.Skip.Plus{slot}":
-            return (action_id == f"match-skip-plus-{slot}" and node.get("target") is True
-                    and node.get("recognition") == "And" and node.get("box_index") == 1
-                    and node.get("all_of") == ["SC.Nav.MatchSkip.Guard", f"SC.Match.Plan.Plus{slot}"])
+        for kind, cap in (("plus", "Plus"), ("minus", "Minus")):
+            if name == f"SC.Match.Skip.{cap}{slot}":
+                return (action_id == f"match-skip-{kind}-{slot}" and node.get("target") is True
+                        and node.get("recognition") == "And" and node.get("box_index") == 1
+                        and node.get("all_of") == ["SC.Nav.MatchSkip.Guard", f"SC.Match.Plan.{cap}{slot}"])
     return False
 
 

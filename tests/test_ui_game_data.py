@@ -34,8 +34,8 @@ class GameDataTests(unittest.TestCase):
             " cacheDisabled: cache.attrs?.disabled ?? cache.getAttribute?.('disabled'), loginDisabled: login.attrs?.disabled ?? login.getAttribute?.('disabled') }));")
         self.assertFalse(out["model"]["supported"])
         self.assertTrue(out["mute"]["disabled"])
-        self.assertEqual(out["mute"]["hint"], "需要更新程序")
-        for word in ("需要更新程序", "清理缓存", "清除登录信息"):
+        self.assertEqual(out["mute"]["hint"], "需更新程序")
+        for word in ("需更新程序", "游戏缓存清理", "登录信息清除"):
             self.assertIn(word, out["text"])
         self.assertIsNotNone(out["cacheDisabled"])
         self.assertIsNotNone(out["loginDisabled"])

@@ -304,22 +304,34 @@ def stage_passive(panel: Panel, stage: frozenset[str]) -> dict[str, Any] | None:
     The text must be exactly one attribute buff with probability and count, and agree with effects."""
     if panel.kind != "passive" or len(panel.unsupported) != 1:
         return None
+    hit = _STAGE_CACHE.get(id(panel))
+    if hit is None or hit[0] is not panel:
+        if len(_STAGE_CACHE) > 50_000:
+            _STAGE_CACHE.clear()
+        hit = _STAGE_CACHE[id(panel)] = (panel, _stage_condition(panel))
+    condition, resolved = hit[1]
+    return dict(resolved) if resolved is not None and condition in stage else None
+
+
+def _stage_condition(panel: Panel) -> tuple[str, dict[str, Any] | None]:
+    """(what the stage must hold, the resolved passive) of :func:`stage_passive`, whatever the team."""
     m = _STAGE_PASSIVE.fullmatch(panel.unsupported[0])
     h = None if m else _HISTORY_PASSIVE.fullmatch(panel.unsupported[0])
-    if m and idol_key(m[4]) in stage:
+    condition = idol_key(m[4]) if m else SINGLE_GENRE
+    if m:
         attribute, buff, chance, count = _STAGE_ATTRIBUTE[m[1]], int(m[2]) / 100, int(m[5]), int(m[6])
         first = int(m[3]) if m[3] else None
-    elif h and SINGLE_GENRE in stage:
+    elif h:
         attribute, buff, chance, count = _STAGE_ATTRIBUTE[h[1]], int(h[2]) / 100, int(h[4]), int(h[5])
         first = int(h[3]) if h[3] else None
     else:
-        return None
+        return condition, None
     if (panel.effects.get("buffs") != {attribute: buff} or panel.effects.get("probability") != chance / 100
             or panel.effects.get("max_activations") != count):
-        return None
+        return condition, None
     resolved = {"id": panel.id, "attribute": attribute, "buff": buff, "probability": chance / 100,
                 "max_activations": count, **({"start_turn": first} if first else {})}
-    return resolved if _passive_supported(resolved) else None
+    return condition, resolved if _passive_supported(resolved) else None
 
 
 def passive_turn_buff(passive: Mapping[str, Any], turns: int = PASSIVE_REFERENCE_TURNS) -> float:
@@ -410,6 +422,19 @@ def _target(panel: Panel, stage: frozenset[str]) -> bool:
 
 
 _CLOSURE_CACHE: dict = {}
+_TARGET_CACHE: dict = {}
+
+
+def _card_targets(card: CardFeatures) -> tuple[dict[str, Panel], frozenset[str]]:
+    """(panels by id, skill identities this card's panels can give), once per card object."""
+    hit = _TARGET_CACHE.get(id(card))
+    if hit is None or hit[0] is not card:
+        if len(_TARGET_CACHE) > 20_000:
+            _TARGET_CACHE.clear()
+        hit = (card, ({p.id: p for p in card.panels},
+                      frozenset(i for p in card.panels if (i := panel_skill_identity(p)) is not None)))
+        _TARGET_CACHE[id(card)] = hit
+    return hit[1]
 
 
 def panel_closure(card: CardFeatures, panel_id: str, completed_events: tuple[str, ...] = (),
@@ -420,8 +445,13 @@ def panel_closure(card: CardFeatures, panel_id: str, completed_events: tuple[str
     if card.card.panel_topology is not None:
         # 2026-11-28: the beam search asks the same (card, target, purchased, mastered) route ~1.1M times per 推荐编队
         # run (110 s for one P card); the route is a pure function of these inputs, so it is cached per card object.
-        key = (id(card), panel_id, tuple(completed_events), tuple(purchased), frozenset(mastered_skills or ()),
-               frozenset(stage or ()))
+        # 2026-12-25: the stage only decides whether the target counts, and only the skills this card's own panels can
+        # repeat change its prices; keyed on those alone, a card's routes are shared by every team it is tried in.
+        target, own = _card_targets(card)
+        if panel_id not in target or not _target(target[panel_id], stage):
+            return None
+        mastered_skills = own.intersection(mastered_skills or ())
+        key = (id(card), panel_id, tuple(completed_events), tuple(purchased), mastered_skills)
         hit = _CLOSURE_CACHE.get(key)
         if hit is not None and hit[0] is card:
             return hit[1]
@@ -451,6 +481,21 @@ def panel_closure(card: CardFeatures, panel_id: str, completed_events: tuple[str
         ordered.append(panel)
         return True
     return tuple(ordered) if visit(panel_id) else None
+
+
+_LIVE_CACHE: dict = {}
+_STAGE_CACHE: dict = {}
+
+
+def _panel_live(panel: Panel) -> tuple[LiveSkill, Any]:
+    """(skill, signature) of a live panel, parsed once per panel object: every team the card is tried in asks again."""
+    hit = _LIVE_CACHE.get(id(panel))
+    if hit is None or hit[0] is not panel:
+        if len(_LIVE_CACHE) > 50_000:
+            _LIVE_CACHE.clear()
+        skill = LiveSkill.from_dict(panel.effects)
+        hit = _LIVE_CACHE[id(panel)] = (panel, (skill, _signature(skill)))
+    return hit[1]
 
 
 def _live_value(skill: LiveSkill, attrs: tuple[str, ...]) -> float:
@@ -483,9 +528,12 @@ def _plan(cards: tuple[CardFeatures, ...], raw: Mapping[str, float], cfg: Growth
     mastered = mastered_identities(cards, cfg.starting_panel_ids, skills)
     while True:
         candidates = []
+        held = sum(_live_value(s, attrs) for s in skills)
         for card in cards:
+            paid = tuple(p.id for p in card.panels if f"{card.card.card_id}:{p.id}" in selected)
             for panel in card.panels:
-                paid = tuple(p.id for p in card.panels if f"{card.card.card_id}:{p.id}" in selected)
+                if panel.id in paid:
+                    continue                               # its route would add nothing
                 closure = panel_closure(card, panel.id, cfg.events_completed, paid, mastered, stage)
                 if closure is None:
                     continue
@@ -499,8 +547,8 @@ def _plan(cards: tuple[CardFeatures, ...], raw: Mapping[str, float], cfg: Growth
                 priced = list(priced_panel_sequence(extra, mastered))
                 for _, p, _, duplicate, _ in priced:
                     if p.kind == "live":
-                        skill = LiveSkill.from_dict(p.effects)
-                        if not duplicate and _signature(skill) not in skill_history:
+                        skill, signature = _panel_live(p)
+                        if not duplicate and signature not in skill_history:
                             proposed = _equip(proposed, skill, attrs)
                     elif p.kind == "cap":
                         for a, v in p.effects.items():
@@ -521,7 +569,8 @@ def _plan(cards: tuple[CardFeatures, ...], raw: Mapping[str, float], cfg: Growth
                                 and not passive.get("unsupported")
                                 and not passive.get("condition")):
                             benefit += passive_turn_buff(passive) * min(raw[a], proposed_caps[a]) / 100
-                benefit += sum(_live_value(s, attrs) for s in proposed) - sum(_live_value(s, attrs) for s in skills)
+                if proposed is not skills:
+                    benefit += sum(_live_value(s, attrs) for s in proposed) - held
                 cost = sum(price for _, _, price, _, _ in priced)
                 if benefit > 0:
                     candidates.append((benefit / max(1, cost), benefit, panel.id, extra, proposed, proposed_caps))
@@ -530,7 +579,7 @@ def _plan(cards: tuple[CardFeatures, ...], raw: Mapping[str, float], cfg: Growth
         _, _, _, extra, skills, caps = max(candidates, key=lambda c: (c[0], c[1], c[2]))
         ordered.extend(extra)
         selected.update(key for key, _ in extra)
-        skill_history.update(_signature(LiveSkill.from_dict(p.effects)) for _, p in extra if p.kind == "live")
+        skill_history.update(_panel_live(p)[1] for _, p in extra if p.kind == "live")
         mastered.update(identity for _, p in extra if (identity := panel_skill_identity(p)) is not None)
     initial = mastered_identities(cards, cfg.starting_panel_ids, cfg.starting_live_skills)
     return tuple(ordered), float(sum(price for _, _, price, _, _ in priced_panel_sequence(ordered, initial)))
@@ -611,10 +660,10 @@ def _simulate(p: CardFeatures, supports: tuple[CardFeatures, ...], guest: CardFe
                     raw[a] += float(v)
                     stats[a] = min(caps[a], stats[a] + float(v))
             elif panel.kind == "live":
-                skill = LiveSkill.from_dict(panel.effects)
-                if not duplicate and _signature(skill) not in skill_history:
+                skill, signature = _panel_live(panel)
+                if not duplicate and signature not in skill_history:
                     skills = _equip(skills, skill, attrs)
-                skill_history.add(_signature(skill))
+                skill_history.add(signature)
                 if identity is not None:
                     mastered.add(identity)
             elif panel.kind == "passive" and _modeled(panel):   # an unmodelled bridge passive is learned, not applied

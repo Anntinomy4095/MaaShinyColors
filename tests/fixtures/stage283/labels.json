@@ -1,0 +1,665 @@
+{
+ "version": 1,
+ "note": "Labels only (no images). Frames are the user's private recordings under dev_assets/private; checked by eye 2026-12-17. hand: ^ = raised (selected), position S/L/O/N, rank, x = red-ring debuff. supports: current/threshold per slot; null = covered (Now Loading). target: the value shown (目標まであと gap or 累計 current) and the tier it belongs to. A key that is absent is not scored. in_stage283: the detector's own value (null = no evidence; the worker then keeps the previous value briefly).",
+ "recordings": {
+  "long": "captures-20261202-105152Z",
+  "opening": "captures-20261202-115012Z",
+  "fes_live": "captures-20261203-064719Z",
+  "business": "captures-20261205-133954Z",
+  "idol_list": "captures-20261206-113224Z",
+  "idol_list_2": "captures-20261208-024611Z",
+  "audit_s2": "stage283-audit-20261218"
+ },
+ "frames": [
+  {
+   "recording": "long",
+   "frame": 179,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": null,
+    "mental": 500,
+    "zone": "available",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "gap": 600,
+     "tier": "success"
+    },
+    "insight_count": 0,
+    "hand": "S10 O10 ^O8 L6 O6 N6 S5 ^L3",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 210,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": 2,
+    "mental": 500,
+    "zone": "available",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "current": 0,
+     "tier": "success"
+    },
+    "insight_count": 0,
+    "hand": "^S10 ^O10 ^N10 N7 ^L6 ^O6 N6 S5",
+    "supports": "0/7 0/8 0/10 1/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 357,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 2,
+    "confirm_left": 4,
+    "change_left": 3,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "current": 900,
+     "tier": "success"
+    },
+    "insight_count": 1,
+    "hand": "OA LQ L10 L9 S6 L6 L5 S4",
+    "supports": "1/7 0/8 0/10 2/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 386,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 2,
+    "confirm_left": 4,
+    "change_left": 0,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "current": 900,
+     "tier": "success"
+    },
+    "insight_count": 1,
+    "hand": "OA NA LJ L8 O7 N6 N4 N2",
+    "supports": "1/7 0/8 0/10 5/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 498,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": null,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     2
+    ],
+    "target": {
+     "current": 0,
+     "tier": "success"
+    },
+    "insight_count": 2,
+    "hand": "^SK ^LQ ^OJ ^N10 ^L9 S8 S6 O2",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 525,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 2,
+    "confirm_left": 4,
+    "change_left": null,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vi",
+     1
+    ],
+    "target": {
+     "current": 2380,
+     "tier": "success"
+    },
+    "insight_count": 2,
+    "hand": "NQ LJ N9 S8 ^S6 ^L5 ^N4 ^O2",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 532,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 2,
+    "confirm_left": 4,
+    "change_left": 1,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vi",
+     1
+    ],
+    "target": {
+     "gap": 1620,
+     "tier": "success"
+    },
+    "insight_count": 2,
+    "hand": "SA ^NQ ^LJ ^O10 ^N9 ^S8 O5 L2"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 593,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 4,
+    "confirm_left": 2,
+    "change_left": 0,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Da",
+     1
+    ],
+    "target": {
+     "gap": 1736,
+     "tier": "great"
+    },
+    "insight_count": 2,
+    "hand": "OK NQ SJ N8 S7 O6 ^S4 ^L3",
+    "supports": "3/7 0/8 0/10 8/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 596,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 4,
+    "confirm_left": 2,
+    "change_left": 0,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Da",
+     1
+    ],
+    "target": {
+     "current": 4264,
+     "tier": "great"
+    },
+    "insight_count": 2,
+    "hand": "OK NQ SJ N8 S7 O6 S4 L3"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 612,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 5,
+    "confirm_left": 1,
+    "change_left": 0,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     2
+    ],
+    "target": {
+     "gap": 1470,
+     "tier": "great"
+    },
+    "insight_count": 2,
+    "hand": "OK NQ SJ S10 O8 S5 N3 N2",
+    "supports": "3/7 0/8 0/10 8/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 708,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": 3,
+    "mental": 270,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "gap": 7000,
+     "tier": "success"
+    },
+    "insight_count": 3,
+    "hand": "LA LQ SJ L10 S8 O6 S5 O4",
+    "supports": "3/7 0/8 0/10 8/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 852,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": 3,
+    "mental": 370,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "current": 0,
+     "tier": "success"
+    },
+    "insight_count": 4,
+    "hand": "NA SQ NJ S10 L10 O9 S6 S5",
+    "supports": "5/7 0/8 3/10 11/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 887,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": 2,
+    "mental": 370,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "gap": 10000,
+     "tier": "success"
+    },
+    "insight_count": 4,
+    "hand": "NA LK OK SQ NJ L9 N9 L7"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 940,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 2,
+    "confirm_left": 4,
+    "change_left": 0,
+    "mental": 380,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "current": 4430,
+     "tier": "success"
+    },
+    "insight_count": 4,
+    "hand": "SK OQ OJ S7 N7 O5 N4 N3",
+    "supports": "6/7 0/8 3/10 0/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 983,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 4,
+    "confirm_left": 2,
+    "change_left": null,
+    "mental": 300,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "gap": 3106,
+     "tier": "success"
+    },
+    "insight_count": 4,
+    "hand": "SA SK ^SJ ^OJ ^O7 O5 N4 N3",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 1001,
+   "screen": "battle_lesson",
+   "in_stage283": true,
+   "battle": {
+    "turn": 5,
+    "confirm_left": 1,
+    "change_left": null,
+    "mental": 260,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     1
+    ],
+    "target": {
+     "gap": 970,
+     "tier": "success"
+    },
+    "insight_count": 4,
+    "hand": "^SA ^OA ^SK ^NQ L6 O5 N4 N3",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 1099,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 1,
+    "confirm_left": 5,
+    "change_left": 3,
+    "mental": 210,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     5
+    ],
+    "target": {
+     "current": 0,
+     "tier": "success"
+    },
+    "insight_count": 5,
+    "hand": "NKx LQx LJx O8x L6x L5x O4x L3x",
+    "supports": "6/7 0/8 3/10 0/14"
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 1132,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 2,
+    "confirm_left": 4,
+    "change_left": null,
+    "mental": 210,
+    "zone": "used",
+    "multiplier": [
+     "Vi",
+     2
+    ],
+    "target": {
+     "gap": 49200,
+     "tier": "success"
+    },
+    "insight_count": 5,
+    "hand": "OQx OJx ^S9x ^O9x N3x ^S2x ^L2x ^N2x",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 1170,
+   "screen": "battle_stage",
+   "in_stage283": true,
+   "battle": {
+    "turn": 5,
+    "confirm_left": 1,
+    "change_left": null,
+    "mental": 210,
+    "zone": "used",
+    "multiplier": [
+     "Vo",
+     5
+    ],
+    "target": {
+     "current": 3560,
+     "tier": "success"
+    },
+    "insight_count": 5,
+    "hand": "SAx LKx ^OQx NQx OJx ^O7x ^S5x ^N4x",
+    "supports": null
+   }
+  },
+  {
+   "recording": "long",
+   "frame": 144,
+   "screen": "week_board",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 252,
+   "screen": "week_board",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 465,
+   "screen": "week_board",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 688,
+   "screen": "week_board",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 1077,
+   "screen": "week_board",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 312,
+   "screen": "jishuren",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 674,
+   "screen": "jishuren",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 1041,
+   "screen": "jishuren",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 261,
+   "screen": "card_pick",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 290,
+   "screen": "card_pick",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 244,
+   "screen": "result",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 631,
+   "screen": "result",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 799,
+   "screen": "result",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 62,
+   "screen": "formation",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 648,
+   "screen": "formation",
+   "in_stage283": null
+  },
+  {
+   "recording": "long",
+   "frame": 11,
+   "screen": "insight_list",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 651,
+   "screen": "insight_list",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 7,
+   "screen": "entry",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 56,
+   "screen": "entry",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 152,
+   "screen": "popup",
+   "in_stage283": null
+  },
+  {
+   "recording": "long",
+   "frame": 257,
+   "screen": "popup",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 692,
+   "screen": "popup",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 872,
+   "screen": "popup",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 902,
+   "screen": "popup",
+   "in_stage283": true
+  },
+  {
+   "recording": "long",
+   "frame": 1180,
+   "screen": "popup",
+   "in_stage283": null
+  },
+  {
+   "recording": "opening",
+   "frame": 6,
+   "screen": "entry",
+   "in_stage283": true
+  },
+  {
+   "recording": "opening",
+   "frame": 9,
+   "screen": "entry",
+   "in_stage283": true
+  },
+  {
+   "recording": "fes_live",
+   "frame": 5,
+   "screen": "unknown",
+   "in_stage283": null
+  },
+  {
+   "recording": "fes_live",
+   "frame": 30,
+   "screen": "unknown",
+   "in_stage283": null
+  },
+  {
+   "recording": "business",
+   "frame": 1,
+   "screen": "unknown",
+   "in_stage283": false
+  },
+  {
+   "recording": "idol_list",
+   "frame": 1,
+   "screen": "unknown",
+   "in_stage283": false
+  },
+  {
+   "recording": "idol_list_2",
+   "frame": 1,
+   "screen": "unknown",
+   "in_stage283": false
+  },
+    {"recording": "audit_s2", "frame": 10000, "screen": "battle_stage", "in_stage283": true, "battle": {"hand": "SA OA SK LK NK SQ LQ LJ O10 O9 N8 S7 N7 L6 N6 O5 N4 N3 O2 N2"}},
+    {"recording": "audit_s2", "frame": 11510, "screen": "battle_stage", "in_stage283": true, "battle": {"hand": "SA SK SQ OA O10 O9 O5 O2 NK N8 ^N7 ^N6 ^N4 ^N3 ^N2"}},
+    {"recording": "audit_s2", "frame": 11750, "screen": "battle_stage", "in_stage283": true, "battle": {"hand": "SA SK SQ OA O10 O9 O5 O2 NK N8"}},
+    {"recording": "audit_s2", "frame": 11960, "screen": "battle_stage", "in_stage283": true, "battle": {"hand": "^SA ^SK ^SQ ^O5 ^O2"}},
+    {"recording": "audit_s2", "frame": 1860, "screen": "battle_lesson", "in_stage283": true, "battle": {"hand": null}}
+  ]
+}

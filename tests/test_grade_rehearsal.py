@@ -184,7 +184,7 @@ class GradeRehearsalTests(unittest.TestCase):
         self.assertFalse(runtime.plan(None, None, {"step": "difficulty", "difficulty": "Normal"}))
         self.assertEqual(runtime.run.phase, "mode_tapped")
 
-    def test_rehearsal_turns_use_ten_turns_and_formal_stays_at_seven(self):
+    def test_rehearsal_turns_use_ten_turns_and_formal_reads_its_total(self):
         from agent.core import fes_live_reader as reader
         runtime = self.runtime("rehearsal")
         self.assertEqual(runtime.turn_limit(), 10)

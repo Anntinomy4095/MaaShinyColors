@@ -146,6 +146,10 @@ class GridRuntimeTests(unittest.TestCase):
              6: ("Lv順", "▼降順", "絞り込み")}
 
     def setUp(self):
+        # a cold card index on a busy computer is not a slow list (that would defer the answer to the next frame)
+        slow = mock.patch("agent.core.training_custom.SLOW_DECISION_S", float("inf"))
+        slow.start()
+        self.addCleanup(slow.stop)
         self.root = PRIVATE / "run_logs" / ("_unittest_tlin_" + self.id().rsplit(".", 1)[-1])
         shutil.rmtree(self.root, ignore_errors=True)
         self.addCleanup(shutil.rmtree, self.root, True)

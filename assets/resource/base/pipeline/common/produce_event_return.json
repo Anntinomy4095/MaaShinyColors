@@ -33,12 +33,19 @@
     "SC.Popup.EventFanReceipt.Ok": {
         "recognition": "OCR", "roi": [581, 554, 119, 53], "expected": ["OK"]
     },
+    "SC.Popup.EventFanReceipt.Panel": {
+        "doc": "2026-12-23: colour of the dialog at its OK button, checked before the OCR.",
+        "recognition": "ColorMatch", "roi": [581, 554, 119, 53], "lower": [225, 40, 100], "upper": [255, 130, 185],
+        "count": 1261, "method": 4, "connected": false
+    },
     "SC.Popup.EventFanReceipt.Guard": {
-        "recognition": "And", "all_of": ["SC.Popup.EventFanReceipt.Title", "SC.Popup.EventFanReceipt.Body", "SC.Popup.EventFanReceipt.Ok"]
+        "recognition": "And", "all_of": ["SC.Popup.EventFanReceipt.Panel", "SC.Popup.EventFanReceipt.Title", "SC.Popup.EventFanReceipt.Body", "SC.Popup.EventFanReceipt.Ok"],
+        "box_index": 1
     },
     "SC.Popup.EventFanReceipt.Close": {
         "enabled": false, "recognition": "And",
-        "all_of": ["SC.Popup.EventFanReceipt.Title", "SC.Popup.EventFanReceipt.Body", "SC.Popup.EventFanReceipt.Ok"],
+        "all_of": ["SC.Popup.EventFanReceipt.Panel", "SC.Popup.EventFanReceipt.Title", "SC.Popup.EventFanReceipt.Body", "SC.Popup.EventFanReceipt.Ok"],
+        "box_index": 1,
         "action": "Click", "target": [562, 550, 42, 64],
         "pre_delay": 0, "post_delay": 500, "max_hit": 1, "timeout": 10000,
         "next": ["SC.Popup.EventFanReceipt.Settled"], "on_error": ["SC.Common.FailTask"]
@@ -57,13 +64,20 @@
     "SC.Popup.EventMissionReceipt.Ok": {
         "recognition": "OCR", "roi": [581, 490, 119, 58], "expected": ["OK"]
     },
+    "SC.Popup.EventMissionReceipt.Panel": {
+        "doc": "2026-12-23: colour of the dialog at its OK button, checked before the OCR.",
+        "recognition": "ColorMatch", "roi": [581, 490, 119, 58], "lower": [225, 40, 100], "upper": [255, 130, 185],
+        "count": 1380, "method": 4, "connected": false
+    },
     "SC.Popup.EventMissionReceipt.Guard": {
         "recognition": "And",
-        "all_of": ["SC.Popup.EventMissionReceipt.Title", "SC.Popup.EventMissionReceipt.Body", "SC.Popup.EventMissionReceipt.Ok"]
+        "all_of": ["SC.Popup.EventMissionReceipt.Panel", "SC.Popup.EventMissionReceipt.Title", "SC.Popup.EventMissionReceipt.Body", "SC.Popup.EventMissionReceipt.Ok"],
+        "box_index": 1
     },
     "SC.Popup.EventMissionReceipt.Close": {
         "enabled": false, "recognition": "And",
-        "all_of": ["SC.Popup.EventMissionReceipt.Title", "SC.Popup.EventMissionReceipt.Body", "SC.Popup.EventMissionReceipt.Ok"],
+        "all_of": ["SC.Popup.EventMissionReceipt.Panel", "SC.Popup.EventMissionReceipt.Title", "SC.Popup.EventMissionReceipt.Body", "SC.Popup.EventMissionReceipt.Ok"],
+        "box_index": 1,
         "action": "Click", "target": [606, 481, 119, 81],
         "pre_delay": 0, "post_delay": 500, "max_hit": 1, "timeout": 10000,
         "next": ["SC.Popup.EventMissionReceipt.Settled"], "on_error": ["SC.Common.FailTask"],
@@ -104,12 +118,19 @@
     "SC.Popup.ScenarioPlay.CancelLabel": {
         "recognition": "OCR", "roi": [462, 440, 156, 52], "expected": ["キャンセル"]
     },
+    "SC.Popup.ScenarioPlay.Panel": {
+        "doc": "2026-12-23: colour of the dialog at its body text, checked before the OCR.",
+        "recognition": "ColorMatch", "roi": [500, 365, 280, 42], "lower": [225, 225, 225], "upper": [255, 255, 255],
+        "count": 7056, "method": 4, "connected": false
+    },
     "SC.Popup.ScenarioPlay.Guard": {
-        "recognition": "And", "all_of": ["SC.Popup.ScenarioPlay.Title", "SC.Popup.ScenarioPlay.Body", "SC.Popup.ScenarioPlay.CancelLabel"]
+        "recognition": "And", "all_of": ["SC.Popup.ScenarioPlay.Panel", "SC.Popup.ScenarioPlay.Title", "SC.Popup.ScenarioPlay.Body", "SC.Popup.ScenarioPlay.CancelLabel"],
+        "box_index": 1
     },
     "SC.Popup.ScenarioPlay.Cancel": {
         "enabled": false, "recognition": "And",
-        "all_of": ["SC.Popup.ScenarioPlay.Title", "SC.Popup.ScenarioPlay.Body", "SC.Popup.ScenarioPlay.CancelLabel"],
+        "all_of": ["SC.Popup.ScenarioPlay.Panel", "SC.Popup.ScenarioPlay.Title", "SC.Popup.ScenarioPlay.Body", "SC.Popup.ScenarioPlay.CancelLabel"],
+        "box_index": 1,
         "action": "Click", "target": [470, 436, 140, 60],
         "pre_delay": 0, "post_delay": 500, "max_hit": 1, "timeout": 10000,
         "next": ["SC.Popup.ScenarioPlay.Settled"], "on_error": ["SC.Common.FailTask"],

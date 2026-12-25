@@ -23,6 +23,7 @@ import unicodedata
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from agent.core.card_stats import LEVEL_CAPS
+from agent.core.task_common import symbols_misread
 
 DETAIL_CHECK_ENABLED = True             # enabled 2026-12-06 after live S/P detail-page capture verification
 MAX_DETAIL_CHECKS = 20                  # per scan: bounded, one tap + one back each
@@ -64,8 +65,11 @@ def parse_level(text: str | None) -> tuple[int, int] | None:
 
 
 def cards_named(meta: Mapping[str, Mapping[str, Any]], title: str, idol: str, lead: str) -> list[str]:
-    return sorted(cid for cid, m in meta.items() if cid.startswith(lead)
-                  and _norm(m.get("title")) == title and _norm(m.get("idol")) == idol)
+    named = {cid: _norm(m.get("title")) for cid, m in meta.items()
+             if cid.startswith(lead) and _norm(m.get("idol")) == idol}
+    exact = sorted(cid for cid, name in named.items() if name == title)
+    # no exact title: the one whose symbols (♡ ☆ …) were dropped or misread
+    return exact or sorted(cid for cid, name in named.items() if name and symbols_misread(title, name))
 
 
 @dataclasses.dataclass(frozen=True)

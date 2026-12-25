@@ -298,7 +298,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         process.BeginErrorReadLine();
         run.Process = process;
         _run = run;
-        Log("info", "扫描持有卡已开始：只读、约 10–20 分钟，请不要触碰游戏画面。");
+        Log("info", "开始扫描，约 10–20 分钟");
         return null;
     }
 
@@ -318,9 +318,9 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                Log("error", "无法写入停止文件；宽限期后将终止扫描进程，结果不确定。");
+                Log("error", "停止请求写入失败，稍后强制终止，结果不确定");
             }
-            Log("warn", reason == "user_stop" ? "正在停止扫描：回到首页后结束。" : "扫描超出预定时长，已请求停止。");
+            Log(reason == "user_stop" ? "info" : "warn", reason == "user_stop" ? "正在停止，回到首页后结束" : "扫描超时，正在停止");
         }
         return true;
     }
@@ -352,7 +352,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
             run.KilledMs = now;
             try { run.Process.Kill(entireProcessTree: true); }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
-            if (first) { Log("error", "扫描进程未在宽限期内停止，已终止；结果不确定，请核对游戏画面。"); }
+            if (first) { Log("error", "扫描程序未响应，已强制终止，结果不确定"); }
         }
     }
 
@@ -592,9 +592,9 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         }
         var imported = result["imported"]!.GetValue<bool>();
         Log(outcome == "scanned" ? "info" : "warn", outcome == "scanned"
-            ? (imported ? "扫描完成，结果已写入本机导入文件。" : "扫描完成，但没有写出导入文件。")
-            : imported ? $"扫描未完整完成（{outcome}）；已读结果已保存，下次可继续扫描。"
-            : $"扫描未完整完成（{outcome}）；已保存断点进度，下次可继续扫描。");
+            ? (imported ? "扫描完成" : "扫描完成，但结果没有保存")
+            : imported ? "只扫描了一部分，已读结果已保存，下次接着扫描"
+            : "只扫描了一部分，进度已保存，下次接着扫描");
     }
 
     /// <summary>Outcome strictly from the run summary: scanned only for a complete scan that wrote both import modules.</summary>
@@ -708,6 +708,16 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         UiHostErrorLog.Guard(_repoRoot, "card_scan.output", () => Output?.Invoke("log.append",
             new JsonObject { ["level"] = level, ["kind"] = "card_scan", ["text"] = text, ["task"] = "CardScan" }));
 
+    /// <summary>Ends the child without waiting (the window is closing); the next <see cref="Tick"/> records the scan as uncertain.</summary>
+    internal void End()
+    {
+        if (_run is not { Finalized: false, Process: { } process } run) { return; }
+        run.Killed = true;
+        run.KilledMs = _clockMs();
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+    }
+
     public void Dispose()
     {
         var run = _run;
@@ -716,7 +726,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
             try
             {
                 RequestStop("user_stop");
-                if (!process.WaitForExit(_limits.EmergencyWaitMs)) { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
+                if (!process.WaitForExit(run.Killed ? _limits.KillWaitMs : _limits.EmergencyWaitMs)) { process.Kill(entireProcessTree: true); process.WaitForExit(_limits.KillWaitMs); }
             }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             process.Dispose();

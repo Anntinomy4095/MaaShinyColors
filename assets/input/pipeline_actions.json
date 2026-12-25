@@ -3,7 +3,7 @@
     "canvas": [1280, 720],
     "margin_percent": 20,
     "min_inner_px": 4,
-    "families": ["startup", "popup", "nav", "mission", "shop-money", "training-bronze", "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "card-scan-detail", "knowhow-scan", "present", "mission-claim", "weekly-auto", "collabo-fes", "wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup", "wing-halo"],
+    "families": ["startup", "popup", "nav", "mission", "shop-money", "training-bronze", "fes-menu", "grade-fes", "match-fes", "grade-live", "business", "card-scan", "card-scan-detail", "knowhow-scan", "present", "mission-claim", "weekly-auto", "collabo-fes", "wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end", "wing-setup", "wing-start", "wing-giveup", "wing-halo", "stage283", "stage283-start", "stage283-team"],
     "actions": [
         {
             "id": "game-start",
@@ -126,7 +126,7 @@
             "consuming": false,
             "rect": [20, 628, 74, 66],
             "source": "native/shop_list/back.png [20,628,74,66]; the same lower-left back key on announcement, mission, idol, training, match, fes and shop pages; also the back key of the business top screen (B6 sampling, only when visible and undimmed) and of the Grade difficulty dialog and of 参加ユニット (before テンション決定 only) and of the フェスユニット編成 page opened from it (2026-11-29, Grade unit choice)",
-            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back", "SC.Nav.MatchInfo.Back", "SC.Nav.MatchUnit.Back"]
+            "nodes": ["SC.Popup.Announcement.Close", "SC.Nav.Mission.Back", "SC.Nav.IdolPortal.Back", "SC.Nav.TrainingList.Back", "SC.Nav.TrainingSelected.Back", "SC.Nav.MatchMain.Back", "SC.Nav.FesMain.Back", "SC.Nav.ShopList.Back", "SC.Grade.Unit.Back", "SC.Grade.UnitEdit.Back", "SC.Grade.Difficulty.Back", "SC.Business.Return", "SC.Business.DispatchBack", "SC.Business.Select.Back", "SC.CardScan.List.Back", "SC.CardScan.Portal.Back", "SC.CardScan.Detail.Back", "SC.Present.Return", "SC.Missions.Return", "SC.Nav.Present.Back", "SC.Nav.IdolList.Back", "SC.Nav.Business.Back", "SC.Nav.MatchStages.Back", "SC.Nav.GradeDifficulty.Back", "SC.Nav.GradeUnit.Back", "SC.Nav.ProduceSelect.Back", "SC.Nav.ProduceUnit.Back", "SC.Nav.ProduceItem.Back", "SC.KnowhowScan.List.Back", "SC.KnowhowScan.IdolList.Back", "SC.KnowhowScan.Portal.Back", "SC.Nav.KnowhowList.Back", "SC.Nav.ItemList.Back", "SC.Nav.Gacha.Back", "SC.Nav.ProduceEvent.Back", "SC.Nav.ShopPremium.Back", "SC.Nav.AutoSchedule.Back", "SC.Nav.TrainingEvent.Back", "SC.Nav.ScenarioEvent.Back", "SC.Nav.CollaboEvent.Back", "SC.Nav.CollaboDifficulty.Back", "SC.Nav.CollaboUnit.Back", "SC.Nav.MatchInfo.Back", "SC.Nav.MatchUnit.Back", "SC.Nav.Stage283Picker.Back", "SC.Nav.Stage283Unit.Back", "SC.Nav.Stage283Select.Back", "SC.Nav.Stage283Top.Back", "SC.Nav.UnknownPage.Back"]
         },
         {
             "id": "home-mission",
@@ -288,7 +288,7 @@
             "consuming": false,
             "rect": [1130, 606, 120, 29],
             "source": "home bottom bar フェス button (x ~1127..1253, y ~603..697; old point (1190,650)); clipped to the upper part y<635 so it stays disjoint from training-submit and grade-tension-confirm",
-            "nodes": ["SC.Grade.OpenFes", "SC.Match.OpenFes"]
+            "nodes": ["SC.Grade.OpenFes", "SC.Match.OpenFes", "SC.FesTicket.OpenFes"]
         },
         {
             "id": "fes-match-entry",
@@ -296,7 +296,7 @@
             "consuming": false,
             "rect": [978, 508, 134, 66],
             "source": "native/fes_menu/match_label.png [985,525,120,32] inside the マッチライブ button of the フェス popup (x ~975..1115, y ~505..578; old point (1045,543))",
-            "nodes": ["SC.Match.Menu.Match"]
+            "nodes": ["SC.Match.Menu.Match", "SC.FesTicket.Menu.Match"]
         },
         {
             "id": "fes-grade-entry",
@@ -621,6 +621,30 @@
             "nodes": ["SC.Nav.MatchSkip.Cancel"]
         },
         {
+            "id": "nav-fes-ticket-result-close",
+            "family": "nav",
+            "consuming": false,
+            "rect": [566, 476, 92, 25],
+            "source": "inner part, disjoint from the present family, of fes-ticket-result-close, for the shared go-home page only: a ticket dialog left by an earlier run must close in every task; non-consuming",
+            "nodes": ["SC.Nav.FesTicketResult.Close"]
+        },
+        {
+            "id": "nav-fes-ticket-confirm-cancel",
+            "family": "nav",
+            "consuming": false,
+            "rect": [470, 500, 88, 50],
+            "source": "inner part, disjoint from the present family, of fes-ticket-confirm-cancel, for the shared go-home page only: a ticket dialog left by an earlier run must close in every task; non-consuming",
+            "nodes": ["SC.Nav.FesTicketConfirm.Cancel"]
+        },
+        {
+            "id": "nav-fes-ticket-dialog-cancel",
+            "family": "nav",
+            "consuming": false,
+            "rect": [470, 606, 140, 50],
+            "source": "same button as fes-ticket-dialog-cancel, for the shared go-home page only: a ticket dialog left by an earlier run must close in every task; non-consuming",
+            "nodes": ["SC.Nav.FesTicketDialog.Cancel"]
+        },
+        {
             "id": "match-skip-plus-1",
             "family": "match-fes",
             "consuming": false,
@@ -667,6 +691,54 @@
             "rect": [1140, 188, 20, 374],
             "source": "2026-10-11 native46/49/50/51: current OCR plus_box inside its left/right column; one node-bound row selected by fresh stage/count verification. Runtime narrows target to actual visible plus, never the whole column.",
             "nodes": ["SC.Match.Skip.Plus6"]
+        },
+        {
+            "id": "match-skip-minus-1",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [417, 188, 22, 374],
+            "source": "2026-12-21 match_skip_top.png: current OCR minus_box inside its left/right column (circle x 408..448, center 428); one node-bound row selected to step down an overshoot after a dynamic hold.",
+            "nodes": ["SC.Match.Skip.Minus1"]
+        },
+        {
+            "id": "match-skip-minus-2",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [983, 188, 22, 374],
+            "source": "2026-12-21 match_skip_top.png: current OCR minus_box inside its left/right column (circle x 974..1014, center 994); one node-bound row selected to step down an overshoot after a dynamic hold.",
+            "nodes": ["SC.Match.Skip.Minus2"]
+        },
+        {
+            "id": "match-skip-minus-3",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [417, 188, 22, 374],
+            "source": "2026-12-21 match_skip_top.png: current OCR minus_box inside its left/right column (circle x 408..448, center 428); one node-bound row selected to step down an overshoot after a dynamic hold.",
+            "nodes": ["SC.Match.Skip.Minus3"]
+        },
+        {
+            "id": "match-skip-minus-4",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [983, 188, 22, 374],
+            "source": "2026-12-21 match_skip_top.png: current OCR minus_box inside its left/right column (circle x 974..1014, center 994); one node-bound row selected to step down an overshoot after a dynamic hold.",
+            "nodes": ["SC.Match.Skip.Minus4"]
+        },
+        {
+            "id": "match-skip-minus-5",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [417, 188, 22, 374],
+            "source": "2026-12-21 match_skip_top.png: current OCR minus_box inside its left/right column (circle x 408..448, center 428); one node-bound row selected to step down an overshoot after a dynamic hold.",
+            "nodes": ["SC.Match.Skip.Minus5"]
+        },
+        {
+            "id": "match-skip-minus-6",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [983, 188, 22, 374],
+            "source": "2026-12-21 match_skip_top.png: current OCR minus_box inside its left/right column (circle x 974..1014, center 994); one node-bound row selected to step down an overshoot after a dynamic hold.",
+            "nodes": ["SC.Match.Skip.Minus6"]
         },
         {
             "id": "match-skip-clear",
@@ -897,12 +969,100 @@
             "nodes": ["SC.Match.Play.AreaSelect"]
         },
         {
+            "id": "match-play-retry",
+            "family": "match-fes",
+            "consuming": false,
+            "rect": [720, 660, 150, 34],
+            "source": "dev_assets/private/wing_samples/2026-10-31 (native Match play sampling, 1280x720): もう1度挑戦 of the Match result (button 715..875 x 626..698, lower half disjoint from match-skip-confirm/review)",
+            "nodes": ["SC.Match.Play.Retry"]
+        },
+        {
             "id": "match-play-lose-close",
             "family": "match-fes",
             "consuming": false,
             "rect": [590, 418, 100, 40],
             "source": "dev_assets/private/wing_samples/2026-10-31/20261031T035530840961Z (live Match play, 1280x720): 閉じる of the LOSE notice 「敗北したため使用したフェス参加権を返却しました」 (label [597,419,87,38], button ~558..722 x 404..480)",
             "nodes": ["SC.Match.Play.LoseClose"]
+        },
+        {
+            "id": "fes-ticket-skip-open",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [1130, 520, 120, 25],
+            "source": "Match main スキップ label, same rect as match-skip-open (Grade runs lack the match-fes family); non-consuming",
+            "nodes": ["SC.FesTicket.Main.OpenSkip"]
+        },
+        {
+            "id": "fes-ticket-dialog-open",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [84, 138, 140, 32],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket sampling, 1280x720): 参加権回復 button of the スキップ dialog (x ~72..236, y ~132..174); opens the ticket dialog, non-consuming",
+            "nodes": ["SC.FesTicket.Skip.OpenDialog"]
+        },
+        {
+            "id": "fes-ticket-plus",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [537, 421, 28, 28],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket sampling, 1280x720): + of the left card フェスエントリーチケット (circle centre 551,435 r 20); non-consuming",
+            "nodes": ["SC.FesTicket.Dialog.Plus"]
+        },
+        {
+            "id": "fes-ticket-dialog-cancel",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [470, 606, 140, 50],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket sampling, 1280x720): キャンセル of フェス参加権回復 (x ~458..622, y ~593..669); non-consuming",
+            "nodes": ["SC.FesTicket.Dialog.Cancel"]
+        },
+        {
+            "id": "fes-ticket-review",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [672, 606, 134, 50],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket sampling, 1280x720): 回復する of フェス参加権回復 (x ~658..822, y ~593..669); opens 使用確認, non-consuming",
+            "nodes": ["SC.FesTicket.Dialog.Review"]
+        },
+        {
+            "id": "fes-ticket-use",
+            "family": "fes-menu",
+            "consuming": true,
+            "rect": [672, 500, 134, 50],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket sampling, 1280x720): 使う of 使用確認 (x ~657..823, y ~487..565); consumes the selected フェスエントリーチケット (free item)",
+            "nodes": ["SC.FesTicket.Confirm.Use"]
+        },
+        {
+            "id": "fes-ticket-confirm-cancel",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [470, 500, 140, 50],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket sampling, 1280x720): キャンセル of 使用確認 (x ~457..623, y ~487..565); non-consuming",
+            "nodes": ["SC.FesTicket.Confirm.Cancel"]
+        },
+        {
+            "id": "fes-ticket-result-close",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [570, 482, 140, 50],
+            "source": "dev_assets/private/wing_samples/2026-12-23 (native 2026-12-24 ticket run, 1280x720): 閉じる of 使用結果 (x ~557..723, y ~468..546); non-consuming",
+            "nodes": ["SC.FesTicket.Result.Close"]
+        },
+        {
+            "id": "fes-ticket-skip-cancel",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [382, 621, 69, 38],
+            "source": "キャンセル of the スキップ dialog, same rect as match-skip-cancel; non-consuming",
+            "nodes": ["SC.FesTicket.Skip.Cancel"]
+        },
+        {
+            "id": "fes-ticket-empty-close",
+            "family": "fes-menu",
+            "consuming": false,
+            "rect": [557, 563, 163, 75],
+            "source": "閉じる of the empty スキップ notice, same rect as match-skip-result-close; non-consuming",
+            "nodes": ["SC.FesTicket.SkipEmpty.Close"]
         },
         {
             "id": "live-card-1",
@@ -3197,6 +3357,71 @@
             "nodes": ["SC.WeeklyProduce.Picker.Decide"]
         },
         {
+            "id": "weekly-auto-picker-filter-open",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [826, 110, 86, 26],
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); opens the popup only",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.Open"]
+        },
+        {
+            "id": "weekly-auto-picker-filter-reset",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [586, 606, 110, 36],
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); popup button",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.Reset"]
+        },
+        {
+            "id": "weekly-auto-picker-filter-idol",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [240, 108, 740, 458],
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); dynamic target = the checkbox left of the OCR'd given name",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.Tick"]
+        },
+        {
+            "id": "weekly-auto-picker-filter-apply",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [770, 604, 96, 40],
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); popup button",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.Apply"]
+        },
+        {
+            "id": "weekly-auto-picker-filter-cancel",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [404, 606, 115, 36],
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); popup button",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.Cancel"]
+        },
+        {
+            "id": "weekly-auto-picker-filter-scroll-down",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": -120,
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); popup right margin (wheel only)",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.ScrollDown"]
+        },
+        {
+            "id": "weekly-auto-picker-filter-scroll-up",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": 120,
+            "source": "weekly Auto book picker 絞り込み by the book's idol; same popup and rects as wing-halo-book-filter-* (wing_samples/2026-10-30 20261030T150544706252Z / 150552386355Z on this picker, 2026-11-28 115002 / 115007); popup right margin (wheel only)",
+            "nodes": ["SC.WeeklyProduce.PickerFilter.ScrollUp"]
+        },
+        {
             "id": "weekly-auto-picker-tile-r0c0",
             "family": "weekly-auto",
             "consuming": false,
@@ -4206,6 +4431,24 @@
             "nodes": ["SC.Wing.Click.CommuFastForwardOff.commu_ff_toggle"]
         },
         {
+            "id": "wing-skip-tap",
+            "family": "wing-nav",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1187, 77, 28, 12],
+            "source": "wing_nav.TARGETS[skip_tap] (both W.I.N.G. demo recordings: the player taps (1220,68) every 0.31-0.33 s after a decision; rect = commu SKIP); three taps, never when the Hub can come up (live 2026-12-24: 諦める icon); RunOptions.skip_taps only",
+            "nodes": ["SC.Wing.Click.AffectionSurge.skip_tap", "SC.Wing.Click.AuditionTab.skip_tap", "SC.Wing.Click.Choice.skip_tap", "SC.Wing.Click.CommuFastForwardOff.skip_tap", "SC.Wing.Click.CommuSkip.skip_tap", "SC.Wing.Click.Hub.skip_tap", "SC.Wing.Click.Loop.skip_tap", "SC.Wing.Click.MemoryLevelUp.skip_tap", "SC.Wing.Click.NoticeNext.skip_tap", "SC.Wing.Click.PassCommu.skip_tap", "SC.Wing.Click.RankPyramid.skip_tap", "SC.Wing.Click.RankUpCommu.skip_tap", "SC.Wing.Click.ReporterChoice.skip_tap", "SC.Wing.Click.ReporterCommu.skip_tap", "SC.Wing.Click.RestConfirm.skip_tap", "SC.Wing.Click.Schedule.skip_tap", "SC.Wing.Click.SeasonEndCommu.skip_tap", "SC.Wing.Click.WingQualified.skip_tap"]
+        },
+        {
+            "id": "wing-skip-one",
+            "family": "wing-nav",
+            "consuming": false,
+            "enabled": true,
+            "rect": [580, 648, 40, 24],
+            "source": "wing_nav.TARGETS[skip_one] (demo 2: the player taps through the morning conversation on the text box; empty desk on the Hub); one tap per frame, never on the way into a Live; RunOptions.skip_taps only, supervised live check pending",
+            "nodes": ["SC.Wing.Click.AffectionSurge.skip_one", "SC.Wing.Click.AuditionTab.skip_one", "SC.Wing.Click.Choice.skip_one", "SC.Wing.Click.CommuFastForwardOff.skip_one", "SC.Wing.Click.CommuSkip.skip_one", "SC.Wing.Click.Hub.skip_one", "SC.Wing.Click.Loop.skip_one", "SC.Wing.Click.MemoryLevelUp.skip_one", "SC.Wing.Click.NoticeNext.skip_one", "SC.Wing.Click.PassCommu.skip_one", "SC.Wing.Click.RankPyramid.skip_one", "SC.Wing.Click.RankUpCommu.skip_one", "SC.Wing.Click.ReporterChoice.skip_one", "SC.Wing.Click.ReporterCommu.skip_one", "SC.Wing.Click.RestConfirm.skip_one", "SC.Wing.Click.Schedule.skip_one", "SC.Wing.Click.SeasonEndCommu.skip_one", "SC.Wing.Click.WingQualified.skip_one"]
+        },
+        {
             "id": "wing-commu-ok",
             "family": "wing-nav",
             "consuming": false,
@@ -4275,7 +4518,7 @@
             "enabled": true,
             "rect": [19, 625, 77, 76],
             "source": "wing_nav.TARGETS[page_return] (W.I.N.G. demo recordings, native 1280x720; clean before/after click pair)",
-            "nodes": ["SC.Wing.Click.HelpList.page_return", "SC.Wing.Click.IdolDetail.page_return", "SC.Wing.Click.Owned.page_return", "SC.Wing.Click.Review.page_return", "SC.Wing.Click.Schedule.page_return", "SC.Wing.Click.SkillPanelReadOnly.page_return", "SC.Wing.Click.SupportDetail.page_return", "SC.Wing.Click.UnitCheck.page_return"]
+            "nodes": ["SC.Wing.Click.EventPage.page_return", "SC.Wing.Click.HelpList.page_return", "SC.Wing.Click.IdolDetail.page_return", "SC.Wing.Click.IdolList.page_return", "SC.Wing.Click.Notice.page_return", "SC.Wing.Click.Owned.page_return", "SC.Wing.Click.Review.page_return", "SC.Wing.Click.Schedule.page_return", "SC.Wing.Click.SkillPanelReadOnly.page_return", "SC.Wing.Click.SupportDetail.page_return", "SC.Wing.Click.UnitCheck.page_return", "SC.Wing.Click.UnknownPage.page_return"]
         },
         {
             "id": "wing-hub-schedule",
@@ -4429,6 +4672,15 @@
             "rect": [466, 402, 140, 45],
             "source": "wing_nav.TARGETS[dialog_cancel] (W.I.N.G. demo recordings, native 1280x720; clean before/after click pair)",
             "nodes": ["SC.Wing.Click.RestConfirm.dialog_cancel"]
+        },
+        {
+            "id": "wing-dialog-dismiss",
+            "family": "wing-week",
+            "consuming": false,
+            "enabled": true,
+            "rect": [385, 380, 385, 325],
+            "source": "wing_nav.TARGETS[dialog_dismiss] (キャンセル / 閉じる of a dialog the run did not ask for, ; dynamic box = the OCR'd label; 諦める dialog frames 20261224T062929318010Z / 063111893795Z: キャンセル [381,440,164,77], 諦める starts at x 737); supervised live check pending",
+            "nodes": ["SC.Wing.Click.AbandonDialog.dialog_dismiss", "SC.Wing.Click.FesDetailPopup.dialog_dismiss", "SC.Wing.Click.IdolPickerConfirm.dialog_dismiss", "SC.Wing.Click.MinigameMenu.dialog_dismiss", "SC.Wing.Click.UnitEditDialog.dialog_dismiss", "SC.Wing.Click.UnknownDialog.dialog_dismiss"]
         },
         {
             "id": "wing-live-auto",
@@ -7063,6 +7315,71 @@
             "nodes": ["SC.Wing.Click.IdolPicker.picker_scroll_up"]
         },
         {
+            "id": "wing-picker-filter-open",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [826, 110, 86, 26],
+            "source": "wing_nav.TARGETS[picker_filter_open] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.IdolPicker.picker_filter_open"]
+        },
+        {
+            "id": "wing-picker-filter-reset",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [586, 606, 110, 36],
+            "source": "wing_nav.TARGETS[picker_filter_reset] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.TeamFilter.picker_filter_reset"]
+        },
+        {
+            "id": "wing-picker-filter-idol",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [240, 108, 740, 458],
+            "source": "wing_nav.TARGETS[picker_filter_idol] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.TeamFilter.picker_filter_idol"]
+        },
+        {
+            "id": "wing-picker-filter-apply",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [770, 604, 96, 40],
+            "source": "wing_nav.TARGETS[picker_filter_apply] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.TeamFilter.picker_filter_apply"]
+        },
+        {
+            "id": "wing-picker-filter-cancel",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [404, 606, 115, 36],
+            "source": "wing_nav.TARGETS[picker_filter_cancel] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.TeamFilter.picker_filter_cancel"]
+        },
+        {
+            "id": "wing-picker-filter-scroll-down",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": -120,
+            "source": "wing_nav.TARGETS[picker_filter_scroll_down] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.TeamFilter.picker_filter_scroll_down"]
+        },
+        {
+            "id": "wing-picker-filter-scroll-up",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": 120,
+            "source": "wing_nav.TARGETS[picker_filter_scroll_up] (P/S picker 絞り込み by idol, the popup and rects of the 283 pickers, live there 2026-12-24; captures-20261221-111312Z #105-#148; idol checkbox = dynamic box left of the OCR'd given name); RunOptions.picker_filter only; live W.I.N.G. team edit 2026-12-24",
+            "nodes": ["SC.Wing.Click.TeamFilter.picker_filter_scroll_up"]
+        },
+        {
             "id": "wing-picker-sort-open",
             "family": "wing-setup",
             "consuming": false,
@@ -7384,7 +7701,7 @@
             "enabled": true,
             "rect": [32, 638, 52, 50],
             "source": "wing_nav.TARGETS[unit_back] (ユニット編成 ← on wing-live-20261025/unit20-s4-pale.png, the same widget and rect as options_back); Auto 自动编队 prep only (edit_only), enabled 2026-10-30 with the user's W.I.N.G. live approval; the After guard needs プロデュース選択",
-            "nodes": ["SC.Wing.Click.UnitSelect.unit_back"]
+            "nodes": ["SC.Wing.Click.IdolPicker.unit_back", "SC.Wing.Click.UnitSelect.unit_back"]
         },
         {
             "id": "wing-produce-start",
@@ -7631,58 +7948,3786 @@
             "nodes": ["SC.Wing.Click.Options.options_saved_close"]
         },
         {
-            "id": "fes-recovery-entry",
-            "enabled": true,
-            "family": "fes-menu",
+            "id": "stage283-battle-confirm",
+            "family": "stage283",
             "consuming": false,
-            "rect": [95, 140, 110, 25],
-            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
-            "nodes": ["SC.Match.Recovery.Entry"]
+            "enabled": true,
+            "rect": [465, 628, 190, 60],
+            "source": "stage283_auto_read box for confirm (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Battle.Confirm"]
         },
         {
-            "id": "fes-recovery-plus1",
-            "enabled": true,
-            "family": "fes-menu",
+            "id": "stage283-battle-zone",
+            "family": "stage283",
             "consuming": false,
-            "rect": [541, 425, 18, 18],
-            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
-            "nodes": ["SC.Match.Recovery.Plus1", "SC.Grade.Recovery.Plus1"]
+            "enabled": true,
+            "rect": [222, 630, 176, 58],
+            "source": "stage283_auto_read box for zone_confirm (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Battle.Zone"]
         },
         {
-            "id": "fes-recovery-plus5",
-            "enabled": true,
-            "family": "fes-menu",
+            "id": "stage283-battle-change",
+            "family": "stage283",
             "consuming": false,
-            "rect": [913, 425, 18, 18],
-            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
-            "nodes": ["SC.Match.Recovery.Plus5", "SC.Grade.Recovery.Plus5"]
+            "enabled": true,
+            "rect": [710, 632, 190, 56],
+            "source": "stage283_auto_read box for change (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Battle.Change"]
         },
         {
-            "id": "fes-recovery-review",
-            "enabled": true,
-            "family": "fes-menu",
+            "id": "stage283-battle-card-x160",
+            "family": "stage283",
             "consuming": false,
-            "rect": [688, 608, 104, 43],
-            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
-            "nodes": ["SC.Match.Recovery.Review", "SC.Grade.Recovery.Review"]
+            "enabled": true,
+            "rect": [160, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X160"]
         },
         {
-            "id": "fes-recovery-use",
+            "id": "stage283-battle-card-x168",
+            "family": "stage283",
+            "consuming": false,
             "enabled": true,
-            "family": "fes-menu",
+            "rect": [168, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X168"]
+        },
+        {
+            "id": "stage283-battle-card-x176",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [176, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X176"]
+        },
+        {
+            "id": "stage283-battle-card-x184",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [184, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X184"]
+        },
+        {
+            "id": "stage283-battle-card-x192",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [192, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X192"]
+        },
+        {
+            "id": "stage283-battle-card-x200",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [200, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X200"]
+        },
+        {
+            "id": "stage283-battle-card-x208",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [208, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X208"]
+        },
+        {
+            "id": "stage283-battle-card-x216",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [216, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X216"]
+        },
+        {
+            "id": "stage283-battle-card-x224",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [224, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X224"]
+        },
+        {
+            "id": "stage283-battle-card-x232",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [232, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X232"]
+        },
+        {
+            "id": "stage283-battle-card-x240",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [240, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X240"]
+        },
+        {
+            "id": "stage283-battle-card-x248",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [248, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X248"]
+        },
+        {
+            "id": "stage283-battle-card-x256",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [256, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X256"]
+        },
+        {
+            "id": "stage283-battle-card-x264",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [264, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X264"]
+        },
+        {
+            "id": "stage283-battle-card-x272",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [272, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X272"]
+        },
+        {
+            "id": "stage283-battle-card-x280",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [280, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X280"]
+        },
+        {
+            "id": "stage283-battle-card-x288",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [288, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X288"]
+        },
+        {
+            "id": "stage283-battle-card-x296",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [296, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X296"]
+        },
+        {
+            "id": "stage283-battle-card-x304",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [304, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X304"]
+        },
+        {
+            "id": "stage283-battle-card-x312",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [312, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X312"]
+        },
+        {
+            "id": "stage283-battle-card-x320",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [320, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X320"]
+        },
+        {
+            "id": "stage283-battle-card-x328",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [328, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X328"]
+        },
+        {
+            "id": "stage283-battle-card-x336",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [336, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X336"]
+        },
+        {
+            "id": "stage283-battle-card-x344",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [344, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X344"]
+        },
+        {
+            "id": "stage283-battle-card-x352",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [352, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X352"]
+        },
+        {
+            "id": "stage283-battle-card-x360",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [360, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X360"]
+        },
+        {
+            "id": "stage283-battle-card-x368",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [368, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X368"]
+        },
+        {
+            "id": "stage283-battle-card-x376",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [376, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X376"]
+        },
+        {
+            "id": "stage283-battle-card-x384",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [384, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X384"]
+        },
+        {
+            "id": "stage283-battle-card-x392",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [392, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X392"]
+        },
+        {
+            "id": "stage283-battle-card-x400",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [400, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X400"]
+        },
+        {
+            "id": "stage283-battle-card-x408",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [408, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X408"]
+        },
+        {
+            "id": "stage283-battle-card-x416",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [416, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X416"]
+        },
+        {
+            "id": "stage283-battle-card-x424",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [424, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X424"]
+        },
+        {
+            "id": "stage283-battle-card-x432",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [432, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X432"]
+        },
+        {
+            "id": "stage283-battle-card-x440",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [440, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X440"]
+        },
+        {
+            "id": "stage283-battle-card-x448",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [448, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X448"]
+        },
+        {
+            "id": "stage283-battle-card-x456",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [456, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X456"]
+        },
+        {
+            "id": "stage283-battle-card-x464",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [464, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X464"]
+        },
+        {
+            "id": "stage283-battle-card-x472",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [472, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X472"]
+        },
+        {
+            "id": "stage283-battle-card-x480",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [480, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X480"]
+        },
+        {
+            "id": "stage283-battle-card-x488",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [488, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X488"]
+        },
+        {
+            "id": "stage283-battle-card-x496",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [496, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X496"]
+        },
+        {
+            "id": "stage283-battle-card-x504",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [504, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X504"]
+        },
+        {
+            "id": "stage283-battle-card-x512",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [512, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X512"]
+        },
+        {
+            "id": "stage283-battle-card-x520",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [520, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X520"]
+        },
+        {
+            "id": "stage283-battle-card-x528",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [528, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X528"]
+        },
+        {
+            "id": "stage283-battle-card-x536",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [536, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X536"]
+        },
+        {
+            "id": "stage283-battle-card-x544",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [544, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X544"]
+        },
+        {
+            "id": "stage283-battle-card-x552",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [552, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X552"]
+        },
+        {
+            "id": "stage283-battle-card-x560",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [560, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X560"]
+        },
+        {
+            "id": "stage283-battle-card-x568",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [568, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X568"]
+        },
+        {
+            "id": "stage283-battle-card-x576",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [576, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X576"]
+        },
+        {
+            "id": "stage283-battle-card-x584",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [584, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X584"]
+        },
+        {
+            "id": "stage283-battle-card-x592",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [592, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X592"]
+        },
+        {
+            "id": "stage283-battle-card-x600",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [600, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X600"]
+        },
+        {
+            "id": "stage283-battle-card-x608",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [608, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X608"]
+        },
+        {
+            "id": "stage283-battle-card-x616",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [616, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X616"]
+        },
+        {
+            "id": "stage283-battle-card-x624",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [624, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X624"]
+        },
+        {
+            "id": "stage283-battle-card-x632",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [632, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X632"]
+        },
+        {
+            "id": "stage283-battle-card-x640",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [640, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X640"]
+        },
+        {
+            "id": "stage283-battle-card-x648",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [648, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X648"]
+        },
+        {
+            "id": "stage283-battle-card-x656",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [656, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X656"]
+        },
+        {
+            "id": "stage283-battle-card-x664",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [664, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X664"]
+        },
+        {
+            "id": "stage283-battle-card-x672",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [672, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X672"]
+        },
+        {
+            "id": "stage283-battle-card-x680",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [680, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X680"]
+        },
+        {
+            "id": "stage283-battle-card-x688",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [688, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X688"]
+        },
+        {
+            "id": "stage283-battle-card-x696",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [696, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X696"]
+        },
+        {
+            "id": "stage283-battle-card-x704",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [704, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X704"]
+        },
+        {
+            "id": "stage283-battle-card-x712",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [712, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X712"]
+        },
+        {
+            "id": "stage283-battle-card-x720",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [720, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X720"]
+        },
+        {
+            "id": "stage283-battle-card-x728",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [728, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X728"]
+        },
+        {
+            "id": "stage283-battle-card-x736",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [736, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X736"]
+        },
+        {
+            "id": "stage283-battle-card-x744",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [744, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X744"]
+        },
+        {
+            "id": "stage283-battle-card-x752",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [752, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X752"]
+        },
+        {
+            "id": "stage283-battle-card-x760",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [760, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X760"]
+        },
+        {
+            "id": "stage283-battle-card-x768",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [768, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X768"]
+        },
+        {
+            "id": "stage283-battle-card-x776",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [776, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X776"]
+        },
+        {
+            "id": "stage283-battle-card-x784",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [784, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X784"]
+        },
+        {
+            "id": "stage283-battle-card-x792",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [792, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X792"]
+        },
+        {
+            "id": "stage283-battle-card-x800",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [800, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X800"]
+        },
+        {
+            "id": "stage283-battle-card-x808",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [808, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X808"]
+        },
+        {
+            "id": "stage283-battle-card-x816",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [816, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X816"]
+        },
+        {
+            "id": "stage283-battle-card-x824",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [824, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X824"]
+        },
+        {
+            "id": "stage283-battle-card-x832",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [832, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X832"]
+        },
+        {
+            "id": "stage283-battle-card-x840",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [840, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X840"]
+        },
+        {
+            "id": "stage283-battle-card-x848",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [848, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X848"]
+        },
+        {
+            "id": "stage283-battle-card-x856",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [856, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X856"]
+        },
+        {
+            "id": "stage283-battle-card-x864",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [864, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X864"]
+        },
+        {
+            "id": "stage283-battle-card-x872",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [872, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X872"]
+        },
+        {
+            "id": "stage283-battle-card-x880",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [880, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X880"]
+        },
+        {
+            "id": "stage283-battle-card-x888",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [888, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X888"]
+        },
+        {
+            "id": "stage283-battle-card-x896",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [896, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X896"]
+        },
+        {
+            "id": "stage283-battle-card-x904",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [904, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X904"]
+        },
+        {
+            "id": "stage283-battle-card-x912",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [912, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X912"]
+        },
+        {
+            "id": "stage283-battle-card-x920",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [920, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X920"]
+        },
+        {
+            "id": "stage283-battle-card-x928",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [928, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X928"]
+        },
+        {
+            "id": "stage283-battle-card-x936",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [936, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X936"]
+        },
+        {
+            "id": "stage283-battle-card-x944",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [944, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X944"]
+        },
+        {
+            "id": "stage283-battle-card-x952",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [952, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X952"]
+        },
+        {
+            "id": "stage283-battle-card-x960",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [960, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X960"]
+        },
+        {
+            "id": "stage283-battle-card-x968",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [968, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X968"]
+        },
+        {
+            "id": "stage283-battle-card-x976",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [976, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X976"]
+        },
+        {
+            "id": "stage283-battle-card-x984",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [984, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X984"]
+        },
+        {
+            "id": "stage283-battle-card-x992",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [992, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X992"]
+        },
+        {
+            "id": "stage283-battle-card-x1000",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1000, 455, 12, 36],
+            "source": "hand card column slot (12-18 audit: lowered cards y 449-529, raised 416-496, widths down to 23 px)",
+            "nodes": ["SC.Stage283.Click.Battle.Card.X1000"]
+        },
+        {
+            "id": "stage283-battle-support1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [974, 600, 40, 40],
+            "source": "charged S-card portrait in battle, opens サポートアイドル詳細 (captures-20261202-105152Z frames 897-911)",
+            "nodes": ["SC.Stage283.Click.Battle.Support1"]
+        },
+        {
+            "id": "stage283-battle-support2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1052, 600, 40, 40],
+            "source": "charged S-card portrait in battle, opens サポートアイドル詳細 (captures-20261202-105152Z frames 897-911)",
+            "nodes": ["SC.Stage283.Click.Battle.Support2"]
+        },
+        {
+            "id": "stage283-battle-support3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1129, 600, 40, 40],
+            "source": "charged S-card portrait in battle, opens サポートアイドル詳細 (captures-20261202-105152Z frames 897-911)",
+            "nodes": ["SC.Stage283.Click.Battle.Support3"]
+        },
+        {
+            "id": "stage283-battle-support4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1207, 600, 40, 40],
+            "source": "charged S-card portrait in battle, opens サポートアイドル詳細 (captures-20261202-105152Z frames 897-911)",
+            "nodes": ["SC.Stage283.Click.Battle.Support4"]
+        },
+        {
+            "id": "stage283-board-lesson-vo",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [280, 425, 155, 70],
+            "source": "stage283_auto_read box for choose_attr (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.LessonVo"]
+        },
+        {
+            "id": "stage283-board-lesson-da",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [455, 425, 145, 70],
+            "source": "stage283_auto_read box for choose_attr (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.LessonDa"]
+        },
+        {
+            "id": "stage283-board-lesson-vi",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [625, 425, 150, 70],
+            "source": "stage283_auto_read box for choose_attr (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.LessonVi"]
+        },
+        {
+            "id": "stage283-board-lesson-start",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [430, 525, 180, 60],
+            "source": "stage283_auto_read box for start_lesson (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.LessonStart"]
+        },
+        {
+            "id": "stage283-board-plan-eigyo",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [549, 190, 122, 180],
+            "source": "stage283_auto_read box for choose_plan (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.PlanEigyo"]
+        },
+        {
+            "id": "stage283-board-plan-add",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [237, 190, 120, 180],
+            "source": "stage283_auto_read box for choose_plan (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.PlanAdd"]
+        },
+        {
+            "id": "stage283-board-plan-delete",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [393, 190, 120, 180],
+            "source": "stage283_auto_read box for choose_plan (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.PlanDelete"]
+        },
+        {
+            "id": "stage283-board-plan-rest",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [705, 190, 122, 180],
+            "source": "stage283_auto_read box for choose_plan (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.PlanRest"]
+        },
+        {
+            "id": "stage283-board-plan-start",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [430, 525, 180, 60],
+            "source": "stage283_auto_read box for start_plan (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.PlanStart"]
+        },
+        {
+            "id": "stage283-board-jishuren-enter",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [530, 525, 185, 60],
+            "source": "stage283_auto_read box for enter_jishuren (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.JishurenEnter"]
+        },
+        {
+            "id": "stage283-board-stage-start",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [320, 525, 180, 60],
+            "source": "stage283_auto_read box for start_stage (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Board.StageStart"]
+        },
+        {
+            "id": "stage283-eigyo-card1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [70, 215, 330, 255],
+            "source": "stage283_auto_read box for choose_eigyo (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Eigyo.Card1"]
+        },
+        {
+            "id": "stage283-eigyo-card2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [455, 215, 325, 255],
+            "source": "stage283_auto_read box for choose_eigyo (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Eigyo.Card2"]
+        },
+        {
+            "id": "stage283-eigyo-card3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [835, 215, 325, 255],
+            "source": "stage283_auto_read box for choose_eigyo (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Eigyo.Card3"]
+        },
+        {
+            "id": "stage283-eigyo-go",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [625, 630, 180, 60],
+            "source": "stage283_auto_read box for start_eigyo (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Eigyo.Go"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x912",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [912, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X912"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x924",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [924, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X924"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x936",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [936, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X936"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x948",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [948, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X948"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x960",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [960, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X960"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x972",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [972, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X972"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x984",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [984, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X984"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x996",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [996, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X996"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1008",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1008, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1008"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1020",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1020, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1020"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1032",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1032, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1032"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1044",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1044, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1044"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1056",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1056, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1056"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1068",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1068, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1068"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1080",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1080, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1080"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1092",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1092, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1092"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1104",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1104, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1104"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1116",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1116, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1116"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1128",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1128, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1128"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1140",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1140, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1140"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1152",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1152"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1164",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1164, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1164"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1176",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1176, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1176"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r1-x1188",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1188, 187, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R1X1188"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x912",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [912, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X912"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x924",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [924, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X924"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x936",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [936, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X936"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x948",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [948, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X948"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x960",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [960, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X960"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x972",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [972, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X972"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x984",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [984, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X984"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x996",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [996, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X996"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1008",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1008, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1008"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1020",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1020, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1020"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1032",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1032, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1032"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1044",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1044, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1044"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1056",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1056, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1056"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1068",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1068, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1068"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1080",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1080, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1080"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1092",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1092, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1092"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1104",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1104, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1104"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1116",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1116, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1116"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1128",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1128, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1128"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1140",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1140, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1140"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1152",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1152"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1164",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1164, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1164"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1176",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1176, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1176"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r2-x1188",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1188, 332, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R2X1188"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x912",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [912, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X912"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x924",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [924, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X924"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x936",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [936, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X936"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x948",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [948, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X948"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x960",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [960, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X960"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x972",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [972, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X972"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x984",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [984, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X984"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x996",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [996, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X996"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1008",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1008, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1008"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1020",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1020, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1020"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1032",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1032, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1032"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1044",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1044, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1044"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1056",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1056, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1056"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1068",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1068, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1068"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1080",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1080, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1080"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1092",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1092, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1092"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1104",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1104, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1104"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1116",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1116, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1116"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1128",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1128, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1128"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1140",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1140, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1140"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1152",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1152"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1164",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1164, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1164"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1176",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1176, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1176"]
+        },
+        {
+            "id": "stage283-jishuren-offer-r3-x1188",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1188, 477, 24, 30],
+            "source": "心得 offer slot (12-18 audit: offer box [left+10, row-20, 50, 45], rows 200/345/490)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Offer.R3X1188"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x876",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [876, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X876"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x900",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [900, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X900"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x924",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [924, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X924"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x948",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [948, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X948"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x972",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [972, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X972"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x996",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [996, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X996"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1020",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1020, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1020"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1044",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1044, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1044"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1068",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1068, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1068"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1092",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1092, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1092"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1116",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1116, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1116"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1140",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1140, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1140"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1164",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1164, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1164"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1188",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1188, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1188"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r1-x1212",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1212, 236, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R1X1212"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x876",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [876, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X876"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x900",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [900, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X900"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x924",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [924, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X924"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x948",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [948, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X948"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x972",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [972, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X972"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x996",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [996, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X996"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1020",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1020, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1020"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1044",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1044, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1044"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1068",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1068, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1068"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1092",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1092, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1092"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1116",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1116, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1116"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1140",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1140, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1140"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1164",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1164, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1164"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1188",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1188, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1188"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r2-x1212",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1212, 381, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R2X1212"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x876",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [876, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X876"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x900",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [900, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X900"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x924",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [924, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X924"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x948",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [948, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X948"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x972",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [972, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X972"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x996",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [996, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X996"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1020",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1020, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1020"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1044",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1044, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1044"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1068",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1068, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1068"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1092",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1092, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1092"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1116",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1116, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1116"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1140",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1140, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1140"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1164",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1164, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1164"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1188",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1188, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1188"]
+        },
+        {
+            "id": "stage283-jishuren-learn-r3-x1212",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1212, 526, 64, 22],
+            "source": "習得 pill slot (12-18 audit: pill [left-25, row+30, 130, 34])",
+            "nodes": ["SC.Stage283.Click.Jishuren.Learn.R3X1212"]
+        },
+        {
+            "id": "stage283-jishuren-reload",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1070, 625, 180, 70],
+            "source": "stage283_auto_read box for reload (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Reload"]
+        },
+        {
+            "id": "stage283-jishuren-quit",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [20, 625, 185, 75],
+            "source": "stage283_auto_read box for quit_jishuren (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Quit"]
+        },
+        {
+            "id": "stage283-jishuren-owned1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [75, 225, 40, 40],
+            "source": "所持心得 card (12-18 recording 956 s, live 2026-12-20 full 5/5; centres 95 + 112.4 i)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Owned1"]
+        },
+        {
+            "id": "stage283-jishuren-forget1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [55, 282, 80, 22],
+            "source": "忘れる pill under the selected 所持心得 (in-run EXP refund, no confirm; 12-18 recording 956 s)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Forget1"]
+        },
+        {
+            "id": "stage283-jishuren-owned2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [187, 225, 40, 40],
+            "source": "所持心得 card (12-18 recording 956 s, live 2026-12-20 full 5/5; centres 95 + 112.4 i)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Owned2"]
+        },
+        {
+            "id": "stage283-jishuren-forget2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [167, 282, 80, 22],
+            "source": "忘れる pill under the selected 所持心得 (in-run EXP refund, no confirm; 12-18 recording 956 s)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Forget2"]
+        },
+        {
+            "id": "stage283-jishuren-owned3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [300, 225, 40, 40],
+            "source": "所持心得 card (12-18 recording 956 s, live 2026-12-20 full 5/5; centres 95 + 112.4 i)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Owned3"]
+        },
+        {
+            "id": "stage283-jishuren-forget3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [280, 282, 80, 22],
+            "source": "忘れる pill under the selected 所持心得 (in-run EXP refund, no confirm; 12-18 recording 956 s)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Forget3"]
+        },
+        {
+            "id": "stage283-jishuren-owned4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [412, 225, 40, 40],
+            "source": "所持心得 card (12-18 recording 956 s, live 2026-12-20 full 5/5; centres 95 + 112.4 i)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Owned4"]
+        },
+        {
+            "id": "stage283-jishuren-forget4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [392, 282, 80, 22],
+            "source": "忘れる pill under the selected 所持心得 (in-run EXP refund, no confirm; 12-18 recording 956 s)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Forget4"]
+        },
+        {
+            "id": "stage283-jishuren-owned5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [525, 225, 40, 40],
+            "source": "所持心得 card (12-18 recording 956 s, live 2026-12-20 full 5/5; centres 95 + 112.4 i)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Owned5"]
+        },
+        {
+            "id": "stage283-jishuren-forget5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [505, 282, 80, 22],
+            "source": "忘れる pill under the selected 所持心得 (in-run EXP refund, no confirm; 12-18 recording 956 s)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Forget5"]
+        },
+        {
+            "id": "stage283-popup-learned-close",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [575, 425, 130, 36],
+            "source": "dialog 閉じる (12-18 audit: 習得 band top 202-211; 営業 result untitled)",
+            "nodes": ["SC.Stage283.Click.Popup.LearnedClose"]
+        },
+        {
+            "id": "stage283-popup-insight-close",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [575, 464, 130, 36],
+            "source": "dialog 閉じる (12-18 audit: 習得 band top 202-211; 営業 result untitled)",
+            "nodes": ["SC.Stage283.Click.Popup.InsightClose"]
+        },
+        {
+            "id": "stage283-popup-support-close",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [450, 542, 162, 58],
+            "source": "dialog 閉じる (12-18 audit: 習得 band top 202-211; 営業 result untitled)",
+            "nodes": ["SC.Stage283.Click.Popup.SupportClose"]
+        },
+        {
+            "id": "stage283-popup-support-fire",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [665, 542, 163, 58],
+            "source": "サポートアイドル詳細 スキル発動; spends only the skill's own charge (captures-20261202-105152Z frames 902-909)",
+            "nodes": ["SC.Stage283.Click.Popup.SupportFire"]
+        },
+        {
+            "id": "stage283-popup-eigyo-close",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [545, 615, 190, 75],
+            "source": "dialog 閉じる (12-18 audit: 習得 band top 202-211; 営業 result untitled)",
+            "nodes": ["SC.Stage283.Click.Popup.EigyoClose"]
+        },
+        {
+            "id": "stage283-popup-tip-close",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [565, 578, 150, 45],
+            "source": "dialog 閉じる (12-18 audit: 習得 band top 202-211; 営業 result untitled)",
+            "nodes": ["SC.Stage283.Click.Popup.TipClose"]
+        },
+        {
+            "id": "stage283-popup-extra-eigyo-skip",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [465, 555, 140, 45],
+            "source": "dialog 閉じる (12-18 audit: 習得 band top 202-211; 営業 result untitled)",
+            "nodes": ["SC.Stage283.Click.Popup.ExtraEigyoSkip"]
+        },
+        {
+            "id": "stage283-popup-rest-ok",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [685, 425, 125, 36],
+            "source": "休憩確認 OK (live 2026-12-19; band top 211 like 自主練)",
+            "nodes": ["SC.Stage283.Click.Popup.RestOk"]
+        },
+        {
+            "id": "stage283-popup-resume-produce",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [775, 615, 140, 45],
+            "source": "プロデュース再開 再開 on the 283ステージ page (live 2026-12-19; 終了 never tapped)",
+            "nodes": ["SC.Stage283.Click.Popup.ResumeProduce"]
+        },
+        {
+            "id": "stage283-popup-extra-eigyo-go",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [675, 555, 145, 45],
+            "source": "追加営業が発生！ 追加営業へ (live 2026-12-19; in-run メンタル only)",
+            "nodes": ["SC.Stage283.Click.Popup.ExtraEigyoGo"]
+        },
+        {
+            "id": "stage283-popup-error-reload",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [575, 496, 130, 44],
+            "source": "in-run エラー dialog 再読み込み (live 2026-12-20; non-spending reload only)",
+            "nodes": ["SC.Stage283.Click.Popup.ErrorReload"]
+        },
+        {
+            "id": "stage283-popup-jishuren-ok",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [685, 425, 125, 36],
+            "source": "自主練 end dialog OK (12-18 audit: band top 211)",
+            "nodes": ["SC.Stage283.Click.Popup.JishurenOk"]
+        },
+        {
+            "id": "stage283-popup-card-plan-ok",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [680, 470, 130, 40],
+            "source": "フォトカード追加/削除確認 OK (live 2026-12-21 S3 W3; band top 168, OK 659-834 x 455-526)",
+            "nodes": ["SC.Stage283.Click.Popup.CardPlanOk"]
+        },
+        {
+            "id": "stage283-produce-start",
+            "family": "stage283-start",
             "consuming": true,
-            "rect": [690, 505, 100, 40],
-            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
-            "nodes": ["SC.Match.Recovery.Use", "SC.Grade.Recovery.Use"]
+            "enabled": true,
+            "rect": [675, 505, 145, 40],
+            "source": "使用確認 プロデュース開始 (12-18 audit: band top 134; consumes 30 natural stamina)",
+            "nodes": ["SC.Stage283.Click.Popup.StaminaStart"]
         },
         {
-            "id": "fes-recovery-close",
-            "enabled": true,
-            "family": "fes-menu",
+            "id": "stage283-result-ok",
+            "family": "stage283",
             "consuming": false,
-            "rect": [585, 488, 110, 40],
-            "source": "2026-12-23 Match #215-237, Grade #262-270; single ticket, guarded by TicketFlow",
-            "nodes": ["SC.Match.Recovery.Close", "SC.Grade.Recovery.Close"]
+            "enabled": true,
+            "rect": [1110, 645, 130, 50],
+            "source": "stage283_auto_read box for result_ok (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Result.Ok"]
+        },
+        {
+            "id": "stage283-board-effect-reroll",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [550, 532, 160, 48],
+            "source": "ステージ効果変更 (in-run EXP only, 100 +50 per reroll; no dialog; live 2026-12-19)",
+            "nodes": ["SC.Stage283.Click.Board.EffectReroll"]
+        },
+        {
+            "id": "stage283-end-birth",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1100, 640, 140, 45],
+            "source": "総合評価 ステージアイドル誕生 (live 2026-12-19)",
+            "nodes": ["SC.Stage283.Click.End.Birth"]
+        },
+        {
+            "id": "stage283-end-ok",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1105, 645, 140, 45],
+            "source": "ステージアイドル誕生 OK, back to 283ステージ (live 2026-12-19)",
+            "nodes": ["SC.Stage283.Click.End.Ok"]
+        },
+        {
+            "id": "stage283-entry-produce",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [200, 250, 380, 200],
+            "source": "stage283_auto_read box for entry_produce (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Produce"]
+        },
+        {
+            "id": "stage283-entry-next",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1100, 640, 160, 50],
+            "source": "stage283_auto_read box for entry_next (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Next"]
+        },
+        {
+            "id": "stage283-entry-unit1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [20, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit1"]
+        },
+        {
+            "id": "stage283-entry-unit2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [132, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit2"]
+        },
+        {
+            "id": "stage283-entry-unit3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [244, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit3"]
+        },
+        {
+            "id": "stage283-entry-unit4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [357, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit4"]
+        },
+        {
+            "id": "stage283-entry-unit5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [469, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit5"]
+        },
+        {
+            "id": "stage283-entry-unit6",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [581, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit6"]
+        },
+        {
+            "id": "stage283-entry-unit7",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [693, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit7"]
+        },
+        {
+            "id": "stage283-entry-unit8",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [805, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit8"]
+        },
+        {
+            "id": "stage283-entry-unit9",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [918, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit9"]
+        },
+        {
+            "id": "stage283-entry-unit10",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1030, 85, 110, 40],
+            "source": "stage283_auto_read box for choose_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.Unit10"]
+        },
+        {
+            "id": "stage283-entry-unit-decide",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1100, 640, 160, 50],
+            "source": "stage283_auto_read box for decide_unit (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.UnitDecide"]
+        },
+        {
+            "id": "stage283-entry-route-decide",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [655, 605, 185, 60],
+            "source": "stage283_auto_read box for decide_route (12-18 audit / 12-02 recordings)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteDecide"]
+        },
+        {
+            "id": "stage283-entry-route1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [350, 105, 230, 55],
+            "source": "ステージ内容選択 SELECT 1-3 tabs (12-18 recording t=10-18 s; the default SELECT 1 is the pink one)",
+            "nodes": ["SC.Stage283.Click.Entry.Route1"]
+        },
+        {
+            "id": "stage283-entry-route2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [600, 105, 230, 55],
+            "source": "ステージ内容選択 SELECT 1-3 tabs (12-18 recording t=10-18 s; the default SELECT 1 is the pink one)",
+            "nodes": ["SC.Stage283.Click.Entry.Route2"]
+        },
+        {
+            "id": "stage283-entry-route3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [860, 105, 230, 55],
+            "source": "ステージ内容選択 SELECT 1-3 tabs (12-18 recording t=10-18 s; the default SELECT 1 is the pink one)",
+            "nodes": ["SC.Stage283.Click.Entry.Route3"]
+        },
+        {
+            "id": "stage283-entry-route-cell1-s1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 200, 86, 29],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell1S1"]
+        },
+        {
+            "id": "stage283-entry-route-cell2-s1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [674, 200, 86, 29],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell2S1"]
+        },
+        {
+            "id": "stage283-entry-route-cell3-s1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [931, 200, 86, 29],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell3S1"]
+        },
+        {
+            "id": "stage283-entry-route-cell1-s2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 273, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell1S2"]
+        },
+        {
+            "id": "stage283-entry-route-cell2-s2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [674, 273, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell2S2"]
+        },
+        {
+            "id": "stage283-entry-route-cell3-s2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [931, 273, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell3S2"]
+        },
+        {
+            "id": "stage283-entry-route-cell1-s3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 346, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell1S3"]
+        },
+        {
+            "id": "stage283-entry-route-cell2-s3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [674, 346, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell2S3"]
+        },
+        {
+            "id": "stage283-entry-route-cell3-s3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [931, 346, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell3S3"]
+        },
+        {
+            "id": "stage283-entry-route-cell1-s4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 419, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell1S4"]
+        },
+        {
+            "id": "stage283-entry-route-cell2-s4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [674, 419, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell2S4"]
+        },
+        {
+            "id": "stage283-entry-route-cell3-s4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [931, 419, 86, 30],
+            "source": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
+            "nodes": ["SC.Stage283.Click.Entry.RouteCell3S4"]
+        },
+        {
+            "id": "stage283-order-f3-t1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [401, 50, 24, 24],
+            "drag_rect": [302, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F3T1"]
+        },
+        {
+            "id": "stage283-order-f4-t2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [452, 50, 24, 24],
+            "drag_rect": [354, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F4T2"]
+        },
+        {
+            "id": "stage283-order-f5-t1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [504, 50, 24, 24],
+            "drag_rect": [302, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F5T1"]
+        },
+        {
+            "id": "stage283-order-f5-t3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [504, 50, 24, 24],
+            "drag_rect": [405, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F5T3"]
+        },
+        {
+            "id": "stage283-order-f6-t2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [556, 50, 24, 24],
+            "drag_rect": [354, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F6T2"]
+        },
+        {
+            "id": "stage283-order-f6-t4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [556, 50, 24, 24],
+            "drag_rect": [456, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F6T4"]
+        },
+        {
+            "id": "stage283-order-f7-t1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [607, 50, 24, 24],
+            "drag_rect": [302, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F7T1"]
+        },
+        {
+            "id": "stage283-order-f7-t3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [607, 50, 24, 24],
+            "drag_rect": [405, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F7T3"]
+        },
+        {
+            "id": "stage283-order-f7-t5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [607, 50, 24, 24],
+            "drag_rect": [508, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F7T5"]
+        },
+        {
+            "id": "stage283-order-f8-t2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [658, 50, 24, 24],
+            "drag_rect": [354, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F8T2"]
+        },
+        {
+            "id": "stage283-order-f8-t4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [658, 50, 24, 24],
+            "drag_rect": [456, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F8T4"]
+        },
+        {
+            "id": "stage283-order-f8-t6",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [658, 50, 24, 24],
+            "drag_rect": [560, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F8T6"]
+        },
+        {
+            "id": "stage283-order-f9-t1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [710, 50, 24, 24],
+            "drag_rect": [302, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F9T1"]
+        },
+        {
+            "id": "stage283-order-f9-t3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [710, 50, 24, 24],
+            "drag_rect": [405, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F9T3"]
+        },
+        {
+            "id": "stage283-order-f9-t5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [710, 50, 24, 24],
+            "drag_rect": [508, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F9T5"]
+        },
+        {
+            "id": "stage283-order-f9-t7",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [710, 50, 24, 24],
+            "drag_rect": [611, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F9T7"]
+        },
+        {
+            "id": "stage283-order-f10-t2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [762, 50, 24, 24],
+            "drag_rect": [354, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F10T2"]
+        },
+        {
+            "id": "stage283-order-f10-t4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [762, 50, 24, 24],
+            "drag_rect": [456, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F10T4"]
+        },
+        {
+            "id": "stage283-order-f10-t6",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [762, 50, 24, 24],
+            "drag_rect": [560, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F10T6"]
+        },
+        {
+            "id": "stage283-order-f10-t8",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [762, 50, 24, 24],
+            "drag_rect": [662, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F10T8"]
+        },
+        {
+            "id": "stage283-order-f11-t1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [813, 50, 24, 24],
+            "drag_rect": [302, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F11T1"]
+        },
+        {
+            "id": "stage283-order-f11-t3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [813, 50, 24, 24],
+            "drag_rect": [405, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F11T3"]
+        },
+        {
+            "id": "stage283-order-f11-t5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [813, 50, 24, 24],
+            "drag_rect": [508, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F11T5"]
+        },
+        {
+            "id": "stage283-order-f11-t7",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [813, 50, 24, 24],
+            "drag_rect": [611, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F11T7"]
+        },
+        {
+            "id": "stage283-order-f11-t9",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [813, 50, 24, 24],
+            "drag_rect": [714, 54, 16, 16],
+            "source": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
+            "nodes": ["SC.Stage283.Click.Order.F11T9"]
+        },
+        {
+            "id": "stage283-end-group1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [519, 28, 43, 44],
+            "source": "ステージアイドル誕生 グループ1-3 checkboxes (live 2026-12-19, auto-runs end_ok frame)",
+            "nodes": ["SC.Stage283.Click.End.Group1"]
+        },
+        {
+            "id": "stage283-end-group2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [668, 28, 44, 44],
+            "source": "ステージアイドル誕生 グループ1-3 checkboxes (live 2026-12-19, auto-runs end_ok frame)",
+            "nodes": ["SC.Stage283.Click.End.Group2"]
+        },
+        {
+            "id": "stage283-end-group3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [817, 28, 43, 44],
+            "source": "ステージアイドル誕生 グループ1-3 checkboxes (live 2026-12-19, auto-runs end_ok frame)",
+            "nodes": ["SC.Stage283.Click.End.Group3"]
+        },
+        {
+            "id": "stage283-card-pick-slot1",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [276, 176, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot1"]
+        },
+        {
+            "id": "stage283-card-pick-slot2",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [433, 176, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot2"]
+        },
+        {
+            "id": "stage283-card-pick-slot3",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [591, 176, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot3"]
+        },
+        {
+            "id": "stage283-card-pick-slot4",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [748, 176, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot4"]
+        },
+        {
+            "id": "stage283-card-pick-slot5",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [906, 176, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot5"]
+        },
+        {
+            "id": "stage283-card-pick-slot6",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [276, 378, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot6"]
+        },
+        {
+            "id": "stage283-card-pick-slot7",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [433, 378, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot7"]
+        },
+        {
+            "id": "stage283-card-pick-slot8",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [591, 378, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot8"]
+        },
+        {
+            "id": "stage283-card-pick-slot9",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [748, 378, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot9"]
+        },
+        {
+            "id": "stage283-card-pick-slot10",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [906, 378, 90, 100],
+            "source": "card_pick 2x5 photo card grid (captures-20261202-105152Z/frame-000261/290/295)",
+            "nodes": ["SC.Stage283.Click.CardPick.Slot10"]
+        },
+        {
+            "id": "stage283-card-pick-confirm",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [650, 632, 180, 48],
+            "source": "card_pick 追加する/削除する button (pink enabled when >=1 card selected)",
+            "nodes": ["SC.Stage283.Click.CardPick.Confirm"]
+        },
+        {
+            "id": "stage283-card-pick-cancel",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [450, 632, 140, 48],
+            "source": "card_pick キャンセル button (leaves card_pick without changes)",
+            "nodes": ["SC.Stage283.Click.CardPick.Cancel"]
+        },
+        {
+            "id": "stage283-nav-home-stage283",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [880, 620, 80, 60],
+            "source": "home bar 283ステージ (captures-20261202-115012Z tap (926,640); label 864-953 x 635-673 on five homes)",
+            "nodes": ["SC.Stage283.Click.Nav.HomeStage283"]
+        },
+        {
+            "id": "stage283-team-slot-p",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [26, 413, 75, 75],
+            "source": "283 ユニット編成 P/S1-S4 card entry (captures-20261221-111312Z S01/S02)",
+            "nodes": ["SC.Stage283.Click.Team.SlotP"]
+        },
+        {
+            "id": "stage283-team-slot-s1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [604, 220, 79, 79],
+            "source": "283 ユニット編成 P/S1-S4 card entry (captures-20261221-111312Z S01/S02)",
+            "nodes": ["SC.Stage283.Click.Team.SlotS1"]
+        },
+        {
+            "id": "stage283-team-slot-s2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [604, 321, 79, 79],
+            "source": "283 ユニット編成 P/S1-S4 card entry (captures-20261221-111312Z S01/S02)",
+            "nodes": ["SC.Stage283.Click.Team.SlotS2"]
+        },
+        {
+            "id": "stage283-team-slot-s3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [604, 422, 79, 79],
+            "source": "283 ユニット編成 P/S1-S4 card entry (captures-20261221-111312Z S01/S02)",
+            "nodes": ["SC.Stage283.Click.Team.SlotS3"]
+        },
+        {
+            "id": "stage283-team-slot-s4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [604, 523, 79, 79],
+            "source": "283 ユニット編成 P/S1-S4 card entry (captures-20261221-111312Z S01/S02)",
+            "nodes": ["SC.Stage283.Click.Team.SlotS4"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [283, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C1"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C2"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [559, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C3"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [697, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C4"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [835, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C5"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [973, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C6"]
+        },
+        {
+            "id": "stage283-team-tile-r1-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1111, 200, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R1C7"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [283, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C1"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C2"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [559, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C3"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [697, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C4"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [835, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C5"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [973, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C6"]
+        },
+        {
+            "id": "stage283-team-tile-r2-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1111, 354, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R2C7"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [283, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C1"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [421, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C2"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [559, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C3"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [697, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C4"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [835, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C5"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [973, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C6"]
+        },
+        {
+            "id": "stage283-team-tile-r3-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1111, 508, 76, 76],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.R3C7"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [301, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C1"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [439, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C2"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [577, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C3"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [715, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C4"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [853, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C5"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [991, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C6"]
+        },
+        {
+            "id": "stage283-team-tile-b-r1-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1129, 266, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR1C7"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [301, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C1"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [439, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C2"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [577, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C3"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [715, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C4"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [853, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C5"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [991, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C6"]
+        },
+        {
+            "id": "stage283-team-tile-b-r2-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1129, 420, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR2C7"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [301, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C1"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [439, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C2"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [577, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C3"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [715, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C4"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [853, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C5"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [991, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C6"]
+        },
+        {
+            "id": "stage283-team-tile-b-r3-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1129, 574, 40, 40],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.BR3C7"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [305, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C1"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [443, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C2"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [581, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C3"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [719, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C4"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [857, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C5"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [995, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C6"]
+        },
+        {
+            "id": "stage283-team-tile-c-r1-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1133, 324, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR1C7"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c1",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [305, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C1"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c2",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [443, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C2"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c3",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [581, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C3"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c4",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [719, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C4"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c5",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [857, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C5"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c6",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [995, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C6"]
+        },
+        {
+            "id": "stage283-team-tile-c-r2-c7",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1133, 478, 32, 32],
+            "source": "283 idol_list tile phase rect (captures-20261221-111312Z S03/S04)",
+            "nodes": ["SC.Stage283.Click.Team.Tile.CR2C7"]
+        },
+        {
+            "id": "stage283-team-scroll-down",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [270, 430, 130, 40],
+            "wheel": -60,
+            "source": "283 picker wheel scroll down rect (captures-20261221-111312Z S06)",
+            "nodes": ["SC.Stage283.Click.Team.ScrollDown"]
+        },
+        {
+            "id": "stage283-team-scroll-up",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [270, 430, 130, 40],
+            "wheel": 60,
+            "source": "283 picker wheel scroll up rect (captures-20261221-111312Z S06)",
+            "nodes": ["SC.Stage283.Click.Team.ScrollUp"]
+        },
+        {
+            "id": "stage283-team-filter-open",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [826, 110, 86, 26],
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterOpen"]
+        },
+        {
+            "id": "stage283-team-filter-tick",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [240, 108, 740, 458],
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterTick"]
+        },
+        {
+            "id": "stage283-team-filter-down",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": -120,
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterDown"]
+        },
+        {
+            "id": "stage283-team-filter-up",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1060, 300, 30, 40],
+            "wheel": 120,
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterUp"]
+        },
+        {
+            "id": "stage283-team-filter-apply",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [770, 604, 96, 40],
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterApply"]
+        },
+        {
+            "id": "stage283-team-filter-reset",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [586, 606, 110, 36],
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterReset"]
+        },
+        {
+            "id": "stage283-team-filter-cancel",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [404, 606, 115, 36],
+            "source": "283 picker 絞り込み popup (captures-20261221-111312Z frames 105-148; training-filter-* rects)",
+            "nodes": ["SC.Stage283.Click.Team.FilterCancel"]
+        },
+        {
+            "id": "stage283-team-replace-ok",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [680, 470, 130, 40],
+            "source": "同一アイドル 確認 OK (captures-20261221-111312Z frame 139; planned same-idol replacement only)",
+            "nodes": ["SC.Stage283.Click.Team.ReplaceOk"]
+        },
+        {
+            "id": "stage283-team-back",
+            "family": "stage283-team",
+            "consuming": false,
+            "enabled": true,
+            "rect": [26, 636, 66, 54],
+            "source": "283 picker back arrow (captures-20261221-111312Z S01/S02)",
+            "nodes": ["SC.Stage283.Click.Team.Back"]
         }
     ]
 }

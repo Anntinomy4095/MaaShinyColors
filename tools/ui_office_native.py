@@ -13,6 +13,11 @@ from pathlib import Path
 import re
 import urllib.request
 
+if __package__:
+    from .office_wardrobe_audit import analyze_wardrobe_model
+else:
+    from office_wardrobe_audit import analyze_wardrobe_model
+
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / "dev_assets/private/easter-eggs/native"
 OUTPUT = ROOT / "ui/game-assets/office-native"
@@ -30,6 +35,14 @@ VENDOR_FILES = {
     "csp.js": "https://unpkg.com/pixi.js@8.5.2/dist/packages/unsafe-eval.js",
 }
 CASUAL_ORDERS = {"first-ssr-casual": 1, "casual-extra-1": 2, "casual-extra-2": 3}
+REPLACED_CASUAL_CARDS = frozenset({"1040040010", "1040060010", "1040110010", "1040130010"})
+EXTRA_CASUAL_KINDS = ("casual-extra-3", "casual-extra-4")
+FES_BASE_KINDS = ("fes-extra-1", "fes-extra-2")
+FES_MATCH_KINDS = ("fes-extra-3", "fes-extra-4", "fes-extra-5", "fes-extra-6")
+FES_CB_KIND = "fes-cb"
+FES_KINDS = (*FES_BASE_KINDS, *FES_MATCH_KINDS, FES_CB_KIND)
+OPTIONAL_FES_KINDS = frozenset({"fes-extra-6", FES_CB_KIND})
+CHRONOLOGICAL_KINDS = (*EXTRA_CASUAL_KINDS, *FES_KINDS)
 CASUAL_OVERRIDES = {
     "mano": {3: 4},
     "meguru": {2: 4, 3: 6},
@@ -47,9 +60,11 @@ CASUAL_OVERRIDES = {
     "hinana": {2: 5, 3: 7},
     "hana": {2: 5},
 }
+WHITE_WING_KIND = "white-wing"  # 【白いツバサ】: every idol's classic casual look, the visitor default
 VARIANT_DIRS = {
-    "cb": "", "stand": "stand/", "idol-road": "idol-road/", "staff": "staff/",
-    **{kind: f"{kind}/" for kind in CASUAL_ORDERS},
+    "cb": "", "stand": "stand/", "idol-road": "idol-road/",
+    WHITE_WING_KIND: "white-wing/", "staff": "staff/",
+    **{kind: f"{kind}/" for kind in (*CASUAL_ORDERS, *EXTRA_CASUAL_KINDS, *FES_KINDS)},
 }
 STAFF_ID = 91
 STAFF_CARD = "2040910010"
@@ -88,6 +103,58 @@ def casual_card_id(key: str, kind: str) -> str:
     return f"104{KEYS.index(key) + 1:03d}{order:03d}0"
 
 
+def select_chronological_card(key: str, kind: str, directory: list[dict]) -> dict | None:
+    """Pick +2 chronological P_SSR casual cards or matching FES costumes per idol."""
+    pssr = sorted(
+        (row for row in directory if row.get("dressType") == "P_SSR" and str(row.get("enzaId", "")).startswith("104")),
+        key=lambda row: int(row["enzaId"]),
+    )
+    if kind in EXTRA_CASUAL_KINDS:
+        used = {casual_card_id(key, existing) for existing in CASUAL_ORDERS}
+        candidates = [
+            row for row in pssr
+            if row["enzaId"] not in used and row["enzaId"] not in REPLACED_CASUAL_CARDS
+        ]
+        index = EXTRA_CASUAL_KINDS.index(kind)
+    elif kind in FES_BASE_KINDS:
+        candidates = pssr
+        index = FES_BASE_KINDS.index(kind)
+    elif kind in FES_MATCH_KINDS:
+        by_id = {row.get("enzaId"): row for row in pssr}
+        casual_ids: list[str] = []
+        for cid in (casual_card_id(key, k) for k in CASUAL_ORDERS):
+            if cid not in REPLACED_CASUAL_CARDS and cid not in casual_ids:
+                casual_ids.append(cid)
+        for extra_kind in EXTRA_CASUAL_KINDS:
+            extra_row = select_chronological_card(key, extra_kind, directory)
+            cid = extra_row["enzaId"] if extra_row else None
+            if cid and cid not in REPLACED_CASUAL_CARDS and cid not in casual_ids:
+                casual_ids.append(cid)
+        covered = {row["enzaId"] for row in pssr[:len(FES_BASE_KINDS)]}
+        remaining = [cid for cid in casual_ids if cid not in covered]
+        index = FES_MATCH_KINDS.index(kind)
+        if index >= len(remaining):
+            if kind in OPTIONAL_FES_KINDS:
+                return None
+            raise ValueError(f"Insufficient matching casual cards for {key}/{kind}")
+        target_id = remaining[index]
+        if target_id not in by_id:
+            raise ValueError(f"P_SSR {target_id} is missing from dresslist for {key}/{kind}")
+        return by_id[target_id]
+    elif kind == FES_CB_KIND:
+        selected = next((dress for dress in directory
+                         for asset in dress.get("assets", {}).get("idols", [])
+                         if asset.get("type") == "cb" and asset.get("path", "").startswith("spine/idols/cb/")), None)
+        if selected is None or not str(selected.get("enzaId", "")).startswith("105"):
+            return None
+        return selected
+    else:
+        raise ValueError(f"Not a chronological wardrobe kind: {kind}")
+    if index >= len(candidates):
+        raise ValueError(f"Insufficient P_SSR cards in dresslist for {key}/{kind}")
+    return candidates[index]
+
+
 def prepare_vendor(fetch: bool) -> None:
     records = []
     for alias, url in VENDOR_FILES.items():
@@ -112,7 +179,14 @@ def prepare_character(key: str, fetch: bool, kind: str = "cb") -> dict:
     directory_url = API + f"dresslist?idolId={idol_id}"
     directory_bytes = source_bytes(directory_url, character_cache / "dresslist.json", fetch)
     directory = json.loads(directory_bytes)
-    if kind in CASUAL_ORDERS or kind in ("idol-road", "staff"):
+    if kind == WHITE_WING_KIND:
+        # Listed as Anniversary for the older idols and P_SR for the newer ones.
+        card_id = f"193{idol_id:03d}0010"
+        dress = next((row for row in directory if row.get("enzaId") == card_id), None)
+        if dress is None:
+            raise ValueError(f"{card_id} is missing from the dress list")
+        model_path = f"spine/idols/cb/{card_id}/"
+    elif kind in CASUAL_ORDERS or kind in ("idol-road", "staff"):
         card_id = casual_card_id(key, kind) if kind in CASUAL_ORDERS else (
             STAFF_CARD if kind == "staff" else f"194{idol_id:03d}0010")
         rarity = "S_SSR" if kind == "staff" else "P_SSR"
@@ -123,6 +197,13 @@ def prepare_character(key: str, fetch: bool, kind: str = "cb") -> dict:
         # Use the card ID even if its dress-list entry omits the SD model.
         asset_type = "cb" if kind in CASUAL_ORDERS else "cb_costume"
         model_path = f"spine/idols/{asset_type}/{card_id}/"
+    elif kind in CHRONOLOGICAL_KINDS:
+        dress = select_chronological_card(key, kind, directory)
+        if dress is None:
+            return None
+        card_id = dress["enzaId"]
+        asset_type = "cb" if kind in EXTRA_CASUAL_KINDS else "cb_costume"
+        model_path = f"spine/idols/{asset_type}/{card_id}/"
     else:
         selected = next(((dress, asset["path"]) for dress in directory
                          for asset in dress.get("assets", {}).get("idols", [])
@@ -132,7 +213,7 @@ def prepare_character(key: str, fetch: bool, kind: str = "cb") -> dict:
         dress, model_path = selected
     base = ASSETS + model_path
     asset_cache = cache
-    if kind in CASUAL_ORDERS and (kind != "first-ssr-casual" or not card_id.endswith("0010")):
+    if kind in CHRONOLOGICAL_KINDS or (kind in CASUAL_ORDERS and (kind != "first-ssr-casual" or not card_id.endswith("0010"))):
         asset_cache /= card_id
     raw_json = source_bytes(base + "data.json", asset_cache / "data.json", fetch)
     raw_atlas = source_bytes(base + "data.atlas", asset_cache / "data.atlas", fetch)
@@ -164,13 +245,15 @@ def prepare_character(key: str, fetch: bool, kind: str = "cb") -> dict:
     animations = list(skeleton.get("animations", {}))
     write_module(OUTPUT / prefix / f"{key}.js", {"skeleton": skeleton, "atlas": atlas,
                                        "pages": pages, "animations": animations})
+    wardrobe = analyze_wardrobe_model(skeleton, kind, dress_name=dress.get("dressName"), idol_key=key)
     metadata = {"module": f"./{prefix}{key}.js", "kind": kind, "idolId": idol_id, "cardId": dress.get("enzaId"),
                 "spineVersion": skeleton.get("skeleton", {}).get("spine"),
                 "animations": animations,
                 "bones": [{field: bone[field] for field in ("name", "parent") if field in bone}
                           for bone in skeleton["bones"]],
                 "bounds": {field: skeleton.get("skeleton", {}).get(field, 0)
-                           for field in ("x", "y", "width", "height")}}
+                           for field in ("x", "y", "width", "height")},
+                "wardrobe": wardrobe}
     write_json(cache / "report.json", {"key": key, "idolId": idol_id, "dressName": dress.get("dressName"),
                                       "modelPath": model_path, "metadata": metadata, "sources": records})
     return metadata
@@ -180,13 +263,23 @@ def write_index() -> dict:
     available = {}
     for key in (*KEYS, "hazuki"):
         models = {}
+        dl_path = PRIVATE / key / "dresslist.json"
+        directory = json.loads(dl_path.read_text(encoding="utf-8")) if dl_path.is_file() else None
         for kind, prefix in VARIANT_DIRS.items():
             cache = PRIVATE / key if kind == "cb" else PRIVATE / key / kind
             report = cache / "report.json"
             if report.is_file() and (OUTPUT / prefix / f"{key}.js").is_file():
                 metadata = json.loads(report.read_text(encoding="utf-8"))["metadata"]
-                if kind not in CASUAL_ORDERS or metadata["cardId"] == casual_card_id(key, kind):
-                    models[kind] = metadata
+                if kind in CASUAL_ORDERS and metadata["cardId"] != casual_card_id(key, kind):
+                    continue
+                if kind in CHRONOLOGICAL_KINDS and directory is not None:
+                    try:
+                        expected_row = select_chronological_card(key, kind, directory)
+                    except ValueError:
+                        continue
+                    if expected_row is None or metadata["cardId"] != expected_row["enzaId"]:
+                        continue
+                models[kind] = metadata
         if models:
             # Preserve existing cb top-level consumers, adding explicit model variants.
             available[key] = {**models.get("cb", {}), "models": models}
@@ -203,6 +296,8 @@ def prepare_outfits(key: str, fetch: bool, kinds: tuple[str, ...]) -> list[str]:
         label = f"{key}/{kind}"
         try:
             result = prepare_character(key, fetch, kind)
+            if result is None:
+                continue
             print(f"{label}: {len(result['animations'])} original animations", flush=True)
         except (OSError, ValueError, KeyError) as exc:
             failed.append(label)
@@ -214,8 +309,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fetch", action="store_true", help="Explicitly allow fetching missing public sources")
     parser.add_argument("--only", choices=(*KEYS, "hazuki"), help="Prepare one character first")
-    parser.add_argument("--kind", choices=(*VARIANT_DIRS, "all", "casual"), default="cb",
-                        help="Use casual for the visitor outfits or staff for Hazuki")
+    parser.add_argument("--kind", choices=(*VARIANT_DIRS, "all", "casual", "fes", "wardrobe"), default="cb",
+                        help="Use casual/fes/wardrobe for visitor outfits or staff for Hazuki")
     args = parser.parse_args()
     roster = ("hazuki",) if args.kind == "staff" else KEYS
     if args.only and args.only not in roster:
@@ -225,7 +320,12 @@ def main() -> int:
         source_bytes(API + "idollist", PRIVATE / "idollist.json", True)
     prepare_vendor(args.fetch)
     failed = []
-    groups = {"all": ("cb", "stand"), "casual": tuple(CASUAL_ORDERS)}
+    groups = {
+        "all": ("cb", "stand"),
+        "casual": (WHITE_WING_KIND, *CASUAL_ORDERS, *EXTRA_CASUAL_KINDS),
+        "fes": FES_KINDS,
+        "wardrobe": (WHITE_WING_KIND, "cb", *CASUAL_ORDERS, *EXTRA_CASUAL_KINDS, *FES_KINDS, "idol-road"),
+    }
     kinds = groups.get(args.kind, (args.kind,))
     with ThreadPoolExecutor(max_workers=min(6, len(selected))) as pool:
         pending = [pool.submit(prepare_outfits, key, args.fetch, kinds) for key in selected]

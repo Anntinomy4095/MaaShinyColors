@@ -55,7 +55,8 @@
             "[JumpBack]SC.Startup.TouchToStart",
             "[JumpBack]SC.Startup.CollaboReport.Close",
             "SC.Common.HomeReached",
-            "[JumpBack]SC.Nav.BackOne"
+            "[JumpBack]SC.Nav.BackOne",
+            "[JumpBack]SC.Nav.UnknownPage.Back"
         ],
         "on_error": [
             "SC.Common.Stop.GachaAnnouncement",

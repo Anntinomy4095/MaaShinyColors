@@ -118,6 +118,36 @@ class PlayDecisionTests(unittest.TestCase):
     def events(self):
         return [r["event"] for r in self.log.records]
 
+    def test_ex_frontier_binds_the_selected_area_and_target_before_play(self):
+        play = self.play()
+        play.unit_ready = True
+        self.assertEqual(self.kinds(play, [
+            main(7, 8), main(8), FakeReader("main", top=8, terminal_ex=True),
+            stages(7, 21), stages(8, 21), stages(8, 23), info(22), info(23),
+        ]), ["area_next", "wait", "area_open", "wait", "wait", "stage_decide", "wait", "live_start"])
+        self.assertEqual(play.target, (8, 23))
+        self.assertEqual(len(self.authority.grants), 1)
+
+    def test_next_stage_can_cross_an_area_boundary_after_a_verified_win(self):
+        play = self.play()
+        play.unit_ready = True
+        self.assertEqual(self.kinds(play, [
+            main(2, lock=2), stages(2, 6), info(6), page("result", word="win"),
+            stages(2, 6, rights=(19, 20)), stages(3, 7, rights=(19, 20)), info(7, rights=(19, 20)),
+        ]), ["area_open", "stage_decide", "live_start", "next_stage", "wait", "stage_decide", "live_start"])
+        self.assertEqual((play.target, play.consumed), ((3, 7), 1))
+
+    def test_last_win_and_no_available_rights_go_straight_back_to_skip(self):
+        play = self.play()
+        play.unit_ready = True
+        self.assertEqual(self.kinds(play, [stages(8, 25), info(25), page("result", word="win"),
+                                          main(7, 8, rights=(19, 20))]),
+                         ["stage_decide", "live_start", "area_select", "none"])
+        self.assertEqual((play.reason, play.consumed), ("frontier_cleared", 1))
+        play = self.play(rights_reserve=2)
+        self.assertEqual(self.kinds(play, [main(1, 2, rights=(2, 20))]), ["none"])
+        self.assertEqual((play.phase, play.reason, self.authority.grants), ("ended", "rights_used", []))
+
     def test_frontier_area_unit_and_one_live(self):
         play = self.play(unit=2)
         self.assertEqual(self.kinds(play, [
@@ -147,11 +177,10 @@ class PlayDecisionTests(unittest.TestCase):
         play = self.play(retries=1)
         play.unit_ready = True
         seq = [stages(1, 3), info(3), page("touch"), page("live"), page("result", word="lose")]
-        self.assertEqual(self.kinds(play, seq), ["stage_decide", "live_start", "touch", "skip", "area_select"])
+        self.assertEqual(self.kinds(play, seq), ["stage_decide", "live_start", "touch", "skip", "retry"])
         self.assertEqual(play.losses, {3: 1})
-        # a loss that did not consume (rights unchanged) is verified as such; one retry is allowed
-        self.assertEqual(self.kinds(play, [main(1, lock=1, rights=(20, 20)), stages(1, 3), info(3)]),
-                         ["area_open", "stage_decide", "live_start"])
+        # a loss that did not consume (rights unchanged) goes directly back to info; one retry is allowed
+        self.assertEqual(self.kinds(play, [info(3, rights=(20, 20))]), ["live_start"])
         self.assertEqual(play.consumed, 0)
         self.assertEqual(self.kinds(play, [page("touch"), page("live"), page("result", word="lose")]),
                          ["touch", "skip", "area_select"])
@@ -169,14 +198,42 @@ class PlayDecisionTests(unittest.TestCase):
         seq = [stages(2, 17), info(17, rights=(9, 20)), page("touch"), page("live"), page("lose_notice"),
                page("lose_notice"), page("result")]
         self.assertEqual(self.kinds(play, seq), ["stage_decide", "live_start", "touch", "skip", "lose_close",
-                                                 "wait", "area_select"])
+                                                 "wait", "retry"])
         result = next(r for r in self.log.records if r["event"] == "play_result")
         self.assertEqual((result["result"], result["returned"]), ("lose", True))
         self.assertEqual(play.losses, {17: 1})
-        # back on Match main the unchanged rights verify the return; the retry plays the same stage again
-        self.assertEqual(self.kinds(play, [main(2, lock=2, rights=(9, 20)), stages(2, 17), info(17, rights=(9, 20))]),
-                         ["area_open", "stage_decide", "live_start"])
+        # もう1度挑戦 returns straight to info; unchanged rights verify the return before retrying
+        self.assertEqual(self.kinds(play, [info(17, rights=(9, 20))]), ["live_start"])
         self.assertEqual((play.consumed, play.lives[0]["consumed"]), (0, False))
+
+    def test_ex_multiple_retries_stay_on_stage_until_exhausted(self):
+        play = self.play(retries=3)
+        play.unit_ready = True
+        self.assertEqual(self.kinds(play, [FakeReader("main", top=8, terminal_ex=True), stages(8, 23),
+                                           info(23, rights=(20, 20))]),
+                         ["area_open", "stage_decide", "live_start"])
+        for attempt in range(3):
+            self.assertEqual(self.kinds(play, [page("touch"), page("live"), page("lose_notice"), page("result"),
+                                               info(23, rights=(20, 20))]),
+                             ["touch", "skip", "lose_close", "retry", "live_start"], f"retry {attempt + 1}")
+        self.assertEqual(self.kinds(play, [page("touch"), page("live"), page("lose_notice"), page("result"),
+                                           main(1, 2, rights=(20, 20))]),
+                         ["touch", "skip", "lose_close", "area_select", "none"])
+        self.assertEqual((play.phase, play.reason, play.consumed), ("ended", "retries_used", 0))
+        self.assertEqual(play.summary()["losses"], 4)
+
+    def test_retry_node_bound_in_pipeline_and_action_table(self):
+        nodes = json.loads((ROOT / "assets/resource/base/pipeline/match.json").read_text(encoding="utf-8"))
+        table = json.loads((ROOT / "assets/input/pipeline_actions.json").read_text(encoding="utf-8"))
+        nxt = nodes["SC.Match.Main"]["next"]
+        self.assertLess(nxt.index("[JumpBack]SC.Match.Play.Retry"), nxt.index("[JumpBack]SC.Match.Play.AreaSelect"))
+        node = nodes["SC.Match.Play.Retry"]
+        self.assertEqual(node["all_of"], ["SC.Match.Play.Want.Retry", "SC.Match.Play.Result.Guard"])
+        action = next(a for a in table["actions"] if a["id"] == "match-play-retry")
+        self.assertFalse(action["consuming"])
+        self.assertEqual(action["family"], "match-fes")
+        self.assertEqual(action["rect"], node["target"])
+        self.assertIn("SC.Match.Play.Retry", action["nodes"])
 
     def test_a_result_or_lose_notice_left_from_before_is_left_first(self):
         play = self.play()
@@ -347,10 +404,38 @@ class PlayDecisionTests(unittest.TestCase):
         self.assertEqual(self.kinds(play, [main(a, a + 1) for a in range(1, 6)]), ["area_next"] * 5)
         self.assertEqual(self.kinds(play, [main(6, lock=6), stages(6, 19), info(19, rights=(8, 20)),
                                            page("touch"), page("live"), page("lose_notice"), page("result")]),
-                         ["area_open", "stage_decide", "live_start", "touch", "skip", "lose_close", "area_select"])
+                         ["area_open", "stage_decide", "live_start", "touch", "skip", "lose_close", "retry"])
         kinds = self.kinds(play, [main(1, 2, rights=(8, 20))] + [main(a, a + 1) for a in range(2, mpl.MAX_AREA_TAPS + 1)])
         self.assertEqual(kinds, ["area_next"] * mpl.MAX_AREA_TAPS)
         self.assertEqual((play.phase, play.consumed), ("navigate", 0))
+
+    def test_non_ex_and_cross_area_lose_retry_directly_then_fall_back_to_area_select(self):
+        # Non-EX stage (A3-S8): retries directly via もう1度挑戦 until retries are exhausted, then エリア選択へ.
+        play = self.play(retries=2)
+        play.unit_ready = True
+        self.assertEqual(self.kinds(play, [main(3, lock=3), stages(3, 8), info(8, rights=(10, 20)),
+                                           page("touch"), page("live"), page("lose_notice"), page("result")]),
+                         ["area_open", "stage_decide", "live_start", "touch", "skip", "lose_close", "retry"])
+        self.assertEqual(self.kinds(play, [info(8, rights=(10, 20)), page("touch"), page("live"),
+                                           page("lose_notice"), page("result")]),
+                         ["live_start", "touch", "skip", "lose_close", "retry"])
+        self.assertEqual(self.kinds(play, [info(8, rights=(10, 20)), page("touch"), page("live"),
+                                           page("lose_notice"), page("result")]),
+                         ["live_start", "touch", "skip", "lose_close", "area_select"])
+        self.assertEqual((play.phase, play.reason, play.losses), ("returning", "retries_used", {8: 3}))
+
+        # Cross-area win -> 次のステージへ (area unknown, target = (None, 7)) -> LOSE also retries directly.
+        play2 = self.play(retries=1)
+        play2.unit_ready = True
+        self.assertEqual(self.kinds(play2, [main(2, lock=2), stages(2, 6), info(6, rights=(10, 20)),
+                                            page("touch"), page("live"), page("result", word="win")]),
+                         ["area_open", "stage_decide", "live_start", "touch", "skip", "next_stage"])
+        self.assertEqual(play2.target, (None, 7))
+        self.assertEqual(self.kinds(play2, [info(7, rights=(9, 20)), page("touch"), page("live"),
+                                            page("lose_notice"), page("result")]),
+                         ["live_start", "touch", "skip", "lose_close", "retry"])
+        self.assertEqual(self.kinds(play2, [info(7, rights=(9, 20))]), ["live_start"])
+        self.assertEqual(play2.losses, {7: 1})
 
     def test_navigation_budget_between_lives(self):
         play = self.play()
@@ -396,6 +481,19 @@ class RuntimeTests(unittest.TestCase):
 
     def events(self, runtime):
         return [e["event"] for e in runtime.log.events()]
+
+    def test_play_reuses_only_the_current_capture_and_rolls_back_an_unsent_tap(self):
+        runtime = self.runtime(FakeAuthority())
+        seq = 1
+        runtime.capture_seq = lambda: seq
+        with mock.patch.object(mpl, "Reader", side_effect=[main(1, 2), main(2, lock=2)]) as read:
+            for _ in range(20):
+                self.assertEqual(runtime.play_decide(None, IMAGE).kind, "area_next")
+            self.assertEqual(read.call_count, 1)
+            seq += 1
+            self.assertEqual(runtime.play_decide(None, IMAGE).kind, "area_open")
+            self.assertEqual(runtime.play.area_taps, 0)
+            self.assertEqual(read.call_count, 2)
 
     def test_play_starts_only_when_live_start_may_spend(self):
         runtime = self.runtime(FakeAuthority())
@@ -600,6 +698,38 @@ NATIVE = {"main_a1": "20261031T004316432944Z-capture.png", "main_a2": "20261031T
           "unit3_filled": "20261031T004848595619Z-capture.png", "lose_notice": "20261031T035530840961Z-capture.png"}
 
 
+class AreaReaderTests(unittest.TestCase):
+    def setUp(self):
+        self.image = np.full((720, 1280, 3), 240, dtype=np.uint8)
+        for y in (212, 326):
+            self.image[y:y + 3, 50:360] = (180, 100, 240)
+        self.texts = {mpl.AREA_HEADERS[0]: "Jア7Hard", mpl.AREA_HEADERS[1]: "JアEXHard",
+                      mpl.AREA_LABELS[0]: "エリア7", mpl.AREA_LABELS[1]: "エリアEX"}
+        self.vision = mock.Mock()
+        self.vision.text.side_effect = lambda image, box, threshold: self.texts.get(tuple(box))
+        self.reader = mpl.Reader(self.vision)
+
+    def test_reflection_uses_body_text_only_on_selected_undimmed_cards(self):
+        self.assertEqual(self.reader.main(self.image), {"top": 7, "next": 8, "lock": None, "rights": None})
+        self.image[410:449, 150:300] = 55
+        self.assertIsNone(self.reader.main(self.image)["next"])
+        self.texts[mpl.NEXT_LOCK] = "エリア7のステージをすべてクリア"
+        self.assertEqual(self.reader.main(self.image), {"top": 7, "next": None, "lock": 7, "rights": None})
+        self.image[211:218] = 0
+        self.assertIsNone(self.reader.main(self.image)["top"])
+
+    def test_ex_is_explicit_and_normal_area_pair_does_not_read_lock_text(self):
+        self.texts.update({mpl.AREA_HEADERS[0]: "エリア4Hard", mpl.AREA_HEADERS[1]: "エリア5Hard"})
+        self.assertEqual(self.reader.main(self.image)["next"], 5)
+        self.assertEqual(self.vision.text.call_count, 2)
+        self.texts[mpl.AREA_HEADERS[0]] = "エリアEXHard"
+        self.assertIsNone(self.reader.main(self.image)["top"])
+        self.texts[mpl.AREA_LABELS[0]] = "エリア8"
+        self.assertIsNone(self.reader.main(self.image)["top"])
+        self.texts[mpl.AREA_LABELS[0]] = "エリアEX"
+        self.assertTrue(self.reader.main(self.image)["terminal_ex"])
+
+
 class NativeVision:
     """``task_custom.Vision`` on a private PNG: Maa node probes for ``hit`` and the Maa OCR model for ``text``."""
 
@@ -636,6 +766,28 @@ def native(name):
 
     frame = FRAMES + NATIVE[name]
     return mpl.Reader(NativeVision(frame)), np.ascontiguousarray(rgb(frame)[:, :, ::-1])
+
+
+class AreaReplayTests(unittest.TestCase):
+    def check_area(self, frame, top, following, lock):
+        from tests.maa_probe import rgb
+
+        if not maa_ready(frame):
+            self.skipTest("需要原生 Match 区域截图和 Maa OCR 模型")
+        reader = mpl.Reader(NativeVision(frame))
+        image = np.ascontiguousarray(rgb(frame)[:, :, ::-1])
+        self.assertEqual(reader.page(image), "main")
+        self.assertEqual(reader.main(image), {"top": top, "next": following, "lock": lock, "rights": None})
+
+    def test_reflected_header_and_locked_ex(self):
+        folder = "dev_assets/private/sample-live-20261011/"
+        self.check_area(folder + "54-match-main-areas4-7.png", 4, 5, None)
+        self.check_area(folder + "56-match-main-area7-ex-locked.png", 7, None, 7)
+
+    def test_unlocked_ex(self):
+        for stamp in ("20261215T122846070795Z", "20261219T145947666831Z"):
+            with self.subTest(stamp=stamp):
+                self.check_area(f"dev_assets/private/run_logs/samples/match-after-skip-{stamp}/frame-002.png", 7, 8, None)
 
 
 @unittest.skipUnless(maa_ready(*(FRAMES + f for f in NATIVE.values())),

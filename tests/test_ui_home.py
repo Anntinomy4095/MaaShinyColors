@@ -34,57 +34,58 @@ class TabLayoutTests(unittest.TestCase):
         block = header[header.index("export const TABS = ["):header.index("];", header.index("export const TABS = ["))]
         tabs = re.findall(r'\{ key: "(\w+)", label: "([^"]+)"(, dev: true)? \}', block)
         self.assertEqual([(k, l, bool(d)) for k, l, d in tabs], [
-            ("home", "主页", False), ("tasks", "任务", False), ("produce", "Produce", False), ("resources", "资源", False), ("knowhow", "ノウハウ", False),
+            ("home", "主页", False), ("tasks", "任务", False), ("produce", "培育", False), ("resources", "资源", False), ("knowhow", "书库", False),
             ("settings", "设置", False)])
 
     def test_app_panels_aliases_and_default_tab(self):
         app = read("app.js")
         tags = app[app.index("const PANEL_TAGS = {"):app.index("};", app.index("const PANEL_TAGS = {"))]
         self.assertEqual(re.findall(r"^\s+(\w+): \"(sc-[\w-]+)\"", tags, re.M), [
-            ("live", "sc-live-panel"), ("home", "sc-home-panel"), ("tasks", "sc-task-panel"), ("produce", "sc-wing-panel"), ("resources", "sc-resource-panel"), ("knowhow", "sc-knowhow-panel"),
+            ("live", "sc-live-panel"), ("s283", "sc-s283-panel"), ("home", "sc-home-panel"), ("tasks", "sc-task-panel"), ("produce", "sc-wing-panel"), ("resources", "sc-resource-panel"), ("knowhow", "sc-knowhow-panel"),
             ("settings", "sc-settings-panel")])
-        self.assertIn('const TAB_ALIASES = { daily: "home", logs: "live", wing: "produce" };', app)
-        self.assertIn(': "home",\n    logOpen:', app)
+        self.assertIn('const TAB_ALIASES = { daily: "home", logs: "home", wing: "produce" };', app)
+        self.assertIn(': "home",\n    logDrawer:', app)
         self.assertIn('store.state = { ...state, activeTab: "home" };', app)
-        self.assertIn('import "./components/home-panel.js";', app)
-        # 2026-11-19: 日志 / 运行记录 are views of the hidden 「运行中」 panel (no extra tab)
-        self.assertIn('import { logAside } from "./components/log-panel.js";', app)
-        self.assertIn('openLogs: () => store.set({ activeTab: "live", logView: "logs", logSeenTs: Date.now() }),', app)
-        self.assertIn('toggleDrawer: (key) => { if (["logOpen", "historyOpen"].includes(key))', app)
+        self.assertIn('import { updateHomeTick } from "./components/home-panel.js";', app)
+        # 2026-12-24 (user): 日志 is a drawer over the page (a column from 1200 px); opening it never changes the tab
+        self.assertIn('import { logPanel, logsShown } from "./components/log-panel.js";', app)
+        opened = app[app.index("function showLogs("):app.index("function renderLogs(")] + app[app.index("    openLogs: "):app.index("    setDailyManual: ")]
+        self.assertNotIn("activeTab", opened)
+        self.assertIn("[parts.rail, parts.body].forEach((el) => { el.inert = open; });", app)
 
-    def test_task_panel_has_a_log_strip_that_opens_the_live_panel_logs(self):
+    def test_log_has_one_entry_in_the_header(self):
         panel = read("components/task-panel.js")
-        self.assertIn('import { logStrip } from "./log-panel.js";', panel)
-        # from 1200 px the 运行 column holds the log and 开始 instead
-        self.assertIn('this.append(head, planRow, scroll, ...(state.wide === "aside" ? [] : [logStrip(state, actions), dailyRunView(state, actions)]));', panel)
+        self.assertNotIn("logStrip", panel)
+        self.assertIn('this.append(head, planRow, scroll, dailyRunView(state, actions));', panel)
         log = read("components/log-panel.js")
         self.assertNotIn("customElements.define", log)
-        for needle in ('"按级别筛选"', '"按任务筛选"', '"搜索日志"', '"运行记录"', 'onclick: () => actions.openLogs() },'):
+        for needle in ('"按级别筛选"', '"按任务筛选"', '"搜索日志"', '"运行记录"', 'onclick: () => actions.closeLogs() }'):
             self.assertIn(needle, log)
         header = read("components/header.js")
         self.assertNotIn('key: "logs"', header)
-        self.assertIn('(!t.live || state.liveTab === true || state.activeTab === "live")', header)
-        self.assertIn('{ ...t, label: "日志", icon: "logs" }', header)   # idle: the hidden panel opens as 日志
+        self.assertIn('(!t.live || state.liveTab === true)', header)
+        self.assertIn('onclick: () => (shown ? actions.closeLogs() : actions.openLogs())', header)
         live = read("components/live-panel.js")
-        self.assertIn('this.append(logViewSwitch(state, actions, view, Boolean(model)));', live)
-        self.assertIn('if (panel && panel._view && panel._view !== "run") return true;', live)
+        self.assertNotIn("logViewSwitch", live)
+        self.assertIn('if (w || (state.wide === "aside" && logsShown(state))) return;', live)   # the docked column shows it already
 
     def test_home_panel_is_display_only(self):
-        home = read("components/home-panel.js")
+        home = read("components/home-panel.js") + read("components/notice-card.js")   # noticeRow: the row's one action
         self.assertIn('customElements.define("sc-home-panel", HomePanel);', home)
-        # Tab switches and the one 「开始日常」 button, which is exactly the 任务 tab's 开始 (actions.startRun:
+        # Tab switches and the one 「开始日常」 button, which is exactly the 任务 tab's 开始 (actions.startAll:
         # same blockers, read-only run, host policy); never a bridge request or a spend. 2026-10-12: the manual 免费十连
         # tick is replaced by a read-only 免费ガシャ banner (no action at all).
         for forbidden in ("bridge.", "\"run.start\"", "setOption", "allow_spend", "spend_flags", "setDailyManual"):
             self.assertNotIn(forbidden, home)
+        # 0.2 定稿: the card also stops a run and opens 日志 / 运行记录; × closes every reminder at once (closeNotes)
         # 2026-10-26: 已核对 (hides a reminder, retries nothing) and 去修改 (opens the task's settings); 2026-10-27: × closes
-        # any other line (closeNote: hidden for the day while its text is unchanged)
-        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startRun", "ackStatus", "openTask", "closeNote", "addTask", "setEnabled",
-                                                                          "openUpdateSection"})   # 去导出 opens 设置 → 更新与关于
+        # any other line (closeNotes: hidden for the day while its text is unchanged)
+        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startAll", "stopRun", "ackStatus", "openTask", "closeNotes", "addTask", "setEnabled",
+                                                                          "openLogs", "openHistory", "openUpdateSection", "openRerun"})   # 2026-12-13: 去导出 opens 设置 → 更新与关于
         self.assertIn('{ id: "jewel", label: "ジュエル" }', home)
         self.assertNotIn('id: "bronze_ticket"', home)
-        self.assertEqual(home.count("actions.startRun()"), 1)
-        self.assertIn("disabled: !enabled.length || blockers.length > 0 || live.length > 0", home)   # 2026-10-26: not ready → disabled
+        self.assertEqual(home.count("actions.startAll()"), 1)
+        self.assertIn('{ glyphName: "play", disabled: true, title: why || null }', home)   # 2026-10-26: not ready → disabled, reason in the tooltip
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -152,11 +153,38 @@ class HomeHelpersJsTests(unittest.TestCase):
         self.assertEqual({k: out["sameDay"][k] for k in ("done", "total", "claimable")}, {"done": 2, "total": 3, "claimable": 1})
         self.assertIsNone(out["nextDay"])
         self.assertIsNone(out["junk"]["weekly"])
-        self.assertEqual(out["nudge"], ["本周 Produce 周常还差 2 次（周日 05:00 刷新）"] * 2 + [None, None, None])
+        self.assertEqual(out["nudge"], ["本周培育周常还差 2 次（周日 05:00 刷新）"] * 2 + [None, None, None])
         home = read("components/home-panel.js")  # the tiles use these reads; a configured trusted count still wins
         self.assertIn("weeklyProduceFromMissions(pages?.weekly, now)", home)
         self.assertIn("dailyMissionSummary(pages?.daily, now)", home)
+        self.assertIn("weeklyMissionSummary(pages?.weekly, now)", home)
         self.assertIn("done: trusted ?? read?.done ?? null", home)
+        for cell in ('fact("daily", "日常"', 'fact("weekly", "周常"', 'fact("business",'):   # 0.2 定稿: 资源与进度
+            self.assertIn(cell, home)
+
+    def test_week_counters_and_business_remaining_time(self):
+        out = run_node(
+            "import { passiveMissions, dailyMissionSummary, weeklyMissionSummary, passiveBusiness, businessSummary } from './ui/components/passive-readings.js';"
+            "const at = '2026-10-22T10:00:00+00:00';"
+            "const now = new Date('2026-10-22T10:15:00Z');"
+            "const m = passiveMissions({ readings: {"
+            " 'missions.mission_daily': { value: { counter: [1, 5], rows: [{ title: 'x', status: 'claimable', progress: [1, 1] }], rows_visible_only: true }, observed_at: at },"
+            " 'missions.mission_weekly': { value: { counter: [6, 6], rows: [{ title: 'y', status: 'claimed', progress: [5, 5] }], rows_visible_only: true }, observed_at: at }"
+            "} });"
+            "const running = businessSummary(passiveBusiness({ readings: { 'business.status': { value: { state: 'running', remaining_s: 3600, duration_s: 43200, ends_at: '2026-10-22T11:00:00+00:00' }, observed_at: at } } }), now);"
+            "const done = businessSummary(passiveBusiness({ readings: { 'business.status': { value: { state: 'running', ends_at: '2026-10-22T10:10:00+00:00' }, observed_at: at } } }), now);"
+            "const tea = businessSummary(passiveBusiness({ readings: { 'business.status': { value: { state: 'tea_time', ends_at: '2026-10-22T12:00:00+00:00' }, observed_at: at } } }), now);"
+            "const empty = businessSummary(passiveBusiness({ readings: { 'business.status': { value: { state: 'empty' }, observed_at: at } } }), now);"
+            "const bad = passiveBusiness({ readings: { 'business.status': { value: { state: 'unknown' }, observed_at: at } } });"
+            "console.log(JSON.stringify({ d: dailyMissionSummary(m.daily, now), w: weeklyMissionSummary(m.weekly, now),"
+            " running, done, tea, empty, bad }));")
+        self.assertEqual((out["d"]["done"], out["d"]["total"], out["d"]["claimable"], out["d"]["visibleOnly"]), (1, 5, 1, False))
+        self.assertEqual((out["w"]["done"], out["w"]["total"], out["w"]["claimable"], out["w"]["visibleOnly"]), (6, 6, 0, False))
+        self.assertEqual(out["running"]["text"], "45分")
+        self.assertEqual(out["done"]["text"], "已完成")
+        self.assertEqual(out["tea"]["text"], "茶歇 1时45分")
+        self.assertEqual(out["empty"]["text"], "未派遣")
+        self.assertIsNone(out["bad"])
 
     def test_next_rollover_is_jst_0500(self):
         out = run_node(
@@ -175,7 +203,7 @@ class HomeHelpersJsTests(unittest.TestCase):
         script = (
             "import { readFileSync } from 'node:fs';"
             "import { profileFromPreset } from './ui/components/store.js';"
-            "import { attentionItems, runOutcome, runCounts } from './ui/components/daily-panel.js';"
+            "import { attentionItems, runOutcome } from './ui/components/daily-panel.js';"
             "const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));"
             "const annotations = JSON.parse(readFileSync('ui/annotations.json', 'utf8'));"
             "const demo = JSON.parse(readFileSync('ui/fixtures/demo-state.json', 'utf8'));"
@@ -185,7 +213,7 @@ class HomeHelpersJsTests(unittest.TestCase):
             "const calm = { ...base, host: { connected: true }, runs: [], ledger: [], taskStatus: {} };"
             "const off = { ...calm, host: { connected: false } };"
             "console.log(JSON.stringify({ busy: attentionItems(busy, '2026-10-04'), calm: attentionItems(calm, '2026-10-04'),"
-            " off: attentionItems(off, '2026-10-04'), outcome: runOutcome(demo.runs[0]), counts: runCounts(demo.runs[0]) }));")
+            " off: attentionItems(off, '2026-10-04'), outcome: runOutcome(demo.runs[0]) }));")
         out = run_node(script)
         keys = [i["key"] for i in out["busy"]]
         self.assertEqual(keys, ["task:Shop", "run:MatchSkip", "feedback", "ledger", "host"])  # demo host: game input off
@@ -194,13 +222,13 @@ class HomeHelpersJsTests(unittest.TestCase):
         self.assertNotIn(".cmd", out["busy"][4]["text"])
         self.assertIn("未执行", out["busy"][0]["text"])
         self.assertIn("2 条消耗记录待核对", out["busy"][3]["text"])
-        # after an error, where to export the issue bundle; the line opens 设置 → 更新与关于
-        self.assertEqual(out["busy"][2]["text"], "部分任务出错：可于设置 → 更新与关于 → 导出问题包进行反馈")
+        # After an error, the line opens 设置 → 更新与关于; UI conciseness pass:
+        # the text is just 「部分任务出错」, the 「去导出」 button carries the path.
+        self.assertEqual(out["busy"][2]["text"], "部分任务出错")
         self.assertEqual(out["busy"][2]["section"], ["settings", "settings-about"])
         self.assertEqual(out["calm"], [])
         self.assertEqual(out["off"], [{"key": "host", "tone": "danger", "text": "游戏窗口未连接"}])
         self.assertEqual(out["outcome"], "uncertain")
-        self.assertEqual(out["counts"], ["成功 2", "不确定 1", "跳过 1"])
 
     def test_outcomes_and_feedback_visible_on_cascade_failures(self):
         script = (
@@ -276,8 +304,8 @@ class HomeHelpersJsTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
-class LevelImportJsTests(unittest.TestCase):
-    """Reviewed Lv/凸 import: readings with frame/date, stale marking, no silent overwrite, confirm-only save."""
+class LevelScanJsTests(unittest.TestCase):
+    """Recognised Lv/凸 readings: validation, frame date and stale marking."""
 
     SCAN = {"version": 1, "generated_at": "2026-10-07T07:08:06+1100", "cards": {
         "2040010010": {"level": 80, "limit_break": 4, "confidence": 0.9, "frame": "owned-levels-20261007/idol-list-lv-001.png", "frames": 1},
@@ -288,22 +316,18 @@ class LevelImportJsTests(unittest.TestCase):
         "2049990010": {"level": 50, "limit_break": 2, "frame": "owned-levels-20261007/idol-list-lv-001.png"},
         "2040050010": {"level": 0, "limit_break": 9, "frame": "../evil"},
         "bad": {"level": 10}}}
-    OWNED = {"p": ["1040010010"], "s": ["2040010010", "2040020010", "2040030010", "2040040010"],
-             "details": {"2040030010": {"level": 50, "limit_break": 2}, "2040040010": {"level": 55, "limit_break": 1}}}
 
-    def run_import(self, selected=None, use_scan=()):
+    def run_scan(self):
         script = (
-            "import { cleanLevelScan, levelImportRows, applyLevelImport, frameDate } from './ui/components/team-levels-import.js';"
-            "const [scan, owned, selected, useScan] = JSON.parse(process.argv[1]);"
+            "import { cleanLevelScan, frameDate } from './ui/components/team-levels-import.js';"
+            "const scan = JSON.parse(process.argv[1]);"
             "const clean = cleanLevelScan(scan);"
-            "const rows = levelImportRows(owned, clean);"
-            "const chosen = new Set(selected ?? rows.filter((r) => r.defaultOn).map((r) => r.id));"
-            "console.log(JSON.stringify({ clean, rows, details: applyLevelImport(owned, rows, chosen, new Set(useScan)),"
+            "console.log(JSON.stringify({ clean,"
             " dates: [frameDate('wing-demo3-20261006-1643-02/f.png'), frameDate('owned-levels-20261007/x.png'), frameDate('x.png')] }));")
-        return run_node(script, json.dumps([self.SCAN, self.OWNED, selected, list(use_scan)]))
+        return run_node(script, json.dumps(self.SCAN))
 
     def test_scan_is_cleaned_with_dates_and_stale_flags(self):
-        out = self.run_import()
+        out = self.run_scan()
         cards = {c["id"]: c for c in out["clean"]["cards"]}
         self.assertEqual(set(cards), {"2040010010", "2040020010", "2040030010", "2040040010", "1040010010", "2049990010"})
         self.assertEqual(out["dates"], ["2026-10-06", "2026-10-07", ""])
@@ -311,40 +335,6 @@ class LevelImportJsTests(unittest.TestCase):
         self.assertTrue(cards["2040020010"]["stale"])                 # 10-06 recording, older than the 10-07 scan
         self.assertIsNone(cards["1040010010"]["level"])               # P cards have no level
         self.assertEqual(cards["2040010010"]["frame"], "owned-levels-20261007/idol-list-lv-001.png")
-
-    def test_defaults_never_overwrite_and_skip_stale_and_unowned(self):
-        out = self.run_import()
-        rows = {r["id"]: r for r in out["rows"]}
-        self.assertEqual(rows["2040030010"]["conflicts"], ["level"])
-        self.assertEqual(rows["2040030010"]["same"], ["limit_break"])
-        self.assertEqual(rows["2040040010"]["fill"] + rows["2040040010"]["conflicts"], [])
-        self.assertFalse(rows["2040020010"]["defaultOn"])              # stale starts unticked
-        self.assertFalse(rows["2049990010"]["owned"])
-        self.assertEqual(out["details"], {
-            "1040010010": {"limit_break": 4},
-            "2040010010": {"level": 80, "limit_break": 4},
-            "2040030010": {"level": 50, "limit_break": 2},             # conflict kept (default 保留当前)
-            "2040040010": {"level": 55, "limit_break": 1}})
-
-    def test_explicit_choices_apply_only_selected_rows(self):
-        out = self.run_import(selected=["2040030010", "2040020010", "2049990010"], use_scan=["2040030010"])
-        self.assertEqual(out["details"]["2040030010"], {"level": 60, "limit_break": 2})   # user chose 用识别值
-        self.assertEqual(out["details"]["2040020010"], {"level": 70, "limit_break": 3})   # stale, ticked by the user
-        self.assertNotIn("2049990010", out["details"])                                     # not owned: never written
-        self.assertNotIn("2040010010", out["details"])                                     # unticked
-
-    def test_dialog_requires_confirm_and_button_is_wired(self):
-        module = read("components/team-levels-import.js")
-        self.assertIn('"确定"', module)
-        self.assertIn("if (ok && selected.size) onApply(applyLevelImport(owned, rows, selected, useScan));", module)
-        self.assertNotIn("saveOwnedCards", module)
-        # 2026-10-11: the 持有卡牌 counts / Lv imports moved from the W.I.N.G. 编队 field to the 资源 page
-        field = read("components/team-field.js")
-        self.assertNotIn('"导入 Lv/凸"', field)
-        self.assertNotIn("openLevelImport", field)
-        self.assertIn('"导入 Lv/凸"', read("components/resource-cards.js"))
-        self.assertIn("openLevelImport", read("components/resource-panel.js"))
-
 
 
 class FlickerTests(unittest.TestCase):

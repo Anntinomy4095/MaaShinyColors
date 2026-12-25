@@ -401,7 +401,8 @@ class ProtocolEventTests(unittest.TestCase):
         outcome = protocol["events"]["run.update"]["data"]["properties"]["outcome"]
         self.assertEqual(set(outcome["enum"]), {"succeeded", "failed", "stopped", "uncertain", "refused"})
         self.assertEqual(protocol["events"]["run.history"]["data"]["properties"]["runs"]["maxItems"], 20)
-        self.assertEqual(protocol["commands"]["run.start"]["params"]["properties"]["mode"]["enum"], ["read_only", "offline_replay", "supervised_wing", "supervised_daily"])
+        self.assertEqual(protocol["commands"]["run.start"]["params"]["properties"]["mode"]["enum"],
+                         ["read_only", "offline_replay", "supervised_wing", "supervised_daily", "supervised_stage283"])
         module = (ROOT / "ui" / "protocol.js").read_text(encoding="utf-8")
         self.assertEqual(module, ui_schema.protocol_module())
 
@@ -415,6 +416,172 @@ class ProtocolEventTests(unittest.TestCase):
         daily = (ROOT / "ui" / "components" / "daily-panel.js").read_text(encoding="utf-8")
         self.assertIn("export const DEFAULT_DAILY", daily)
         self.assertIn('hour: 5, verified: true', daily)
+
+
+class ReloadedPanelTests(unittest.TestCase):
+    """The panel page crashed during a run and was loaded again: the first status brings the run back."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_restored_run(self):
+        script = """globalThis.HTMLElement ||= class {}; globalThis.customElements ||= { define() {}, get() { return null; } };
+const { restoredRun } = await import("./ui/components/live-panel.js");
+const raw = { run_id: "ui-1", mode: "supervised_daily", started_at: "2026-12-24T09:00:00+08:00", stopping: true,
+  tasks: [{ name: "Startup", status: "succeeded", reason: null }, { name: "Shop", status: "running" }, { name: "Training", status: "odd" }, { name: "" }, null] };
+console.log(JSON.stringify([restoredRun(raw), restoredRun({ ...raw, stopping: false }).run.stopping === undefined, [null, undefined, {}, { run_id: "" }, "x"].map(restoredRun)]));"""
+        result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        restored, not_stopping, nothing = json.loads(result.stdout)
+        self.assertEqual({k: restored["run"][k] for k in ("active", "id", "mode", "tasks", "stopping")},
+                         {"active": True, "id": "ui-1", "mode": "supervised_daily", "tasks": ["Startup", "Shop", "Training"], "stopping": True})
+        self.assertEqual({k: v["status"] for k, v in restored["taskStatus"].items()}, {"Startup": "succeeded", "Shop": "running", "Training": "pending"})
+        self.assertTrue(not_stopping)
+        self.assertEqual(nothing, [None] * 5)
+
+    def test_only_the_first_status_restores(self):
+        app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
+        handler = app[app.index('bridge.addEventListener("status.update"'):]
+        handler = handler[:handler.index("hostChange(prev, host)")]
+        self.assertIn("firstStatus && !store.get().run.active ? restoredRun(engineRun) : null", handler)
+        self.assertIn("firstStatus = false;", handler)
+        status = json.loads((ROOT / "ui" / "protocol.json").read_text(encoding="utf-8"))["events"]["status.update"]["data"]["properties"]
+        self.assertIn("engine_run", status)
+
+
+class Stage283EngineTests(unittest.TestCase):
+    def test_stage283_run_config_matches_supervised_task_contract(self):
+        cfg_no_spend = ui_engine.stage283_run_config({"stage283_auto": {"slot": 3, "stat": "Vo", "goal": "success", "style": "safe"}})
+        self.assertIsNone(cfg_no_spend["preset"])
+        self.assertTrue(cfg_no_spend["input_enabled"])
+        self.assertEqual(cfg_no_spend["session_max_minutes"], ui_engine.STAGE283_SESSION_MINUTES)
+        self.assertEqual(cfg_no_spend["allow_spend"], [])
+        self.assertEqual(cfg_no_spend["tasks"], [{
+            "name": "Stage283Auto", "enabled": True,
+            "option": {"new_run": True, "allow_unsampled": True, "unit_slot": 3, "main_attr": "Vo", "goal": "success", "style": "safe"},
+        }])
+        cfg_spend = ui_engine.stage283_run_config(
+            {"stage283_auto": {"mode": "auto", "slot": 1, "stat": "auto", "route": 2, "groups": [3, 1], "team": "unit"}},
+            allow_stage283_spend=True,
+        )
+        self.assertEqual(cfg_spend["allow_spend"], ["stage283-produce-start"])
+        self.assertEqual(cfg_spend["tasks"][0]["option"]["stage_route"], 2)
+        self.assertEqual(cfg_spend["tasks"][0]["option"]["end_groups"], [1, 3])
+        least = ui_engine.stage283_run_config({"stage283_auto": {"route": 4, "order": True, "skills": True}})["tasks"][0]["option"]
+        self.assertEqual(least["stage_route"], 4)
+        self.assertFalse({"use_skills", "auto_order"} & set(least))     # switches of earlier versions
+        self.assertEqual(cfg_spend["tasks"][0]["option"]["team_source"], "unit")
+        self.assertEqual(ui_engine.stage283_planned_runs({"stage283_auto": {"runs": 3}}), 3)
+        self.assertEqual(ui_engine.stage283_planned_runs({"stage283_auto": {"runs": 9}}), 1)
+        self.assertEqual(ui_engine.stage283_planned_runs({}), 1)
+
+    def test_stage283_multi_run_loop_semantics(self):
+        import shutil
+        from types import SimpleNamespace
+        from agent.core import wing_ledger as wl
+
+        def ok_summary(outcome="done:runs"):
+            return {"tasks": [{"name": "Stage283Auto", "status": "succeeded",
+                               "reports": [{"kind": "stage283", "finished": True, "outcome": outcome}]}],
+                    "succeeded": 1, "failed": 0}
+
+        def fail_summary():
+            return {"tasks": [{"name": "Stage283Auto", "status": "failed",
+                               "reports": [{"kind": "stage283", "finished": False, "outcome": "stuck:unknown"}]}],
+                    "succeeded": 0, "failed": 1}
+
+        def run_case(name, runs, results, *, allow_spend=True, pending_ledger=False, stop_after=None):
+            folder = ROOT / "dev_assets" / "private" / "ui" / f"test-s283-loop-{name}"
+            if folder.exists():
+                shutil.rmtree(folder)
+            folder.mkdir(parents=True)
+            try:
+                profile = folder / "profile.json"
+                events = folder / "events.jsonl"
+                stop = folder / "stop.flag"
+                summary = folder / "summary.json"
+                ledger_path = folder / "ledger.json"
+                if pending_ledger:
+                    wl.SpendLedger(ledger_path).record_intent("stage283-produce-start", run_id="prev", frame_sha="0" * 64)
+                profile.write_text(json.dumps({"schema_version": 1, "stage283_auto": {"slot": 1, "runs": runs}}),
+                                   encoding="utf-8")
+                calls = []
+
+                def fake_run(cfg, **kw):
+                    calls.append(cfg)
+                    if stop_after is not None and len(calls) == stop_after:
+                        stop.write_text("stop", encoding="utf-8")
+                    return results[len(calls) - 1]
+
+                args = SimpleNamespace(stage283=True, allow_stage283_spend=allow_spend, session=folder / "session.json",
+                                       profile=profile, events=events, stop_file=stop, summary=summary)
+                code = ui_engine.stage283_main(args, run=fake_run, sleep=lambda _: None, clock=lambda: 0.0,
+                                               ledger=ledger_path)
+                data = json.loads(summary.read_text(encoding="utf-8"))
+                return code, len(calls), data["stage283_loop"], events.read_text(encoding="utf-8")
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+
+        code, count, loop, ev = run_case("ok3", 3, [ok_summary(), ok_summary("done:run_end"), ok_summary()])
+        self.assertEqual((code, count, loop["ended"], loop["finished"]), (0, 3, "planned_runs", 3))
+        self.assertIn("stage283_loop", ev)
+
+        code, count, loop, _ = run_case("fail", 3, [fail_summary(), ok_summary()])
+        self.assertEqual((code, count, loop["ended"], loop["finished"]), (1, 1, "prev_not_finished", 0))
+
+        code, count, loop, _ = run_case("stop", 3, [ok_summary(), ok_summary()], stop_after=1)
+        self.assertEqual((code, count, loop["ended"]), (1, 1, "stop_requested"))
+
+        code, count, loop, _ = run_case("pending", 3, [ok_summary(), ok_summary()], pending_ledger=True)
+        self.assertEqual((code, count, loop["ended"]), (0, 1, "spend_pending"))
+
+        code, count, loop, _ = run_case("nospend", 3, [ok_summary(), ok_summary()], allow_spend=False)
+        self.assertEqual((code, count, loop["ended"]), (0, 1, "spend_not_allowed"))
+
+    def test_stage283_main_forwards_flags_and_refuses_bad_combos(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+
+        private_tmp = ROOT / "dev_assets" / "private" / "ui" / "test-s283-engine"
+        if private_tmp.exists():
+            import shutil
+            shutil.rmtree(private_tmp)
+        private_tmp.mkdir(parents=True)
+        try:
+            profile = private_tmp / "profile.json"
+            events = private_tmp / "events.jsonl"
+            stop = private_tmp / "stop.flag"
+            summary = private_tmp / "summary.json"
+            profile.write_text(json.dumps({"schema_version": 1, "stage283_auto": {"slot": 2, "stat": "Da"}}), encoding="utf-8")
+            seen = {}
+
+            def fake_run(argv):
+                seen["argv"] = argv
+                return 0
+
+            args = SimpleNamespace(stage283=True, allow_stage283_spend=False, session=private_tmp / "session.json",
+                                   profile=profile, events=events, stop_file=stop, summary=summary)
+            self.assertEqual(ui_engine.stage283_main(args, run_main=fake_run), 0)
+            self.assertIn("--live", seen["argv"])
+            self.assertIn("--supervised-task", seen["argv"])
+            self.assertNotIn("--allow-stage283-spend", seen["argv"])
+            (private_tmp / "run-config.json").unlink()
+            args.allow_stage283_spend = True
+            self.assertEqual(ui_engine.stage283_main(args, run_main=fake_run), 0)
+            self.assertIn("--allow-stage283-spend", seen["argv"])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(ui_engine.stage283_main(SimpleNamespace(stage283=False, allow_stage283_spend=True,
+                                                                         session=private_tmp / "s.json", profile=profile,
+                                                                         events=events, stop_file=stop, summary=summary)), 2)
+                self.assertEqual(ui_engine.stage283_main(SimpleNamespace(stage283=True, allow_stage283_spend=False,
+                                                                         session=None, profile=profile,
+                                                                         events=events, stop_file=stop, summary=summary)), 2)
+                self.assertEqual(ui_engine.main(["--profile", str(profile), "--events", str(events), "--stop-file", str(stop),
+                                                 "--summary", str(summary), "--session", str(private_tmp / "s.json"),
+                                                 "--daily", "--stage283"]), 2)
+        finally:
+            import shutil
+            shutil.rmtree(private_tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

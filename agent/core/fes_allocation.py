@@ -22,7 +22,8 @@ not counted (whether the skip dialog's M includes it is unverified).
 Recovery tickets (参加権回復) are a separate resource with their own per-task switch and per-run cap (default off).
 ``project_policy.json`` ``resource_usage.fes_tickets`` is the machine-enforced baseline: while it is disabled any
 enabled recovery switch is refused (``recovery_policy_disabled``). 2026-12-02 (user): the policy allows up to 3 tickets
-per run (a free item, never jewels). Runtime checks are in fes_ticket_flow; this module only plans.
+per run (a free item, never jewels). 2026-12-24: the dialog is sampled; ``agent.core.fes_ticket`` uses the 1-right ticket
+before the task's main flow. This module only plans.
 
 Rehearsal (フェスリハーサル): supervised Normal sample 2026-10-11 confirms that selecting the difficulty consumes
 one right and directly starts a ten-turn live, without the formal Grade unit/tension page. Its single LIVE REPORT OK
@@ -53,6 +54,7 @@ MESSAGES = {
     "bulk_not_sampled": "每局只能消耗 1 个参加权：把「每局消耗参加权」设为 1。",   # legacy code (2026-12-02: bulk is sampled)
     "recovery_policy_disabled": "回复券未开放：关闭「参加权不足时用回复券」",
     "recovery_cap_exceeds_policy": "回复券上限超出允许范围",
+    "recovery_uncertain": "回复券结果不确定：已停止，请核对参加权",
     "over_allocated": "参加权不足，按任务顺序优先",
     "over_allocated_capacity": "参加权不足，按任务顺序优先",
     "rights_unknown": "当前参加权尚未读取：各任务在 Fes 页面读到后再核对，不足时停止。",
@@ -200,7 +202,7 @@ class Plan:
     grade: int = 0
     rehearsal: int = 0
     total: int = None                  # planned consumption (None when Match "all" is still open)
-    recovery: dict = dataclasses.field(default_factory=dict)  # task -> projected ticket count, subject to inventory
+    recovery: dict = dataclasses.field(default_factory=dict)  # task -> tickets needed (used by fes_ticket)
     errors: tuple = ()
     warnings: tuple = ()
     required: int = None               # rights the whole plan needs (set with an over_allocated warning)
@@ -260,38 +262,29 @@ def plan(allocation, observed=None, policy=None):
     recovery = {}
     required = None
     if available is not None and (allocation.grade_recovery or allocation.match_recovery):
-        # Project the same order and ticket denominations as the runtime. Stock is only read at use.
+        # Project what fes_ticket will use: 1-right tickets at the start of each task, one budget for both tasks.
         balance, budget = available, max(RECOVERY_CAPS)
         for name in allocation.order:
             if name == "GradeFes":
-                cost = allocation.grade_bulk
-                for _ in range(allocation.grade_runs + allocation.rehearsal_runs):
-                    if (balance == 0 and allocation.grade_reserve == 0 and allocation.grade_recovery
-                            and budget and recovery.get(name, 0) < allocation.grade_recovery_cap):
-                        recovery[name] = recovery.get(name, 0) + 1
-                        budget -= 1
-                        balance += cost
-                        shortfall -= cost
-                    if balance < cost + allocation.grade_reserve:
-                        break
-                    balance -= cost
-            elif name == "MatchSkip":
-                keep = allocation.match_reserve
-                if match_all and grade_part and allocation.order[0] == name:
-                    keep = grade_part + reserve
-                target = min(RIGHTS_CAPACITY, keep + (1 if match_all else fixed_match))
-                while (keep <= balance < target and allocation.match_recovery and budget
-                       and recovery.get(name, 0) < allocation.match_recovery_cap):
-                    ticket = 5 if target - balance >= 5 else 1
-                    recovery[name] = recovery.get(name, 0) + 1
-                    budget -= 1
-                    balance += ticket
-                    shortfall -= ticket
+                cost, runs, keep = allocation.grade_bulk, allocation.grade_runs + allocation.rehearsal_runs, allocation.grade_reserve
+                tickets = tickets_short(runs * cost, keep, balance, cost,
+                                        min(budget, allocation.grade_recovery_cap) if allocation.grade_recovery else 0)
+                spent = min(runs, max(0, balance + tickets - keep) // cost) * cost
+            else:
+                keep = grade_part + reserve if match_all and grade_part and allocation.order[0] == name else allocation.match_reserve
+                cap = min(budget, allocation.match_recovery_cap) if allocation.match_recovery else 0
+                want = fixed_match if not match_all else cap if balance == keep else 0
+                tickets = 0 if balance < keep else tickets_short(want, keep, balance, 1, cap)
                 if match_all:
-                    match = match_all_count(balance, keep, allocation.match_count)
+                    match = match_all_count(balance + tickets, keep, allocation.match_count)
                     if match and "match_all_nothing_left" in warnings:
                         warnings.remove("match_all_nothing_left")
-                balance -= min(match, max(0, balance - keep))
+                spent = min(match, max(0, balance + tickets - keep))
+            if tickets:
+                recovery[name] = tickets
+                budget -= tickets
+                shortfall -= tickets
+            balance += tickets - spent
     if shortfall > 0:
         required = need + (reserve if need else 0)
         warnings.append("over_allocated" if available is not None else "over_allocated_capacity")
@@ -306,6 +299,16 @@ def plan(allocation, observed=None, policy=None):
     return Plan(status, available, match, allocation.grade_runs if allocation.grade else 0,
                 allocation.rehearsal_runs if allocation.grade else 0, total, recovery, tuple(errors), tuple(warnings),
                 required)
+
+
+def tickets_short(want, reserve, current, cost, cap):
+    """1-right tickets that make at least one more run of ``cost`` rights possible (0: enough, or ``cap`` cannot)."""
+    if want <= 0:
+        return 0
+    tickets = min(cap, want + reserve - current, RIGHTS_CAPACITY - current)
+    if tickets <= 0:
+        return 0
+    return tickets if max(0, current + tickets - reserve) // cost > max(0, current - reserve) // cost else 0
 
 
 def match_all_count(current, reserve, cap=MATCH_MAX_COUNT):

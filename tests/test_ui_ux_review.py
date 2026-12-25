@@ -109,7 +109,10 @@ console.log(JSON.stringify(corrupt.map(fields=>parseImportPayload(JSON.stringify
             " grade: D.costLine(state, 'GradeFes', entry('GradeFes')), match: D.costLine(state, 'MatchSkip', entry('MatchSkip')),"
             " produce: D.costLine(state, 'AutoProduce', entry('AutoProduce')),"
             " shop: D.costLine(state, 'Shop', entry('Shop', { '商店跳过券': 'Yes', '商店金训练券': 'Yes' })),"
-            " none: D.costLine(state, 'Mission', entry('Mission')) }));")
+            " none: D.costLine(state, 'Mission', entry('Mission')),"
+            " brief: Object.fromEntries([['Shop', { '商店跳过券': 'Yes', '商店金训练券': 'Yes' }], ['Training', {}], ['MatchSkip', {}],"
+            "  ['GradeFes', { 'Grade五倍消耗': 'Yes' }], ['CollaboFes', {}]].map(([n, o]) => [n, D.costBrief(state, n, entry(n, o), n === 'Shop' ? '今日限定 2 件 · 保留 10万'"
+            "  : n === 'Training' ? 'S 卡未选 · 铜 · ×1' : n === 'MatchSkip' ? '最新 · 全部' : n === 'GradeFes' ? 'Grade Fes · Normal · 五倍消耗 · ×1' : 'Vocal · 全部')])) }));")
         self.assertTrue(all(out[k].startswith("消耗：") for k in ("training", "grade", "match", "produce", "shop")), out)
         self.assertIn("/天", out["training"])
         self.assertIn("Fes 参加权 1 个/局", out["grade"])
@@ -119,6 +122,10 @@ console.log(JSON.stringify(corrupt.map(fields=>parseImportPayload(JSON.stringify
         self.assertIn("体力 30/局 · 每次 1 局", out["produce"])   # 2026-10-26 连跑: 「局数」 1 (default)
         self.assertIn("今日限定 2 件", out["shop"])
         self.assertIsNone(out["none"])
+        # UI conciseness pass: the expanded settings repeat only what the row's task-sub does not say; the
+        # resource always stays (the full line above is the tooltip)
+        self.assertEqual(out["brief"], {"Shop": "消耗：マニー", "Training": "消耗：铜训练券", "MatchSkip": "消耗：Fes 参加权",
+                                        "GradeFes": "消耗：Fes 参加权 5 个/局", "CollaboFes": "消耗：コラボフェスパス 1/局 · 最多 6 局"})
 
     def test_wing_stop_text_follows_the_code_text(self):
         # #12: the host passes "code：detail.text" from the wing report (UiTaskResult.WingReason).
@@ -168,14 +175,13 @@ class UxReviewSourceTests(unittest.TestCase):
         for page in ("task-panel.js", "wing-panel.js", "home-panel.js"):   # every 开始 is disabled with the reason
             self.assertIn("liveStartProblems(", (UI / "components" / page).read_text(encoding="utf-8"), page)
         settings = (UI / "components/settings-panel.js").read_text(encoding="utf-8")
-        self.assertIn("liveProblems(state)", settings)
+        self.assertNotIn("liveProblems(", settings)   # 设置's 游戏操作 group was removed
 
     def test_home_first_run_guide_and_history_details(self):
         home = (UI / "components/home-panel.js").read_text(encoding="utf-8")
-        self.assertIn("export function firstRunSteps(", home)
-        # 2026-11-23: Maa closes help dialogs (SC.Popup.AnyHelp); the guide ends with the card-details download tip.
+        self.assertNotIn("firstRunSteps", home)   # 2026-12-24: the spotlight guide replaced the first-run card
         self.assertNotIn("首次教程", home)
-        self.assertIn("export function firstRunTip(", home)
+        self.assertIn("export function cardDataNotice(", home)
         log = (UI / "components/log-panel.js").read_text(encoding="utf-8")
         self.assertIn("history-tasks", log)
         self.assertIn("dev_assets/private/ui/runs/", log)

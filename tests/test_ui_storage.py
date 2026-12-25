@@ -1,5 +1,5 @@
 """设置 → 存储: UI side of host commands storage.status / storage.clean / storage.auto. Node + fake DOM; no
-browser, no game input, nothing deleted. Until the host reports status.update.storage the section says 「需要更新程序」."""
+browser, no game input, nothing deleted. Until the host reports status.update.storage the section says 「需更新程序」."""
 import json
 import shutil
 import subprocess
@@ -41,10 +41,11 @@ class StorageUiTests(unittest.TestCase):
             " last: m.lastText({ op: 'clean', ok: true, freed_bytes: 35 * MB, files: 120, failed: 0 }),"
             " prune: m.lastText({ op: 'prune', ok: false, freed_bytes: MB, files: 4, failed: 1 }) }));")
         self.assertFalse(out["old"]["supported"])
-        self.assertEqual(out["oldSummary"], "需要更新程序")
-        self.assertEqual(out["summary"], "共 2.3 GB")
-        self.assertEqual(out["auto"], "共 2.3 GB · 自动清理")
-        self.assertEqual(out["scanning"], "计算中… · 自动清理")
+        self.assertEqual(out["oldSummary"], "需更新程序")
+        # UI conciseness pass: the fold head names only the non-default 「自动清理关」
+        self.assertEqual(out["summary"], "2.3 GB · 自动清理关")
+        self.assertEqual(out["auto"], "2.3 GB")
+        self.assertEqual(out["scanning"], "计算中…")
         self.assertTrue(out["dflt"])                               # 2026-12-03: 自动清理 is on unless the host says off
         self.assertEqual(out["last"], "上次清理：释放 35 MB（120 个文件）")
         self.assertIn("1 个未能删除", out["prune"])
@@ -67,7 +68,9 @@ class StorageUiTests(unittest.TestCase):
             "const empty = m.storageModel({ storage: { ...host().storage, kinds: host().storage.kinds.map((k) => k.key === 'videos' ? kind('videos', 0, 0, 0) : k) } });"
             "const emptyView = m.storageView({ host: { storage: { ...host().storage, kinds: empty.kinds.map((k) => ({ key: k.key, bytes: k.bytes, files: k.files, cleanable_bytes: k.cleanable, cleanable_files: k.cleanableFiles })) } }, run: {} }, actions);"
             "console.log(JSON.stringify({ rowKeys, capRow: Boolean(byKey(view, 'storage-cap-0')),"
-            " calls, all: m.allKinds(model).bytes / MB, dialog: dialog.textContent, failures: row('failures').textContent, scan: row('scanframes').textContent,"
+            " calls, all: m.allKinds(model).bytes / MB, dialog: dialog.textContent, failures: row('failures').textContent,"
+            " failuresTitle: row('failures').getAttribute('title'),"
+            " scan: row('scanframes').textContent,"
             " scanDis: byKey(view, 'storage-clean-scanframes').getAttribute('disabled') !== null,"
             " emptyKeys: find(emptyView, (c) => c.dataset?.storage).map((c) => c.dataset.storage) }));")
         self.assertEqual(out["rowKeys"], ["failures", "diag", "manual", "scanframes", "logs", "videos", "cache", "other"])
@@ -76,9 +79,10 @@ class StorageUiTests(unittest.TestCase):
         self.assertAlmostEqual(out["all"], 2353, places=1)
         self.assertEqual(out["calls"], [["clean", "all"], ["clean", "failures"]])
         self.assertIn("清理全部", out["dialog"])
-        self.assertIn("任务、设置和登录不受影响", out["dialog"])
+        self.assertIn("删除后不能恢复", out["dialog"])            # UI conciseness pass 2026-12-16: what is kept is the tooltip
         self.assertIn("失败截图", out["failures"])
-        self.assertIn("3 个文件 · 最早 3 天前", out["failures"])
+        self.assertNotIn("3 个文件 · 最早 3 天前", out["failures"])
+        self.assertIn("3 个文件 · 最早 3 天前", out["failuresTitle"])
         self.assertIn("20 MB", out["failures"])
         self.assertTrue(out["scanDis"])                             # nothing cleanable
 
@@ -100,7 +104,8 @@ class StorageUiTests(unittest.TestCase):
             " running: dis('storage-clean-diag', running), allRunning: dis('storage-clean-all', running), all: dis('storage-clean-all'),"
             " recording: recording.textContent, recDis: dis('storage-clean-videos', recording),"
             " scanning: scanning.textContent, scanDis: dis('storage-clean-videos', scanning), old: old.textContent }));")
-        for label in ("失败截图", "诊断样本", "手动采样", "录像", "运行记录", "全部清理", "其他", "自动清理（只保留最近的错误诊断）", "200 MB", "2.0 GB"):
+        # UI conciseness pass: the switch name is just 自动清理 (details in its tooltip)
+        for label in ("失败截图", "诊断样本", "手动采样", "录像", "运行记录", "全部清理", "其他", "自动清理", "200 MB", "2.0 GB"):
             self.assertIn(label, out["text"])
         self.assertIn(["status", False], out["calls"])          # opening the section asks the host (throttled in app.js)
         self.assertIn(["auto", True, 7], out["calls"])          # the switch sends the fixed 7-day compat value
@@ -113,7 +118,7 @@ class StorageUiTests(unittest.TestCase):
         self.assertTrue(out["recDis"])
         self.assertIn("计算中…", out["scanning"])
         self.assertTrue(out["scanDis"])
-        self.assertIn("需要更新程序", out["old"])
+        self.assertIn("需更新程序", out["old"])
 
     def test_auto_clean_switch_is_a_plain_toggle(self):
         # 2026-12-03: one switch, default on, no confirmation, no retention days
@@ -125,7 +130,8 @@ class StorageUiTests(unittest.TestCase):
             "console.log(JSON.stringify({ calls, days: Boolean(byKey(on, 'storage-days-7')), text: on.textContent }));")
         self.assertEqual(out["calls"], [["auto", False, 7], ["auto", True, 7]])
         self.assertFalse(out["days"])
-        self.assertIn("自动清理（只保留最近的错误诊断）", out["text"])
+        self.assertIn("自动清理", out["text"])
+        self.assertNotIn("自动清理（", out["text"])          # UI conciseness pass 2026-12-16: no bracketed explanation
 
     def test_confirm_dialog_states_what_and_size(self):
         out = self.run_node(
@@ -139,7 +145,8 @@ class StorageUiTests(unittest.TestCase):
             "console.log(JSON.stringify({ text: dialog.textContent, before, calls }));")
         self.assertIn("清理录像", out["text"])
         self.assertIn("录像文件（MP4） · 2 个文件", out["text"])
-        self.assertIn("任务、设置和登录不受影响", out["text"])
+        # UI conciseness pass: object + core consequence in one line; what is kept moved to the tooltip
+        self.assertNotIn("任务、设置和登录不受影响", out["text"])
         self.assertIn("约 2.0 GB", out["text"])
         self.assertIn("删除后不能恢复", out["text"])
         self.assertEqual(out["before"], 0)

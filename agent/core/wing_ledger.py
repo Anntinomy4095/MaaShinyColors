@@ -23,6 +23,8 @@ import os
 import uuid
 from pathlib import Path
 
+from agent.core.file_replace import replace_file
+
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PATH = ROOT / "dev_assets" / "private" / "wing-spend-ledger.json"
 PENDING = ("intent", "sent", "uncertain")
@@ -89,7 +91,7 @@ class SpendLedger:
                 fh.write(json.dumps({"version": 1, "entries": entries}, ensure_ascii=False, indent=1) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(temp, self.path)
+            replace_file(temp, self.path)
         except OSError as exc:
             raise LedgerError(f"体力消耗账本无法写入：{exc}") from None
 

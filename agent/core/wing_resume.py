@@ -17,6 +17,8 @@ import difflib
 import re
 from typing import Any, Iterable, Mapping, Sequence
 
+from agent.core.task_common import symbols_misread
+
 Texts = Iterable[tuple]
 
 # Click rects (x, y, w, h) on the 1280x720 canvas, measured on the native frames: home 「プロデュース中」 button
@@ -130,7 +132,7 @@ def _same_title(a: str | None, b: str | None) -> bool | None:
     if not a or not b:
         return None
     a, b = _clean(a), _clean(b)
-    return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+    return a == b or symbols_misread(a, b) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
 def compare(dialog: Mapping[str, Any], *, p_idol: str | None, p_title: str | None,

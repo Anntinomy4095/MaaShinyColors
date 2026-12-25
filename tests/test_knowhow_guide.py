@@ -1,6 +1,6 @@
 """ノウハウ page guidance (2026-10-26 user: 新建 was hard to find, 完成标准 read as jargon, 添加条目 / 目标条目 needed
 explanations; then: only the in-game effect and the source tag, no guide copy, shorter lists, tabs in the order of use,
-no 「?」): template cards with what they hold, the preview Target marked as unsaved with a one-tap 「确认」, plain 完成条件
+no 「?」 on the tabs): template tiles with what they hold, a template kept as a Target in one tap from 带书, plain 完成条件
 options, effect text from the read book details, step marks on the tabs, and OCR-misread 名义 snapped to the 283 roster.
 Node + tests/fixtures/ui/fake_dom.mjs; no browser, no game input."""
 from __future__ import annotations
@@ -23,11 +23,10 @@ def run_node(body, data=None):
               "const d = await import('./ui/components/knowhow-data.js');"
               "const r = await import('./ui/components/knowhow-rules.js');"
               "const p = await import('./ui/components/knowhow-plan.js');"
-              "const w = await import('./ui/components/knowhow-workflow.js');"
-              "const walk = (n, f) => { f(n); for (const c of n.childNodes || []) walk(c, f); };"
-              "const buttons = (n) => { const out = []; walk(n, (x) => { if (x.tagName === 'BUTTON') out.push(x); }); return out; };"
-              "const press = (n, text) => buttons(n).find((b) => b.textContent.includes(text)).listeners.click[0]({ stopPropagation() {} });"
-              "const api = () => { const saved = []; return { saved, view: {}, save: (plan) => saved.push(plan), go: (patch) => saved.push({ go: patch }) }; };"
+              "const { makePage } = await import('./tests/fixtures/ui/knowhow_ctx.mjs');"
+              "const { goalsPage, goalView } = await import('./ui/components/knowhow-goals.js');"
+              "const { bringPage } = await import('./ui/components/knowhow-bring.js');"
+              "const tiles = (page) => page.all('goal-tpl');"
               "const data = JSON.parse(process.argv[1]);" + body)
     result = subprocess.run([NODE, "--input-type=module", "-e", script, json.dumps(data, ensure_ascii=False)],
                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -38,62 +37,81 @@ def run_node(body, data=None):
 
 @unittest.skipUnless(NODE, "node is required")
 class TargetCreationTests(unittest.TestCase):
-    def test_preview_target_says_unsaved_and_one_tap_saves_it(self):
+    BOOK = {"fingerprint": "b1", "title": "【A】福丸小糸", "idol": "福丸小糸", "stats": {"vo": 1, "da": 1, "vi": 1, "me": 1},
+            "rows": [{"name": "思い出(ノウハウ)+", "level": 3}, {"name": "Vocal上限+", "level": 5}], "knowhow_count": 2, "eval_value": 900}
+
+    def test_template_on_bring_is_unsaved_until_one_tap_keeps_it(self):
+        # 带书 shows a template's route without a saved Target; 「存为目标」 is the only thing that writes one
         out = run_node(
-            "const preview = p.targetFromTemplate('base', 't-preview');\n"
-            "const plan = { ...p.upsertTarget(p.migratePlan(null, []), preview), active: preview.id };\n"
-            "const ws = { ...w.workflowState({ plan, books: [], team: { idols: [], slots: [] } }), preview: true };\n"
-            "const a = api(); const bar = w.targetBar(ws, a);\n"
-            "const text = bar.textContent; press(bar, '确认');\n"
-            "const saved = a.saved[0];\n"
-            "console.log(JSON.stringify({ text, ids: saved.targets.map((t) => t.id), source: saved.targets[0].source, active: saved.active }));")
-        self.assertIn("预览·未保存", out["text"])
-        self.assertIn("确认", out["text"])
-        self.assertIn("更换", out["text"])
-        self.assertEqual(len(out["ids"]), 1)
-        self.assertNotIn("t-preview", out["ids"])            # the preview is replaced, not kept beside the saved copy
-        self.assertEqual(out["source"], "template:base")
-        self.assertEqual(out["active"], out["ids"][0])
+            "const page = makePage(bringPage, { books: [data], idols: ['櫻木真乃'] });\n"
+            "const before = { targets: page.plan.targets.length, saved: page.saved.length, keep: page.key('kh-goal-keep')?.textContent, edit: Boolean(page.key('kh-goal-edit')) };\n"
+            "page.click('kh-goal-keep');\n"
+            "console.log(JSON.stringify({ before, targets: page.plan.targets.map((t) => [t.id, t.source]), active: page.plan.active,\n"
+            "  keep: Boolean(page.key('kh-goal-keep')), edit: Boolean(page.key('kh-goal-edit')) }));", self.BOOK)
+        self.assertEqual(out["before"], {"targets": 0, "saved": 0, "keep": "存为目标", "edit": False})
+        self.assertEqual(len(out["targets"]), 1)
+        self.assertTrue(out["targets"][0][1].startswith("template:"))
+        self.assertEqual(out["active"], out["targets"][0][0])
+        self.assertEqual([out["keep"], out["edit"]], [False, True])
+
+    def test_the_team_can_be_read_from_the_game_screen(self):
+        out = run_node(
+            "const page = makePage(bringPage, { books: [data], idols: ['櫻木真乃'], readTeam: async () => ['櫻木真乃', '風野灯織', '八宮めぐる', '', '', ''] });\n"
+            "const seats = () => page.all('seat').map((n) => n.getAttribute('title'));\n"
+            "const before = seats(); page.click('kh-team-read'); const busy = page.key('kh-team-read').getAttribute('aria-busy');\n"
+            "await new Promise((r) => setImmediate(r));\n"
+            "const read = seats(); const from = page.text().includes('游戏画面'); page.click('kh-team-reset');\n"
+            "const none = makePage(bringPage, { books: [data], idols: ['櫻木真乃'] });\n"
+            "console.log(JSON.stringify({ before, busy, read, from, after: seats(), none: Boolean(none.key('kh-team-read')) }));", self.BOOK)
+        self.assertEqual(out["busy"], "true")
+        self.assertEqual(out["read"][1:], ["風野灯織", "八宮めぐる", "未读取", "未读取", "未读取"])
+        self.assertTrue(out["from"])
+        self.assertEqual(out["after"], out["before"])
+        self.assertFalse(out["none"])                     # an old host has no such command: no button
 
     def test_templates_open_behind_new_once_a_target_exists(self):
         out = run_node(
             "const t = p.targetFromTemplate('base');\n"
-            "const plan = { ...p.upsertTarget(p.migratePlan(null, []), t), active: t.id };\n"
-            "const ws = w.workflowState({ plan, books: [], team: { idols: [], slots: [] } });\n"
-            "const count = (n) => { let k = 0; walk(n, (x) => { if ((x.attributes?.class || '').split(' ').includes('kh-tpl')) k += 1; }); return k; };\n"
-            "const a = api(); const closed = w.targetsSection(ws, a); press(closed, '＋ 新建目标');\n"
-            "const b = api(); b.view.addTarget = true; const open = w.targetsSection(ws, b);\n"
-            "console.log(JSON.stringify({ closed: count(closed), go: a.saved[0], open: count(open), text: open.textContent }));")
+            "const page = makePage(goalsPage, { plan: { ...p.upsertTarget(p.migratePlan(null, []), t), active: t.id } });\n"
+            "const closed = tiles(page).length; const label = page.key('kh-new-open').textContent;\n"
+            "page.click('kh-new-open'); const open = tiles(page).map((x) => x.textContent); const cancel = page.key('kh-new-close').getAttribute('aria-label');\n"
+            "page.click('kh-pick-base'); const again = page.plan.targets.length;\n"
+            "page.click('kh-new-open'); page.click('kh-pick-center');\n"
+            "console.log(JSON.stringify({ closed, label, open, cancel, again, after: tiles(page).length,\n"
+            "  names: page.plan.targets.map((x) => x.source), active: page.plan.targets.find((x) => x.id === page.plan.active).source }));")
         self.assertEqual(out["closed"], 0)
-        self.assertEqual(out["go"], {"go": {"addTarget": True}})
-        self.assertEqual(out["open"], 10)                     # 9 templates + 自定义
-        self.assertIn("收起", out["text"])
+        self.assertEqual(out["label"], "+ 新建目标")
+        self.assertEqual(len(out["open"]), 10)                # 9 templates + 空白
+        self.assertEqual(out["cancel"], "取消")
+        self.assertEqual(out["again"], 1)                     # a template that is already a Target is switched to, not doubled
+        self.assertEqual(out["after"], 0)
+        self.assertEqual(out["names"], ["template:base", "template:center"])
+        self.assertEqual(out["active"], "template:center")
 
-    def test_no_target_offers_labelled_new_and_template_cards(self):
+    def test_no_target_offers_labelled_template_tiles(self):
         out = run_node(
-            "const plan = p.migratePlan(null, []);\n"
-            "const ws = w.workflowState({ plan, books: [], team: { idols: [], slots: [] } });\n"
-            "const full = w.targetBar(ws, api()); const compact = w.targetBar(ws, api(), { compact: true });\n"
-            "const list = w.targetsSection(ws, api());\n"
-            "const cards = []; walk(full, (x) => { if ((x.attributes?.class || '').split(' ').includes('kh-tpl')) cards.push(x.textContent); });\n"
-            "console.log(JSON.stringify({ full: full.textContent, compact: compact.textContent, list: list.textContent, cards }));")
-        self.assertIn("选一个", out["full"])                  # 34dda70 show-not-tell: the cards below say the rest
-        self.assertIn("＋ 新建目标", out["compact"])
-        self.assertIn("还没有目标", out["list"])
-        self.assertIn("＋ 新建目标", out["list"])
-        self.assertEqual(len(out["cards"]), 9)                # every template, each with what it holds
-        self.assertTrue(any(c.startswith("通用底本") and "思い出" in c for c in out["cards"]), out["cards"])
-        self.assertTrue(any(c.startswith("S.T.E.P. 素材") and "Lv3" in c for c in out["cards"]), out["cards"])
+            "const page = makePage(goalsPage);\n"
+            "const cards = tiles(page).map((x) => x.textContent); const text = page.text();\n"
+            "page.click('kh-pick-base');\n"
+            "console.log(JSON.stringify({ cards, text, saved: page.plan.targets.map((t) => t.source), active: page.plan.active === page.plan.targets[0].id }));")
+        self.assertIn("选择模板", out["text"])
+        self.assertEqual(len(out["cards"]), 10)
+        self.assertTrue(any(re.fullmatch(r"通用底本(通用|S\.T\.E\.P\.|say \"Halo\") · \d+ 条", c) for c in out["cards"]), out["cards"])   # what each holds
+        self.assertTrue(any(re.fullmatch(r"S\.T\.E\.P\. 素材.* · \d+ 条", c) for c in out["cards"]), out["cards"])
+        self.assertEqual(out["cards"][-1], "空白自行添加条目")
+        self.assertEqual(out["saved"], ["template:base"])
+        self.assertTrue(out["active"])
 
-    def test_saved_target_bar_has_a_labelled_new_button(self):
+    def test_blank_target_opens_with_its_settings_and_the_recommended_entries(self):
         out = run_node(
-            "const t = p.targetFromTemplate('center');\n"
-            "const plan = { ...p.upsertTarget(p.migratePlan(null, []), t), active: t.id };\n"
-            "const ws = w.workflowState({ plan, books: [], team: { idols: [], slots: [] } });\n"
-            "const a = api(); const bar = w.targetBar(ws, a); press(bar, '＋ 新建');\n"
-            "console.log(JSON.stringify({ text: bar.textContent, go: a.saved[0] }));")
-        self.assertIn("＋ 新建", out["text"])
-        self.assertEqual(out["go"], {"go": {"addTarget": True}})
+            "const page = makePage(goalsPage); page.click('kh-pick-custom');\n"
+            "const open = [Boolean(page.key('kh-target-name')), Boolean(page.key('kh-search'))];\n"
+            "const first = page.nodes().find((n) => n.dataset?.focusKey?.startsWith('kh-rec-')).dataset.focusKey; page.click(first);\n"
+            "const items = page.plan.targets[0].items; page.click('kh-item-0'); page.click(`kh-role-0-preferred`);\n"
+            "console.log(JSON.stringify({ open, first, item: items[0].name, count: items.length, role: page.plan.targets[0].items[0].role }));")
+        self.assertEqual(out["open"], [True, True])
+        self.assertEqual([out["first"], out["count"]], ["kh-rec-" + out["item"], 1])
+        self.assertEqual(out["role"], "preferred")            # tap an entry, change its priority in place
 
 
 @unittest.skipUnless(NODE, "node is required")
@@ -155,18 +173,17 @@ class PlainWordingTests(unittest.TestCase):
         self.assertEqual(out["rec"][:6], ["Vocal適正◎", "Vocal適正◯", "Dance適正◎", "Dance適正◯", "Visual適正◎", "Visual適正◯"])
 
     def test_no_guide_copy_in_entry_texts(self):
-        for name in ("knowhow-panel.js", "knowhow-plan.js", "knowhow-workflow.js"):
+        for name in ("knowhow-panel.js", "knowhow-plan.js", "knowhow-workflow.js", "knowhow-library.js", "knowhow-goals.js", "knowhow-bring.js"):
             text = (UI / name).read_text(encoding="utf-8")
             for phrase in ("也是 S.T.E.P.", "常用", "推荐者", "评价分歧", "几乎任何"):
                 self.assertNotIn(phrase, text, (name, phrase))
 
     def test_no_jargon_left_in_the_page(self):
-        for name in ("knowhow-panel.js", "knowhow-workflow.js", "knowhow-rules.js"):
+        for name in ("knowhow-panel.js", "knowhow-workflow.js", "knowhow-rules.js", "knowhow-library.js", "knowhow-goals.js", "knowhow-bring.js"):
             text = (UI / name).read_text(encoding="utf-8")
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
             self.assertNotRegex(code, r'"[^"\n]*完成标准[^"\n]*"', name)
-        panel = (UI / "knowhow-panel.js").read_text(encoding="utf-8")
-        self.assertNotIn('"达标"', panel)                       # 命中 n/m on 带书, as the help explains
+            self.assertNotIn('"达标"', text)                    # n/m on 带书, not a verdict word
 
 
 @unittest.skipUnless(NODE, "node is required")
@@ -179,6 +196,13 @@ class IdolSnapTests(unittest.TestCase):
         self.assertIsNone(out[6])
         self.assertIsNone(out[7])
         self.assertEqual(out[8], "透")                         # a short fragment is never stretched into a name
+
+    def test_a_stored_look_alike_name_is_shown_right_in_the_book_and_its_title(self):
+        books = [{"fingerprint": f"b{i}", "title": f"【ギンコ・ビローバ】{name}", "idol": name, "rows": []}
+                 for i, name in enumerate(("樋ロ円香", "大崎甘花", "謎の人"))] + [{"fingerprint": "g", "title": "283プロのノウハウブック"}]
+        out = run_node("console.log(JSON.stringify(d.cleanBooks({ books: data }).map((b) => [b.idol, b.title, b.fingerprint])));", books)
+        self.assertEqual(out, [["樋口円香", "【ギンコ・ビローバ】樋口円香", "b0"], ["大崎甘花", "【ギンコ・ビローバ】大崎甘花", "b1"],
+                               ["謎の人", "【ギンコ・ビローバ】謎の人", "b2"], [None, "283プロのノウハウブック", "g"]])
 
     def test_unknown_idol_is_not_reported_bringable(self):
         out = run_node(
@@ -194,9 +218,12 @@ class PanelGuideStaticTests(unittest.TestCase):
         panel = (UI / "knowhow-panel.js").read_text(encoding="utf-8")
         subpages = re.search(r"export const SUBPAGES = \[(.+?)\];", panel).group(1)
         self.assertEqual(re.findall(r'\["(\w+)", "', subpages), ["library", "goals", "bring"])
-        render = panel[panel.index("  render() {"):panel.index("  team(state, data, extras) {")]
-        self.assertLess(render.index('h("nav", { class: "kh-subnav"'), render.index("this.statusStrip(ctx)"))   # tabs on top
-        self.assertIn('read && saved ? {} : { library: read ? "✓" : "1", goals: saved ? "✓" : "2", bring: "3" }', render)
+        tabs = panel[panel.index("  tabs(ctx) {"):panel.index("  render() {")]
+        self.assertIn('read && saved ? {} : { library: read ? "✓" : "1", goals: saved ? "✓" : "2", bring: "3" }', tabs)
+        self.assertIn('counts = { library: libraryTotal(ctx.data, ctx.books), goals: ctx.plan.targets.length }', tabs)   # 书库 N = 全部 N
+        render = panel[panel.index("  render() {"):panel.index("  capture() {")]
+        self.assertLess(render.index("this.tabs(ctx)"), render.index("this.notices(ctx)"))   # tabs first, reminders, page
+        self.assertLess(render.index("this.notices(ctx)"), render.index(", body)"))
         for gone in ("helpTip", "guideStrip", "PAGE_HELP"):
             self.assertNotIn(gone, panel)
 

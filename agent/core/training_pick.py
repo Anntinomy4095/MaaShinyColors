@@ -1,8 +1,9 @@
 """Default 训练卡 when the option is empty.
 
 1. N/R cards and cards at their level cap are never picked.
-2. S cards of the user's Produce/W.I.N.G. team that are not maxed come first, lowest level first.
-3. Otherwise the highest-rarity non-max S card (UR > SSR > SR), highest level first.
+2. S cards of the user's Produce/W.I.N.G. team (Guest included) that are not maxed come first, lowest level first.
+3. Then the current 推荐编队's 「训练后可加入」 cards, best gain first.
+4. Otherwise the highest-rarity non-max S card (UR > SSR > SR), highest level first.
 
 Every id comes from the scanned owned cards; a card without a read level or cap is skipped. None when nothing fits
 (the training task then keeps its in-game default mode).
@@ -46,8 +47,9 @@ def candidates(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]],
 
 
 def pick(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], team: Iterable[str] = (),
-         readings: Mapping[str, Mapping[str, Any]] | None = None, skip: Iterable[str] = ()) -> dict | None:
-    """The chosen candidate plus ``reason`` ("team" or "rarity"), or None. ``skip``: ids never picked (card DBs that
+         readings: Mapping[str, Mapping[str, Any]] | None = None, skip: Iterable[str] = (),
+         hints: Iterable[str] = ()) -> dict | None:
+    """The chosen candidate plus ``reason`` ("team", "hint" or "rarity"), or None. ``hints``: card ids in order. ``skip``: ids never picked (card DBs that
     disagree on the card's name, training_task.swapped_names)."""
     skip = {str(c) for c in skip}
     rows = [r for r in candidates(owned, cards, readings) if r["id"] not in skip]
@@ -56,6 +58,10 @@ def pick(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], team:
     if in_team:
         best = min(in_team, key=lambda r: (r["level"], -RARITY_ORDER[r["rarity"]], r["id"]))
         return {**best, "reason": "team"}
+    by_id = {r["id"]: r for r in rows}
+    for card_id in map(str, hints):
+        if card_id in by_id:
+            return {**by_id[card_id], "reason": "hint"}
     if rows:
         # Within the rarity the highest non-max level -- a Lv1 card sits among ~230 Lv1 cards
         # (10 scrolls did not reach it); near-cap cards are a few scrolls from the Lv順 end

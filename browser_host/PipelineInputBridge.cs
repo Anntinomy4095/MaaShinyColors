@@ -40,7 +40,7 @@ internal sealed class PipelineInputBridge : IDisposable
                 consuming_actions = gate.Table.ConsumingIds, action_table_sha256 = gate.Table.Sha256, spend_secret = gate.SecretHex,
                 audit_root = gate.AuditRoot, run_begin_command = PipelineInputPolicy.RunBeginCommand,
                 appeal_timing_protocol = AppealTiming.Protocol, hold_protocol = PipelineInputPolicy.HoldProtocol,
-                drag_protocol = PipelineInputPolicy.DragProtocol,
+                drag_protocol = PipelineInputPolicy.DragProtocol, skip_tap_protocol = PipelineInputPolicy.SkipTapProtocol,
                 limits = new
                 {
                     min_interval_ms = gate.Limits.MinIntervalMs, interval_jitter_max_ms = gate.Limits.IntervalJitterMaxMs,

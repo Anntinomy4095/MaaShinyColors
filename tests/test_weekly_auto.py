@@ -2,6 +2,7 @@
 Pipeline/table contracts and the private-frame offline replay. Offline; no game, no host, no input."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import tempfile
@@ -179,6 +180,9 @@ class FakeReader:
     def picker(self, image):
         return self.values["picker"]
 
+    def picker_filter(self, image):
+        return self.values["filter"]
+
     def picker_detail(self, image):
         return self.values["detail"]
 
@@ -248,8 +252,8 @@ class RuntimeDecisionTests(unittest.TestCase):
     def begin(self, **kw):
         self.rt.run = wa.WeeklyAutoRun(config(**kw), self.rt.log)
 
-    def decide(self, reader):
-        return self.rt._decide(reader, IMAGE)
+    def decide(self, reader, image=IMAGE):
+        return self.rt._decide(reader, image)
 
     def test_home_checks_running_and_stamina_before_opening(self):
         self.begin(runs=5)
@@ -742,7 +746,7 @@ class RuntimeDecisionTests(unittest.TestCase):
             (picker_view([1020, 1010, 1000], sort="入手順"), "picker_sort:入手順/▼降順"),
             (picker_view([1020, 1010, 1000], order="▲昇順"), "picker_sort:ノウハウ評価値順/▲昇順"),
             (picker_view([1020, 1010, 1000], grey={(0, 0)}), "target_book_blocked_1"),
-            (picker_view([1010, 1000]), "target_book_not_visible_1"),
+            ({**picker_view([1010, 1000]), "filter": None}, "target_book_not_visible_1"),
             (picker_view([1020, 1010, 1000], selected={(0, 4)}), "picker_selection_unexpected"),
         ]
         for view, reason in cases:
@@ -798,6 +802,83 @@ class RuntimeDecisionTests(unittest.TestCase):
         self.assertFalse(wa.book_matches(PLAN[1], PLAN[1]["title"], detail(PLAN[1], me=41)["stats"]))
         self.assertFalse(wa.book_matches(PLAN[1], "【オイサラバエル】樋口円香", detail(PLAN[1])["stats"]))
         self.assertFalse(wa.book_matches(PLAN[1], None, detail(PLAN[1])["stats"]))
+
+    def test_book_outside_the_first_screen_is_found_by_its_idol(self):
+        """2026-12-24: 円香's book is not on the first screen; 小糸's two books are off the filtered one."""
+        def listed(evals, chosen, on, selected=()):
+            view = picker_view(evals, selected)
+            for tile in view["tiles"][len(evals):]:
+                tile["eval"] = None if on else 900
+            return {**view, "filter": "絞り込みON" if on else "絞り込み", "chosen": [chosen, 3]}
+
+        def popup(count, *names):
+            return {"count": count, "items": [{"text": n, "box": [337 + 168 * i, 300, 44, 24]} for i, n in enumerate(names)]}
+
+        self.begin_picker()
+        run = self.rt.run
+        ticked = np.zeros((720, 1280, 3), dtype=np.uint8)
+        ticked[:] = (255, 80, 200)
+        list_page = lambda *a, shown=None, **k: FakeReader("w_picker", picker=listed(*a, **k), detail=shown)   # noqa: E731
+        filter_page = lambda *a: FakeReader("w_filter", filter=popup(*a))                                      # noqa: E731
+        steps = [
+            (list_page([1300, 1290], 0, False), "picker_filter_open"),
+            (list_page([1300, 1290], 0, False), "wait"),
+            (filter_page(512, "真乃", "灯織"), "picker_filter_scroll_down"),
+            (filter_page(512, "透", "円香"), "picker_filter_tick"),
+            (filter_page(9, "透", "円香"), "picker_filter_apply", ticked),
+            (list_page([1050, 1020], 0, True), "picker_tile_0_1"),
+            (list_page([1050, 1020], 1, True, {(0, 1)}, shown=detail(PLAN[0])), "picker_filter_open"),     # next idol
+            (filter_page(9, "透", "円香"), "picker_filter_reset"),
+            (filter_page(512, "小糸", "雛菜"), "picker_filter_tick"),
+            (filter_page(14, "小糸", "雛菜"), "picker_filter_apply", ticked),
+            (list_page([1010, 1000], 1, True), "picker_tile_0_0"),
+            (list_page([1010, 1000], 2, True, {(0, 0)}, shown=detail(PLAN[1])), "picker_tile_0_1"),
+            (list_page([1010, 1000], 3, True, {(0, 0), (0, 1)}, shown=detail(PLAN[2])), "picker_filter_open"),
+            (filter_page(14, "小糸", "雛菜"), "picker_filter_reset"),
+            (filter_page(512, "小糸", "雛菜"), "picker_filter_apply"),
+            (list_page([1300, 1290], 2, False), "wait"),
+            (list_page([1300, 1290], 3, False), "picker_decide"),
+        ]
+        for index, (reader, kind, *image) in enumerate(steps):
+            with self.subTest(index):
+                decision = self.decide(reader, *image)
+                self.assertEqual(decision.kind, kind, (run.reason, decision))
+                if kind == "picker_filter_tick":
+                    x, y, w, h = decision.box
+                    self.assertTrue(240 <= x and x + w <= 980 and 108 <= y and y + h <= 566)
+        self.assertEqual((run.picker_filters, run.picker_filtered), (2, {0, 1}))
+
+    def test_a_filter_popup_the_run_did_not_open_is_left(self):
+        self.begin_picker()
+        reader = FakeReader("w_filter", filter={"count": 512, "items": []})
+        self.assertEqual(self.decide(reader).kind, "picker_filter_cancel")
+        self.assertEqual(self.decide(FakeReader("w_picker", picker=picker_view([1020, 1010, 1000]))).kind, "picker_tile_0_0")
+
+    def test_ranked_books_replace_one_the_team_blocks(self):
+        extra = {**PLAN[2], "title": "【次】有栖川夏葉", "eval": 990}
+        self.begin_picker()
+        run = self.rt.run
+        run.config = dataclasses.replace(run.config, books="rank")
+        run.book_rest = [{**extra, "title": "【先】小宮果穂", "eval": 995}, extra]
+        view = picker_view([1020, 1010, 1000, 990], grey={(0, 0)})      # 1020 is an idol of the team, 995 is not listed
+        self.assertEqual(self.decide(FakeReader("w_picker", picker=view)).kind, "picker_tile_0_3")
+        self.assertEqual([b["eval"] for b in run.book_plan], [990, 1010, 1000])
+        self.begin_picker()
+        self.rt.run.config = dataclasses.replace(self.rt.run.config, books="rank")
+        self.assertEqual(self.decide(FakeReader("w_picker", picker=view)).kind, "none")
+        self.assertEqual(self.rt.run.reason, "rank_books_unusable")
+
+    def test_ranked_books_come_from_the_profile_or_fall_back_to_omakase(self):
+        context = FakeContext()
+        context.get_node_data = lambda name: {"attach": {"setup": "maa", "expect_scenario": "STEP", "books": "rank"}}
+        rt = wa.WeeklyAutoRuntime(authority=self.authority, log_root=self.root, vision=lambda context: None)
+        with mock.patch.object(wa, "load_book_queue", return_value=(*PLAN, PLAN[0])):
+            self.assertTrue(rt.begin(context, {"config_nodes": ["x"]}))
+        self.assertEqual((rt.run.book_plan, len(rt.run.book_rest), rt.run.history_refused), (PLAN, 1, False))
+        with mock.patch.object(wa, "load_book_queue", return_value=None):
+            self.assertTrue(rt.begin(context, {"config_nodes": ["x"]}))
+        self.assertTrue(rt.run.history_refused)
+        self.assertIsNone(rt.run.book_plan)
 
     def test_target_books_need_a_saved_plan(self):
         context = FakeContext()
@@ -938,7 +1019,10 @@ class StaticContractTests(unittest.TestCase):
                 # 2026-10-29: every action but スキップ is enabled; the launcher enables the nodes.
                 self.assertEqual(action.enabled, action.id != "weekly-auto-skip")
                 self.assertEqual(action.family, "weekly-auto")
-                self.assertEqual(node["target"], list(action.rect))
+                if name == wa.CLICK_NODES["picker_filter_tick"]:      # the idol's checkbox inside the rect
+                    self.assertTrue(pa.is_match_row_target(name, node, bound[name]))
+                else:
+                    self.assertEqual(node["target"], list(action.rect))
                 self.assertTrue(node["on_error"])
                 self.assertEqual(node["recognition"], "And")
                 kind = next(k for k, v in wa.CLICK_NODES.items() if v == name)

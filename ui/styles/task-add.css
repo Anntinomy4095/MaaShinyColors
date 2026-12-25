@@ -5,7 +5,7 @@
 .task-add-entry { margin: 0 calc(var(--scrollbar-w, 0px) - var(--sp-4)) 0 calc(-1 * var(--sp-4)); }
 .task-add-btn {
   display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 44px; padding: 0 var(--sp-4) 0 28px;
-  border: 0; border-bottom: 1px dashed var(--sc-border); background: transparent; color: var(--sc-primary-text);
+  border: 0; background: transparent; color: var(--sc-text-2);
   font: inherit; font-size: var(--fs-14); text-align: left; cursor: pointer;
   transition: background var(--dur-fast) var(--ease);
 }

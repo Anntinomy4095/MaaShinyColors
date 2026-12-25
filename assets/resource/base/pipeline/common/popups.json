@@ -9,10 +9,10 @@
     "SC.Popup.Announcement.Guard": {
         "recognition": "And",
         "all_of": [
-            "SC.Common.Anchor.Announcement.Title",
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.Announcement.Return",
             "SC.Common.Variant.AnnouncementTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.Announcement.Title"
         ]
     },
     "SC.Popup.Reward.Guard": {
@@ -38,22 +38,31 @@
         "roi": [585, 400, 110, 54],
         "expected": ["OK"]
     },
+    "SC.Popup.EventFanReward.Panel": {
+        "doc": "2026-12-23: colour of the dialog at its OK button, checked before the OCR.",
+        "recognition": "ColorMatch", "roi": [585, 400, 110, 54], "lower": [225, 40, 100], "upper": [255, 130, 185],
+        "count": 1188, "method": 4, "connected": false
+    },
     "SC.Popup.EventFanReward.Guard": {
         "recognition": "And",
         "all_of": [
+            "SC.Popup.EventFanReward.Panel",
             "SC.Popup.EventFanReward.Title",
             "SC.Popup.EventFanReward.Body",
             "SC.Popup.EventFanReward.Ok"
-        ]
+        ],
+        "box_index": 1
     },
     "SC.Popup.EventFanReward.Close": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Popup.EventFanReward.Panel",
             "SC.Popup.EventFanReward.Title",
             "SC.Popup.EventFanReward.Body",
             "SC.Popup.EventFanReward.Ok"
         ],
+        "box_index": 1,
         "action": "Click",
         "target": [558, 391, 164, 76],
         "pre_delay": 0,
@@ -143,10 +152,10 @@
         "enabled": false,
         "recognition": "And",
         "all_of": [
-            "SC.Common.Anchor.Announcement.Title",
+            "SC.Common.Color.BackUndimmed",
             "SC.Common.Anchor.Announcement.Return",
             "SC.Common.Variant.AnnouncementTab",
-            "SC.Common.Color.BackUndimmed"
+            "SC.Common.Anchor.Announcement.Title"
         ],
         "action": "Click",
         "target": [
@@ -851,23 +860,32 @@
             "Node.Action.Starting": "フェス再開（进行中的 Fes Live）：不是可自动关闭的弹窗——「終了」会放弃已消耗的参加权，永不点击；只有 GradeFes 任务会点「再開」。本任务不点击、失败。"
         }
     },
+    "SC.Popup.MatchSeason.Panel": {
+        "doc": "2026-12-23: colour of the dialog at its body text, checked before the OCR.",
+        "recognition": "ColorMatch", "roi": [380, 195, 520, 50], "lower": [225, 225, 225], "upper": [255, 255, 255],
+        "count": 15600, "method": 4, "connected": false
+    },
     "SC.Popup.MatchSeason.Guard": {
         "doc": "2026-10-31: 「マッチライブ更新」 after a season switch (ranking titles already granted; only 閉じる). Left open it stopped Match, then Missions and Business (live-20261031/match-season-update.png)",
         "recognition": "And",
         "all_of": [
+            "SC.Popup.MatchSeason.Panel",
             "SC.Common.Anchor.MatchSeason.Title",
             "SC.Common.Anchor.MatchSeason.Body",
             "SC.Common.Anchor.MatchSeason.Close"
-        ]
+        ],
+        "box_index": 1
     },
     "SC.Popup.MatchSeason.Close": {
         "enabled": false,
         "recognition": "And",
         "all_of": [
+            "SC.Popup.MatchSeason.Panel",
             "SC.Common.Anchor.MatchSeason.Title",
             "SC.Common.Anchor.MatchSeason.Body",
             "SC.Common.Anchor.MatchSeason.Close"
         ],
+        "box_index": 1,
         "action": "Click",
         "target": [
             600,

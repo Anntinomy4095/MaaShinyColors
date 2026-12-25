@@ -109,6 +109,44 @@ internal static class PipelineGesture
         catch (Exception exception) { return new(false, attempted, "native_input_failed_no_retry: " + exception.Message); }
     }
 
+    /// <summary>
+    /// SC.PipelineSkipTap.v2: an ordinary guarded <see cref="Click"/> on the verified frame, then up to
+    /// <paramref name="taps"/> - 1 more short taps at the same point. The first Down invalidates the frame, so each extra
+    /// tap needs <paramref name="extraGuard"/> (host state, emergency stop, cancellation) instead of the frame binding; a
+    /// refusal ends the burst and keeps the taps already sent. Every Down is released.
+    /// </summary>
+    internal static async Task<NavigationResult> SkipTaps(Func<string?> guard, Func<string?> extraGuard, Action consumeFrame,
+        Action<CoreWebView2MouseEventKind, CoreWebView2MouseEventVirtualKeys> send, int taps, int holdMs, int spacingMs,
+        Action? onDown = null, Func<int, Task>? delay = null)
+    {
+        delay ??= ms => Task.Delay(ms);
+        void Send(CoreWebView2MouseEventKind kind, CoreWebView2MouseEventVirtualKeys keys)
+        {
+            if (kind == CoreWebView2MouseEventKind.LeftButtonDown) { onDown?.Invoke(); }
+            send(kind, keys);
+        }
+        var result = await Click(guard, consumeFrame, Send, delay, holdMs: holdMs);
+        if (!result.ok) { return result; }
+        var sent = 1;
+        try
+        {
+            for (; sent < taps; sent++)
+            {
+                await delay(Math.Max(0, spacingMs - holdMs));
+                if (extraGuard() is not null) { break; }
+                consumeFrame(); // A frame captured between two taps never authorises another action.
+                try
+                {
+                    Send(CoreWebView2MouseEventKind.LeftButtonDown, CoreWebView2MouseEventVirtualKeys.LeftButton);
+                    await delay(holdMs);
+                }
+                finally { send(CoreWebView2MouseEventKind.LeftButtonUp, CoreWebView2MouseEventVirtualKeys.None); }
+            }
+        }
+        catch (Exception exception) { return new(false, true, "native_input_failed_no_retry: " + exception.Message); }
+        return new(true, true, $"native_skip_taps_sent_{sent}_postcondition_required");
+    }
+
     /// <summary>Interpolated pointer path from <paramref name="start"/> to <paramref name="end"/>: one point per step,
     /// the last one exactly <paramref name="end"/>.</summary>
     internal static Point[] DragPath(Point start, Point end, int steps)

@@ -158,6 +158,13 @@
             "SC.WeeklyProduce.Setup.PresetSet1",
             "SC.WeeklyProduce.Setup.PresetSet2",
             "SC.WeeklyProduce.Setup.BookPreset",
+            "SC.WeeklyProduce.PickerFilter.Open",
+            "SC.WeeklyProduce.PickerFilter.Reset",
+            "SC.WeeklyProduce.PickerFilter.Tick",
+            "SC.WeeklyProduce.PickerFilter.Apply",
+            "SC.WeeklyProduce.PickerFilter.Cancel",
+            "SC.WeeklyProduce.PickerFilter.ScrollDown",
+            "SC.WeeklyProduce.PickerFilter.ScrollUp",
             "SC.WeeklyProduce.Picker.Decide",
             "SC.WeeklyProduce.Picker.Tile00",
             "SC.WeeklyProduce.Picker.Tile01",
@@ -2501,6 +2508,280 @@
             "SC.WeeklyProduce.Anchor.PickerCount"
         ]
     },
+    "SC.WeeklyProduce.Anchor.PickerFilterTitle": {
+        "recognition": "OCR",
+        "roi": [
+            190,
+            40,
+            140,
+            44
+        ],
+        "expected": [
+            "^絞り込み$"
+        ],
+        "threshold": 0.3
+    },
+    "SC.WeeklyProduce.Anchor.PickerFilterLabel": {
+        "recognition": "OCR",
+        "roi": [
+            826,
+            44,
+            176,
+            36
+        ],
+        "expected": [
+            "該当するノウハウ"
+        ],
+        "threshold": 0.3
+    },
+    "SC.WeeklyProduce.PickerFilter.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Anchor.PickerFilterTitle",
+            "SC.WeeklyProduce.Anchor.PickerFilterLabel"
+        ]
+    },
+    "SC.WeeklyProduce.Want.PickerFilterOpen": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_open"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.Open": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterOpen",
+            "SC.WeeklyProduce.Picker.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            826,
+            110,
+            86,
+            26
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 8,
+        "timeout": 30000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：按目标书的偶像筛选。"
+        }
+    },
+    "SC.WeeklyProduce.Want.PickerFilterReset": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_reset"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.Reset": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterReset",
+            "SC.WeeklyProduce.PickerFilter.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            586,
+            606,
+            110,
+            36
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 12,
+        "timeout": 10000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：リセット。"
+        }
+    },
+    "SC.WeeklyProduce.Want.PickerFilterTick": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_tick"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.Tick": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterTick",
+            "SC.WeeklyProduce.PickerFilter.Guard"
+        ],
+        "box_index": 0,
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 800,
+        "max_hit": 8,
+        "timeout": 10000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：勾选目标书的偶像。"
+        }
+    },
+    "SC.WeeklyProduce.Want.PickerFilterApply": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_apply"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.Apply": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterApply",
+            "SC.WeeklyProduce.PickerFilter.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            770,
+            604,
+            96,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 12,
+        "timeout": 30000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：決定。"
+        }
+    },
+    "SC.WeeklyProduce.Want.PickerFilterCancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_cancel"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterCancel",
+            "SC.WeeklyProduce.PickerFilter.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            404,
+            606,
+            115,
+            36
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 8,
+        "timeout": 30000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：キャンセル。"
+        }
+    },
+    "SC.WeeklyProduce.Want.PickerFilterScrollDown": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_scroll_down"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.ScrollDown": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterScrollDown",
+            "SC.WeeklyProduce.PickerFilter.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 240,
+        "timeout": 10000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：滚动寻找偶像名。"
+        }
+    },
+    "SC.WeeklyProduce.Want.PickerFilterScrollUp": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_filter_scroll_up"
+        }
+    },
+    "SC.WeeklyProduce.PickerFilter.ScrollUp": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerFilterScrollUp",
+            "SC.WeeklyProduce.PickerFilter.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            1060,
+            300,
+            30,
+            40
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 240,
+        "timeout": 10000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「絞り込み」：滚动寻找偶像名。"
+        }
+    },
     "SC.WeeklyProduce.Want.BookSlot1": {
         "recognition": "Custom",
         "custom_recognition": "SC.WeeklyProduce.Check",
@@ -3604,7 +3885,8 @@
             "SC.WeeklyProduce.Schedule.Guard",
             "SC.Nav.ProduceSelect.Guard",
             "SC.WeeklyProduce.Setup.Step",
-            "SC.WeeklyProduce.Anchor.PresetTitle"
+            "SC.WeeklyProduce.Anchor.PresetTitle",
+            "SC.WeeklyProduce.PickerFilter.Guard"
         ],
         "pre_delay": 0,
         "post_delay": 0,

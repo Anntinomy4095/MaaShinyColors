@@ -170,6 +170,34 @@ class NavPreviewCheckTests(unittest.TestCase):
         rt.decide("Schedule", frame(None, None, sp=5))                 # SP spent: cached gains dropped
         self.assertEqual(rt.memory.room_previews["previews"], {})
 
+    def test_each_room_keeps_its_own_trouble_rate(self):
+        # 2026-12-24 live S2: Vo lesson selected -> 3 %, magazine selected -> 0 %; the 0 % was scored for the lesson too.
+        rt = runtime()
+        key = [WEEK["season"], WEEK["weeks_left"]]
+        lesson = rt._room_preview_cache(frame("lesson_vo", low({"Vo": 24}), trouble_rate=3), key)
+        rates = {room["id"]: room.get("trouble_rate") for room in lesson["rooms"]}
+        self.assertEqual((rates["lesson_vo"], rates["work_magazine"], lesson["trouble_rate"]), (3, None, 3))
+        magazine = rt._room_preview_cache(frame("work_magazine", low({"Vi": 6, "Me": 6}), trouble_rate=0), key)
+        rates = {room["id"]: room.get("trouble_rate") for room in magazine["rooms"]}
+        self.assertEqual((rates["lesson_vo"], rates["work_magazine"]), (3, 0))
+        self.assertEqual((magazine["trouble_rate"], magazine["trouble_shown"]), (3, 0))    # lesson base, as displayed
+        state, _ = nav.build_week_state(magazine, rt.memory)
+        self.assertEqual({o.id: o.trouble_rate for o in state.options if o.trouble_rate is not None},
+                         {"lesson_vo": 3, "work_magazine": 0})
+        # no lesson-base rate read this week: unknown, never the magazine's
+        self.assertIsNone(runtime()._room_preview_cache(frame("work_magazine", None, trouble_rate=0), key)["trouble_rate"])
+
+    def test_two_rooms_never_alternate(self):
+        rt = runtime()
+        rooms = {room["id"]: room for room in ROOMS}
+        rt.memory.room_previews = {"key": [1, 8], "sp": 20, "previews": {}, "checked": [], "picks": []}
+        settle = rt._settle_flip
+        self.assertEqual(settle("lesson_vo", "work_magazine", rooms), "lesson_vo")
+        self.assertEqual(settle("work_magazine", "lesson_vo", rooms), "work_magazine")   # one change of mind is fine
+        self.assertEqual(settle("lesson_vo", "work_magazine", rooms), "work_magazine")   # the third switch is not made
+        self.assertEqual(rt.log[-1]["event"], "room_flip_settled")
+        self.assertEqual(settle("lesson_vo", "lesson_vo", rooms), "lesson_vo")
+
     def test_not_snapshotted(self):
         self.assertNotIn("room_previews", nav.RunMemory.SNAPSHOT_KEYS)
 

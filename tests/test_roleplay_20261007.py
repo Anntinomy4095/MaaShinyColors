@@ -84,34 +84,24 @@ class RoleplayJsHelperTests(unittest.TestCase):
             "console.log(JSON.stringify({ fes: itemPlanned(item('fes'), profile), business: itemPlanned(item('business'), profile),"
             "  removed: itemPlanned(item('shop'), profile), empty: itemPlanned(item('fes'), undefined) }));")
         self.assertEqual(out, {"fes": True, "business": False, "removed": False, "empty": False})
-        home = read("ui/components/home-panel.js")
-        self.assertIn('const planned = itemPlanned(item, state.profile);', home)
-        self.assertIn(': planned ? "未运行" : "未勾选"', home)  # 2026-10-09 home grid cell
+        # 0.2 定稿: the action card lists only today's planned tasks (plus those that finished today), so an unticked one is absent
+        cells = run_node(
+            "import './tests/fixtures/ui/fake_dom.mjs'; globalThis.HTMLElement ??= class {}; globalThis.customElements ??= { define() {}, get() {} };"
+            "import { readFileSync } from 'node:fs';"
+            "const { todayModel } = await import('./ui/components/home-panel.js');"
+            "const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));"
+            "const profile = { tasks: [{ name: 'MatchSkip', enabled: false, option: {} }, { name: 'GradeFes', enabled: true, option: {} }], removed_tasks: [] };"
+            "console.log(JSON.stringify(todayModel({ schema, annotations: {}, profile, prefs: {}, runs: [], run: { active: false }, host: { connected: true }, taskStatus: {} }).cells"
+            ".map((c) => [c.name, c.mark])));")
+        self.assertIn(["GradeFes", "-"], cells)
+        self.assertNotIn("MatchSkip", [name for name, _ in cells])
 
-    def test_level_import_hint_explains_unowned_rows(self):
-        out = run_node(
-            "import { levelImportHint } from './ui/components/team-levels-import.js';"
-            "const rows = (owned) => owned.map((o, i) => ({ id: String(i), owned: o, stale: i === 0 }));"
-            "console.log(JSON.stringify({ none: levelImportHint(rows([false, false]), '2026-10-07T01:00:00Z'),"
-            "  some: levelImportHint(rows([true, false, false]), '2026-10-07'), all: levelImportHint(rows([true, true]), ''),"
-            "  missing: levelImportHint(rows([true]), undefined) }));")
-        self.assertIn("「持有卡牌」为空：先导入或勾选持有卡，再导入 Lv/凸。", out["none"])
-        self.assertIn("识别于 2026-10-07，共 2 张；1 张来自较早扫描", out["none"])
-        self.assertIn("2 张不在「持有卡牌」中", out["some"])
-        self.assertNotIn("持有卡牌", out["all"])
-        self.assertIn("未知日期", out["all"])
-        self.assertIn("未知日期", out["missing"])
-        for text in out.values():
-            self.assertTrue(text.endswith("按「确定」才保存。"))
-
-    def test_training_picker_explains_uncalibrated_cards_and_the_default(self):
-        # 2026-10-10: the picker lists the confirmed S cards (持有卡牌) with an empty 「默认」 choice. 2026-10-26 (role-play
-        # A12/D11): a card without a live training sample carries a 未校准 tag, and the footnote says so in plain words
-        # (the old 「只定位、不点击」 text was stale: OPEN_UNCALIBRATED has been True since 2026-10-12).
+    def test_training_picker_lists_owned_cards_and_the_default(self):
+        # 2026-10-10: the picker lists the confirmed S cards (持有卡牌) with an empty 「默认」 choice. 2026-12-23 user:
+        # the 未校准 tag and its footnote are gone (nothing for the player to do).
         picker = read("ui/components/team-picker.js")
-        self.assertIn("标「未校准」的卡运行时按卡名核对", picker)
-        self.assertNotIn("只定位、不点击", picker)
-        self.assertIn('export const TRAINING_DEFAULT = "列表第一张";', picker)
+        self.assertNotIn("未校准", picker)
+        self.assertIn('export const TRAINING_DEFAULT = "自动选卡";', picker)   # 2026-12-17 second-round pass (was 列表第一张)
 
 
 class RoleplayStaticTests(unittest.TestCase):
@@ -121,7 +111,8 @@ class RoleplayStaticTests(unittest.TestCase):
         ack = app[app.index("ackStatus: (name) => {"):app.index('toast("已核对");')]
         self.assertIn("saveAcks(acks);", ack)
         self.assertIn("store.set({ taskStatus: statuses, acks });", ack)
-        start = app[app.index("startRun: async (onlyTask = null) => {"):app.index("无法开始：${error.message}")]
+        start = app[app.index("startRun: async (onlyTask = null"):]
+        start = start[:start.index("无法开始：${error.message}")]   # startStage283 above has the same toast
         self.assertIn("tasks: (s.acks?.tasks || []).filter((n) => !names.includes(n))", start)
         self.assertIn("saveAcks(acks);", start)
         badges = app[app.index("function tabBadges(state) {"):app.index("function visibleBadges(")]

@@ -109,6 +109,7 @@
         "pre_delay": 0,
         "post_delay": 0,
         "next": [
+            "SC.FesTicket.Start",
             "SC.Match.Main"
         ],
         "on_error": [
@@ -151,6 +152,7 @@
             "[JumpBack]SC.Match.Play.Touch",
             "[JumpBack]SC.Match.Play.Skip",
             "[JumpBack]SC.Match.Play.NextStage",
+            "[JumpBack]SC.Match.Play.Retry",
             "[JumpBack]SC.Match.Play.AreaSelect",
             "[JumpBack]SC.Match.Play.LoseClose",
             "[JumpBack]SC.Match.Play.Wait",
@@ -167,6 +169,12 @@
             "[JumpBack]SC.Match.Skip.Plus4",
             "[JumpBack]SC.Match.Skip.Plus5",
             "[JumpBack]SC.Match.Skip.Plus6",
+            "[JumpBack]SC.Match.Skip.Minus1",
+            "[JumpBack]SC.Match.Skip.Minus2",
+            "[JumpBack]SC.Match.Skip.Minus3",
+            "[JumpBack]SC.Match.Skip.Minus4",
+            "[JumpBack]SC.Match.Skip.Minus5",
+            "[JumpBack]SC.Match.Skip.Minus6",
             "[JumpBack]SC.Match.Skip.ScrollDown",
             "[JumpBack]SC.Match.Skip.ScrollUp",
             "[JumpBack]SC.Match.SkipEmpty.Record",
@@ -327,7 +335,6 @@
         "max_hit": 1,
         "timeout": 10000,
         "next": [
-            "SC.Match.Recovery.Begin",
             "SC.Match.Skip.Opened"
         ],
         "on_error": [
@@ -674,7 +681,7 @@
         "action": "Click",
         "target": true,
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 20,
         "timeout": 10000,
         "next": [
@@ -706,7 +713,7 @@
         "action": "Click",
         "target": true,
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 20,
         "timeout": 10000,
         "next": [
@@ -738,7 +745,7 @@
         "action": "Click",
         "target": true,
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 20,
         "timeout": 10000,
         "next": [
@@ -770,7 +777,7 @@
         "action": "Click",
         "target": true,
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 20,
         "timeout": 10000,
         "next": [
@@ -802,7 +809,7 @@
         "action": "Click",
         "target": true,
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 20,
         "timeout": 10000,
         "next": [
@@ -834,7 +841,7 @@
         "action": "Click",
         "target": true,
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 20,
         "timeout": 10000,
         "next": [
@@ -845,6 +852,198 @@
         ],
         "focus": {
             "Node.Action.Starting": "スキップ弹窗：目标关卡在第 6 格，计数与参加権消費数已核对，点「+」一次（非消费；每轮 ≤20 次，宿主每动作每分钟上限 30 次）。"
+        },
+        "box_index": 1
+    },
+    "SC.Match.Plan.Minus1": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Plan",
+        "custom_recognition_param": {
+            "step": "minus",
+            "slot": 1
+        }
+    },
+    "SC.Match.Skip.Minus1": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.Plan.Minus1"
+        ],
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 20,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Changed"
+        ],
+        "on_error": [
+            "SC.Match.Skip.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗：目标关卡在第 1 格且长按超出目标数，点「-」一次回调（非消费；每轮 ≤20 次）。"
+        },
+        "box_index": 1
+    },
+    "SC.Match.Plan.Minus2": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Plan",
+        "custom_recognition_param": {
+            "step": "minus",
+            "slot": 2
+        }
+    },
+    "SC.Match.Skip.Minus2": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.Plan.Minus2"
+        ],
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 20,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Changed"
+        ],
+        "on_error": [
+            "SC.Match.Skip.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗：目标关卡在第 2 格且长按超出目标数，点「-」一次回调（非消费；每轮 ≤20 次）。"
+        },
+        "box_index": 1
+    },
+    "SC.Match.Plan.Minus3": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Plan",
+        "custom_recognition_param": {
+            "step": "minus",
+            "slot": 3
+        }
+    },
+    "SC.Match.Skip.Minus3": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.Plan.Minus3"
+        ],
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 20,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Changed"
+        ],
+        "on_error": [
+            "SC.Match.Skip.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗：目标关卡在第 3 格且长按超出目标数，点「-」一次回调（非消费；每轮 ≤20 次）。"
+        },
+        "box_index": 1
+    },
+    "SC.Match.Plan.Minus4": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Plan",
+        "custom_recognition_param": {
+            "step": "minus",
+            "slot": 4
+        }
+    },
+    "SC.Match.Skip.Minus4": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.Plan.Minus4"
+        ],
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 20,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Changed"
+        ],
+        "on_error": [
+            "SC.Match.Skip.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗：目标关卡在第 4 格且长按超出目标数，点「-」一次回调（非消费；每轮 ≤20 次）。"
+        },
+        "box_index": 1
+    },
+    "SC.Match.Plan.Minus5": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Plan",
+        "custom_recognition_param": {
+            "step": "minus",
+            "slot": 5
+        }
+    },
+    "SC.Match.Skip.Minus5": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.Plan.Minus5"
+        ],
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 20,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Changed"
+        ],
+        "on_error": [
+            "SC.Match.Skip.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗：目标关卡在第 5 格且长按超出目标数，点「-」一次回调（非消费；每轮 ≤20 次）。"
+        },
+        "box_index": 1
+    },
+    "SC.Match.Plan.Minus6": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Plan",
+        "custom_recognition_param": {
+            "step": "minus",
+            "slot": 6
+        }
+    },
+    "SC.Match.Skip.Minus6": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.Plan.Minus6"
+        ],
+        "action": "Click",
+        "target": true,
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 20,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Skip.Changed"
+        ],
+        "on_error": [
+            "SC.Match.Skip.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "スキップ弹窗：目标关卡在第 6 格且长按超出目标数，点「-」一次回调（非消费；每轮 ≤20 次）。"
         },
         "box_index": 1
     },
@@ -877,7 +1076,7 @@
             56
         ],
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 16,
         "timeout": 10000,
         "next": [
@@ -905,7 +1104,7 @@
             50
         ],
         "pre_delay": 0,
-        "post_delay": 1000,
+        "post_delay": 500,
         "max_hit": 16,
         "timeout": 10000,
         "next": [
@@ -1327,7 +1526,7 @@
             38
         ],
         "expected": [
-            "エリア[1-9][0-9]?"
+            "エリア([1-9][0-9]?|EX)"
         ],
         "threshold": 0.65
     },
@@ -1786,7 +1985,7 @@
             47
         ],
         "pre_delay": 0,
-        "post_delay": 900,
+        "post_delay": 500,
         "max_hit": 500,
         "timeout": 10000,
         "next": [
@@ -2536,6 +2735,41 @@
             "Node.Action.Starting": "结果 WIN：点「次のステージへ」。"
         }
     },
+    "SC.Match.Play.Want.Retry": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Match.Play.Check",
+        "custom_recognition_param": {
+            "stage": "retry"
+        }
+    },
+    "SC.Match.Play.Retry": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.Play.Want.Retry",
+            "SC.Match.Play.Result.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            720,
+            660,
+            150,
+            34
+        ],
+        "pre_delay": 0,
+        "post_delay": 1200,
+        "max_hit": 100,
+        "timeout": 10000,
+        "next": [
+            "SC.Match.Play.Sent"
+        ],
+        "on_error": [
+            "SC.Match.Play.Failed"
+        ],
+        "focus": {
+            "Node.Action.Starting": "结果：LOSE 且仍有重试次数，点「もう1度挑戦」直接重打本关。"
+        }
+    },
     "SC.Match.Play.Want.AreaSelect": {
         "recognition": "Custom",
         "custom_recognition": "SC.Match.Play.Check",
@@ -2568,7 +2802,7 @@
             "SC.Match.Play.Failed"
         ],
         "focus": {
-            "Node.Action.Starting": "结果：LOSE 重试或推进结束，点「エリア選択へ」。"
+            "Node.Action.Starting": "结果：重试次数用完或推进结束，点「エリア選択へ」。"
         }
     },
     "SC.Match.Play.Want.LoseClose": {
@@ -2671,302 +2905,6 @@
         ],
         "focus": {
             "Node.Action.Starting": "ライブ開始 点击失败：未发送则结束推进；结果不确定将暂停。"
-        }
-    },
-    "SC.Match.Recovery.Begin": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "begin"
-        },
-        "pre_delay": 0,
-        "post_delay": 0,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Entry"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ]
-    },
-    "SC.Match.Recovery.Entry": {
-        "pre_delay": 0,
-        "post_delay": 600,
-        "enabled": false,
-        "action": "Click",
-        "target": [
-            95,
-            140,
-            110,
-            25
-        ],
-        "max_hit": 3,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Plus1",
-            "SC.Match.Recovery.Plus5"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ],
-        "recognition": "And",
-        "all_of": [
-            "SC.Match.Recovery.Entry.Title",
-            "SC.Match.Recovery.Entry.Check"
-        ]
-    },
-    "SC.Match.Recovery.Plus1": {
-        "pre_delay": 0,
-        "post_delay": 600,
-        "enabled": false,
-        "action": "Click",
-        "target": [
-            541,
-            425,
-            18,
-            18
-        ],
-        "max_hit": 3,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Review"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ],
-        "recognition": "And",
-        "all_of": [
-            "SC.Match.Recovery.Select.Title",
-            "SC.Match.Recovery.Plus1.Check"
-        ]
-    },
-    "SC.Match.Recovery.Plus5": {
-        "pre_delay": 0,
-        "post_delay": 600,
-        "enabled": false,
-        "action": "Click",
-        "target": [
-            913,
-            425,
-            18,
-            18
-        ],
-        "max_hit": 3,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Review"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ],
-        "recognition": "And",
-        "all_of": [
-            "SC.Match.Recovery.Select.Title",
-            "SC.Match.Recovery.Plus5.Check"
-        ]
-    },
-    "SC.Match.Recovery.Review": {
-        "pre_delay": 0,
-        "post_delay": 600,
-        "enabled": false,
-        "action": "Click",
-        "target": [
-            688,
-            608,
-            104,
-            43
-        ],
-        "max_hit": 3,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Use"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ],
-        "recognition": "And",
-        "all_of": [
-            "SC.Match.Recovery.Select.Title",
-            "SC.Match.Recovery.Review.Check"
-        ]
-    },
-    "SC.Match.Recovery.Use": {
-        "pre_delay": 0,
-        "post_delay": 600,
-        "enabled": false,
-        "action": "Click",
-        "target": [
-            690,
-            505,
-            100,
-            40
-        ],
-        "max_hit": 3,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Close"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ],
-        "recognition": "And",
-        "all_of": [
-            "SC.Match.Recovery.Use.Title",
-            "SC.Match.Recovery.Use.Check"
-        ]
-    },
-    "SC.Match.Recovery.Close": {
-        "pre_delay": 0,
-        "post_delay": 600,
-        "enabled": false,
-        "action": "Click",
-        "target": [
-            585,
-            488,
-            110,
-            40
-        ],
-        "max_hit": 3,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Done"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ],
-        "recognition": "And",
-        "all_of": [
-            "SC.Match.Recovery.Close.Title",
-            "SC.Match.Recovery.Close.Check"
-        ]
-    },
-    "SC.Match.Recovery.Done": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "done"
-        },
-        "pre_delay": 0,
-        "post_delay": 0,
-        "timeout": 12000,
-        "next": [
-            "SC.Match.Recovery.Entry",
-            "SC.Match.Recovery.Ready"
-        ],
-        "on_error": [
-            "SC.Match.Abort"
-        ]
-    },
-    "SC.Match.Recovery.Ready": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "ready"
-        },
-        "pre_delay": 0,
-        "post_delay": 0
-    },
-    "SC.Match.Recovery.Entry.Title": {
-        "recognition": "OCR",
-        "roi": [
-            80,
-            134,
-            150,
-            37
-        ],
-        "expected": [
-            "参加権回復"
-        ],
-        "threshold": 0.5
-    },
-    "SC.Match.Recovery.Entry.Check": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "entry"
-        }
-    },
-    "SC.Match.Recovery.Select.Title": {
-        "recognition": "OCR",
-        "roi": [
-            299,
-            33,
-            260,
-            48
-        ],
-        "expected": [
-            "フェス参加権回復"
-        ],
-        "threshold": 0.5
-    },
-    "SC.Match.Recovery.Plus1.Check": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "plus1"
-        }
-    },
-    "SC.Match.Recovery.Plus5.Check": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "plus5"
-        }
-    },
-    "SC.Match.Recovery.Review.Check": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "review"
-        }
-    },
-    "SC.Match.Recovery.Use.Title": {
-        "recognition": "OCR",
-        "roi": [
-            402,
-            137,
-            137,
-            54
-        ],
-        "expected": [
-            "使用確認"
-        ],
-        "threshold": 0.5
-    },
-    "SC.Match.Recovery.Use.Check": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "use"
-        }
-    },
-    "SC.Match.Recovery.Close.Title": {
-        "recognition": "OCR",
-        "roi": [
-            353,
-            151,
-            135,
-            50
-        ],
-        "expected": [
-            "使用結果"
-        ],
-        "threshold": 0.5
-    },
-    "SC.Match.Recovery.Close.Check": {
-        "recognition": "Custom",
-        "custom_recognition": "SC.Match.State",
-        "custom_recognition_param": {
-            "is": "recovery",
-            "step": "close"
         }
     }
 }

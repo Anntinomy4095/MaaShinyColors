@@ -240,7 +240,7 @@ class LoopTests(unittest.TestCase):
         with mock.patch("builtins.print") as printed:
             self.assertEqual(ui_engine.wing_main(self.args, run=run, sleep=lambda s: None, ledger=wl.SpendLedger(None)), 2)
         self.assertEqual(calls, [])
-        self.assertEqual(json.loads(printed.call_args_list[0].args[0])["error"], "连跑需开启「读取后自动确认」")
+        self.assertEqual(json.loads(printed.call_args_list[0].args[0])["error"], "连跑需开启「读取后确认」")
 
     def test_one_run_keeps_the_old_shape(self):
         self.write_profile({"Produce报酬后OK": "Yes"})
@@ -279,8 +279,8 @@ class UiTests(unittest.TestCase):
         self.assertEqual(out["cases"], ["1", "2", "3", "4", "5"])
         self.assertEqual(out["one"], "新局消耗：体力 30")
         self.assertEqual(out["three"], "新局消耗：体力 30/局；最多 3 局")
-        self.assertIn("连跑需开启「读取后自动确认」", out["blocked"])
-        self.assertNotIn("连跑需开启「读取后自动确认」", out["fine"])
+        self.assertIn("连跑需开启「读取后确认」", out["blocked"])
+        self.assertNotIn("连跑需开启「读取后确认」", out["fine"])
 
     def test_loop_progress_and_end_text(self):
         out = self.node(

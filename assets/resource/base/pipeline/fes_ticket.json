@@ -1,0 +1,807 @@
+{
+    "SC.FesTicket.Start": {
+        "doc": "Match / Grade 任务开头：开关「参加权不足时使用回复券」打开时先走这一段，之后进入任务自己的 Main。规则见 agent/core/fes_ticket.py。",
+        "recognition": "Or",
+        "any_of": [
+            "SC.FesTicket.State.StartMatch",
+            "SC.FesTicket.State.StartGrade"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.FesTicket.Main"
+        ]
+    },
+    "SC.FesTicket.State.StartMatch": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "start",
+            "task": "match"
+        }
+    },
+    "SC.FesTicket.State.StartGrade": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "start",
+            "task": "grade"
+        }
+    },
+    "SC.FesTicket.State.Navigating": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "navigating"
+        }
+    },
+    "SC.FesTicket.Main": {
+        "recognition": "DirectHit",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 60000,
+        "next": [
+            "[JumpBack]SC.Popup.CloseKnown",
+            "[JumpBack]SC.Loading.Wait",
+            "SC.FesTicket.Observe",
+            "SC.FesTicket.Done.Match",
+            "SC.FesTicket.Done.Grade",
+            "SC.FesTicket.Failed",
+            "[JumpBack]SC.FesTicket.Result.Close",
+            "[JumpBack]SC.FesTicket.Confirm.Use",
+            "[JumpBack]SC.FesTicket.Confirm.Cancel",
+            "[JumpBack]SC.FesTicket.Dialog.Review",
+            "[JumpBack]SC.FesTicket.Dialog.Plus",
+            "[JumpBack]SC.FesTicket.Dialog.Cancel",
+            "[JumpBack]SC.FesTicket.Skip.OpenDialog",
+            "[JumpBack]SC.FesTicket.Skip.Cancel",
+            "[JumpBack]SC.FesTicket.SkipEmpty.Close",
+            "[JumpBack]SC.FesTicket.Main.OpenSkip",
+            "[JumpBack]SC.FesTicket.Menu.Match",
+            "[JumpBack]SC.FesTicket.OpenFes",
+            "[JumpBack]SC.FesTicket.Hold",
+            "[JumpBack]SC.Nav.BackOne"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ]
+    },
+    "SC.FesTicket.Observe": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Observe",
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Done.Match": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "done",
+            "task": "match"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Match.Main"
+        ]
+    },
+    "SC.FesTicket.Done.Grade": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "done",
+            "task": "grade"
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Grade.Main"
+        ]
+    },
+    "SC.FesTicket.Failed": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "failed"
+        },
+        "action": "Custom",
+        "custom_action": "SC.FesTicket.GiveUp",
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.GiveUp": {
+        "recognition": "DirectHit",
+        "action": "Custom",
+        "custom_action": "SC.FesTicket.GiveUp",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.FesTicket.Done.Match",
+            "SC.FesTicket.Done.Grade"
+        ]
+    },
+    "SC.FesTicket.Hold": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.State",
+        "custom_recognition_param": {
+            "is": "hold"
+        },
+        "pre_delay": 0,
+        "post_delay": 300
+    },
+    "SC.FesTicket.OpenFes": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Anchor.Home.FesText",
+            "SC.Common.Variant.HomeMission",
+            "SC.Common.Color.HomeUndimmed",
+            "SC.FesTicket.State.Navigating"
+        ],
+        "action": "Click",
+        "target": [
+            1130,
+            606,
+            120,
+            29
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Fes.Opened"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "参加权不足：打开「フェス」去用回复券。"
+        }
+    },
+    "SC.FesTicket.Fes.Opened": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Fes.Menu.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Menu.Match": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Fes.Menu.Guard",
+            "SC.FesTicket.State.Navigating"
+        ],
+        "action": "Click",
+        "target": [
+            978,
+            508,
+            134,
+            66
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Menu.Tapped"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "フェス弹层：点击「マッチライブ」。"
+        }
+    },
+    "SC.FesTicket.Menu.Tapped": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchMain.Guard",
+            "SC.Popup.MatchHelp.Guard",
+            "SC.Popup.MatchSeason.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Main.OpenSkip": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchMain.Guard",
+            "SC.FesTicket.Plan.OpenSkip"
+        ],
+        "action": "Click",
+        "target": [
+            1130,
+            520,
+            120,
+            25
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Skip.Opened"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "参加权不足：打开「スキップ」。"
+        }
+    },
+    "SC.FesTicket.Plan.OpenSkip": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "open_skip"
+        }
+    },
+    "SC.FesTicket.Skip.Opened": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Match.SkipEmpty.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Skip.OpenDialog": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.FesTicket.Plan.OpenDialog"
+        ],
+        "action": "Click",
+        "target": [
+            84,
+            138,
+            140,
+            32
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Dialog.Guard"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "打开「参加権回復」。"
+        }
+    },
+    "SC.FesTicket.Plan.OpenDialog": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "open_dialog"
+        }
+    },
+    "SC.FesTicket.Skip.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.FesTicket.Plan.SkipCancel"
+        ],
+        "action": "Click",
+        "target": [
+            382,
+            621,
+            69,
+            38
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Skip.Cancelled"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「スキップ」。"
+        }
+    },
+    "SC.FesTicket.Plan.SkipCancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "skip_cancel"
+        }
+    },
+    "SC.FesTicket.Skip.Cancelled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchMain.Guard",
+            "SC.Loading.Present"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.SkipEmpty.Close": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Match.SkipEmpty.Guard",
+            "SC.FesTicket.Plan.EmptyClose"
+        ],
+        "action": "Click",
+        "target": [
+            557,
+            563,
+            163,
+            75
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Skip.Cancelled"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "没有可跳过的关卡，不使用回复券。"
+        }
+    },
+    "SC.FesTicket.Plan.EmptyClose": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "empty_close"
+        }
+    },
+    "SC.FesTicket.Dialog.Title": {
+        "recognition": "OCR",
+        "roi": [
+            300,
+            34,
+            240,
+            48
+        ],
+        "expected": [
+            "フェス参加権回復"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Dialog.CancelLabel": {
+        "recognition": "OCR",
+        "roi": [
+            460,
+            602,
+            160,
+            58
+        ],
+        "expected": [
+            "キャンセル"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Dialog.UseLabel": {
+        "recognition": "OCR",
+        "roi": [
+            662,
+            602,
+            158,
+            58
+        ],
+        "expected": [
+            "回復する"
+        ],
+        "threshold": 0.5
+    },
+    "SC.FesTicket.Dialog.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Dialog.Undimmed",
+            "SC.FesTicket.Dialog.Title",
+            "SC.FesTicket.Dialog.CancelLabel",
+            "SC.FesTicket.Dialog.UseLabel"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Dialog.Plus": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Dialog.Guard",
+            "SC.FesTicket.Plan.Plus"
+        ],
+        "action": "Click",
+        "target": [
+            537,
+            421,
+            28,
+            28
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 6,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Dialog.Guard"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "「フェスエントリーチケット」+1（未消耗）。"
+        }
+    },
+    "SC.FesTicket.Plan.Plus": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "plus"
+        }
+    },
+    "SC.FesTicket.Dialog.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Dialog.Guard",
+            "SC.FesTicket.Plan.DialogCancel"
+        ],
+        "action": "Click",
+        "target": [
+            470,
+            606,
+            140,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Dialog.Closed"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「フェス参加権回復」。"
+        }
+    },
+    "SC.FesTicket.Plan.DialogCancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "dialog_cancel"
+        }
+    },
+    "SC.FesTicket.Dialog.Closed": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Nav.MatchSkip.Guard",
+            "SC.Nav.MatchMain.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Used": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Used",
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Dialog.Undimmed": {
+        "doc": "「使用確認」盖住时整个框变暗，文字仍能读出，所以要看亮度。",
+        "recognition": "ColorMatch",
+        "roi": [
+            470,
+            606,
+            140,
+            50
+        ],
+        "lower": [
+            205,
+            205,
+            205
+        ],
+        "upper": [
+            255,
+            255,
+            255
+        ],
+        "count": 3000,
+        "method": 4,
+        "connected": false
+    },
+    "SC.FesTicket.Dialog.Review": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Dialog.Guard",
+            "SC.FesTicket.Plan.Review"
+        ],
+        "action": "Click",
+        "target": [
+            672,
+            606,
+            134,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Confirm.Guard"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "点「回復する」，打开「使用確認」（未消耗）。"
+        }
+    },
+    "SC.FesTicket.Plan.Review": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "review"
+        }
+    },
+    "SC.FesTicket.Confirm.Title": {
+        "recognition": "OCR",
+        "roi": [
+            400,
+            140,
+            130,
+            46
+        ],
+        "expected": [
+            "使用確認"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Confirm.Body": {
+        "recognition": "OCR",
+        "roi": [
+            370,
+            208,
+            540,
+            40
+        ],
+        "expected": [
+            "参加権を回復しますか"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Confirm.UseLabel": {
+        "recognition": "OCR",
+        "roi": [
+            662,
+            496,
+            158,
+            58
+        ],
+        "expected": [
+            "^使う$"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Confirm.Undimmed": {
+        "recognition": "ColorMatch",
+        "roi": [
+            470,
+            500,
+            140,
+            50
+        ],
+        "lower": [
+            205,
+            205,
+            205
+        ],
+        "upper": [
+            255,
+            255,
+            255
+        ],
+        "count": 3000,
+        "method": 4,
+        "connected": false
+    },
+    "SC.FesTicket.Confirm.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Confirm.Undimmed",
+            "SC.FesTicket.Confirm.Title",
+            "SC.FesTicket.Confirm.Body",
+            "SC.FesTicket.Confirm.UseLabel"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Confirm.Use": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Confirm.Guard",
+            "SC.FesTicket.Check.Use"
+        ],
+        "action": "Click",
+        "target": [
+            672,
+            500,
+            134,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 1,
+        "timeout": 20000,
+        "next": [
+            "SC.FesTicket.Used"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "点「使う」。消耗：フェスエントリーチケット。"
+        }
+    },
+    "SC.FesTicket.Check.Use": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Check"
+    },
+    "SC.FesTicket.Confirm.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Confirm.Guard",
+            "SC.FesTicket.Plan.ConfirmCancel"
+        ],
+        "action": "Click",
+        "target": [
+            470,
+            500,
+            140,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Dialog.Guard"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「使用確認」。"
+        }
+    },
+    "SC.FesTicket.Plan.ConfirmCancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "confirm_cancel"
+        }
+    },
+    "SC.FesTicket.Result.Title": {
+        "recognition": "OCR",
+        "roi": [
+            360,
+            158,
+            130,
+            44
+        ],
+        "expected": [
+            "使用結果"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Result.Body": {
+        "recognition": "OCR",
+        "roi": [
+            370,
+            246,
+            540,
+            40
+        ],
+        "expected": [
+            "回復しました"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Result.CloseLabel": {
+        "recognition": "OCR",
+        "roi": [
+            562,
+            478,
+            156,
+            58
+        ],
+        "expected": [
+            "閉じる"
+        ],
+        "threshold": 0.6
+    },
+    "SC.FesTicket.Result.Undimmed": {
+        "recognition": "ColorMatch",
+        "roi": [
+            570,
+            482,
+            140,
+            50
+        ],
+        "lower": [
+            205,
+            205,
+            205
+        ],
+        "upper": [
+            255,
+            255,
+            255
+        ],
+        "count": 3000,
+        "method": 4,
+        "connected": false
+    },
+    "SC.FesTicket.Result.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Result.Undimmed",
+            "SC.FesTicket.Result.Title",
+            "SC.FesTicket.Result.Body",
+            "SC.FesTicket.Result.CloseLabel"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.FesTicket.Plan.ResultClose": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.FesTicket.Plan",
+        "custom_recognition_param": {
+            "step": "result_close"
+        }
+    },
+    "SC.FesTicket.Result.Close": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.FesTicket.Result.Guard",
+            "SC.FesTicket.Plan.ResultClose"
+        ],
+        "action": "Click",
+        "target": [
+            570,
+            482,
+            140,
+            50
+        ],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 3,
+        "timeout": 10000,
+        "next": [
+            "SC.FesTicket.Dialog.Closed"
+        ],
+        "on_error": [
+            "SC.FesTicket.GiveUp"
+        ],
+        "focus": {
+            "Node.Action.Starting": "关闭「使用結果」。"
+        }
+    }
+}

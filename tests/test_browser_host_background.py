@@ -17,7 +17,11 @@ def _read(name: str) -> str:
 class BackgroundKeepaliveContractTests(unittest.TestCase):
     def test_window_state_is_sampled_only_by_the_unified_guard(self) -> None:
         form = _read("CompositionDemoForm.cs")
-        self.assertEqual(form.count("FormWindowState.Minimized"), 3)
+        # 1 use: the guard snapshot; no other checks.
+        # +1 single entry: a repeat launch restores a minimized window (ShowExisting); not a guard check.
+        # +1 the detached panel window skips its own layout while minimized; not a guard check.
+        # +1 a minimized window hides the translation layer (Invalidate only); not a guard check.
+        self.assertEqual(form.count("FormWindowState.Minimized"), 4)
         self.assertIn("window.WindowState == FormWindowState.Minimized) { return; }", form)
         snapshot = form[form.index("private HostSnapshot Snapshot()"):]
         self.assertIn("FormWindowState.Minimized", snapshot[: snapshot.index("\n    }\n")])
@@ -61,7 +65,7 @@ class BackgroundKeepaliveContractTests(unittest.TestCase):
         self.assertIn('case "window.background":', router)
         self.assertIn("_uiDock.Router.BackgroundRun =", form)
         settings = (ROOT / "ui" / "components" / "settings-panel.js").read_text(encoding="utf-8")
-        for snippet in ('title: "外观与窗口"', '"后台运行"', '"现在隐藏"', "actions.windowBackground", "actions.windowHide"):
+        for snippet in ('title: "外观与窗口"', '"后台运行"', '"隐藏"', "actions.windowBackground", "actions.windowHide"):
             self.assertIn(snippet, settings)
         for path in ("header.js", "home-panel.js", "daily-panel.js"):
             text = (ROOT / "ui" / "components" / path).read_text(encoding="utf-8")

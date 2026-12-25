@@ -35,6 +35,9 @@ class PipelineContract(unittest.TestCase):
     def test_loop_asks_frequent_screens_first_and_every_handler_is_gated_by_the_classification(self):
         loop = self.nodes[wsc.LOOP]["next"]
         priority = self.nodes[wsc.PRIORITY]["next"]
+        self.assertEqual((loop[:2], loop[-1]), (["SC.Wing.Click.Loop.skip_tap", "SC.Wing.Click.Loop.skip_one"],
+                                                "SC.Wing.SkipAgain.Loop"))
+        loop = loop[2:-1]
         self.assertEqual(loop[-1], "SC.Wing.Halted")
         self.assertEqual(sorted(loop[:-1]), sorted(priority))
         self.assertEqual(loop[:len(build.HOT_SCREENS)], ["SC.Wing.On." + s for s in build.HOT_SCREENS])
@@ -63,7 +66,8 @@ class PipelineContract(unittest.TestCase):
                 self.assertEqual(table.get(bound[name]).enabled, nav.TARGETS[intent][1], name)
 
     def test_every_action_node_is_guarded_with_success_and_error_paths(self):
-        acts = [n for n in self.nav if n.startswith("SC.Wing.Click.")]
+        # skip_tap / skip_one nodes run on transition frames without a screen anchor: tests/test_wing_skip.py
+        acts = [n for n in self.nav if n.startswith("SC.Wing.Click.") and not n.endswith((".skip_tap", ".skip_one"))]
         self.assertTrue(acts)
         for name in acts:
             node = self.nav[name]
@@ -76,7 +80,7 @@ class PipelineContract(unittest.TestCase):
             self.assertTrue(cp._is_positive_guard(node, self.wrapped), name)
             self.assertEqual(node["action"], "Click")
             self.assertEqual(node["on_error"], ["SC.Wing.Stop.ClickUnconfirmed"])
-            (after,) = node["next"]
+            (after,) = [n for n in node["next"] if n.startswith("SC.Wing.After.")]
             self.assertTrue(cp._is_positive_guard(self.nodes[after], self.wrapped), after)
             self.assertEqual(self.nodes[after]["on_error"], ["SC.Wing.Stop.Uncertain"])
             # 2026-10-09c: the success guard is the Agent's one-OCR classification of the new frame
@@ -112,7 +116,7 @@ class PipelineContract(unittest.TestCase):
                     self.assertIn(wsc.SCREEN_PREFIX + rule.screen, self.nav[click]["all_of"], click)
                 self.assertEqual(on["next"], clicks + ["SC.Wing.Hold." + rule.screen, "SC.Wing.Requeue",
                                                        "SC.Wing.Halted"])
-                self.assertTrue(rule.expect, rule.screen)
+                self.assertTrue(rule.expect or rule.detour, rule.screen)      # a detour accepts any other screen
                 if rule.kind == "fixed":
                     self.assertIn(rule.intent, nav.TARGETS)
 
@@ -138,9 +142,9 @@ class PipelineContract(unittest.TestCase):
         self.assertEqual(nav.CONSUMING_INTENTS, {"start_confirm_ok": "wing-produce-start",
                                                  "reward_reroll_ok": "wing-reward-reroll-confirm"})
         self.assertEqual(nav.RULES["ItemUsed"].kind, "stop")          # second demo: a used item is never acted on
-        # 大富豪 (batch c): menu/discard always stop; the other pages decide but stop unless the run opted in
+        # 大富豪 (batch c): menu/discard are only cancelled; the other pages decide but stop unless the run opted in
         # (start + from_home + minigame "before_start", tests/test_wing_full_auto.py).
-        self.assertEqual(nav.RULES["MinigameMenu"].kind, "stop")
+        self.assertEqual((nav.RULES["MinigameMenu"].kind, nav.screen_intents("MinigameMenu")), ("decide", ("dialog_dismiss",)))
         rt = nav.WingNavRuntime()
         rt.begin()
         for screen in ("MinigameTop", "MinigameCourse", "MinigameRules", "MinigameGame", "MinigameResult"):
@@ -150,7 +154,7 @@ class PipelineContract(unittest.TestCase):
         self.assertEqual((nav.RULES["Options"].kind, nav.screen_intents("Options")),
                          ("decide", ("options_scroll_down", "options_back", "options_unread_off", "options_popup_off",
                                      "options_save", "options_saved_close")))
-        self.assertEqual(rt.decide("Options", {}).reason, "settings_not_automated")
+        self.assertEqual(rt.decide("Options", {}).intent, "options_back")       # opened by a stray tap: left again
         order = [r.screen for r in nav.SCREENS]
         self.assertLess(order.index("MinigameRules"), order.index("Tutorial"))   # its rule pages look like a tutorial
         for screen in ("BookSelect", "BookPicker", "BookHistory", "BookPreset"):
@@ -162,17 +166,37 @@ class PipelineContract(unittest.TestCase):
         self.assertLess(order.index("ReplaceDialog"), order.index("ForgetSelect"))
         self.assertLess(order.index("ActiveSkills"), order.index("Schedule"))
 
+    def test_event_page_returns_home(self):
+        """2026-12-24 live: the ミッション達成 OK opened an event page and the next W.I.N.G. run stopped there."""
+        def runtime(**options):
+            rt = nav.WingNavRuntime(options=nav.RunOptions(input_enabled=True, **options))
+            rt.begin()
+            return rt
+        rt = runtime(mode="attach", from_home=True)
+        for _ in range(nav.DETOUR_LIMIT):
+            d = rt.decide("EventPage", {})
+            self.assertEqual((d.action, d.intent), ("click", "page_return"))
+        self.assertEqual(rt.decide("EventPage", {}).reason, "event_page_no_effect")
+        self.assertEqual(runtime(mode="attach").decide("EventPage", {}).reason, "outside_produce")
+        started = runtime(mode="start", from_home=True)
+        started.memory.start_attempted = started._spend_unproven = True      # the start is not proven yet
+        self.assertEqual(started.decide("EventPage", {}).reason, "start_already_attempted")
+        started.decide("Hub", {"season": 1, "weeks_left": 8})
+        self.assertEqual(started.decide("EventPage", {}).intent, "page_return")
+
     def test_third_demo_dialogs_stop_and_end_flow_ranks_before_commu(self):
         """Third demo: 諦める / team edits / 売却 mode / popups over フェスアイドル詳細 are never answered;
         the end pages (OK at the commu OK place) are ranked before the commu family, the destructive dialog first
         among them but after the named help popups (アイドルの応援とは mentions ジュエル)."""
         # 2026-11-01: 諦める is answered only for a say "Halo" give-up Maa opened itself (RunOptions.halo_giveup).
         self.assertEqual(nav.RULES["AbandonDialog"].kind, "decide")
-        self.assertEqual(nav.WingNavRuntime().decide("AbandonDialog", {}).reason, "abandon_dialog_not_automated")
-        for screen, reason in (("UnitEditDialog", "team_edit_not_automated"),
-                               ("RewardSellMode", "reward_sell_mode"),
-                               ("FesDetailPopup", "end_popup_not_automated"), ("IdolList", "outside_produce")):
-            self.assertEqual((nav.RULES[screen].kind, nav.RULES[screen].reason), ("stop", reason), screen)
+        self.assertEqual(nav.WingNavRuntime().decide("AbandonDialog", {"dismiss": [443, 471, 40, 14]}).intent,
+                         "dialog_dismiss")
+        self.assertEqual((nav.RULES["RewardSellMode"].kind, nav.RULES["RewardSellMode"].reason),
+                         ("stop", "reward_sell_mode"))
+        for screen in ("UnitEditDialog", "FesDetailPopup"):                       # 2026-12-24: only cancelled
+            self.assertEqual(nav.screen_intents(screen), ("dialog_dismiss",), screen)
+        self.assertEqual(nav.WingNavRuntime().decide("IdolList", {}).reason, "outside_produce")
         order = [r.screen for r in nav.SCREENS]
         for page in ("EndDestructiveDialog", "Evaluation", "TotalEval", "ClearReward", "Reward", "RewardDetail",
                      "FesDetail"):
@@ -204,11 +228,12 @@ class PipelineContract(unittest.TestCase):
             for ux, uy, uw, uh in buttons:
                 self.assertTrue(x + w <= ux or x >= ux + uw or y + h <= uy or y >= uy + uh, intent)
         # 2026-10-14: the same-idol confirmation decides only inside the opt-in team edit; otherwise it stops.
-        self.assertEqual(nav.WingNavRuntime(options=nav.RunOptions(mode="start")).decide("IdolPickerConfirm", {}).reason,
-                         "team_edit_not_automated")
-        # 2026-10-12: the picker is a decision point for the opt-in team edit only; without it the run stops there.
-        self.assertEqual(nav.WingNavRuntime(options=nav.RunOptions(mode="start")).decide("IdolPicker", {}).reason,
-                         "team_edit_not_automated")
+        box = {"dismiss": [443, 471, 40, 14]}
+        self.assertEqual(nav.WingNavRuntime(options=nav.RunOptions(mode="start")).decide("IdolPickerConfirm", box).intent,
+                         "dialog_dismiss")
+        # 2026-10-12: the picker is a decision point for the opt-in team edit only; without it ← leaves it.
+        self.assertEqual(nav.WingNavRuntime(options=nav.RunOptions(mode="start")).decide("IdolPicker", {}).intent,
+                         "unit_back")
 
 
 class RuntimeDecisions(unittest.TestCase):

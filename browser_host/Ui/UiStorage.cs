@@ -50,11 +50,13 @@ internal sealed class UiStorage
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(5);
 
     // First path segment (case-insensitive) of folders that are never deleted, whatever their content.
+    // "translation" (v0.2): the community translation library downloaded from 「资源」 (translation/sc-text).
+    // "stage283" (v0.2): the 283 Stage 半自动 session (stage283/session.json: insights and stage rules of the current run).
     private static readonly HashSet<string> ProtectedTop = new(StringComparer.OrdinalIgnoreCase)
     {
         "readings", "live-status", "mission-claim", "present", "daily_shop", "daily_grade", "daily_shop_native", "daily_grade_native",
         "daily_navigation", "daily_navigation_loop", "daily_navigation_repeatable", "readonly_scroll", "composition_navigation",
-        "resource_native", "models", "game-assets-src", "true_end", "checkpoints",
+        "resource_native", "models", "game-assets-src", "true_end", "checkpoints", "translation", "stage283",
     };
 
     private readonly string _root;

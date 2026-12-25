@@ -34,6 +34,13 @@ WHITELIST = {"ui.ready", "schema.get", "profile.get", "profile.save", "run.start
              "cards.scan.start", "cards.scan.stop", "cards.scan.status", "cards.scan.reset",
              # 资源 → 更新卡资料 (2026-10-18~): host runs the fixed incremental public-data tool; no game connection, no owned-card writes.
              "cards.library.update", "cards.library.stop", "cards.library.pause", "cards.library.resume",
+             # Produce → 283 Stage (v0.2): read-only watch worker (opening the view starts it), the 高亮框 switch and the
+             # 修正 commands (the host alone writes dev_assets/private/stage283/overrides.json); no input.
+             "stage283.watch", "stage283.overlay.set", "stage283.strategy.set", "stage283.override.insight", "stage283.override.insight_order",
+             "stage283.override.stage_rules", "stage283.override.card_mark", "stage283.override.clear",
+             "stage283.team.preview",
+             # ノウハウ → 带书「读取画面」: one display frame read by a local tool; no input.
+             "team.read_screen",
              # ノウハウ → 扫描ノウハウ (host-launched supervised KnowhowScan): confirmed:true + mode enum only.
              "knowhow.scan.start", "knowhow.scan.stop", "knowhow.scan.status", "knowhow.scan.reset",
              # 任务 → W.I.N.G. 编队「按当前 P 重新生成」 (U05, 2026-10-12): offline recommender over local files only.
@@ -99,7 +106,8 @@ def contrast(a, b):
 
 
 def ui_files(*suffixes):
-    return sorted(p for p in UI.rglob("*") if p.is_file() and p.suffix in suffixes and GAME_ASSETS not in p.parents)
+    return sorted(p for p in UI.rglob("*") if p.is_file() and p.suffix in suffixes
+                  and GAME_ASSETS not in p.parents)
 
 
 def git(*args):
@@ -191,9 +199,9 @@ class UiStaticGuardTests(unittest.TestCase):
         start = protocol["commands"]["run.start"]["params"]["properties"]
         # 2026-10-11: supervised_wing = the CLI's supervised Wing segment, only with the page's confirmed:true; the
         # produce spend flag is forwarded only when the host re-derives it from the saved profile (tools/ui_wing.py).
-        self.assertEqual(start["mode"]["enum"], ["read_only", "offline_replay", "supervised_wing", "supervised_daily"])
+        self.assertEqual(start["mode"]["enum"], ["read_only", "offline_replay", "supervised_wing", "supervised_daily", "supervised_stage283"])
         self.assertEqual(start["confirmed"]["type"], "boolean")
-        self.assertEqual(set(start["spend_flags"]["items"]["enum"]), set(run_tasks.SPEND_FLAGS))
+        self.assertEqual(set(start["spend_flags"]["items"]["enum"]), set(run_tasks.SPEND_FLAGS) | {run_tasks.STAGE283_SPEND_FLAG})
         self.assertNotIn("spend_consent", start)
         prefs = protocol["definitions"]["profile"]["properties"]["prefs"]["properties"]
         # 2026-10-15/16: update_channel (设置 → 更新) and the 外观 display prefs; the host sanitiser keeps exactly these enums.
@@ -201,12 +209,14 @@ class UiStaticGuardTests(unittest.TestCase):
         # 2026-11-15: halo_book (「设为 Halo 带书」), one book for the say "Halo" picker.
         self.assertEqual(set(prefs), {"theme", "notify", "developer", "owned_cards", "knowhow_wanted", "update_channel",
                                       "accent", "font_size", "density", "reduce_motion", "auto_step_books",
-                                      "halo_book", "hide_chibi_visitor", "reduce_chibi_motion"})
+                                      "halo_book", "halo_book_queue", "auto_step_queue", "hide_chibi_visitor", "reduce_chibi_motion", "stage283_auto",
+                                      "schedule"})
         store_cs = (ROOT / "browser_host" / "Ui" / "UiProfileStore.cs").read_text(encoding="utf-8")
         for key in ("update_channel", "accent", "font_size", "density"):
             values = " or ".join(f'"{v}"' for v in prefs[key]["enum"])
             self.assertIn(f'is {values})', store_cs, key)
         self.assertIn('prefs["reduce_motion"]', store_cs)
+        self.assertEqual(prefs["stage283_auto"]["properties"]["team"]["enum"], ["auto", "unit"])
         owned = prefs["owned_cards"]
         self.assertIs(owned["additionalProperties"], False)
         self.assertEqual(owned["properties"]["p"]["items"]["pattern"], "^1[0-9]{9}$")
@@ -292,7 +302,7 @@ class UiStaticGuardTests(unittest.TestCase):
             self.assertTrue(value.startswith(("var(--shadow-", "inset", "none")), value)
         for value in re.findall(r"background(?:-image)?:\s*([^;]+);", css):
             self.assertNotIn("url(", value)  # no game art / pictures as backgrounds
-        self.assertIn("--grad-primary", tokens_css)
+        self.assertNotIn("--grad-primary", tokens_css)  # v0.2: the primary button is one solid fill
         self.assertLessEqual(css.count('content: "\\2726"'), 3)  # ✦: fold titles, ribbons are JS text, the home hero
         self.assertNotIn("header-grad", css)
 
@@ -315,19 +325,50 @@ class UiStaticGuardTests(unittest.TestCase):
                     for fg, bg in pairs:
                         ratio = contrast(tokens[fg], tokens[bg])
                         self.assertGreaterEqual(ratio, minimum, f"{accent}/{theme}: {fg} on {bg} = {ratio:.2f}")
-                for stop in re.findall(r"#[0-9A-Fa-f]{6}", tokens["--grad-primary"]):
-                    self.assertGreaterEqual(contrast(stop, tokens["--sc-on-primary"]), 4.5, f"{accent}/{theme}: {stop}")
         app = (UI / "components" / "appearance-settings.js").read_text(encoding="utf-8")
         for accent in accents:
             self.assertIn(f'"{accent}"', app)
             self.assertIn(f"--swatch-{accent}:", css)
 
-    def test_primary_gradient_keeps_button_text_readable(self):
+    def test_primary_button_is_flat_and_its_disabled_state_is_distinct(self):
+        """v0.2: 开始 / 开始日常 are one solid fill (no gloss, no hard drop shadow) with readable ink;
+        a disabled primary keeps the brand tint, so it never looks like a secondary (surface-2) button."""
+        css = (UI / "styles" / "app.css").read_text(encoding="utf-8")
+        primary = css_block(css, ".btn-primary")
+        self.assertIn("background: var(--sc-primary-strong);", primary)
+        self.assertIn("box-shadow: none;", primary)
+        self.assertNotIn("grad", primary)
+        disabled = css_block(css, ".btn-primary:disabled")
+        self.assertIn("background: var(--sc-primary-tint);", disabled)
+        self.assertIn("background: var(--sc-surface-2);", css_block(css, ".btn"))
         for theme, tokens in zip(("light", "dark"), self.theme_tokens()):
-            stops = re.findall(r"#[0-9A-Fa-f]{6}", tokens["--grad-primary"])
-            self.assertEqual(len(stops), 2, theme)
-            for stop in stops:
-                self.assertGreaterEqual(contrast(stop, tokens["--sc-on-primary"]), 4.5, f"{theme}: {stop}")
+            self.assertGreaterEqual(contrast(tokens["--sc-on-primary"], tokens["--sc-primary-strong"]), 4.5, theme)
+
+    def test_shell_and_283_styles_use_tokens_only(self):
+        """v0.2 design contract: page CSS has no hex colours and no literal px font sizes, every
+        var() it reads is defined (tokens.css or a local custom property), and no 0.1 gloss tokens come back."""
+        tokens_css = (UI / "styles" / "tokens.css").read_text(encoding="utf-8")
+        tokens = set(declarations(tokens_css))
+        for name in ("--gloss", "--grad-button", "--grad-hero", "--grad-meter", "--shadow-btn-primary", "--shadow-badge",
+                     "--sc-sparkle"):
+            self.assertNotIn(name, tokens)
+        for token in ("--s283-s", "--s283-l", "--s283-o", "--s283-n", "--s283-card", "--s283-edge"):
+            self.assertIn(token, declarations(css_block(tokens_css, ':root[data-theme="dark"]')), token)
+        page_css = [p for p in ui_files(".css") if p.name != "tokens.css" and not p.name.startswith("office-")]
+        defined = set(tokens)
+        for path in page_css:
+            defined |= set(re.findall(r"(--[\w-]+)\s*:", path.read_text(encoding="utf-8")))
+        px_font_pending = set()  # files still allowed literal px font sizes while being migrated (none left)
+        for path in page_css:
+            text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+            self.assertIsNone(re.search(r"#[0-9A-Fa-f]{3,8}\b", text), f"{path.name}: hex colour (add a token)")
+            for name in re.findall(r"var\((--[\w-]+)", text):
+                self.assertIn(name, defined, f"{path.name}: {name}")
+            if path.name not in px_font_pending:
+                self.assertIsNone(re.search(r"font-size:\s*\d+(?:\.\d+)?px", text), f"{path.name}: literal px font size")
+        stage = "".join((UI / "styles" / n).read_text(encoding="utf-8") for n in ("stage283.css", "stage.css"))
+        self.assertNotIn("!important", stage + (UI / "styles" / "wide.css").read_text(encoding="utf-8")
+                         + (UI / "styles" / "live.css").read_text(encoding="utf-8"))
 
     def test_icons_are_one_thin_control_set_and_one_filled_glyph_set(self):
         # Thin line icons are only the small controls (chevron, check, close, search, …); every pictogram (task, tab,
@@ -345,6 +386,20 @@ class UiStaticGuardTests(unittest.TestCase):
         for path in ui_files(".js"):
             sizes |= set(re.findall(r"icon\(\s*\"\w+\",\s*\{\s*size:\s*(\d+)", path.read_text(encoding="utf-8")))
         self.assertLessEqual(sizes, {"16", "20"})
+
+    def test_player_copy_has_no_defensive_wording(self):
+        # 2026-12-23 user: 去掉防御性语言 — copy says what an option does, costs or needs, not how Maa checks or what it refrains from
+        words = re.compile("名称须与|价格一致时|按卡名核对|对不上就|不符就停|找不到就停|核对.{0,12}才|永不|从不|不重试|不会自动点击|"
+                           "不改变决策|不修改书库|勾选任务即同意|不用钻石|不换别的|只读扫描")
+        root = UI.parent
+        texts = [(p.name, line) for p in (UI / "components").glob("*.js") for line in p.read_text(encoding="utf-8").splitlines()
+                 if not line.lstrip().startswith(("//", "*", "/*")) and p.name != "outcomes.js"]
+        texts += [("annotations.json", line) for line in (UI / "annotations.json").read_text(encoding="utf-8").splitlines()
+                  if not line.lstrip().startswith('"description"')]
+        for path in (root / "assets" / "tasks").glob("*.json"):
+            texts += [(path.name, text) for text in re.findall(r'"description"\s*:\s*("(?:[^"\\]|\\.)*")', path.read_text(encoding="utf-8"))]
+        found = [(name, text.strip()[:120]) for name, text in texts if words.search(re.sub(r"\s//\s.*$", "", text))]
+        self.assertEqual(found, [])
 
     def test_app_logo_is_the_built_icon(self):
         # ui/icon.png is tools/make_app_icon.py's 256 px copy of browser_host/app_icon.png, the window icon's picture.
@@ -447,7 +502,7 @@ class CardScanButtonTests(unittest.TestCase):
             "    : (node.childNodes || []).reduce((hit, c) => hit || find(c), null);"
             "  const btn = find(view);"
             "  for (const fn of btn.listeners.click || []) fn();"
-            "  res[name] = { text: btn.textContent, disabled: btn.getAttribute('disabled') !== null,"
+            "  res[name] = { text: btn.getAttribute('aria-label'), disabled: btn.getAttribute('disabled') !== null,"
             "    title: btn.getAttribute('title') || '', clicks, state: btn.dataset.cardScan, gate: m.cardScanGate(policy) };"
             "}"
             "console.log(JSON.stringify(res));",
@@ -462,7 +517,7 @@ class CardScanButtonTests(unittest.TestCase):
                 self.assertTrue(out[name]["disabled"])
                 self.assertFalse(out[name]["gate"]["ready"])
         self.assertIn("idol-portal-list", out["closed"]["gate"]["detail"])  # developer view only
-        self.assertEqual(out["closed"]["title"], "此功能暂不可用：需要更新程序")
+        self.assertEqual(out["closed"]["title"], "此功能暂不可用：需更新程序")
         self.assertEqual(out["hostile"]["gate"]["reason"], "")              # unexpected text never reaches the page
         self.assertEqual(out["ready"]["text"], "扫描持有卡")
         self.assertFalse(out["ready"]["disabled"])
@@ -568,7 +623,6 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertIn('bridge.request("cards.scan.start", params)', app)
         self.assertIn('bridge.request("cards.scan.stop", {})', app)
         self.assertEqual(app.count("cards.scan.start"), 1)
-        self.assertIn("导入 Lv/凸", panel)
         self.assertEqual(panel.count("saveOwnedCards(state, actions"), 1)   # only the reviewed import dialog saves
         protocol = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))
         start = protocol["commands"]["cards.scan.start"]["params"]

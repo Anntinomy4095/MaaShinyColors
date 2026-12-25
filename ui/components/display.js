@@ -5,9 +5,15 @@ import { teamCheck } from "./team-rules.js";
 import { fesAllocation, fesPlan } from "./fes-plan.js";
 import { matchProgressSummary } from "./match-progress.js";
 import { gameDay } from "./store.js";
+import { isOwnRun, ownRunErrors } from "./own-runs.js";
 
 export function devMode(state) {
   return state.prefs?.developer === true;
+}
+
+/** The developer run mode in use (只识别 / 离线回放), or null: 开始 runs the tasks in the game. */
+export function devRunMode(state) {
+  return devMode(state) && ["offline_replay", "read_only"].includes(state.runMode) ? state.runMode : null;
 }
 
 export function taskNote(state, name) {
@@ -16,6 +22,7 @@ export function taskNote(state, name) {
 
 /** Short task name, e.g. 「商店」 instead of the interface label with development parentheses. */
 export function taskName(state, name) {
+  if (name === "Stage283Auto") return "283 Stage";
   const note = taskNote(state, name);
   return note.name || state.schema.tasks.find((t) => t.name === name)?.label || name;
 }
@@ -29,8 +36,10 @@ export function isDevTask(state, name) {
   return note.dev === true || note.migrated === false || task?.ui?.migrated === false;
 }
 
+/** Developer tasks (e.g. 周常检查) have no live run: the engine refuses a run that lists one, so they are shown only while
+ *  a developer run mode is on. */
 export function taskVisible(state, name) {
-  return devMode(state) || !isDevTask(state, name);
+  return devRunMode(state) !== null || !isDevTask(state, name);
 }
 
 /** whether the task is in the current 方案 (not listed in profile.removed_tasks). */
@@ -67,7 +76,7 @@ export const NEVER_USE = [["jewel", "ジュエル"], ["paid", "付费道具"], [
 
 // Items in the 资源 item grid that Maa never uses:
 // they carry the same 「不使用」 mark as ジュエル so their game icon is not read as something that gets spent.
-export const NEVER_USE_ITEMS = new Set(["stamina_drink", "stamina_drink_60", "stamina_drink_100", "continue_ticket"]);
+export const NEVER_USE_ITEMS = new Set(["stamina_drink", "stamina_drink_60", "stamina_drink_100", "fes_ticket_5", "continue_ticket"]);
 
 // 「消耗：…」 of a task that spends (shown in the task's settings; 资源 → 预算 removed 2026-10-28). `v(key)` is
 // the shown value of an option; `on` the number of ticked goods (商店).
@@ -77,6 +86,9 @@ const COST = {
   MatchSkip: (v) => `Fes 参加权 · ${v("Match次数") === "全部" ? "用完剩余" : `${v("Match次数")} 次`} · 保留 ${v("Match参加权保留")}`,
   GradeFes: (v, _on, raw) => `Fes 参加权 ${raw("Grade五倍消耗") === "Yes" ? 5 : 1} 个/局 · 每日 ${v("Grade每日次数")} 局 · 保留 ${v("Grade参加权保留")}`,
   CollaboFes: (v) => `コラボフェスパス 1/局 · ${["全部用完", "全部"].includes(v("Collabo局数")) ? "用完（最多 6）" : `${v("Collabo局数")} 局`}`,
+  WingRun: (v) => `体力 30/局 · ${v("培育局数")} 局`,
+  HaloRun: () => "体力 30",
+  Stage283Run: (v) => `体力 30/局 · ${v("培育局数")} 局`,
   AutoProduce: (v) => (wingRuns(v("Produce次数")) > 1 ? `体力 30/局 · 最多 ${wingRuns(v("Produce次数"))} 局` : "体力 30/局 · 每次 1 局"),
 };
 
@@ -107,10 +119,47 @@ export function costLine(state, name, entry = state.profile?.tasks?.find((t) => 
   const v = (key) => caseLabel(state, key, entry.option?.[key] ?? state.schema.options[key]?.default_case);
   const on = (taskNote(state, name).require_any?.options || []).filter((k) => entry.option?.[k] === "Yes").length;
   const raw = (key) => entry.option?.[key] ?? state.schema.options[key]?.default_case;
-  const prefix = name === "MatchSkip" ? "Match" : name === "GradeFes" ? "Grade" : null;
-  const tickets = prefix && raw(prefix + "回复券") === "Yes" ? " · 回复券最多 " + raw(prefix + "回复券上限") + " 张" : "";
   const reroll = name === "AutoProduce" && wingRerollOn(state, entry) ? " · 每局可再抽 1 次（另耗体力 30 或 90）" : "";
-  return "消耗：" + cost(v, on, raw) + tickets + reroll;
+  return ["消耗：" + cost(v, on, raw), ticketCost(name, raw)].filter(Boolean).join(" · ") + reroll;
+}
+
+const ticketCost = (name, raw) => {
+  const prefix = { MatchSkip: "Match", GradeFes: "Grade" }[name];
+  return prefix && raw(prefix + "回复券") === "Yes" ? `回复券最多 ${raw(prefix + "回复券上限")} 张` : null;
+};
+
+// The constraints of each 「消耗：…」 line as [text, shown] parts: `shown(sub)` is true when the closed row's task-sub already
+// says it, so the expanded settings only add what the row does not (UI conciseness pass). The resource
+// itself has no `shown` and always stays; the full line remains the tooltip.
+const has = (text) => (sub) => sub.includes(text);
+const always = () => true;
+const COST_PARTS = {
+  Shop: (v, on) => [["マニー"], [`今日限定 ${on} 件`, has(`今日限定 ${on} 件`)],
+    v("商店余额保留") === "不保留" ? null : [`余额保留 ${v("商店余额保留")}`, has(`保留 ${v("商店余额保留")}`)]],
+  Training: (v) => [[/券$/.test(v("训练券")) ? v("训练券") : `${v("训练券")}训练券`], [`×${v("训练数量")}/天`, has(`×${v("训练数量")}`)]],
+  MatchSkip: (v) => [["Fes 参加权"],
+    v("Match次数") === "全部" ? ["用完剩余", has("全部")] : [`${v("Match次数")} 次`, has(`×${v("Match次数")}`)],
+    [`保留 ${v("Match参加权保留")}`, v("Match参加权保留") === "0" ? always : has(`保留参加权 ${v("Match参加权保留")}`)]],
+  GradeFes: (v, _on, raw) => [[`Fes 参加权 ${raw("Grade五倍消耗") === "Yes" ? 5 : 1} 个/局`],
+    [`每日 ${v("Grade每日次数")} 局`, has(`×${v("Grade每日次数")}`)],
+    [`保留 ${v("Grade参加权保留")}`, v("Grade参加权保留") === "0" ? always : has(`保留参加权 ${v("Grade参加权保留")}`)]],
+  CollaboFes: (v) => [["コラボフェスパス 1/局"],
+    ["全部用完", "全部"].includes(v("Collabo局数")) ? ["最多 6 局"] : [`${v("Collabo局数")} 局`, has(`×${v("Collabo局数")}`)]],
+};
+
+/**
+ * Short 「消耗：…」 for the expanded settings: the resource plus only the constraints `subText` (the row's task-sub) does
+ * not already show, else null. Tasks without parts fall back to the full costLine.
+ */
+export function costBrief(state, name, entry = state.profile?.tasks?.find((t) => t.name === name), subText = "") {
+  const full = costLine(state, name, entry);
+  const parts = COST_PARTS[name];
+  if (!full || !parts) return full;
+  const v = (key) => caseLabel(state, key, entry.option?.[key] ?? state.schema.options[key]?.default_case);
+  const on = (taskNote(state, name).require_any?.options || []).filter((k) => entry.option?.[k] === "Yes").length;
+  const raw = (key) => entry.option?.[key] ?? state.schema.options[key]?.default_case;
+  const kept = parts(v, on, raw).filter(Boolean).filter(([, shown]) => !shown || !shown(subText || "")).map(([text]) => text);
+  return `消耗：${[...kept, ticketCost(name, raw)].filter(Boolean).join(" · ")}`;
 }
 
 /** {auto, own} task names from the annotations (store.applyTaskPlacement input). */
@@ -130,8 +179,8 @@ const TASK_BLURBS = {
   GradeFes: "按每日局数打 Grade Fes 或彩排",
   MissionStatus: "读取每日任务进度（日常运行时自动读取）",
   MissionsClaim: "领取每日和周常任务奖励",
-  Business: "收取营业，可沿用编队再营业",
-  AutoProduce: "W.I.N.G. 培养（在「Produce」页开始）",
+  Business: "收取营业，可沿用编队续派",
+  AutoProduce: "W.I.N.G. 培养（在「培育」页开始）",
   Diagnostics: "截图并识别当前画面",
   ProduceDryRun: "用样例空跑一次决策",
 };
@@ -304,6 +353,7 @@ export function itemFor(state, name) {
 
 /** Validation errors of a task's settings (today: the Produce 编队 rules in team-rules.js). Empty = OK. */
 export function taskErrors(state, task, entry) {
+  if (isOwnRun(task.name)) return ownRunErrors(state, entry);
   const errors = [...teamCheck(state, task.name, entry).errors];
   // Match + Grade may share フェス参加権 on one day; a refused split blocks 开始 on both rows.
   if (FES_TASKS.includes(task.name) && entry?.enabled) return [...errors, ...fesPlan(state).messages];
@@ -371,6 +421,25 @@ export function wingLoopText(loop) {
   return [`连跑 ${loop.finished ?? 0}/${loop.planned} 局`, WING_LOOP_END[loop.ended]].filter(Boolean).join(" · ");
 }
 
+const STAGE283_LOOP_END = {
+  planned_runs: "已达设定局数", prev_not_finished: "上一局未正常结束，未继续",
+  spend_not_allowed: "未允许开新局，未继续", spend_pending: "开局结果未确认，未继续",
+  time_cap: "时间不够下一局", stop_requested: "已停止", config_refused: "设置未通过，未继续",
+  run_error: "启动出错，未继续", run_stopped: "已停止",
+};
+
+/** Newest 283 Stage multi-run reading ({run, planned, finished} while running; {planned, played, finished, ended} at the end). */
+export function stage283LoopReading(readings, runId = null) {
+  const rows = (readings || []).filter((r) => r?.kind === "stage283_loop" && r.readings && (!runId || r.run_id === runId));
+  return rows.length ? rows[rows.length - 1].readings : null;
+}
+
+/** 「连跑 2/3 局 · 已达设定局数」 for a finished 283 Stage multi-run reading, else "". */
+export function stage283LoopText(loop) {
+  if (!loop?.planned || loop.planned < 2 || !loop.ended) return "";
+  return [`连跑 ${loop.finished ?? 0}/${loop.planned} 局`, STAGE283_LOOP_END[loop.ended]].filter(Boolean).join(" · ");
+}
+
 /** The run's post-Produce new-book reads (one per W.I.N.G. run) added up: {read, new, hits, locked, lockUncertain}, or null. */
 export function knowhowAfterReading(readings, runId = null) {
   const rows = (readings || []).filter((r) => r?.kind === "knowhow_after" && r.readings && (!runId || r.run_id === runId)).map((r) => r.readings);
@@ -417,7 +486,7 @@ export function wingBlockers(state) {
   // 连跑: the next run starts only after Maa itself pressed 獲得報酬 OK (tools/ui_wing.py refuses the same)
   const opt = (key) => entry.option?.[key] ?? state.schema.options?.[key]?.default_case;
   if (wingScenario(state, entry) === "wing" && wingRuns(opt("Produce次数")) > 1 && opt("Produce报酬后OK") !== "Yes") {
-    errors.push("连跑需开启「读取后自动确认」");
+    errors.push("连跑需开启「读取后确认」");
   }
   return errors.length ? [{ name: WING_TASK, errors }] : [];
 }
@@ -442,7 +511,7 @@ export function wingRunBar(state) {
   if (run.active) return { kind: "busy", main: "日常运行中", title: `日常结束后再开始 ${scenarioName}` };
   const blockers = entry ? wingBlockers(state) : [{ name: WING_TASK, errors: ["没有 Produce 设置"] }];
   // Developer run modes (只识别 / 离线回放) apply here too, as they did when W.I.N.G. was a 任务 row.
-  const devRun = devMode(state) && ["offline_replay", "read_only"].includes(state.runMode) ? state.runMode : null;
+  const devRun = devRunMode(state);
   const goal = entry && !halo ? caseLabel(state, "Produce目标", entry.option?.Produce目标 ?? state.schema.options.Produce目标?.default_case) : "";
   const runs = halo ? 1 : wingRuns(entry?.option?.Produce次数 ?? state.schema.options?.Produce次数?.default_case);
   return {
@@ -452,16 +521,17 @@ export function wingRunBar(state) {
     // starts. 2026-10-24: the cost stays visible, the resume rule is the button's tooltip.
     sub: devRun || !task ? null : (runs > 1 ? `新局消耗：体力 30/局；最多 ${runs} 局` : "新局消耗：体力 30")
       + (wingRerollOn(state, entry) ? "；每局再抽最多 1 次；另耗体力 30 或 90" : ""),
-    tip: devRun || !task ? null : "有进行中的 Produce 时先核对 P 偶像与编队，一致才继续",
+    tip: devRun || !task ? null : "有进行中的一局时接着打",
   };
 }
 
 /**
  * The daily run selection of 开始 / 开始日常: the ticked 任务 rows; tasks owned by another tab never run here; hidden
- * `auto` reads join whenever at least one row runs.
+ * `auto` reads join whenever at least one row runs (`reads: false`: more daily tasks follow in a later run). Produce rows
+ * are runs of their own (own-runs.js).
  */
-export function dailyRunState(state) {
-  const rows = (state.profile?.tasks || []).filter((t) => t.enabled && taskShown(state, t.name)).length > 0;
+export function dailyRunState(state, { reads = true } = {}) {
+  const rows = reads && (state.profile?.tasks || []).some((t) => t.enabled && !isOwnRun(t.name) && taskShown(state, t.name));
   // 2026-10-14 user: 任务奖励 reads the same daily page and claims what is there; the separate 每日任务进度 read
   // (home -> missions -> home) is skipped when it runs.
   const claims = (state.profile?.tasks || []).some((t) => t.name === "MissionsClaim" && t.enabled
@@ -471,7 +541,7 @@ export function dailyRunState(state) {
     tasks: (state.profile?.tasks || []).map((entry) => {
       const place = taskPlace(state, entry.name);
       const enabled = place === "auto" ? rows && !(entry.name === "MissionStatus" && claims)
-        : place === "queue" && entry.enabled && taskVisible(state, entry.name) && taskInPlan(state, entry.name);
+        : place === "queue" && !isOwnRun(entry.name) && entry.enabled && taskVisible(state, entry.name) && taskInPlan(state, entry.name);
       return { ...entry, enabled };
     }) } };
 }

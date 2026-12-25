@@ -70,14 +70,16 @@ MAX_TOTAL_BYTES = 50 * 1024 * 1024
 MAX_FILE_BYTES = 8 * 1024 * 1024
 TIMEOUT = 60
 
+# 2026-12-23: enza-1 / enza-2 are the current game versions, taken from the HAR the user recorded; the file name carries ?v= so the
+# 0.1.x builds keep using their own copies.
 # User hand-picked (enza-1..4) and user-approved (enza-5..8, 2026-10-04; enza-9 and enza-10, 2026-10-08) enza static assets. url -> pinned bytes; nothing else on enza.fun is ever requested.
 ENZA_SOURCES = (
-    {"id": "enza-1", "url": "https://shinycolors.enza.fun/assets/7f697481939646e7371fd37596e0055b265b229c4f94dffac38bf51b87fce6a4?v=49",
-     "sha256": "dadb693ae4691d05c5a70896517d4ffc4b2a8d9809bf2251ea32c59964baaf98", "path": "enza-1.webp",
+    {"id": "enza-1", "url": "https://shinycolors.enza.fun/assets/7f697481939646e7371fd37596e0055b265b229c4f94dffac38bf51b87fce6a4?v=50",
+     "sha256": "2411d539901027a5739f3c76d763fcdb52e4de8148c367c185c417f0dd5be8a7", "path": "enza-1-v50.webp",
      "purpose": "主页 UI 图集 1085×1085：マニー/ジュエル 顶栏小图标、プレゼント/ミッション/ショップ/お知らせ/営業/ガシャ/フェス 按钮"},
-    {"id": "enza-2", "url": "https://shinycolors.enza.fun/assets/50989a84739aa52800afb56fb9cac1330207c874390b256ca2acde5e4bd74c75?v=46",
-     "sha256": "977ea1beaf5ec44b3ce09494cbc9a1a8d457ef1bd93f723d13273cb45e1fdaf4", "path": "enza-2.webp",
-     "purpose": "道具图集 1326×1326：150×150 道具格（マニー星币、ジュエル、フェスP 等）与各种小图标"},
+    {"id": "enza-2", "url": "https://shinycolors.enza.fun/assets/50989a84739aa52800afb56fb9cac1330207c874390b256ca2acde5e4bd74c75?v=47",
+     "sha256": "08dea885989c72ba2afabf8139779417dc5c7bd5f25e6b79482af0c2c2ede7a3", "path": "enza-2-v47.webp",
+     "purpose": "道具图集 1336×1336：150×150 道具格（マニー星币、ジュエル、フェスP 等）与各种小图标"},
     {"id": "enza-3", "url": "https://shinycolors.enza.fun/assets/7d84382d6ef3a1e5580d739ea856f79a5c24b0bfb596224b655ce89fb0c255e1?v=7",
      "sha256": "ffcb679efdaaef05d8325bb10ab9c737ca6af1ee7d76be7db51d3cd3cd894438", "path": "enza-3.webp",
      "purpose": "白金训练券（PLATINUM TICKET）道具格 148×148"},
@@ -177,6 +179,25 @@ ENZA_TILES = (
      "sha256": "c5c39e4a6430c87c1ed89fe5257d86c1a04fc17b3ae4bf820d8464f0de664bec", "purpose": "予定変更付箋（商店本日限定；アイテム一覧 プロデュースアイテム 2026-10-08d 对照，2026-10-09 目视确认）"},
     {"key": "9f0c013f3640", "item": "towel_cometik", "url": "https://shinycolors.enza.fun/assets/9f0c013f36407a956e2248155078918c7322adf5ad8f28ee308a414bfb46b8a4?v=1",
      "sha256": "26690d0cf47fa248732e5760f5030afe6b73f0c17e2b7446c4903f5f084cb919", "purpose": "コメティックのタオル（商店本日限定；アイテム一覧 プロデュースアイテム 2026-10-08d 对照，2026-10-09 目视确认）"},
+    # 2026-12-23: remaining 本日限定 goods, from the HAR the user recorded (same series as the tiles above, checked by eye).
+    {"key": "7475a0919de1", "item": "towel_illumination", "url": "https://shinycolors.enza.fun/assets/7475a0919de1f4d62ff7f6c90c4b68e8c31ca74e48b682869df1180d6eefb9b7?v=9",
+     "sha256": "7b8462ebebe67f307126fef31ed27f5f55c4c6a9144d809ef72658375542c952", "purpose": "イルミネーションスターズのタオル（商店本日限定）"},
+    {"key": "cdd92b778d3f", "item": "towel_antica", "url": "https://shinycolors.enza.fun/assets/cdd92b778d3f0a04390db4ab05fca9d89e5c36650193c92aef99b3d8625a8c54?v=10",
+     "sha256": "1372186cf0bdd7e2cffa309a51ed17798b387b3d38dc0c729705315bad3606cd", "purpose": "アンティーカのタオル（商店本日限定）"},
+    {"key": "773a639149e2", "item": "towel_houkura", "url": "https://shinycolors.enza.fun/assets/773a639149e297177a933341d1fd6b7700405fc881e5ee9543d5f476c29eee1c?v=9",
+     "sha256": "6eadc2d3e77c130b20122946101e7d8fbef2b6c84b563d4b876250100793c4c0", "purpose": "放課後クライマックスガールズのタオル（商店本日限定）"},
+    {"key": "ca07e23b2d0b", "item": "towel_alstroemeria", "url": "https://shinycolors.enza.fun/assets/ca07e23b2d0b22c8ef9e30f476d8373e266630bfbae3b4e96d6f7daaf8ecbb7e?v=9",
+     "sha256": "979cda61a0e1b91c855bf7f0c4926c84ee52a641e5d6c20c814b6531c6fd236c", "purpose": "アルストロメリアのタオル（商店本日限定）"},
+    {"key": "290da221b226", "item": "towel_straylight", "url": "https://shinycolors.enza.fun/assets/290da221b2266f11356e129bc0a014c483e9de97c9641830ac951bebebfd6d0c?v=4",
+     "sha256": "0b308fd995a26ed40b36af43956aaf04a9385b4be864725721ee0071e759a301", "purpose": "ストレイライトのタオル（商店本日限定）"},
+    {"key": "c7f5b213d1c8", "item": "towel_noctchill", "url": "https://shinycolors.enza.fun/assets/c7f5b213d1c8960d17d73a45cba3f691f54b67618bee2ee0d6b798a5088e4480?v=4",
+     "sha256": "768dedeec5d21016c34228995f426a55ee5084e73b7d5b69b57f9363f444b83f", "purpose": "ノクチルのタオル（商店本日限定）"},
+    {"key": "e5115f74d360", "item": "towel_shhis", "url": "https://shinycolors.enza.fun/assets/e5115f74d360e2dafa24e5b5240d57329db5b537456502fa9297d059f3d03b5a?v=3",
+     "sha256": "665708320de8fdd2399ecd41eec239e4ed9124d47d269072afb767ae58663b14", "purpose": "シーズのタオル（商店本日限定）"},
+    {"key": "121f79bc4367", "item": "p_book_vocal_basic", "url": "https://shinycolors.enza.fun/assets/121f79bc4367f919cb2f57d74e1176219eacee8241bdafdbb18645d56aa8d4f5?v=8",
+     "sha256": "cf01abf982e170cab673ca581388d298180207899516b02c5c3fcd51b7851255", "purpose": "ボーカル基礎知識本（商店本日限定）"},
+    {"key": "132c70e4e74b", "item": "p_book_dance_basic", "url": "https://shinycolors.enza.fun/assets/132c70e4e74b7da3de6cb5ff9eac8523115a9685d6f1f848211c9bf85b4da631?v=8",
+     "sha256": "680794c7ba8c161e8f7c01479919693125ad7eb9ab44662e9689d8a22ac23a31", "purpose": "ダンス基礎知識本（商店本日限定）"},
 )
 ENZA_TILE_URLS = frozenset(t["url"] for t in ENZA_TILES)
 TILE_DIR = SRC_DIR / "enza-tiles"

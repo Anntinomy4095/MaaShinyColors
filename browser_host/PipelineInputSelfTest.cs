@@ -51,7 +51,13 @@ internal static class PipelineInputSelfTest
             var rect = table.Get(action).Rect;
             check(Parse(Body(action, new[] { rect.X, rect.Y })).Target == new Point(rect.X, rect.Y));
             Reject(Body(action, new[] { rect.Right, rect.Bottom - 1 }));
+            var minusAction = $"match-skip-minus-{slot}";
+            var minusRect = table.Get(minusAction).Rect;
+            check(Parse(Body(minusAction, new[] { minusRect.X, minusRect.Y })).Target == new Point(minusRect.X, minusRect.Y));
+            Reject(Body(minusAction, new[] { minusRect.Right, minusRect.Bottom - 1 }));
         }
+        var wrongMinusNode = Body("match-skip-minus-5", new[] { 425, 515 });
+        wrongMinusNode["node_name"] = "SC.Match.Skip.Plus5"; Reject(wrongMinusNode);
         foreach (var target in new object?[] { null, new[] { 585 }, new[] { 585, 515, 1 }, new object[] { "585", 515 }, new[] { 585.5, 515.0 } })
         { Reject(Body("match-skip-plus-5", target)); }
         var wrongNode = Body("match-skip-plus-5", new[] { 585, 515 });
@@ -189,6 +195,56 @@ internal static class PipelineInputSelfTest
         check(PipelineGesture.DragPath(new Point(0, 0), new Point(10, -10), 0).SequenceEqual(new[] { new Point(10, -10) }));
     }
 
+    /// <summary>SC.PipelineSkipTap.v2: its own gap and per-minute limit, the burst order and its stops.</summary>
+    internal static async Task RunSkipTapChecks(string parent, Action<bool> check)
+    {
+        var table = PipelineActionTable.Default;
+        var entry = table.Get(PipelineInputPolicy.SkipTapAction);
+        check(!entry.Consuming && PipelineInputPolicy.IsSkipTap(table, "wing-skip-tap") && !PipelineInputPolicy.IsSkipTap(table, "wing-commu-skip"));
+        check(!table.Get(PipelineInputPolicy.SkipOneAction).Consuming && PipelineInputPolicy.IsSkipTap(table, "wing-skip-one") &&
+            PipelineInputPolicy.SkipTapCount("wing-skip-tap") == 3 && PipelineInputPolicy.SkipTapCount("wing-skip-one") == 1 &&
+            PipelineInputPolicy.SkipTapCount("wing-commu-skip") == 0);
+        var mono = 0.0;
+        var gate = new PipelineInputGate(new byte[32], System.IO.Path.Combine(parent, "skip", "run_logs"), () => DateTimeOffset.UtcNow, () => mono,
+            new PipelineLimits(), table, n => n - 1, (ms, _) => { mono += ms; return Task.CompletedTask; });
+        PipelineClickRequest Req(string action) => new(new(action, new string('a', 64), 1280, 720, Hex(16), 1, 1), null, table.Get(action).Nodes![0]);
+        // Ordinary -> skip waits 250 + 100 ms at most; skip -> ordinary keeps the full 800 + 200 ms.
+        check(gate.Admit(Req("wing-commu-skip")) is null && gate.WaitMs("wing-skip-tap") == 350 && gate.WaitMs("wing-commu-skip") == 1000);
+        mono += 349; check(gate.Admit(Req("wing-skip-tap")) == "rate_limited_min_interval");
+        mono += 1; check(gate.Admit(Req("wing-skip-tap")) is null && gate.WaitMs("wing-commu-ok") == 1000);
+        mono += 999; check(gate.Admit(Req("wing-commu-ok")) == "rate_limited_min_interval");
+        mono += 1; check(gate.Admit(Req("wing-commu-ok")) is null);
+        // Per-minute limit of its own: 120 requests, then refused; other actions keep 60.
+        mono += 60_000;
+        for (var i = 0; i < PipelineInputPolicy.SkipTapPerMinute; i++) { mono += 350; check(gate.Admit(Req("wing-skip-tap")) is null); }
+        mono += 350; check(gate.Admit(Req("wing-skip-tap")) == "rate_limited_per_action_minute");
+        // The burst: one hover, three Down/Up pairs, the frame invalidated by each Down.
+        var events = new List<CoreWebView2MouseEventKind>(); var consumed = 0; var downs = 0; var waited = new List<int>();
+        Task Delay(int ms) { waited.Add(ms); return Task.CompletedTask; }
+        const CoreWebView2MouseEventKind down = CoreWebView2MouseEventKind.LeftButtonDown, up = CoreWebView2MouseEventKind.LeftButtonUp;
+        var result = await PipelineGesture.SkipTaps(() => null, () => null, () => consumed++, (kind, _) => events.Add(kind), 3, 60, 250, () => downs++, Delay);
+        check(result.ok && consumed == 3 && downs == 3 && events.Where(e => e != CoreWebView2MouseEventKind.Move).SequenceEqual(new[] { down, up, down, up, down, up }) &&
+            waited.Skip(2).SequenceEqual(new[] { 60, 190, 60, 190, 60 }));
+        events.Clear();
+        result = await PipelineGesture.SkipTaps(() => null, () => null, () => { }, (kind, _) => events.Add(kind), 1, 60, 250, null, Delay);
+        check(result.ok && events.Count(e => e == down) == 1 && events.Count(e => e == up) == 1);
+        // A host-state change after the first tap ends the burst; a refusal before it sends no button at all.
+        events.Clear(); var betweens = 0;
+        result = await PipelineGesture.SkipTaps(() => null, () => ++betweens == 2 ? "emergency_stop" : null, () => { }, (kind, _) => events.Add(kind), 3, 60, 250, null, Delay);
+        check(result.ok && result.reason.Contains("_sent_2_") && events.Count(e => e == down) == 2 && events.Count(e => e == up) == 2);
+        events.Clear();
+        result = await PipelineGesture.SkipTaps(() => "frame_changed", () => null, () => { }, (kind, _) => events.Add(kind), 3, 60, 250, null, Delay);
+        check(!result.ok && !result.attempted && events.Count == 0);
+        // A failing Down is still released and reported as uncertain.
+        events.Clear();
+        result = await PipelineGesture.SkipTaps(() => null, () => null, () => { }, (kind, _) =>
+        {
+            events.Add(kind);
+            if (kind == down && events.Count(e => e == down) == 2) { throw new InvalidOperationException("down failed"); }
+        }, 3, 60, 250, null, Delay);
+        check(!result.ok && result.attempted && events[^1] == up);
+    }
+
     // Offline vocabulary for the gate checks: five navigation rects and four consuming rects.
     private const string TestTable = """
         {"version": 1, "canvas": [1280, 720], "margin_percent": 20, "min_inner_px": 4, "families": ["t"],
@@ -213,6 +269,7 @@ internal static class PipelineInputSelfTest
         }
         await RunTargetChecks(parent, report);
         await RunDragChecks(parent, report);
+        await RunSkipTapChecks(parent, report);
         void Reject(System.Action action) { var rejected = false; try { action(); } catch { rejected = true; } check(rejected); }
 
         // Flag dependency: default off, requires the Composition game HTTPS host, independent of the legacy flags.
@@ -273,7 +330,16 @@ internal static class PipelineInputSelfTest
             check(action.Enabled && !action.Consuming && action.Nodes?.SequenceEqual(new[] { expected.Node }) == true &&
                 (action.Wheel is null) == !wheel);
         }
-        check(table.Actions.Where(action => !action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Family != "knowhow-scan" && action.Family != "card-scan-detail")
+        // 283 Stage auto: slot grids + fixed buttons; only the プロデュース開始 of the 使用確認 dialog consumes.
+        // 2026-12-23: 72 stage283-team actions (自动编队), enabled and non-consuming; only an auto-team run may send them.
+        var stage283 = table.Actions.Where(action => action.Family is "stage283" or "stage283-start").ToArray();
+        var stage283Team = table.Actions.Where(action => action.Family == "stage283-team").ToArray();
+        check(stage283.Length == 345 && stage283.All(action => action.Id.StartsWith("stage283-", StringComparison.Ordinal)) &&
+            stage283.Where(action => action.Consuming).Select(action => action.Id).SequenceEqual(new[] { "stage283-produce-start" }) &&
+            stage283.Where(action => action.Family == "stage283-start").Select(action => action.Id).SequenceEqual(new[] { "stage283-produce-start" }));
+        check(stage283Team.Length == 72 && stage283Team.All(action => action.Id.StartsWith("stage283-team-", StringComparison.Ordinal) &&
+            action.Enabled && !action.Consuming));
+        check(table.Actions.Where(action => !action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Family != "knowhow-scan" && action.Family != "card-scan-detail" && !action.Family.StartsWith("stage283", StringComparison.Ordinal))
             .Select(action => action.Id).SequenceEqual(new[] { "game-start", "startup-collabo-report-ok", "popup-reward-ok", "popup-event-fan-reward-ok", "popup-event-fan-receipt-ok", "popup-fes-period-reward-ok", "popup-mission-completed-ok", "popup-help-close",
             "popup-pickup-close", "popup-story-skip", "popup-new-gacha-skip", "popup-gacha-announcement-close", "popup-match-season-close", "popup-scenario-play-cancel", "nav-back", "home-mission", "home-shop", "shop-money-tab",
             "shop-offer-open-1", "shop-offer-open-2", "shop-offer-open-3", "shop-exchange-cancel", "shop-exchange-confirm",
@@ -284,15 +350,16 @@ internal static class PipelineInputSelfTest
             "grade-tension-confirm", "grade-fes-resume", "grade-unit-edit-open", "grade-unit-edit-page-prev", "grade-unit-edit-page-next",
             "grade-unit-edit-tab-1", "grade-unit-edit-tab-2", "grade-unit-edit-tab-3",
             "grade-unit-edit-tab-4", "grade-unit-edit-tab-5", "grade-unit-edit-tab-6", "grade-unit-edit-tab-7", "grade-unit-edit-tab-8", "grade-unit-edit-tab-9",
-            "grade-unit-edit-tab-10", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open", "match-skip-cancel", "nav-match-skip-cancel", "match-skip-plus-1", "match-skip-plus-2",
-            "match-skip-plus-3", "match-skip-plus-4", "match-skip-plus-5", "match-skip-plus-6", "match-skip-clear",
+            "grade-unit-edit-tab-10", "match-latest-area-up", "match-latest-area-down", "match-latest-area-open", "match-latest-back", "match-skip-open", "match-skip-cancel", "nav-match-skip-cancel", "nav-fes-ticket-result-close", "nav-fes-ticket-confirm-cancel", "nav-fes-ticket-dialog-cancel", "match-skip-plus-1", "match-skip-plus-2",
+            "match-skip-plus-3", "match-skip-plus-4", "match-skip-plus-5", "match-skip-plus-6",
+            "match-skip-minus-1", "match-skip-minus-2", "match-skip-minus-3", "match-skip-minus-4", "match-skip-minus-5", "match-skip-minus-6", "match-skip-clear",
             "match-skip-confirm", "match-skip-review", "match-skip-review-cancel", "match-skip-result-close", "match-skip-scroll-down", "match-skip-scroll-up",
             // 2026-10-31 Match 推进 (match_play): node-bound; ライブ開始 consumes one フェス参加権.
             "match-play-area-next", "match-play-area-open", "match-play-stage-decide", "match-play-back", "match-play-unit-open",
             "match-play-unit-1", "match-play-unit-2", "match-play-unit-3", "match-play-unit-4", "match-play-unit-5",
             "match-play-unit-6", "match-play-unit-7", "match-play-unit-8", "match-play-unit-9", "match-play-unit-10",
             "match-play-omakase", "match-play-live-start", "match-play-touch", "match-play-skip", "match-play-next-stage",
-            "match-play-area-select", "match-play-lose-close", "live-card-1", "live-card-2", "live-card-3",
+            "match-play-area-select", "match-play-retry", "match-play-lose-close", "fes-ticket-skip-open", "fes-ticket-dialog-open", "fes-ticket-plus", "fes-ticket-dialog-cancel", "fes-ticket-review", "fes-ticket-use", "fes-ticket-confirm-cancel", "fes-ticket-result-close", "fes-ticket-skip-cancel", "fes-ticket-empty-close", "live-card-1", "live-card-2", "live-card-3",
             "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo", "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle",
             "live-report-ok", "live-record-dismiss", "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
             "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
@@ -338,7 +405,10 @@ internal static class PipelineInputSelfTest
                 "weekly-auto-policy-visual", "weekly-auto-policy-set", "weekly-auto-policy-cancel", "weekly-auto-loop-off" })
             // 2026-10-30 ループ with リカバリーソーダ (ADR-013; soda-start consumes); 2026-10-31 带书「ノウハウ页指定」 picker.
             .Concat(new[] { "weekly-auto-loop-on", "weekly-auto-soda-30", "weekly-auto-soda-60", "weekly-auto-soda-100",
-                "weekly-auto-recovery-cancel", "weekly-auto-soda-start", "weekly-auto-book-slot1", "weekly-auto-picker-decide" })
+                "weekly-auto-recovery-cancel", "weekly-auto-soda-start", "weekly-auto-book-slot1", "weekly-auto-picker-decide",
+                // 2026-12-24 絞り込み by the book's idol.
+                "weekly-auto-picker-filter-open", "weekly-auto-picker-filter-reset", "weekly-auto-picker-filter-idol", "weekly-auto-picker-filter-apply",
+                "weekly-auto-picker-filter-cancel", "weekly-auto-picker-filter-scroll-down", "weekly-auto-picker-filter-scroll-up" })
             .Concat(Enumerable.Range(0, 15).Select(i => $"weekly-auto-picker-tile-r{i / 5}c{i % 5}"))
             // 2026-11-18/19 Collabo Fes: テンション決定 is the one consuming action, panel-drag the one drag.
             .Concat(new[] { "collabo-banner", "collabo-banner-next", "collabo-wrong-event-back", "collabo-event-back",
@@ -346,8 +416,7 @@ internal static class PipelineInputSelfTest
                 "collabo-difficulty-hard", "collabo-level-plus", "collabo-level-minus", "collabo-level-ok" })
             .Concat(Enumerable.Range(1, 10).Select(n => $"collabo-unit-tab-{n}"))
             .Concat(new[] { "collabo-unit-live", "collabo-tension-decide", "collabo-live-start", "collabo-skill-first",
-                "collabo-panel-second", "collabo-report-ok", "collabo-panel-drag", "collabo-unit-back", "collabo-full-close" })
-            .Concat(new[] { "fes-recovery-entry", "fes-recovery-plus1", "fes-recovery-plus5", "fes-recovery-review", "fes-recovery-use", "fes-recovery-close" })));
+                "collabo-panel-second", "collabo-report-ok", "collabo-panel-drag", "collabo-unit-back", "collabo-full-close" })));
         var weeklyActions = new[] {
             (Id: "weekly-auto-home-produce", Rect: new Rectangle(1005, 615, 105, 70), Node: "SC.WeeklyProduce.Home.OpenProduce", Consuming: false),
             // 2026-11-01: collect a finished Auto (オートプロデュース終了 / オートリザルト OK), leave a running one (キャンセル).
@@ -407,6 +476,13 @@ internal static class PipelineInputSelfTest
             (Id: "weekly-auto-soda-start", Rect: new Rectangle(750, 610, 135, 58), Node: "SC.WeeklyProduce.Recovery.Start", Consuming: true),
             (Id: "weekly-auto-book-slot1", Rect: new Rectangle(590, 300, 110, 100), Node: "SC.WeeklyProduce.Setup.BookSlot1", Consuming: false),
             (Id: "weekly-auto-picker-decide", Rect: new Rectangle(1100, 615, 120, 50), Node: "SC.WeeklyProduce.Picker.Decide", Consuming: false),
+            (Id: "weekly-auto-picker-filter-open", Rect: new Rectangle(826, 110, 86, 26), Node: "SC.WeeklyProduce.PickerFilter.Open", Consuming: false),
+            (Id: "weekly-auto-picker-filter-reset", Rect: new Rectangle(586, 606, 110, 36), Node: "SC.WeeklyProduce.PickerFilter.Reset", Consuming: false),
+            (Id: "weekly-auto-picker-filter-idol", Rect: new Rectangle(240, 108, 740, 458), Node: "SC.WeeklyProduce.PickerFilter.Tick", Consuming: false),
+            (Id: "weekly-auto-picker-filter-apply", Rect: new Rectangle(770, 604, 96, 40), Node: "SC.WeeklyProduce.PickerFilter.Apply", Consuming: false),
+            (Id: "weekly-auto-picker-filter-cancel", Rect: new Rectangle(404, 606, 115, 36), Node: "SC.WeeklyProduce.PickerFilter.Cancel", Consuming: false),
+            (Id: "weekly-auto-picker-filter-scroll-down", Rect: new Rectangle(1060, 300, 30, 40), Node: "SC.WeeklyProduce.PickerFilter.ScrollDown", Consuming: false),
+            (Id: "weekly-auto-picker-filter-scroll-up", Rect: new Rectangle(1060, 300, 30, 40), Node: "SC.WeeklyProduce.PickerFilter.ScrollUp", Consuming: false),
             (Id: "weekly-auto-picker-tile-r0c0", Rect: new Rectangle(550, 215, 70, 50), Node: "SC.WeeklyProduce.Picker.Tile00", Consuming: false),
             (Id: "weekly-auto-picker-tile-r0c1", Rect: new Rectangle(688, 215, 70, 50), Node: "SC.WeeklyProduce.Picker.Tile01", Consuming: false),
             (Id: "weekly-auto-picker-tile-r0c2", Rect: new Rectangle(826, 215, 70, 50), Node: "SC.WeeklyProduce.Picker.Tile02", Consuming: false),
@@ -429,7 +505,8 @@ internal static class PipelineInputSelfTest
             var action = table.Get(expected.Id);
             // 2026-10-29: every weekly action but スキップ (cost unverified) is enabled.
             var enabled = expected.Id is not "weekly-auto-skip";
-            check(action.Enabled == enabled && action.Rect == expected.Rect && action.Consuming == expected.Consuming && action.Wheel is null &&
+            check(action.Enabled == enabled && action.Rect == expected.Rect && action.Consuming == expected.Consuming &&
+                action.Wheel == (expected.Id switch { "weekly-auto-picker-filter-scroll-down" => -120, "weekly-auto-picker-filter-scroll-up" => 120, _ => (int?)null }) &&
                 action.Nodes?.SequenceEqual(new[] { expected.Node }) == true &&
                 table.NodeRefusal(action.Id, expected.Node) == (enabled ? null : "pipeline_action_disabled"));
         }
@@ -455,9 +532,16 @@ internal static class PipelineInputSelfTest
         // 2026-11-15: 带书「ノウハウ页指定」 (slot 1 + 15 picker tiles + 決定) and the S2 disband (チーム編集, 4 x 離脱させる, confirm) -> 76.
         // 2026-11-28: + 7 picker 絞り込み (open, 2 wheels, dynamic idol tick, 決定, リセット, キャンセル) -> 83.
         check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 83);
-        check(wing.Length == 382 && /* 2026-12-03: + wing-event-cutin-next (叶月 event) */  table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
+        check(wing.Length == 392 && /* 2026-12-03: + wing-event-cutin-next (叶月 event); 2026-12-24: + wing-skip-tap, wing-skip-one, 7 wing-picker-filter, wing-dialog-dismiss */  table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
             action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Nodes?.Count > 0 &&
             action.Nodes.All(node => node.StartsWith("SC.Wing.Click.", StringComparison.Ordinal))));
+        // 2026-12-24: キャンセル / 閉じる of a stray dialog, one node per screen; the label is the target, never the right half (諦める).
+        var dismiss = table.Get(PipelineInputPolicy.DismissAction);
+        check(dismiss.Enabled && !dismiss.Consuming && dismiss.Nodes!.All(node =>
+            PipelineInputPolicy.TargetRefusal(table, dismiss.Id, node, new Point(463, 478)) is null) &&
+            PipelineInputPolicy.TargetRefusal(table, dismiss.Id, dismiss.Nodes![0], new Point(819, 478)) == "pipeline_target_out_of_bounds" &&
+            PipelineInputPolicy.TargetRefusal(table, dismiss.Id, "SC.Wing.Click.AbandonDialog.other", new Point(463, 478)) == "pipeline_target_node_mismatch" &&
+            PipelineInputPolicy.TargetRefusal(table, "weekly-auto-picker-filter-idol", "SC.WeeklyProduce.PickerFilter.Tick", new Point(300, 300)) is null);
         var trustAdvance = table.Get("wing-trust-level-max-next");
         check(trustAdvance.Family == "wing-end" && trustAdvance.Enabled && !trustAdvance.Consuming &&
             trustAdvance.Rect == new Rectangle(1043, 614, 30, 27) &&
@@ -466,6 +550,7 @@ internal static class PipelineInputSelfTest
         check(wing.Where(action => action.Wheel is not null).Select(action => (action.Id, action.Wheel))
             .SequenceEqual(new (string, int?)[] { ("wing-halo-book-filter-scroll-down", -120),
                 ("wing-halo-book-filter-scroll-up", 120), ("wing-picker-scroll-down", -60), ("wing-picker-scroll-up", 60),
+                ("wing-picker-filter-scroll-down", -120), ("wing-picker-filter-scroll-up", 120),
                 ("wing-options-scroll-down", -60) }));
         check(wing.Where(action => action.Consuming).Select(action => action.Id)
             .SequenceEqual(new[] { "wing-reward-reroll-confirm", "wing-produce-start" }) &&
@@ -506,13 +591,13 @@ internal static class PipelineInputSelfTest
             table.Get("training-list-scroll-down").Wheel == -120 && table.Get("training-list-scroll-up").Wheel == 120);
         check(table.ConsumingIds.SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
             "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm",
-            "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
-            "wing-reward-reroll-confirm", "wing-produce-start", "fes-recovery-use" }) &&
+            "match-skip-confirm", "match-play-live-start", "fes-ticket-use", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start", "collabo-tension-decide",
+            "wing-reward-reroll-confirm", "wing-produce-start", "stage283-produce-start" }) &&
             table.MarginPercent >= 20 && table.MinInnerPx == 4);
         check(table.Actions.All(a => a.Family is "startup" or "popup" or "nav" or "mission" or "shop-money" or "training-bronze"
             or "fes-menu" or "grade-fes" or "match-fes" or "grade-live" or "business" or "card-scan" or "card-scan-detail" or "knowhow-scan" or "present" or "mission-claim"
             or "weekly-auto" or "wing-nav" or "wing-week" or "wing-live" or "wing-skill" or "wing-end" or "wing-setup" or "wing-start"
-            or "wing-giveup" or "wing-halo" or "collabo-fes"));
+            or "wing-giveup" or "wing-halo" or "collabo-fes" or "stage283" or "stage283-start" or "stage283-team"));
         // B6 営業 (sampling first): one non-consuming entry inside the left padding of the home 営業 button. B6b adds one
         // non-consuming 「営業完了」 action per slot (sample_collect_one); per-slot dispatch / 差し入れ are not in the table (B6e bulk actions below).
         check(table.Get("home-business").Rect == new Rectangle(747, 658, 28, 40) && !table.IsConsuming("home-business") &&
@@ -572,9 +657,9 @@ internal static class PipelineInputSelfTest
         check(!table.IsConsuming("grade-difficulty-normal") && !table.IsConsuming("match-skip-open") && !table.IsConsuming("training-bronze-plus"));
         // B5b wheel actions: fixed deltas from the table, never consuming; every other action is a button click.
         check(table.WheelOf("match-skip-scroll-down") == -60 && table.WheelOf("match-skip-scroll-up") == 60 &&
-            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 26 &&   // + card-scan fast/filter scroll
-              // + knowhow jump probe ±240
-            table.Actions.Count(a => a.Wheel is not null) == 27 && table.WheelOf("match-skip-plus-6") is null);
+            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 34 &&   // + card-scan fast/filter scroll
+              // + knowhow jump probe ±240 + 4 stage283-team scroll (2026-12-23: list and 絞り込み popup) + 2 wing-picker-filter and 2 weekly-auto-picker-filter scroll
+            table.Actions.Count(a => a.Wheel is not null) == 35 && table.WheelOf("match-skip-plus-6") is null);
         var scanIds = new[] { "idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support",
             "idol-list-scroll-down", "idol-list-scroll-up", "idol-list-scroll-down-fast",
             "card-scan-filter-open", "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
@@ -877,6 +962,10 @@ internal static class PipelineInputSelfTest
         var changing = NewGate("changing", delay: (ms, _) => { mono += ms; frameSha = null; return Task.CompletedTask; });
         mono += 2000; Capture(); check((await Exec(changing, Req("nav-a"))).ok);
         Capture(); r = await Exec(changing, Req("nav-a")); check(r.reason == "frame_changed_during_interval_wait" && gestures.Count == 6);
+        // Task.Delay drops fractions of a millisecond: the remainder is still waited out (2026-12-24 live).
+        var whole = NewGate("whole", delay: (ms, _) => { mono += Math.Floor(ms); return Task.CompletedTask; });
+        mono += 2000; Capture(); check((await Exec(whole, Req("nav-a"))).ok);
+        Capture(); mono += 100.6; var sent = gestures.Count; r = await Exec(whole, Req("nav-a")); check(r.ok && gestures.Count == sent + 1);
         // Jitter bounds: always within [800, 1000] ms, both ends reachable, never below the minimum.
         var maxJitter = NewGate("max-jitter", random: n => n - 1); mono += 2000;
         Capture(); check((await Exec(maxJitter, Req("nav-a"))).ok && maxJitter.RequiredGapMs == 1000);
@@ -1088,17 +1177,18 @@ internal static class PipelineInputSelfTest
             var data = session.RootElement;
             check(data.GetProperty("transport").GetString() == PipelineInputPolicy.Transport &&
                 data.GetProperty("spend_secret").GetString() == shipped.SecretHex && data.GetProperty("pid").GetInt32() == Environment.ProcessId);
-            check(data.GetProperty("version").GetInt32() == 2 && data.EnumerateObject().Count() == 19 &&
+            check(data.GetProperty("version").GetInt32() == 2 && data.EnumerateObject().Count() == 20 &&
                 data.GetProperty("run_begin_command").GetString() == PipelineInputPolicy.RunBeginCommand &&
                 data.GetProperty("frame_binding_protocol").GetString() == PipelineInputPolicy.FrameBindingProtocol &&
                 data.GetProperty("appeal_timing_protocol").GetString() == AppealTiming.Protocol &&
                 data.GetProperty("hold_protocol").GetString() == PipelineInputPolicy.HoldProtocol &&
-                data.GetProperty("drag_protocol").GetString() == PipelineInputPolicy.DragProtocol);
+                data.GetProperty("drag_protocol").GetString() == PipelineInputPolicy.DragProtocol &&
+                data.GetProperty("skip_tap_protocol").GetString() == PipelineInputPolicy.SkipTapProtocol);
             check(data.GetProperty("actions").EnumerateArray().Select(item => item.GetString()).SequenceEqual(table.Ids));
             check(data.GetProperty("consuming_actions").EnumerateArray().Select(item => item.GetString())
                 .SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",
-                    "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm", "match-skip-confirm", "match-play-live-start", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
-                    "collabo-tension-decide", "wing-reward-reroll-confirm", "wing-produce-start", "fes-recovery-use" }) &&
+                    "grade-rehearsal-hard", "grade-rehearsal4-easy", "grade-rehearsal4-normal", "grade-rehearsal4-hard", "grade-rehearsal4-very-hard", "grade-tension-confirm", "match-skip-confirm", "match-play-live-start", "fes-ticket-use", "weekly-auto-skip", "weekly-auto-start", "weekly-auto-soda-start",
+                    "collabo-tension-decide", "wing-reward-reroll-confirm", "wing-produce-start", "stage283-produce-start" }) &&
                 data.GetProperty("action_table_sha256").GetString() == table.Sha256);
             var limits = data.GetProperty("limits");
             check(limits.GetProperty("min_interval_ms").GetInt32() == 800 && limits.GetProperty("interval_jitter_max_ms").GetInt32() == 200 &&

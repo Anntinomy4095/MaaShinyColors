@@ -163,6 +163,17 @@
         "post_delay": 0
     },
     "SC.Missions.ErrorOCR": {
+        "doc": "2026-12-25：先看 ← 键区是否变暗（弹窗会压暗整屏），未变暗不读错误文字。",
+        "recognition": "And",
+        "all_of": [
+            "SC.Common.Color.BackDimmed",
+            "SC.Missions.ErrorText"
+        ],
+        "box_index": 1,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "SC.Missions.ErrorText": {
         "recognition": "OCR",
         "roi": [
             332,

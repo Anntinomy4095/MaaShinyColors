@@ -181,6 +181,7 @@ internal static partial class UiSelfTest
             ("profile_spend_field", Req("profile.save", "{\"profile\":{\"schema_version\":1,\"spend_flags\":[\"allow_grade_spend\"]}}")),
             ("profile_token_pref", Req("profile.save", "{\"profile\":{\"schema_version\":1,\"prefs\":{\"token\":\"secret\"}}}")),
             ("profile_input_enabled", Req("profile.save", "{\"profile\":{\"schema_version\":1,\"input_enabled\":true}}")),
+            ("stage283_pref_cannot_start", Req("profile.save", """{"profile":{"schema_version":1,"prefs":{"stage283_auto":{"team":"unit","start":true}}}}""")),
             ("run_live_mode", Req("run.start", "{\"mode\":\"live\",\"config\":{\"tasks\":[]},\"spend_flags\":[]}")),
             ("run_unknown_flag", Req("run.start", "{\"mode\":\"read_only\",\"config\":{\"tasks\":[]},\"spend_flags\":[\"allow_jewel_spend\"]}")),
             ("run_frames_path", Req("run.start", "{\"mode\":\"offline_replay\",\"config\":{\"tasks\":[]},\"spend_flags\":[],\"frames_id\":\"..\\\\private\"}")),
@@ -211,7 +212,8 @@ internal static partial class UiSelfTest
             "{\"name\":\"Training\",\"enabled\":true,\"option\":{\"训练使用铜券\":\"Yes\",\"Grade难度\":\"Hard\"}}," +
             "{\"name\":\"GradeFes\",\"enabled\":true,\"option\":{\"Grade使用参加权\":\"Yes\",\"Grade难度\":\"C:\\\\Windows\\\\x\"}}," +
             "{\"name\":\"Training\",\"enabled\":false}]," +
-            "\"prefs\":{\"theme\":\"dark\",\"developer\":true,\"hide_chibi_visitor\":true,\"reduce_chibi_motion\":true,\"notify\":{\"Bad-Key\":true,\"all_done\":false}}," +
+            "\"prefs\":{\"theme\":\"dark\",\"developer\":true,\"hide_chibi_visitor\":true,\"reduce_chibi_motion\":true," +
+            "\"stage283_auto\":{\"team\":\"unit\",\"slot\":10,\"stat\":\"Da\"},\"notify\":{\"Bad-Key\":true,\"all_done\":false}}," +
             "\"daily_manual\":{\"../../etc\":{\"x\":true},\"2026-10-04\":{\"free_draw\":true,\"../x\":true}}}}";
         checks.Add(P, "profile_save_ok", Ok(router.Handle(Home, Req("profile.save", dirty))));
         var savedText = File.ReadAllText(store.Path);
@@ -229,6 +231,8 @@ internal static partial class UiSelfTest
         checks.Add(P, "profile_saves_visitor_visibility", (bool?)saved["prefs"]!["hide_chibi_visitor"] == true
             && store.Sanitize(JsonNode.Parse("{\"schema_version\":1,\"prefs\":{\"hide_chibi_visitor\":false}}"))["prefs"]?["hide_chibi_visitor"]?.GetValue<bool>() == false);
         checks.Add(P, "profile_saves_visitor_motion", (bool?)saved["prefs"]!["reduce_chibi_motion"] == true);
+        checks.Add(P, "profile_saves_stage283_team", JsonNode.DeepEquals(saved["prefs"]!["stage283_auto"],
+            JsonNode.Parse("""{"team":"unit","slot":10,"stat":"Da"}""")));
         checks.Add(P, "profile_daily_sanitised", saved["daily_manual"]!.AsObject().Count == 1 && saved["daily_manual"]!["2026-10-04"]!.AsObject().Count == 1);
         checks.Add(P, "profile_atomic_no_temp_left", !Directory.EnumerateFiles(output, "profile-router.json.tmp-*").Any());
         var got = router.Handle(Home, Req("profile.get", "{}"));
@@ -263,6 +267,133 @@ internal static partial class UiSelfTest
             var calls = fake.Calls.Count;
             foreach (var (name, json) in bad) { checks.Add(P, name + "_refused", Refused(devRouter.Handle(Home, json))); }
             checks.Add(P, "dev_invalid_params_never_reach_host", fake.Calls.Count == calls);
+        }
+
+        // v0.2 283 Stage 半自动: watch / 高亮框 reach the game host's delegates (the preview refuses), status.update carries
+        // stage283, bad params never reach the host, and only 紧急停止 (kind emergency) stops it.
+        {
+            Tick();
+            var preview = router.Handle(Home, Req("stage283.watch", "{\"active\":true}"));
+            checks.Add(P, "s283_watch_refused_in_preview", Refused(preview) && ErrorOf(preview).Contains("游戏窗口", StringComparison.Ordinal));
+            checks.Add(P, "s283_overlay_refused_in_preview", Refused(router.Handle(Home, Req("stage283.overlay.set", "{\"enabled\":true}"))));
+            checks.Add(P, "s283_override_refused_in_preview", Refused(router.Handle(Home, Req("stage283.override.clear", "{}"))));
+            checks.Add(P, "s283_team_preview_refused_when_unwired", Refused(router.Handle(Home, Req("stage283.team.preview", "{\"stat\":\"auto\",\"slot\":1}"))));
+            checks.Add(P, "s283_team_preview_bad_params_refused",
+                Refused(router.Handle(Home, Req("stage283.team.preview", "{\"slot\":11}")))
+                && Refused(router.Handle(Home, Req("stage283.team.preview", "{\"stat\":\"auto\",\"path\":\"C:/x\"}"))));
+            checks.Add(P, "team_read_screen_refused_when_unwired", Refused(router.Handle(Home, Req("team.read_screen", "{}"))));
+            checks.Add(P, "team_read_screen_results", UiTeamScreen.Cards(new JsonObject { ["status"] = "ok", ["cards"] = new JsonObject { ["P"] = "1040010010" } }).Cards?["P"]?.GetValue<string>() == "1040010010"
+                && UiTeamScreen.Cards(new JsonObject { ["status"] = "no_team", ["cards"] = new JsonObject() }) is { Cards: null, Error: not null });
+            var previewCards = new JsonArray("1040010010", "2040020010", "2040030010", "2040040010", "2040050010");
+            var savedCards = new JsonObject { ["p"] = new JsonArray("1040010010") };
+            var prepared = new UiStage283Preview.Snapshot("Vo", 2, "flush", savedCards, "v1", previewCards);
+            var teamSettings = new JsonObject { ["team"] = "auto", ["stat"] = "Vo", ["slot"] = 2, ["role_target"] = "flush" };
+            checks.Add(P, "s283_preview_rejects_changes",
+                !prepared.Attach(teamSettings, new JsonObject()) && !teamSettings.ContainsKey("team_version"));
+            checks.Add(P, "s283_preview_binds_version_and_roster",
+                prepared.Attach(teamSettings, savedCards.DeepClone().AsObject())
+                && teamSettings["team_version"]?.GetValue<string>() == "v1"
+                && JsonNode.DeepEquals(teamSettings["team_members"], previewCards));
+            teamSettings["slot"] = 3;
+            checks.Add(P, "s283_preview_wrong_unit_refused", !prepared.Attach(teamSettings, savedCards));
+            var fixedP = new UiStage283Preview.Snapshot("Vo", 2, "flush", savedCards, "v2", previewCards, "1040010010");
+            teamSettings["slot"] = 2;
+            checks.Add(P, "s283_preview_binds_chosen_p", !fixedP.Attach(teamSettings, savedCards));
+            teamSettings["p"] = "1040010010";
+            checks.Add(P, "s283_preview_with_chosen_p", fixedP.Attach(teamSettings, savedCards) && !prepared.Attach(teamSettings, savedCards));
+            var pickedTeam = new UiStage283Preview.Snapshot("Vo", 2, "flush", savedCards, "v3", previewCards, "1040010010", previewCards.DeepClone().AsArray());
+            checks.Add(P, "s283_preview_binds_chosen_team", !pickedTeam.Attach(teamSettings, savedCards));
+            teamSettings["pick"] = previewCards.DeepClone();
+            checks.Add(P, "s283_preview_with_chosen_team", pickedTeam.Attach(teamSettings, savedCards) && !fixedP.Attach(teamSettings, savedCards));
+            // Exercise the actual saved-roster JSON pipe without requiring user cards or a private library.
+            var emptyTeam = Task.Run(() => new UiStage283Preview(UiPaths.RepoRoot())
+                .PreviewAsync(new JsonObject(), new("Vo", 2, "flush", 9))).GetAwaiter().GetResult();
+            checks.Add(P, "s283_preview_offline_advisor", emptyTeam["status"]?.GetValue<string>() == "empty"
+                && emptyTeam["unit_slot"]?.GetValue<int>() == 2 && emptyTeam["req_id"]?.GetValue<int>() == 9);
+            var watching = false;
+            var overrideCalls = new List<string>();
+            var overrideRev = 0;
+            var overlay = false;
+            var stops = 0;
+            var s283 = new UiMessageRouter(protocol, schema, store, () => now, hostStatus: () => new JsonObject { ["connected"] = true })
+            {
+                Stage283Watch = active => watching = active,
+                Stage283Overlay = enabled => overlay = enabled,
+                Stage283Status = () => new JsonObject
+                {
+                    ["supported"] = true, ["worker"] = watching ? "running" : "off", ["watching"] = watching, ["overlay"] = overlay,
+                    ["screen"] = "battle_lesson", ["in_stage283"] = true,
+                },
+                Stage283Stop = () => { stops++; return true; },
+                Stage283Override = (command, parameters) =>
+                {
+                    overrideCalls.Add(command);
+                    if (parameters.TryGetProperty("name", out var n) && n.GetString() == "refuse") { return (overrideRev, "心得名无效。"); }
+                    return (++overrideRev, null);
+                },
+            };
+            var s283Events = new List<string>();
+            s283.EventReady += s283Events.Add;
+            Tick();
+            s283.Handle(Home, Req("status.subscribe", "{\"enabled\":true}"));
+            var watch = s283.Handle(Home, Req("stage283.watch", "{\"active\":true}"));
+            checks.Add(P, "s283_watch_reaches_host", Ok(watch) && watching && watch!.Contains("\"active\":true", StringComparison.Ordinal));
+            var shown = s283.Handle(Home, Req("stage283.overlay.set", "{\"enabled\":true}"));
+            checks.Add(P, "s283_overlay_reaches_host", Ok(shown) && overlay && shown!.Contains("\"enabled\":true", StringComparison.Ordinal));
+            var corrected = s283.Handle(Home, Req("stage283.override.insight", "{\"action\":\"add\",\"name\":\"センスの芽生え\"}"));
+            checks.Add(P, "s283_override_reaches_host", Ok(corrected) && overrideRev == 1 && corrected!.Contains("\"rev\":1", StringComparison.Ordinal));
+            Tick();
+            var okRequests = new[]
+            {
+                Req("stage283.override.insight_order", "{\"names\":[\"A\",\"B\"]}"),
+                Req("stage283.override.insight_order", "{\"names\":null}"),
+                Req("stage283.override.stage_rules", "{\"confirm_max\":null,\"confirm_exact\":5}"),
+                Req("stage283.override.stage_rules", "{}"),
+                Req("stage283.override.card_mark", "{\"index\":2,\"position\":\"S\",\"rank\":7,\"marks\":[\"+t20\",\"+s1.5\",\"d13\",\"w\"]}"),
+                Req("stage283.override.card_mark", "{\"index\":2,\"position\":\"S\",\"rank\":7,\"marks\":null}"),
+                Req("stage283.override.clear", "{}"),
+            };
+            checks.Add(P, "s283_override_commands_accepted", okRequests.All(r => Ok(s283.Handle(Home, r))) && overrideRev == 8);
+            Tick();
+            var hostRefusal = s283.Handle(Home, Req("stage283.override.insight", "{\"action\":\"add\",\"name\":\"refuse\"}"));
+            checks.Add(P, "s283_override_host_refusal_shown", Refused(hostRefusal) && ErrorOf(hostRefusal).Contains("心得", StringComparison.Ordinal) && overrideRev == 8);
+            Tick();
+            var calls = overrideCalls.Count;
+            var badOverrides = new[]
+            {
+                Req("stage283.override.insight", "{\"action\":\"rename\",\"name\":\"A\"}"),
+                Req("stage283.override.insight", "{\"action\":\"add\",\"name\":\"" + new string('x', 41) + "\"}"),
+                Req("stage283.override.insight_order", "{\"names\":[\"A\",\"A\"]}"),
+                Req("stage283.override.insight_order", "{\"names\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\"]}"),
+                Req("stage283.override.stage_rules", "{\"confirm_max\":6,\"confirm_exact\":null}"),
+                Req("stage283.override.stage_rules", "{\"confirm_max\":4,\"turn\":1}"),
+                Req("stage283.override.card_mark", "{\"index\":20,\"position\":\"S\",\"rank\":7,\"marks\":[]}"),
+                Req("stage283.override.card_mark", "{\"index\":0,\"position\":\"S\",\"rank\":7,\"marks\":[\"+t1000\"]}"),
+                Req("stage283.override.card_mark", "{\"index\":0,\"position\":\"S\",\"rank\":7,\"marks\":[\"d14\"]}"),
+                Req("stage283.override.card_mark", "{\"index\":0,\"position\":\"X\",\"rank\":7,\"marks\":[]}"),
+                Req("stage283.override.card_mark", "{\"index\":0,\"marks\":[\"x\"],\"turn\":1}"),
+                Req("stage283.override.clear", "{\"path\":\"C:/x\"}"),
+            };
+            checks.Add(P, "s283_override_bad_params_refused", badOverrides.All(r => Refused(s283.Handle(Home, r))) && overrideCalls.Count == calls);
+            Tick();
+            checks.Add(P, "s283_status_carries_state", s283Events.Any(e => JsonNode.Parse(e)?["data"]?["stage283"] is JsonObject st
+                && (string?)st["worker"] == "running" && (bool?)st["overlay"] == true && (string?)st["screen"] == "battle_lesson"));
+            Tick();
+            foreach (var (name, json) in new[]
+            {
+                ("s283_watch_string_refused", Req("stage283.watch", "{\"active\":\"no\"}")),
+                ("s283_watch_extra_field_refused", Req("stage283.watch", "{\"active\":false,\"path\":\"C:/x\"}")),
+                ("s283_watch_missing_field_refused", Req("stage283.watch", "{}")),
+                ("s283_overlay_number_refused", Req("stage283.overlay.set", "{\"enabled\":0}")),
+            })
+            { checks.Add(P, name, Refused(s283.Handle(Home, json)) && watching && overlay); }
+            Tick();
+            var cooperative = s283.Handle(Home, Req("run.stop", "{\"kind\":\"cooperative\"}"));
+            checks.Add(P, "s283_cooperative_stop_leaves_it", Ok(cooperative) && stops == 0);
+            var emergency = s283.Handle(Home, Req("run.stop", "{\"kind\":\"emergency\"}"));
+            checks.Add(P, "s283_emergency_stop_reaches_it", Ok(emergency) && stops == 1 && emergency!.Contains("\"accepted\":true", StringComparison.Ordinal));
+            checks.Add(P, "s283_watch_off_reaches_host", Ok(s283.Handle(Home, Req("stage283.watch", "{\"active\":false}"))) && !watching);
+            Tick();
         }
 
         // Host-derived spend flags ignore the page's spend_flags.

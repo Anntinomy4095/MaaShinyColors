@@ -21,6 +21,8 @@ import threading
 import time
 from pathlib import Path
 
+from agent.core.file_replace import replace_file
+
 LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 STORE_PATH = ROOT / "dev_assets" / "private" / "readings" / "readings.json"
@@ -39,6 +41,7 @@ STALE_AFTER_S = {
     "resource.stamina": 6 * 3600.0, "resource.money": DAY, "resource.jewel": DAY, "resource.fes_rights": DAY,
     "resource.bronze_ticket": DAY, "shop.offers": DAY, "missions.mission_daily": DAY, "missions.mission_weekly": 3 * DAY,
     "present.box": DAY, "gacha.home": DAY, "event.collabo": DAY, "wing.hub": 12 * 3600.0, "match.main": DAY,
+    "business.status": 12 * 3600.0,
 }
 DEFAULT_STALE_S = 3 * DAY
 MANUAL_SOURCES = ("manual", "user")
@@ -134,7 +137,7 @@ class ReadingStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(text, encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
+        replace_file(tmp, path)
 
     def flush(self, force=False):
         """Write the store (and the UI export) when dirty; throttled. Never raises. Returns True when written."""

@@ -52,24 +52,30 @@ REPEAT_LIMITS = {"minigame_pass": 60, **{i: wte.MAX_PICKER_SCROLLS + 1 for i in 
                  wo.READ_INTENTS["scroll"]: wo.OPTIONS_MAX_SCROLLS + 1, "audition_next": 6,
                  "halo_card_next": 80, "halo_card_prev": 80,
                  **{f"halo_growth_{k}_{s}": 120 for k in ("stat", "cap") for s in ("vo", "da", "vi")},
-                 "halo_book_filter_scroll_down": tf.MAX_WHEELS + 1, "halo_book_filter_scroll_up": tf.MAX_WHEELS + 1}
+                 "halo_book_filter_scroll_down": tf.MAX_WHEELS + 1, "halo_book_filter_scroll_up": tf.MAX_WHEELS + 1,
+                 # 编队选卡的筛选: up to five idols ticked in one visit (stage283_filter.popup_step bounds the wheels)
+                 wte.FILTER_INTENTS["tick"]: 6, **{i: tf.MAX_WHEELS + 1 for i in wte.FILTER_WHEEL}}
 # Wheel targets (fixed delta in the action table, no button; wing_nav_build writes the "wheel" field).
 WHEEL_INTENTS = {**wte.SCROLL_WHEEL, wo.READ_INTENTS["scroll"]: wo.OPTIONS_SCROLL_WHEEL,
-                 "halo_book_filter_scroll_down": -120, "halo_book_filter_scroll_up": 120}
+                 "halo_book_filter_scroll_down": -120, "halo_book_filter_scroll_up": 120, **wte.FILTER_WHEEL}
 # 带书「第一屏外」: the picker's 絞り込み popup is the same popup as the training list / ノウハウ library
 # one (live picker frame 20261128T115007 wait.png: title, 「該当するノウハウブック 509」, キャンセル/リセット/決定 at the
 # training rects; idol section as knowhow-scan/filter_calibrate-20261012T125059Z frame-0006). training_filter.FilterPlan
 # drives it: tick the book's idol, verify the count dropped, 決定; after the book is chosen リセット + 決定.
 # Click intents whose point is the decision's box (inside the TARGETS rect), not the fixed rect: the Click node clicks
 # the SC.Wing.Decide box (box_index 0); pipeline_actions.DYNAMIC_TARGETS / PipelineInput.DynamicTargetNodes allow it.
-DYNAMIC_INTENTS = frozenset({"halo_book_filter_idol"})
+DYNAMIC_INTENTS = frozenset({"halo_book_filter_idol", wte.FILTER_INTENTS["tick"], "dialog_dismiss"})
 BOOK_FILTER_INTENTS = {"open": "halo_book_filter_open", "reset": "halo_book_filter_reset",
                        "tick": "halo_book_filter_idol", "apply": "halo_book_filter_apply",
                        "cancel": "halo_book_filter_cancel", "down": "halo_book_filter_scroll_down",
                        "up": "halo_book_filter_scroll_up"}
 MINIGAME_MAX_PASSES = 80            # passes per 大富豪 game before the run stops (minigame_too_long)
 UNIT_SEARCH_MAX_TAPS = 24           # unit tabs + page arrows tapped while looking for the configured team (1–20)
-WAIT_LIMIT_DEFAULT = 120            # consecutive polls of one wait screen (~60 s at 500 ms) before wait_stalled
+WAIT_LIMIT_DEFAULT = 120            # nominal 500 ms polls (~60 s) before wait_stalled
+WAIT_POLL_MS = 500
+TRANSITION_POLL_MS = 250
+FAST_TRANSITIONS = frozenset({"Loading", "ScheduleBusy", "HubBanner", "SetupTransition",
+                              "SupportSkillCutIn", "LiveSkillCutIn"})
 REWARD_MAX_TAPS = 16              # 獲得報酬 review taps (tabs, books, 保護, 再抽選) per run
 REWARD_UNSETTLED = 4              # frames a tab / detail / 保護 change may take before the review stops
 WAIT_LIMITS = {"Live": 900, "Commu": 600, "TrueEndCommu": 600, "Loading": 240, "ScheduleBusy": 240, "Review": 30,
@@ -78,6 +84,10 @@ WAIT_LIMITS = {"Live": 900, "Commu": 600, "TrueEndCommu": 600, "Loading": 240, "
 SP_SESSION_MAX_TAPS = 60            # node taps (inspect + select) before the session stops
 SP_SESSION_MAX_INSPECT = 30         # info-bar reads per session (deep nodes included; each node once per Produce)
 SP_INSPECT_MIN, SP_INSPECT_PER_SP = 4, 10   # 2026-10-15 speed: budget = clamp(4 + sp // 10, ..., 30) per session
+
+
+def wait_poll_ms(screen: str | None) -> int:
+    return TRANSITION_POLL_MS if screen in FAST_TRANSITIONS else WAIT_POLL_MS
 
 
 def sp_inspect_budget(sp) -> int:
@@ -104,6 +114,11 @@ KINDS = ("wait", "fixed", "decide", "stop", "finish")
 TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     "commu_skip": ((1175, 35, 85, 60), True),
     "commu_ff_toggle": ((1075, 624, 77, 64), True),
+    # 2026-12-24 skip taps (agent/core/wing_skip.py): inside commu SKIP (y 19-95), below the Live pause button (y < 76)
+    # and the status bar. The Hub's 諦める icon takes taps here (live 2026-12-24), so never when the Hub can come up.
+    "skip_tap": ((1187, 77, 28, 12), True),
+    # Single tap: commu text box; empty desk on the Hub, blank on the schedule and audition pages; a card in the Live.
+    "skip_one": ((580, 648, 40, 24), True),
     "commu_ok": ((1117, 630, 70, 45), True),
     "tap_textbox": ((224, 532, 813, 162), True),
     # Public game frames confirm both full-screen cut-ins. The user enabled their guarded tap on 2026-12-03.
@@ -139,6 +154,9 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     "audition_next": ((1133, 294, 64, 84), True),
     "dialog_ok": ((695, 400, 100, 55), True),    # widened: LiveConfirm OK tapped at (783,433), #2649->#2650
     "dialog_cancel": ((466, 402, 140, 45), True),
+    # キャンセル / 閉じる of a dialog the run did not ask for: the OCR'd label itself (dynamic box). The rect covers the left
+    # and the single middle button of the game's dialogs; 諦める (label x >= 773), 終了 and 決定 are never the label read.
+    "dialog_dismiss": ((385, 380, 385, 325), True),
     "live_auto": ((1011, 12, 64, 62), True),
     "choice_left": ((64, 157, 352, 180), True),
     "choice_center": ((461, 44, 348, 181), True),
@@ -338,6 +356,8 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     **{wte.tile_intent(r, c, ph): (wte.tile_rect(r, c, ph), wte.tile_intent(r, c, ph) in wte.VERIFIED_INTENTS)
        for ph, (_, _, rows) in wte.PHASES.items() for r in range(1, rows + 1) for c in range(1, wte.GRID_COLS + 1)},
     **{intent: (wte.SCROLL_RECT, intent in wte.VERIFIED_INTENTS) for intent in wte.SCROLL_INTENTS.values()},
+    # Picker filter (RunOptions.picker_filter, wte.filter_step): same popup and rects as the 283 pickers (live 2026-12-24).
+    **{intent: (wte.FILTER_RECTS[key], True) for key, intent in wte.FILTER_INTENTS.items()},
     # Picker sort (RunOptions.picker_sort, agent/core/picker_sort.py): sort key button, the 並び替え key cells and 決定.
     # Clean pairs of captures-20261011-164549Z (wte.SORT_RECORDED): open, r2c2, r3c3, 決定; the other cells stay
     # unverified until assets/input/wing_picker_verified.json lists them (tools/wing_picker_enable.py).
@@ -500,6 +520,11 @@ RANKS = ("F", "E", "D", "C", "B", "A", "S")   # wing_state.RANKS order (low -> h
 UNITS_PER_PAGE = 10
 AUDITION_PAGES = 6                  # observed maximum of the audition tab (S4, demo #763: 6 page dots)
 UNIT_COUNT = 20
+# Detours (a stray tap must not end the run): a page or dialog the run did not ask for is left again
+# (← / キャンセル / 閉じる, never a tap that spends or changes something) and the next decision reads the real page.
+DETOUR_LIMIT = 4                  # exits of one screen before the run stops with that screen's own reason
+UNKNOWN_FRAMES = 6                # rounds an unrecognised page must stay (~8 s) before its ← / キャンセル is tapped
+UNKNOWN_SCREENS = ("UnknownDialog", "UnknownPage")
 ROOM_SLOTS = ("lesson_vo", "lesson_da", "lesson_vi", "work_radio", "work_talk", "work_magazine")
 # 2026-10-10 preview check: at most this many extra non-consuming room taps per week to read a room's real preview
 # when its optimistic bound could beat the current choice (wing_score ``preview_check``).
@@ -586,6 +611,11 @@ class ScreenRule:
         """Success guard accepts any recognised screen (REOBSERVE_INTENTS; fixed advance taps only)."""
         return self.kind == "fixed" and self.intent in REOBSERVE_INTENTS
 
+    @property
+    def detour(self) -> bool:
+        """An exit tap from a page the run did not ask for: any other recognised screen proves it."""
+        return self.point in ("abandon", "dismiss", "event_page", "unknown")
+
 
 def _r(screen, kind, **kw) -> ScreenRule:
     return ScreenRule(screen, kind, **kw)
@@ -596,8 +626,8 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("Loading", "wait", note="Now Loading 覆盖层：等待"),
     # 大富豪 (batch c): played only in start mode with RunOptions.minigame="before_start" (one game, pass every turn:
     # finishing even as 大貧民 grants アイドルの応援, second demo #131); otherwise each page stops as before.
-    _r("MinigameMenu", "stop", reason="minigame_not_automated",
-       note="大富豪 メニュー / 破棄確認：Maa 不中断、不破弃；出现即停止"),
+    _r("MinigameMenu", "decide", point="dismiss", fallback="wait", reason="minigame_not_automated",
+       note="大富豪 メニュー / 破棄確認：Maa 不中断、不破弃；点 キャンセル / 閉じる 返回"),
     _r("MinigameGameEnd", "decide", point="minigame_game_end", fallback="wait",
        expect=("MinigameGameEnd", "MinigameResult", "Loading")),
     _r("MinigameResult", "decide", point="minigame_result", fallback="wait",
@@ -609,13 +639,13 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("MinigameCourse", "decide", point="minigame_course", expect=("MinigameGame", "MinigameRules", "Loading")),
     _r("HomeMinigamePopup", "decide", point="home", expect=("MinigameTop", "Loading")),
     # Third demo: modal dialogs that must never be answered by Maa (a false hit only stops).
-    _r("AbandonDialog", "decide", point="abandon", expect=("FesBirth", "Loading"),
+    _r("AbandonDialog", "decide", point="abandon", fallback="wait", expect=("FesBirth", "Loading"),
        note="ホームに戻る・諦める：「諦める」会立即结束 Produce 并诞生 Fes 偶像；只有 halo_giveup 且本次由 Maa 打开时长按"
-            "「諦める」一次，否则停止交给用户"),
-    _r("UnitEditDialog", "stop", reason="team_edit_not_automated",
-       note="ユニット切り替え / ユニットコピー(確認/完了) / おまかせ編成：编队编辑只由用户进行"),
-    _r("FesDetailPopup", "stop", reason="end_popup_not_automated",
-       note="フェスアイドル詳細 上的 フェスアイドルマーク / プロデュースデッキアイドル詳細 弹窗：Maa 不打开，出现即停止"),
+            "「諦める」一次，其余一律点 キャンセル 返回"),
+    _r("UnitEditDialog", "decide", point="dismiss", fallback="wait", reason="team_edit_not_automated",
+       note="ユニット切り替え / ユニットコピー(確認/完了) / おまかせ編成：Maa 不使用，点 キャンセル / 閉じる 返回"),
+    _r("FesDetailPopup", "decide", point="dismiss", fallback="wait", reason="end_popup_not_automated",
+       note="フェスアイドル詳細 上的 フェスアイドルマーク / プロデュースデッキアイドル詳細 弹窗：点 閉じる 返回"),
     _r("RewardSellMode", "stop", reason="reward_sell_mode",
        note="獲得報酬 売却模式：「売却する」与 OK 同位置；永不点击"),
     # 2026-10-12 (recording captures-20261011-164549Z): the ノウハウブックマーク dialog read as RewardDetail before
@@ -623,6 +653,8 @@ SCREENS: tuple[ScreenRule, ...] = (
     # 並び替え dialog only has 決定 (changes the list order): Maa never opens it and stops if it shows.
     _r("BookmarkDialog", "fixed", intent="bookmark_cancel", expect=("RewardDetail", "Reward", "RewardSellMode"),
        note="ノウハウブックマーク：只点 キャンセル（不改书签）"),
+    _r("TeamFilter", "decide", point="team_filter", fallback="wait", expect=("TeamFilter", "IdolPicker", "Loading"),
+       note="编队选卡的絞り込み：仅 picker_filter 时由 Maa 打开；勾选要找的偶像，核对数量变少后決定，对不上就キャンセル"),
     # 2026-10-14: answered only when this run opened it (RunOptions.picker_sort, team edit サポート picker): the
     # wanted key once, then 決定 once; a popup Maa did not open still stops (picker_sort_not_automated).
     _r("PickerSort", "decide", point="picker_sort", fallback="wait", expect=("PickerSort", "IdolPicker", "Loading"),
@@ -657,7 +689,7 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("StartConfirm", "decide", point="start_confirm",
        expect=("Loading", "Hub", "HubBanner", "Tutorial", "WeekCard", "TimeCard") + COMMU_FLOW,
        note="使用確認：消耗体力 30。只在 start 模式 + --allow-produce-spend + 无道具版式 + 1倍 + 体力差 30 时点击一次"),
-    _r("IdolPickerConfirm", "decide", point="team_confirm", expect=("UnitSelect", "Loading", "IdolPicker"),
+    _r("IdolPickerConfirm", "decide", point="team_confirm", fallback="wait", expect=("UnitSelect", "Loading", "IdolPicker"),
        note="同一偶像确认「ユニット内の同一のアイドルが外れてしまいます」：仅 team_edit 刚点的卡、每格一次按 OK"
             "（目标编队无重复偶像，被移出的必是待换格，随后补上）；其余一律停止"),
     _r("RestConfirm", "decide", point="rest_confirm", expect=("Hub", "HubBanner", "Loading", "WeekCard", "TimeCard")
@@ -799,7 +831,7 @@ SCREENS: tuple[ScreenRule, ...] = (
             "列表下移到 say \"Halo\" → 次へ；否则停止"),
     # Team edit (start + team_edit only; otherwise the picker stops as before).
     _r("IdolPicker", "decide", point="team_pick", fallback="wait",
-       expect=("UnitSelect", "Loading", "IdolPickerConfirm", "IdolPicker"),
+       expect=("UnitSelect", "Loading", "IdolPickerConfirm", "IdolPicker", "TeamFilter"),
        note="编队选卡：team_edit 时按卡面识别找目标卡（只读滚动查找，先核对全部要换的支援卡），点一次；找不到或不可点即停止"),
     _r("UnitSelect", "decide", point="setup", fallback="wait",
        expect=("UnitSelect", "ItemSelect", "BookSelect", "Tutorial", "Loading", "IdolPicker", "ProduceSelect",
@@ -824,9 +856,13 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("ResumeDialog", "decide", point="resume",
        expect=("Loading",) + WEEK_PAGES + ("Review",) + COMMU_FLOW + tuple(s for s in HALO_EXPECT if s.startswith("Halo")),
        note="プロデュース再開：读 P 卡/剧本难度/季周/数值与任务配置比对；一致点 再開，不一致停止（resume_config_mismatch）；永不点 終了"),
-    _r("IdolList", "stop", reason="outside_produce", note="首页 アイドル一覧（持有卡牌扫描用页面）"),
+    _r("IdolList", "decide", point="event_page", expect=("Home", "MissionPopup", "Loading"),
+       note="首页 アイドル一覧（持有卡牌扫描用页面）：from_home 时点左下返回"),
+    _r("EventPage", "decide", point="event_page", expect=("Home", "MissionPopup", "Loading"),
+       note="活动页（首页 ミッション達成 的 OK 会跳到这里）：from_home 时点左下返回，再从首页接着做"),
     _r("TitleScreen", "stop", reason="outside_produce"),
-    _r("Notice", "stop", reason="outside_produce"),
+    _r("Notice", "decide", point="event_page", expect=("Home", "MissionPopup", "Loading"),
+       note="首页 お知らせ：from_home 时点左下返回"),
     _r("Home", "decide", point="home", expect=("HomeMinigamePopup", "ProduceSelect", "ProduceSelectOther", "Loading",
                                                 "ResumeDialog"),
        note="首页：from_home 时 プロデュース中 → 再開对话框；start 模式 + from_home 才去 大富豪 / プロデュース，否则停止 outside_produce"),
@@ -845,6 +881,12 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("HazukiCommu", "fixed", intent="tap_textbox", fallback="wait",
        expect=COMMU_FLOW + WEEK_PAGES + RESULT_FLOW + END_FLOW,
        note="叶月无菜单剧情：等对白停稳，再点文字框推进"),
+    # Nothing above matched: a page with the game's ← button, or a dialog with キャンセル / 閉じる. Transitions show both for
+    # a moment, so the page must stay (UNKNOWN_FRAMES) before the exit is tapped.
+    _r("UnknownDialog", "decide", point="unknown", fallback="wait", reason="unknown_page_no_exit",
+       note="未识别的弹窗：停留约 8 秒后点 キャンセル / 閉じる，再按新画面决定"),
+    _r("UnknownPage", "decide", point="unknown", fallback="wait", reason="unknown_page_no_exit",
+       note="未识别的页面：停留约 8 秒后点左下返回，再按新画面决定"),
 )
 RULES = {r.screen: r for r in SCREENS}
 # Screens that exist only inside (or at the end of) a running Produce: proof that a プロデュース開始 took effect
@@ -856,6 +898,10 @@ IN_PRODUCE_SCREENS = frozenset(
        "AuditionLocked", "Choice", "AuditionHelp", "HelpList"}) - {
            "Loading", "Home", "MissionPopup", "HazukiCommu", "AffectionSurge", "MemoryLevelUp"
        }
+# Pages a stray tap can open (accepted after every click except the ones below, so the exit follows at once).
+DETOUR_SCREENS = frozenset(r.screen for r in SCREENS if r.detour) | {"Options", "Home", "MissionPopup"}
+# Taps whose result must be proven by their own screens only.
+NO_DETOUR_INTENTS = frozenset({*CONSUMING_INTENTS, "giveup_open", "giveup_hold", "fes_birth", "fes_birth_ok"})
 # Screens that feed / are gated like another end screen (same readings, same produce_end gate).
 END_ALIASES = {"RewardDetail": "Reward"}
 
@@ -874,7 +920,9 @@ _POINT_INTENTS = {
     "halo_hub": ("giveup_open",),
     "halo": (),
     "fes_birth_skill": ("fes_birth_ok",),
-    "abandon": ("giveup_hold",),
+    "abandon": ("giveup_hold", "dialog_dismiss"),
+    "dismiss": ("dialog_dismiss",),
+    "unknown": ("dialog_dismiss", "page_return"),
     "item_use": ("item_use_cancel",),
     "tutorial": ("tutorial_next", "popup_close"),
     "fes_birth": ("fes_birth",),
@@ -891,8 +939,10 @@ _POINT_INTENTS = {
            *wsv.SMALL_INTENTS),
     "owned": ("page_return",),
     "start_confirm": ("start_confirm_ok",),
-    "team_confirm": ("picker_confirm_ok",),
+    "team_confirm": ("picker_confirm_ok", "dialog_dismiss"),
     "picker_sort": wte.SORT_POPUP_INTENTS,
+    "team_filter": tuple(i for k, i in wte.FILTER_INTENTS.items() if k != "open"),
+    "event_page": ("page_return",),
     "home": ("home_produce", "home_minigame_menu", "home_minigame", "home_produce_resume"),
     "resume": ("resume_ok", "resume_cancel"),
     "mission_popup": ("mission_popup_ok",),
@@ -920,7 +970,9 @@ _SCREEN_INTENTS = {
     "BookPreset": ("halo_preset_set_1", "halo_preset_set_2"),
     "UnitSelect": ("unit_page_prev", "unit_page_next", *(f"unit_tab_{i}" for i in range(1, 11)), "unit_next", "unit_back",
                    *wte.SLOT_INTENTS.values()),
-    "IdolPicker": wte.PICKER_INTENTS,
+    "IdolPicker": (*wte.PICKER_INTENTS, wte.FILTER_INTENTS["open"], "unit_back"),
+    "UnknownDialog": ("dialog_dismiss",),
+    "UnknownPage": ("page_return",),
     "Home": ("home_produce", "home_minigame_menu", "home_produce_resume"),
     "HomeMinigamePopup": ("home_minigame",),
     "ItemSelect": ("item_decide",),
@@ -961,7 +1013,8 @@ def screen_intents(screen: str) -> tuple:
 SP_MODES = ("handover", "skip", "auto")
 DIFFICULTY_CHOICES = ("beginner", "middle", "master")
 # say "Halo" book source: the game's おまかせ編成 (recommended), the newest 設定履歴, in-game プリセット1/2.
-HALO_BOOKS = ("auto", "history", "preset1", "preset2", "target")
+HALO_BOOKS = ("auto", "history", "preset1", "preset2", "target", "rank")
+HALO_QUEUE = 12
 HALO_BOOK_KEYS = ("title", "vo", "da", "vi", "me", "eval")
 MINIGAME_MODES = ("off", "before_start")
 
@@ -1025,6 +1078,9 @@ class RunOptions:
     # (Vocal順 / Dance順 / Visual順 / メンタル順 ▼降順) before scanning (agent/core/picker_sort.py). Off by default. The game
     # saves the sort (shared with the training list); the run logs the original order (picker_sort_left).
     picker_sort: bool = False
+    # 2026-12-24 (user): in both team-edit pickers, filter the list to the wanted cards' idols (絞り込み) when they are not
+    # all on the first screen. The game keeps the filter; a filter that is already on is reset first.
+    picker_filter: bool = False
     # 2026-10-25 (user, W.I.N.G. switch 「自动改游戏设置」): on the first Hub set 未読イベント早送り解除 / 警告ポップアップ
     # OFF, save, re-read and keep them (wing_options.FIX_VALUES). Off by default; needs the verified fix targets.
     settings_fix: bool = False
@@ -1041,6 +1097,9 @@ class RunOptions:
     # ノウハウ page saved (``halo_book_plan``: title, Vo/Da/Vi/Me, 評価値), found on the picker's first screen.
     halo_book: str = "auto"
     halo_book_plan: dict | None = None
+    # "rank": books in the order the ノウハウ page ranks them for the Target; a book the picker greys out
+    # (an idol of the team actually shown) or does not list is skipped for the next one.
+    halo_book_queue: list | None = None
     # H2c batch 5: the dig route's goals (halo_policy.Goals fields; tools/ui_wing.py derives them from the
     # user's wanted list). None: the Goals defaults.
     halo_goals: dict | None = None
@@ -1053,6 +1112,9 @@ class RunOptions:
     # 29 Perfect / 8 Good / 6 Normal / 1 Bad -- every 35 px Good stopped 22-29 px late and six 87 px taps wrapped to the
     # bar start -> back to 150 (93 taps, 84 Perfect); the narrow zone stays about half Good.
     live_timing_event_offset_ms: float = 150.0
+    # 2026-12-24 (user): tap the top-right corner quickly after a decision to skip the animation (wing_skip). Off until
+    # the supervised live check; W.I.N.G. weeks only (not say "Halo").
+    skip_taps: bool = False
 
     def __post_init__(self):
         if self.mode not in ("attach", "start"):
@@ -1072,7 +1134,7 @@ class RunOptions:
             raise ValueError("minigame 需要 from_home（从首页进入小游戏）")
         for name in ("input_enabled", "allow_start_spend", "team_confirmed", "sp_done", "from_home", "unit_search",
                      "resume_mismatch_ok", "allow_reward_reroll", "team_edit", "edit_only", "read_team", "verify_resume",
-                     "picker_sort", "sp_small_view", "live_timed_click", "settings_fix", "halo_giveup"):
+                     "picker_sort", "picker_filter", "sp_small_view", "live_timed_click", "settings_fix", "halo_giveup", "skip_taps"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} 必须为布尔值")
         for name, low, high in (("live_timing_period_s", .90, 1.05),
@@ -1089,18 +1151,26 @@ class RunOptions:
             raise ValueError("allow_start_spend 只用于 start 模式")
         if self.picker_sort and not self.team_edit:
             raise ValueError("picker_sort 只用于 team_edit")
+        if self.picker_filter and not self.team_edit:
+            raise ValueError("picker_filter 只用于 team_edit")
         if self.halo_route is not None and self.halo_route not in hp.ROUTES:
             raise ValueError("halo_route 只能为 dig")
         if self.halo_route is not None and self.halo_giveup:
             raise ValueError("halo_route 与 halo_giveup 不能同时使用")
+        if self.skip_taps and (self.halo_route is not None or self.halo_giveup):
+            raise ValueError("skip_taps 只用于 W.I.N.G.")
         if self.halo_book not in HALO_BOOKS:
             raise ValueError("halo_book 只能为 " + "/".join(HALO_BOOKS))
         if self.halo_book != "auto" and self.halo_route is None:
             raise ValueError("halo_book 只用于 halo_route")
         if (self.halo_book == "target") != (self.halo_book_plan is not None):
             raise ValueError("halo_book_plan 只用于且必须用于 halo_book=target")
-        if self.halo_book_plan is not None:
-            plan = self.halo_book_plan
+        if (self.halo_book == "rank") != (self.halo_book_queue is not None):
+            raise ValueError("halo_book_queue 只用于且必须用于 halo_book=rank")
+        if self.halo_book_queue is not None and not (isinstance(self.halo_book_queue, list)
+                                                     and 1 <= len(self.halo_book_queue) <= HALO_QUEUE):
+            raise ValueError(f"halo_book_queue 须为 1..{HALO_QUEUE} 本书")
+        for plan in [*([self.halo_book_plan] if self.halo_book_plan is not None else []), *(self.halo_book_queue or [])]:
             if (not isinstance(plan, dict) or set(plan) != set(HALO_BOOK_KEYS) or not isinstance(plan["title"], str)
                     or not 0 < len(plan["title"]) <= 60
                     or not all(type(plan[k]) is int and 0 <= plan[k] <= 2000 for k in HALO_BOOK_KEYS[1:])):
@@ -1111,9 +1181,9 @@ class RunOptions:
             hp.Goals.from_dict(self.halo_goals)
 
     PARAM_KEYS = ("mode", "team_confirmed", "sp_mode", "sp_done", "max_acts", "segment_acts", "from_home", "minigame",
-                  "unit_search", "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "picker_sort", "sp_small_view",
+                  "unit_search", "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "picker_sort", "picker_filter", "sp_small_view",
                   "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms", "settings_fix",
-                  "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_goals")
+                  "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_book_queue", "halo_goals", "skip_taps")
 
     @classmethod
     def from_params(cls, params: Mapping[str, Any] | None, *, input_enabled: bool = False,
@@ -1183,6 +1253,34 @@ PROMISE_TEXT = re.compile(r"週間後|約束|今度")
 _NUMERAL_TAIL = re.compile(r"[IVXⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩl|1-9]+$")
 
 
+SEMI_FANS, FINAL_FANS = 5_000, 10_000      # fans of a passed 準決勝 / 決勝
+TRUE_END_FANS = 500_000                    # at the end of season 4; the two W.I.N.G. lives do not count
+
+
+def wing_result(note: Mapping[str, Any] | None, final_fans: Any, difficulty: str = "middle") -> tuple[bool | None, bool | None]:
+    """(優勝, True End) at 社長からの評価 from how far the run got (both W.I.N.G. lives passed with 500,000
+    fans is a True End; no page has to show it). An end before the 決勝 Hub is no 優勝. A played 決勝 is one, unless the
+    fans did not grow by its 10,000: a lost live shows the same commu and pyramid (live 2026-10-14). None: unknown."""
+    stage, before = (note or {}).get("stage"), (note or {}).get("before")
+    final_fans = final_fans if type(final_fans) is int else None
+    gained = final_fans - before if final_fans is not None and type(before) is int else None
+    if stage == "live":
+        won = not (gained is not None and 0 <= gained <= SEMI_FANS)
+    elif stage in ("season", "semi", "final") and gained is not None and gained > SEMI_FANS:
+        won = None                                         # the user played on by hand
+    else:
+        won = False if stage in ("season", "semi") else None
+    if won is not True:
+        return won, won
+    if difficulty == "beginner":
+        return True, False
+    if type(before) is int and before - SEMI_FANS >= TRUE_END_FANS:
+        return True, True
+    if gained is not None and gained >= FINAL_FANS:
+        return True, final_fans - SEMI_FANS - FINAL_FANS >= TRUE_END_FANS
+    return True, None
+
+
 def _same_forget(read: object, learning: Mapping) -> bool:
     """The replace dialog names the skill being forgotten. Live a13: the forget list read 「ボーカルアピールV」 while
     the dialog read 「ボーカルアピールIV」, and the planned 5x skill was cancelled three times. Accept a roman-numeral
@@ -1221,6 +1319,7 @@ class RunMemory:
     live_auto_clicks: int = 0
     wing_won: bool = False
     true_end_seen: bool = False
+    final_fans: dict | None = None        # {"stage": resume | season | semi | final | live, "before"}: _note_final_fans
     last_week_decision: dict | None = None
     target_unit: int | None = 1           # in-game unit (1..20) holding the configured team; user default unit1
     team: list = dataclasses.field(default_factory=list)   # configured cards: P, S1–S4, guest (wing_team records)
@@ -1304,7 +1403,8 @@ class RunMemory:
     produce: dict | None = None
     resume_info: dict | None = None       # mid-Produce detection result (report / UI warning)
     # Schedule room previews of the current week (in-process only, never snapshotted): {"key": [season,
-    # weeks_left], "sp": last read SP, "previews": {room_id: {"preview", "sp_gain", "fan_gain"}}, "checked": [ids]}.
+    # weeks_left], "sp": last read SP, "previews": {room_id: {"preview", "sp_gain", "fan_gain", "trouble_rate"}},
+    # "checked": [ids], "picks": [[from, to] room switches of this week], "base_trouble": last rate of a lesson-base room}.
     # A new week key resets it; a changed SP (learning on the panel) drops the cached previews.
     room_previews: dict | None = None
     # 獲得報酬 review (2026-10-10, WingNavRuntime._reward_review); in-process only (the page is one segment).
@@ -1312,7 +1412,7 @@ class RunMemory:
     # Last accepted number readings (agent/core/wing_numbers.py): {"values": {field: [value, week_index]}, "week": i}.
     numbers: dict | None = None
 
-    SNAPSHOT_KEYS = ("strategy", "goal", "wins", "promise", "wing_won", "true_end_seen", "target_unit", "live_mode",
+    SNAPSHOT_KEYS = ("strategy", "goal", "wins", "promise", "wing_won", "true_end_seen", "final_fans", "target_unit", "live_mode",
                      "cheer", "sp_context", "live_trend", "stat_caps", "lesson_probe", "live_cards", "produce",
                      "live_special", "numbers", "giveup", "halo_facts", "team_observed", "end_context")
 
@@ -1417,6 +1517,11 @@ class RunMemory:
         self.promise = dict(data["promise"]) if data.get("promise") else None
         self.wing_won = bool(data.get("wing_won", False))
         self.true_end_seen = bool(data.get("true_end_seen", False))
+        final = data.get("final_fans")
+        if final is not None and not (isinstance(final, Mapping) and final.get("stage") in ("resume", "season", "semi", "final", "live")
+                                      and (final.get("before") is None or type(final["before"]) is int)):
+            raise ValueError("final_fans 格式无效")
+        self.final_fans = {"stage": final["stage"], "before": final.get("before")} if final else None
         if "cheer" in data:
             if data["cheer"] is not None and not isinstance(data["cheer"], bool):
                 raise ValueError("cheer 格式无效")
@@ -1481,7 +1586,7 @@ class RunMemory:
         self._restore_end_context(data.get("end_context"))
 
     # Facts of one Produce (reset when Maa's own new Produce start is confirmed; review P1-1/P1-2).
-    PRODUCE_FACTS = ("pending", "pending_audition", "pending_special", "wins", "promise", "wing_won", "true_end_seen", "last_week_decision",
+    PRODUCE_FACTS = ("pending", "pending_audition", "pending_special", "wins", "promise", "wing_won", "true_end_seen", "final_fans", "last_week_decision",
                      "live_step", "live_trend", "live_top_appeal", "stat_caps", "lesson_probe", "live_need_first",
                      "auditions_seen", "entered_audition", "end", "trust_level_max_attempted", "last_sp", "final_sp_checked", "last_stats",
                      "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured", "live_fallback", "live_step_resets",
@@ -1614,6 +1719,11 @@ class WingNavRuntime:
         self.resume_team_completion_pending = False
         self.end_payload: dict | None = None   # produce_end.summary_payload of the end handover/finish (UI result view)
         self._last_intent: tuple | None = None
+        self._detours: dict[str, int] = {}          # exits per screen since the last new week (_detour)
+        self._detour_week = None
+        self._unknown_rounds = 0                    # rounds in a row on an unrecognised page
+        self._dismiss_waits = (None, 0)
+        self._spend_unproven = False                # a consuming tap was sent and no Produce page proved it yet
         self._repeat = 0
         self.pending_decision: NavDecision | None = None   # set by SC.Wing.Decide, consumed by SC.Wing.Act
         self.acted_digest: str | None = None               # frame digest of the last act (After/progress check)
@@ -1630,7 +1740,8 @@ class WingNavRuntime:
         if is_wait:
             self._waits = self._waits + 1 if screen == self._wait_screen else 1
             self._wait_screen = screen
-            if self._waits > WAIT_LIMITS.get(screen, WAIT_LIMIT_DEFAULT):
+            budget_ms = WAIT_LIMITS.get(screen, WAIT_LIMIT_DEFAULT) * WAIT_POLL_MS
+            if self._waits * wait_poll_ms(screen) > budget_ms:
                 self.stop(screen, "wait_stalled")
                 return False
         elif screen is not None:
@@ -1672,6 +1783,12 @@ class WingNavRuntime:
         if rule is None:
             return _wait("unknown_screen")
         readings = dict(readings or {})
+        if screen in UNKNOWN_SCREENS:
+            return self._decide_unknown(screen, readings)
+        self._unknown_rounds = 0
+        if screen in IN_PRODUCE_SCREENS:
+            self._spend_unproven = False
+            self._back_on_track(screen, readings)
         after_trust_max = self.memory.end is not None and "TrustLevelMax" in self.memory.end.screens
         settling = screen == "TrustLevelMax" or (after_trust_max and screen in TRUST_LEVEL_MAX_NEXT)
         if not settling and self.resume_team_completion_pending and self._resume_team_needed():
@@ -1682,7 +1799,7 @@ class WingNavRuntime:
                 return self._resume_team_gate(screen)
             elif screen == "Schedule":
                 return _click("page_return", "resume_team_return_to_hub", expect=("Hub", "HubBanner", "Loading"))
-            elif (rule.kind in ("decide", "fixed") and screen != "ResumeDialog"
+            elif (rule.kind in ("decide", "fixed") and screen != "ResumeDialog" and not rule.detour
                   and not (screen == "Home" and readings.get("home_produce_resume_label") is True)):
                 return _stop("resume_team_unverified", text="请打开育成的「ユニット確認」核对编队后继续", screen=screen)
         if screen == "Loading" and self.memory.halo_setup:
@@ -1865,23 +1982,19 @@ class WingNavRuntime:
         """オプション. Maa's own read pass (opened from the Hub by ``_settings_gate``): two agreeing frames per reading,
         wheel the list down (read-only) until every dependent row was read, then ←; any dialog, an unreadable list or
         the list end without the rows stops (the page stays open for the user). A page the user opened is read into
-        the record and the run stops (Maa never leaves a page it did not open)."""
+        the record and left by ←."""
         g = self.settings
         if g is None:
-            return _stop("settings_not_automated")
+            return self._detour(screen, wo.READ_INTENTS["back"], "settings_not_automated")
         state = self.memory.options_read
         if state is None or state.get("phase") not in ("reading", "saving"):
-            if state is not None:
-                return _stop("options_back_unconfirmed", text="点了 ← 但仍在 オプション 页：已停止，请手动返回")
-            if r.get("options_dialog") or r.get("options_saved"):
-                return _stop("options_dialog", dialog=r.get("options_dialog") or "設定を保存しました")
-            read = g.observe(r.get("produce_options") or {})
-            self.log.append({"event": "produce_settings_read", "values": read})
-            st = g.status()
-            if st["missing"]:
-                return _stop("produce_settings_incomplete", settings=st, read=read, text=wo.missing_text(st["missing"]))
-            return _stop("produce_settings_checked", settings=st,
-                         text="Produce 设置已读取，请返回 Produce 画面后重新开始")
+            if r.get("options_dialog"):
+                return _stop("options_dialog", dialog=r.get("options_dialog"))
+            if r.get("options_saved"):
+                return self._detour(screen, wo.SAVED_CLOSE_INTENT, "options_dialog")
+            if state is None:
+                self.log.append({"event": "produce_settings_read", "values": g.observe(r.get("produce_options") or {})})
+            return self._detour(screen, wo.READ_INTENTS["back"], "options_back_unconfirmed")
         step = wo.read_step(state, {"tops": r.get("produce_options_rows"), "values": r.get("produce_options"),
                                     "dialog": r.get("options_dialog"), "saved": r.get("options_saved")})
         kind = state.get("kind", "read")
@@ -1939,6 +2052,10 @@ class WingNavRuntime:
             out &= {"Options"}          # live 10-25: 保存 stays on the page under 「設定を保存しました。」
         elif intent == wo.READ_INTENTS["back"]:
             out &= {"Hub", "HubBanner", "Loading"}
+        elif intent == wte.FILTER_INTENTS["open"]:
+            out = {"TeamFilter", "Loading"}
+        elif intent in (wte.FILTER_INTENTS["reset"], wte.FILTER_INTENTS["tick"], *wte.FILTER_WHEEL):
+            out = {"TeamFilter"}
         elif intent == wte.SORT_OPEN_INTENT:
             out = {"PickerSort", "Loading"}           # the sort button opens 並び替え (never leaves the picker)
         elif intent in wte.SORT_KEY_INTENTS:
@@ -1951,6 +2068,9 @@ class WingNavRuntime:
             out |= set(self.REST_PROGRESS)
         elif intent == "hub_final_live" and self.setting("live_confirm") == "OFF":
             out |= set(LIVE_FLOW) | set(COMMU_FLOW)
+        if intent and intent not in NO_DETOUR_INTENTS:
+            here = self._last_intent[0]
+            out |= (set(RULES) if RULES[here].detour else DETOUR_SCREENS) - {here}
         return out
 
     def explain_stop(self, screen: str | None, reason: str) -> str:
@@ -2164,9 +2284,12 @@ class WingNavRuntime:
             return None                                  # its own rule stops
         if screen == "MissionPopup" and self._mission_popup_is_login(readings):
             return None                                  # login mission over a running Produce's home: not an end
+        self._note_final_fans(screen, readings)
         screen = END_ALIASES.get(screen, screen)
         m = self.memory
-        if screen == "Home" and m.end is not None and "TrustLevelMax" in m.end.screens:
+        if screen == "Home" and m.end is not None and (
+                "TrustLevelMax" in m.end.screens
+                or (readings.get("home_produce_label") is True and readings.get("home_produce_resume_label") is not True)):
             if readings.get("home_produce_label") is not True or readings.get("home_produce_resume_label") is True:
                 return _stop("produce_end_home_unverified", text="已到首页，未能确认本局结束，请核对育成状态")
             m.end.finished = True
@@ -2182,6 +2305,10 @@ class WingNavRuntime:
             m.end = pe.EndCollector(scenario=self.scenario(), wing_won=None, true_end_seen=m.true_end_seen)
         if m.end is not None:
             pe.observe_end_screen(m.end, screen, readings)
+            if self.scenario() == "wing":
+                won, true_end = wing_result(m.final_fans, m.end.values.get("final_fans"), m.difficulty)
+                if won is not None:
+                    m.end.wing_won, m.end.true_end_met = won, true_end
         gate = pe.end_screen_gate(screen, readings.get("texts") or (), dialog=bool(readings.get("dialog")),
                                   readings=readings, config=self.end_config)
         action = gate.get("action")
@@ -2216,6 +2343,26 @@ class WingNavRuntime:
             return NavDecision("finish", reason=RULES[screen].reason or gate.get("reason", "finished"),
                                detail={"true_end_seen": m.true_end_seen, "payload": self.end_payload})
         return _stop("produce_end_gate_unknown", gate=dict(gate))
+
+    def _note_final_fans(self, screen: str, readings: Mapping[str, Any]) -> None:
+        """How far the W.I.N.G. got, for ``wing_result``, and the fans before the final Live: the highest count read on the
+        way there (the pyramid counts up), or the プロデュース再開 dialog's when this run was taken over later."""
+        m, fans = self.memory, readings.get("fans")
+        note = m.final_fans or {}
+        stage, before = note.get("stage"), note.get("before")
+        if screen == "Hub":
+            stage, before = "season", None                   # later auditions add fans
+        elif screen == "HubSemiFinal" and stage not in ("final", "live"):
+            stage = "semi"
+        elif screen == "HubFinal" and stage != "live":
+            stage = "final"
+        elif screen in ("LiveConfirm", "Live") and stage == "final":
+            stage = "live"
+        elif screen == "ResumeDialog" and stage is None:
+            stage = "resume"
+        if stage != "live" and stage is not None and type(fans) is int and fans > 0:
+            before = max(fans, before or 0)
+        m.final_fans = {"stage": stage, "before": before} if stage else None
 
     # ---- 獲得報酬 review -----------------------------------------------------------------------
     def _reward_review(self, r: Mapping[str, Any]) -> NavDecision | None:
@@ -2583,7 +2730,8 @@ class WingNavRuntime:
             if drop:
                 # 2026-10-25 user: a failed lesson / work lowers stats (大失敗: more, and stamina to 0, so the next
                 # week shows a 99 % trouble rate). Logged for the history and to calibrate the failure cost.
-                big = isinstance(r.get("trouble_rate"), (int, float)) and r["trouble_rate"] >= CATASTROPHE_TROUBLE
+                shown = r.get("trouble_shown", r.get("trouble_rate"))
+                big = isinstance(shown, (int, float)) and shown >= CATASTROPHE_TROUBLE
                 self.log.append({"event": "lesson_failure", "kind": "catastrophe" if big else "failure",
                                  "action": probe.get("kind"), "attribute": attr, "drop": drop,
                                  "trouble": probe.get("trouble"), "week": probe.get("key")})
@@ -2648,6 +2796,9 @@ class WingNavRuntime:
             if option not in ROOM_SLOTS:
                 return _stop("option_not_on_screen", decision=info)
             rooms = {room["id"]: room for room in r.get("rooms") or []}
+            settled = self._settle_flip(option, r.get("selected_room"), rooms)
+            if settled != option:
+                option, kind = settled, "lesson" if settled.startswith("lesson") else "work"
             if option not in rooms or not rooms[option].get("label_ok", True):
                 return _stop("room_label_unread", decision=info)
             if r.get("selected_room") == option:
@@ -2660,7 +2811,7 @@ class WingNavRuntime:
                 else:
                     m.lesson_probe = None
                 if m.lesson_probe is not None:
-                    m.lesson_probe.update(kind=kind, stats=stats, trouble=r.get("trouble_rate"))
+                    m.lesson_probe.update(kind=kind, stats=stats, trouble=r.get("trouble_shown", r.get("trouble_rate")))
                     # wing_numbers: next week's stats/SP/fans equal these plus the preview (demo 2, unless an event adds more).
                     room = rooms[option]
                     gain = {**{k: v for k, v in (room.get("preview") or {}).items() if type(v) is int},
@@ -2698,25 +2849,48 @@ class WingNavRuntime:
             return dict(r)
         mem = m.room_previews
         if not isinstance(mem, dict) or mem.get("key") != key:
-            mem = m.room_previews = {"key": list(key), "sp": None, "previews": {}, "checked": []}
+            mem = m.room_previews = {"key": list(key), "sp": None, "previews": {}, "checked": [], "picks": []}
         sp = r.get("sp")
         if isinstance(sp, int):
             if isinstance(mem.get("sp"), int) and mem["sp"] != sp:
-                mem["previews"] = {}         # SP spent/changed: learned skills may change the gains
+                mem["previews"], mem["picks"] = {}, []      # SP spent/changed: learned skills may change the gains
             mem["sp"] = sp
         selected, read = r.get("selected_room"), r.get("selected_preview")
         if selected in ROOM_SLOTS and isinstance(read, Mapping) and read.get("preview"):
             mem["previews"][selected] = {"preview": dict(read["preview"]), "sp_gain": read.get("sp_gain"),
-                                         "fan_gain": read.get("fan_gain")}
+                                         "fan_gain": read.get("fan_gain"), "trouble_rate": r.get("trouble_rate")}
+        # The page shows only the selected room's トラブル率, and the magazine job has another base than the lessons
+        # (2026-12-24 live S2: its 0 % scored the Vo lesson above it, the lesson's own 3 % below it: 115 room switches).
+        # Each room keeps its own rate; the page-wide rate is the last one read on a lesson-base room, else unknown.
+        shown = r.get("trouble_rate")
+        if selected in ROOM_SLOTS and selected != "work_magazine" and shown is not None:
+            mem["base_trouble"] = shown
+        base = mem.get("base_trouble") if selected == "work_magazine" else shown
         rooms = []
         for room in r.get("rooms") or []:
             cached = mem["previews"].get(room.get("id"))
+            own = shown if room.get("id") == selected and shown is not None else (cached or {}).get("trouble_rate")
+            if own is not None:
+                room = {**room, "trouble_rate": own}
             if cached and not room.get("preview"):
                 room = {**room, "preview": dict(cached["preview"]),
                         **{k: cached[k] for k in ("sp_gain", "fan_gain") if cached.get(k) is not None},
                         "preview_cached": True}
             rooms.append(room)
-        return {**r, "rooms": rooms}
+        return {**r, "rooms": rooms, "trouble_rate": base, "trouble_shown": shown}
+
+    def _settle_flip(self, option: str, selected: str | None, rooms: Mapping[str, Any]) -> str:
+        """The room to go for: ``option``, or the selected room when this week already switched both ways between the two
+        (rooms whose scores depend on which one is selected would alternate forever)."""
+        mem = self.memory.room_previews
+        if not isinstance(mem, dict) or option == selected:
+            return option
+        picks, move = mem.setdefault("picks", []), [selected, option]
+        if move in picks and move[::-1] in picks and rooms.get(selected, {}).get("label_ok"):
+            self.log.append({"event": "room_flip_settled", "room": selected, "other": option, "week": mem["key"]})
+            return selected
+        picks.append(move)
+        return option
 
     def _preview_check(self, info: Mapping[str, Any], r: Mapping[str, Any]) -> NavDecision | None:
         """Tap (select only, non-consuming) one room whose preview is unread but whose optimistic bound would beat
@@ -4100,10 +4274,58 @@ class WingNavRuntime:
         self.memory.giveup = "opened"
         return _click("giveup_open", "halo_giveup")
 
+    # ---- detours: leave a page the run did not ask for, then decide on what is shown -------------------------------
+    def _back_on_track(self, screen: str, r: Mapping[str, Any]) -> None:
+        """A running Produce's own page: the exits are counted afresh every week, and a later trip to the home screen may
+        open プロデュース再開 again."""
+        m = self.memory
+        week = (r.get("season"), r.get("weeks_left"))
+        if screen in ("Hub", "HubSemiFinal", "HubFinal", "HaloHub") and week != self._detour_week:
+            self._detour_week = week
+            self._detours.clear()
+        if screen in WEEK_PAGES or screen in ("HaloHub", "Review", "Live"):
+            for key in ("home_resume", "mission_popup_ok"):
+                m.minigame.pop(key, None)
+            if isinstance(m.resume_info, Mapping) and m.resume_info.get("tapped"):
+                m.resume_info = {**m.resume_info, "tapped": False}
+
+    def _detour(self, screen: str, intent: str, reason: str, target=None) -> NavDecision:
+        """One exit tap, at most DETOUR_LIMIT per screen and week; then the screen's own stop ``reason``."""
+        self._detours[screen] = self._detours.get(screen, 0) + 1
+        if self._detours[screen] > DETOUR_LIMIT:
+            return _stop(reason, screen=screen)
+        self.log.append({"event": "detour", "screen": screen, "intent": intent, "count": self._detours[screen],
+                         "after": list(self._last_intent) if self._last_intent else None})
+        return NavDecision("click", intent, tuple(target), "detour") if target else _click(intent, "detour")
+
+    def _decide_dismiss(self, screen: str, r: dict, reason: str | None = None) -> NavDecision:
+        """キャンセル / 閉じる read on this frame (wing_screen.dismiss_box); a dialog without one stalls and stops."""
+        reason, box = reason or RULES[screen].reason, r.get("dismiss")
+        if not box:
+            seen, count = self._dismiss_waits
+            self._dismiss_waits = (screen, count + 1 if seen == screen else 1)
+            return _stop(reason, screen=screen) if self._dismiss_waits[1] > DETOUR_LIMIT else _wait("dismiss_label_unread")
+        self._dismiss_waits = (None, 0)
+        return self._detour(screen, "dialog_dismiss", reason, box)
+
+    def _decide_unknown(self, screen: str, r: dict) -> NavDecision:
+        """No known page: leave it by キャンセル / 閉じる or ←, but only once it stayed and never while a spend is unproven."""
+        self._unknown_rounds += 1
+        if self._spend_unproven or self._unknown_rounds < UNKNOWN_FRAMES:
+            return _wait("unknown_page")
+        self._unknown_rounds = 0
+        if screen == "UnknownPage":
+            return self._detour(screen, "page_return", RULES[screen].reason)
+        return self._decide_dismiss(screen, r)
+
     def _decide_abandon(self, screen: str, r: dict) -> NavDecision:
-        """「ホームに戻る・諦める」: only the dialog this run opened for a Halo give-up is answered, by one long press of
-        「諦める」 (wing_custom stages the hold); its 長押し hint and the button label must read on this frame."""
-        if not (self.options.halo_giveup or self.options.halo_route == "dig") or self.memory.giveup != "opened":
+        """「ホームに戻る・諦める」: 「諦める」 only for the dialog this run opened for a Halo give-up, by one long press
+        (wing_custom stages the hold); its 長押し hint and the button label must read on this frame. Any other time
+        キャンセル (a stray tap on the Hub's 諦める icon)."""
+        planned = self.options.halo_giveup or self.options.halo_route == "dig"
+        if not planned or self.memory.giveup is None:
+            return self._decide_dismiss(screen, r, "abandon_dialog_not_automated")
+        if self.memory.giveup != "opened":
             return _stop("abandon_dialog_not_automated")
         if r.get("abandon_hold_hint") is not True or r.get("abandon_button") is not True:
             return _stop("abandon_dialog_unread")
@@ -4692,6 +4914,7 @@ class WingNavRuntime:
                       "preset_set": "halo_preset_set_no_effect", "book_decide": "halo_book_decide_no_effect",
                       "slot": "halo_book_slot_no_effect", "picker_decide": "halo_picker_decide_no_effect"}
     HALO_PICKER_TAPS = 6                # picker tile taps per start (one book; a few 評価値 ties)
+    HALO_BOOK_FILTERS = 4               # 絞り込み per start while the ranked list moves on
     HALO_PICKER_WAITS = 6               # frames a tapped tile's ✓ / the detail panel may take
 
     def _halo_tap(self, step: str, intent: str, reason: str, limit: int | None = None, **detail) -> NavDecision:
@@ -4730,7 +4953,7 @@ class WingNavRuntime:
                          "preset1": ("preset", "halo_book_preset", "preset"),
                          "preset2": ("preset", "halo_book_preset", "preset")}
     BOOK_APPLIED = {"auto": "book", "history": "history_call", "preset1": "preset_set", "preset2": "preset_set",
-                    "target": "picker_decide"}
+                    "target": "picker_decide", "rank": "picker_decide"}
 
     def _decide_book(self, screen: str, r: dict) -> NavDecision:
         """ノウハウブック選択 (say "Halo": one book): the game's おまかせ編成 by default, else the newest
@@ -4763,7 +4986,7 @@ class WingNavRuntime:
         if book.get("layout") != "halo":
             return self._halo_wait("book_layout_unread", layout=book.get("layout"))
         buttons = book.get("buttons") or {}
-        if source == "target":
+        if source in ("target", "rank"):
             return self._book_target(book, buttons, s)
         if s.get(self.BOOK_APPLIED[source]):
             # おまかせ編成 over a filled slot: only a Now Loading frame since the tap proves the new pick is shown.
@@ -4784,23 +5007,39 @@ class WingNavRuntime:
     def _book_target(self, book: dict, buttons: dict, s: dict) -> NavDecision:
         """Book page with 带书「ノウハウ页指定」: open the empty slot 1 (「+」) once; back from the picker,
         決定 only when slot 1 shows the planned book's Vo/Da/Vi/Me. A slot filled before Maa opened it stops."""
-        plan = self.options.halo_book_plan
+        plan = self._book_plan()
         if s.get("picker_decide"):
             want = {k: plan[k] for k in ("vo", "da", "vi", "me")}
             if book.get("slot1") != "filled":
-                return self._halo_wait("book_not_filled", self.HALO_BOOK_WAITS, source="target")
+                return self._halo_wait("book_not_filled", self.HALO_BOOK_WAITS, source=self.options.halo_book)
             if book.get("stats") != want:
                 return _stop("target_book_mismatch", shown=book.get("stats"), plan=want)
             if buttons.get("decide") is not True:
                 return _stop("book_decide_unread")
             return self._halo_tap("book_decide", "halo_book_decide", "halo_book_decided", self.HALO_BOOK_WAITS,
-                                  source="target", stats=book.get("stats"), title=plan["title"])
+                                  source=self.options.halo_book, stats=book.get("stats"), title=plan["title"])
         if book.get("slot1") == "filled" and not s.get("slot"):
             return _stop("book_slot_prefilled", stats=book.get("stats"))
         if book.get("slot1") is None:
             return self._halo_wait("book_slot_unread")
         return self._halo_tap("slot", "halo_book_slot1", "halo_book_target_open", self.HALO_BOOK_WAITS,
                               title=plan["title"])
+
+    def _book_plan(self) -> dict:
+        """The book to bring: 「ノウハウ页指定」's, or the current one of the ranked list."""
+        o, s = self.options, self.memory.halo_setup
+        return o.halo_book_queue[(s.get("picker") or {}).get("index", 0)] if o.halo_book == "rank" else o.halo_book_plan
+
+    def _next_book(self, p: dict, why: str) -> bool:
+        """Move the ranked list on; False when it is used up (or 「ノウハウ页指定」, which never changes books)."""
+        o, index = self.options, p.get("index", 0)
+        if o.halo_book != "rank":
+            return False
+        self.log.append({"event": "halo_book_skipped", "title": o.halo_book_queue[index]["title"], "why": why})
+        if index + 1 >= len(o.halo_book_queue):
+            return False
+        p["index"], p["not"] = index + 1, []
+        return True
 
     def _decide_book_picker(self, screen: str, r: dict) -> NavDecision:
         """Book picker opened by ``_book_target``: the first screen sorted by ノウハウ評価値 (descending), the planned
@@ -4809,10 +5048,10 @@ class WingNavRuntime:
         an unexpected ✓ stop; every tap is bounded."""
         from agent.core import weekly_auto as wa
         o, s = self.options, self.memory.halo_setup
-        if o.mode != "start" or o.halo_book != "target" or not s.get("slot") or self.memory.start_attempted:
+        if o.mode != "start" or o.halo_book not in ("target", "rank") or not s.get("slot") or self.memory.start_attempted:
             return _stop("book_picker_not_automated", source=o.halo_book)
-        plan = o.halo_book_plan
         p = s.setdefault("picker", {"pending": None, "frames": 0, "taps": 0, "done": None, "not": []})
+        plan = self._book_plan()
         if s.get("picker_decide"):
             return self._halo_wait("halo_picker_decide_no_effect", self.HALO_BOOK_WAITS)
         view = r.get("picker") or {}
@@ -4825,6 +5064,7 @@ class WingNavRuntime:
             if step.kind != "done":
                 return _stop("picker_filter_" + (fp.reason or step.reason), filter=fp.to_dict())
             self.log.append({"event": "halo_picker_filter", "filter": fp.to_dict()})
+            p["not"] = []                                   # another list: the tiles moved
             s.get("waits") and s.update(waits=0)
         if fp is not None and fp.phase == "restored" and p["done"]:
             # the list is unfiltered again: the chosen book may be off the first screen; 選択数 1/1 proves it is kept
@@ -4834,7 +5074,8 @@ class WingNavRuntime:
                                   tile=p["done"], filter="restored")
         # a filtered list holds fewer than 15 books: read slots are a prefix, the rest empty
         read = [k for k in sorted(tiles) if tiles[k].get("eval") is not None]
-        filtered = fp is not None and fp.phase == "applied"
+        filtered = fp is not None and (fp.phase == "applied"
+                                       or (fp.phase == "failed" and bool(tf.filter_active(view.get("filter")))))
         if filtered and read and read == sorted(tiles)[:len(read)]:
             tiles = {k: tiles[k] for k in read}
         if (not view.get("sort") or not view.get("order") or (len(tiles) != 15 and not filtered)
@@ -4878,12 +5119,19 @@ class WingNavRuntime:
         if not free:
             stale = tf.filter_active(view.get("filter"))
             given = tf.given_name(str(plan.get("title") or "").split("】")[-1])
-            if fp is None and given and stale is not None:
+            other = o.halo_book == "rank" and fp is not None and fp.given != given \
+                and s.get("filters", 0) < self.HALO_BOOK_FILTERS
+            if (fp is None or other) and given and stale is not None and not (same and o.halo_book == "rank"):
+                s["filters"] = s.get("filters", 0) + 1
                 # 2026-11-28 user: the book is not on the first screen -> filter the picker to the book's idol
                 self._book_filter = tf.FilterPlan(given, stale=bool(stale))
                 self.log.append({"event": "halo_picker_filter_open", "given": given, "stale": bool(stale),
                                  "eval": plan["eval"]})
                 return _click(BOOK_FILTER_INTENTS["open"], "halo_picker_filter_idol", given=given)
+            if self._next_book(p, "blocked" if same else "not_visible"):
+                return self._decide_book_picker(screen, r)
+            if o.halo_book == "rank":
+                return _stop("rank_books_unusable", books=len(o.halo_book_queue))
             return _stop("target_book_blocked" if same else "target_book_not_visible", eval=plan["eval"],
                          filter=None if fp is None else fp.to_dict())
         return self._picker_tap(p, free[0]["r"], free[0]["c"], True)
@@ -4904,7 +5152,7 @@ class WingNavRuntime:
         """The picker's 絞り込み popup Maa opened (``_book_filter``); one Maa did not open stops untouched."""
         fp = self._book_filter
         o = self.options
-        if fp is None or o.mode != "start" or o.halo_book != "target" or self.memory.start_attempted:
+        if fp is None or o.mode != "start" or o.halo_book not in ("target", "rank") or self.memory.start_attempted:
             return _stop("book_filter_not_ours")
         view = r.get("book_filter") or {}
         items = view.get("items") or []
@@ -4922,6 +5170,15 @@ class WingNavRuntime:
                       tile=[row, col])
 
     # ---- home -> プロデュース / 大富豪 (batch c) ---------------------------------------
+    def _decide_event_page(self, screen: str, r: dict) -> NavDecision:
+        """A page opened from the home screen (event, アイドル一覧, お知らせ): ← back, and the home decision goes on
+        (プロデュース中 -> プロデュース再開); never the page's own プロデュース button."""
+        if self._spend_unproven:
+            return _stop("start_already_attempted", screen=screen)
+        if not self.options.from_home:
+            return _stop("outside_produce", screen=screen)
+        return self._detour(screen, "page_return", "event_page_no_effect")
+
     def _decide_home(self, screen: str, r: dict) -> NavDecision:
         """Home (and its Pデスク/ミニゲーム popup): only ``start`` + ``from_home`` before the Produce start. With
         ``minigame="before_start"`` one 大富豪 game first; then プロデュース. Every tap needs its label read inside its
@@ -5204,10 +5461,10 @@ class WingNavRuntime:
         filled afterwards (next_slot fill_blank). Anything else stops (never confirm outside team_edit)."""
         o, state = self.options, self.memory.team_edit
         if not (o.team_edit and o.mode == "start") or not state or state.get("pending") is None:
-            return _stop("team_edit_not_automated")
+            return self._decide_dismiss(screen, r, "team_edit_not_automated")
         slot = state["pending"]
         if state.get("picked") != slot:
-            return _stop("team_edit_confirm_unexpected", slot=slot)
+            return self._decide_dismiss(screen, r, "team_edit_confirm_unexpected")
         confirmed = state.setdefault("confirmed", [])
         if slot in confirmed:
             return _stop("team_edit_confirm_repeat", slot=slot)
@@ -5318,10 +5575,32 @@ class WingNavRuntime:
             return None
         return _click(step["intent"], "picker_sort_open", slot=slot, card=card, key=step["key"])
 
+    def _decide_team_filter(self, screen: str, r: dict) -> NavDecision:
+        """絞り込み popup: answered only when this run opened it for the team-edit picker (stage283_filter.popup_step)."""
+        from agent.core import stage283_filter as sf
+        state = self.memory.team_edit
+        flt = state.get("filter") if isinstance(state, dict) and self.options.picker_filter else None
+        if not flt or flt["phase"] == "applied":
+            return self._detour(screen, wte.FILTER_INTENTS["cancel"], "picker_filter_not_automated")
+        view = r.get("team_filter") or {}
+        items = [{**i, "pink": float(i.get("tick") or 0.0)} for i in view.get("items") or () if tf.given_name(i["text"])]
+        step = sf.popup_step(flt, view.get("count"), items, texts=[i["text"] for i in view.get("items") or ()],
+                             max_wheels=tf.MAX_WHEELS)      # サポート: idols are the last section of a long popup
+        if step["kind"] == "hold":
+            return _wait(step["reason"], idols=flt["want"])
+        self.log.append({"event": "picker_filter", "count": view.get("count"), "ticked": list(flt["ticked"]), **step})
+        intent = wte.FILTER_INTENTS[step["dir"] if step["kind"] == "scroll" else step["kind"]]
+        if step["kind"] == "tick":
+            return NavDecision("click", intent, tuple(step["box"]), "picker_filter_tick", {"idol": step["idol"]})
+        return _click(intent, "picker_filter_" + step["kind"], count=view.get("count"), why=step.get("reason"))
+
     def _decide_picker_sort(self, screen: str, r: dict) -> NavDecision:
         """並び替え popup: answered only when this run opened it for the team-edit picker (wte.sort_popup_step)."""
         state = self.memory.team_edit
         sort = state.get("sort") if isinstance(state, dict) and self.options.picker_sort else None
+        if not sort or sort.get("phase") not in ("open_sent", "key_sent", "applied"):
+            # Not opened by this run: 決定 is the popup's only button and keeps the order it shows.
+            return self._detour(screen, wte.SORT_APPLY_INTENT, "picker_sort_not_automated")
         items = r.get("sort_popup_items")
         popup = ps.parse_popup(items) if items is not None else None
         shares = r.get("sort_selected") or {}
@@ -5341,7 +5620,7 @@ class WingNavRuntime:
         o, m = self.options, self.memory
         state = m.team_edit
         if not (o.team_edit and o.mode == "start") or not state or state.get("pending") is None:
-            return _stop("team_edit_not_automated")
+            return self._detour(screen, "unit_back", "team_edit_not_automated")
         slot, card = state["pending"], state["card"]
         if state.get("picked") == slot:
             # The tap was sent but the picker is still shown (or shown again): never tap twice.
@@ -5357,6 +5636,18 @@ class WingNavRuntime:
         sorted_step = self._team_pick_sort(state, visit, r, slot, card, kind)
         if sorted_step is not None:
             return sorted_step
+        if o.picker_filter:
+            left = [c for s, c in (state.get("todo") or {slot: card}).items()
+                    if wte.slot_kind(s) == kind and s not in (state.get("done") or {})]
+            narrowed = wte.filter_step(state, visit, r, kind, left or [card])
+            if narrowed is not None:
+                detail = {k: v for k, v in narrowed.items() if k not in ("action", "reason")}
+                if narrowed["action"] == "wait":
+                    return _wait(narrowed["reason"], slot=slot)
+                self.log.append({"event": "picker_filter_" + narrowed["action"], "slot": slot, **detail})
+                if narrowed["action"] == "stop":
+                    return _stop(narrowed["reason"], slot=slot, card=card, **detail)
+                return _click(wte.FILTER_INTENTS["open"], "picker_filter_open", slot=slot, card=card, **detail)
         step = wte.picker_step(visit, r, card)
         if visit.get("surveyed") and visit.get("survey"):
             state.setdefault("surveyed", {})[kind] = True
@@ -5513,6 +5804,7 @@ class WingNavRuntime:
             if self.memory.start_attempted:
                 return False, "start_already_attempted"
             self.memory.start_attempted = True     # whatever happens next, never attempted twice
+            self._spend_unproven = True
         self.acts += 1
         return True, "sent"
 

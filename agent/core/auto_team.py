@@ -4,7 +4,7 @@ Team strength barely changes Auto results, so
 the choice serves the knowhow book an Auto run yields:
 
 - the P idol names the new book, so the P comes from an idol outside the user's usual W.I.N.G. team (``avoid_idols``);
-  among those the most raised card (level from its limit break), then rarity, then card id;
+  among those the most raised card (level, else the cap of its limit break; then limit break), then rarity, card id;
 - S cards with ノウハウ発現マスタリー first (larger value at the card's level first: Auto 記録率 70.6% -> 82.4% at
   Lv5), then level, rarity and card id;
 - no idol twice across P, S1–S4 and the guest, and no idol of the books Maa will carry
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+from agent.core.card_stats import level_cap
 from agent.core.knowhow_auto_plan import HIRAMEKI
 from agent.core.team_slot_rules import guest_only
 
@@ -50,13 +51,22 @@ DEFAULT_LB = 0   # a card without a recorded limit break counts as unbroken
 
 
 def card_level(card: Mapping[str, Any], limit_break: int | None) -> int:
-    """Level cap of the card at its limit break (``max_levels``), 0 when unknown."""
+    """Level cap of the card at its limit break (``max_levels``, else the rarity rule: the library lists no caps for P
+    cards), 0 when unknown."""
     levels = card.get("max_levels") or {}
     lb = DEFAULT_LB if limit_break is None else limit_break
     try:
-        return int(levels.get(str(lb)) or 0)
+        return int(levels.get(str(lb)) or level_cap(str(card.get("rarity") or "").rsplit("_", 1)[-1], lb) or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def owned_level(card: Mapping[str, Any], detail: Mapping[str, Any] | None) -> int:
+    """The scanned level, else the cap of the scanned limit break."""
+    scanned, lb = (detail or {}).get("level"), (detail or {}).get("limit_break")
+    if type(scanned) is int and 1 <= scanned <= 100:
+        return scanned
+    return card_level(card, lb if type(lb) is int and 0 <= lb <= 4 else None)
 
 
 def mastery(card: Mapping[str, Any], level: int) -> float:
@@ -110,10 +120,9 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *, 
             card = cards.get(str(card_id))
             if not card or card.get("kind") != kind or not card.get("idol"):
                 continue
-            scanned = (details.get(str(card_id)) or {}).get("level")
-            level = (scanned if type(scanned) is int and 1 <= scanned <= 100
-                     else card_level(card, _limit_break(details, str(card_id))))
+            level = owned_level(card, details.get(str(card_id)))
             out.append({"id": str(card_id), "idol": card["idol"], "level": level, "rarity": rarity(card),
+                        "limit_break": _limit_break(details, str(card_id)) or 0,
                         "mastery": mastery(card, level) if kind == "S" else 0.0,
                         "skills": scenario_value(card, level, scenario) if kind == "S" else 0.0})
         return out
@@ -122,7 +131,7 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *, 
     fresh = [r for r in ps if r["idol"] not in avoid]
     if ps and not fresh:
         notes.append("p_only_usual_idols")
-    ps = sorted(fresh or ps, key=lambda r: (-r["level"], -r["rarity"], r["id"]))
+    ps = sorted(fresh or ps, key=lambda r: (-r["level"], -r["limit_break"], -r["rarity"], r["id"]))
     ss = sorted((r for r in rows("S") if r["idol"] not in books),
                 key=lambda r: (-r["mastery"], -r["skills"], -r["level"], -r["rarity"], r["id"]))
     for p in ps:

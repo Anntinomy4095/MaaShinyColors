@@ -27,7 +27,7 @@ user must accept it into the slots (``team_needs_confirmation``). No device, no 
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, fields, is_dataclass
 from hashlib import sha256
 import json
 import os
@@ -64,6 +64,7 @@ MIN_SUPPORTS = 5   # four active + one guest, all different idols
 ENGINE_TRUE_END = "true_end"
 ENGINE_WING = "wing_team"
 ENGINE_V2 = "team_v2"
+GOALS = ("true_end", "fans")   # the run's 培养目标 (AutoProduce 「Produce目标」)
 ENGINES = ("old", "v2")      # 推荐引擎: "old" = per-P find_best_teams (default), "v2" = team_v2.search
 
 
@@ -421,6 +422,8 @@ def _summary(result: Mapping[str, Any], *, digest: str, excluded: int, usable: i
           if assumed.get("recognised_levels") else []),
         *([f"{assumed['derived_levels']} 张卡的持有等级四维由 card_stats 两段线性公式推导（derived，非实机读数）。"]
           if assumed.get("derived_levels") else []),
+        *([f"{assumed['estimated_levels']} 张卡未满级，四维按满级数值估算（取估算区间的低值，误差约 4% 以内）。"]
+          if assumed.get("estimated_levels") else []),
         *([f"{assumed['owned_live_rule']} 张 S 卡的自带 Live 技能按稀有度/获取方式规则推算（Wiki 未收录，单卡可能有偏差）。"]
           if assumed.get("owned_live_rule") else []),
         "使用本地已解析卡库与私有推荐器设置；未提供的开局属性/四个装备技能/行动表采用 True End 推荐器的显式默认假设。"
@@ -443,11 +446,17 @@ def _summary(result: Mapping[str, Any], *, digest: str, excluded: int, usable: i
     }
 
 
+def _json_fields(value: Any) -> Any:
+    """json ``default``: a dataclass as its fields (same text as ``asdict``, without copying every card)."""
+    return {f.name: getattr(value, f.name) for f in fields(value)} if is_dataclass(value) else str(value)
+
+
 def with_owned_rows(cards: Mapping[str, dict], inventory: Mapping[str, Mapping[str, Any]]
                     ) -> tuple[dict[str, dict], dict[str, str]]:
     """Cards whose owned (non-assumed) S level has no stored row get it from ``card_data_merge.with_owned_level``
-    (in-game reading > stored row > the card_stats formula between two stored rows; never estimated).  Returns the new
-    card map and ``{wiki_id: status}`` for each added row (``derived`` / ``in_game``)."""
+    (in-game reading > stored row > the card_stats formula between two stored rows > an estimate from the top row, user
+    2026-12-25).  Returns the new card map and ``{wiki_id: status}`` for each added row (``derived`` / ``in_game`` /
+    ``estimated``)."""
     from agent.core.card_data_merge import with_owned_level
     out, added = dict(cards), {}
     for key, own in inventory.items():
@@ -456,9 +465,9 @@ def with_owned_rows(cards: Mapping[str, dict], inventory: Mapping[str, Mapping[s
             continue
         if str(own["level"]) in (raw.get("levels") or {}):
             continue
-        new = with_owned_level(raw, own["level"], own["limit_break"])
+        new = with_owned_level(raw, own["level"], own["limit_break"], estimate=True)
         status = ((new.get("merge") or {}).get("derived_levels") or {}).get(str(own["level"]), {}).get("status")
-        if status in ("derived", "in_game"):
+        if status in ("derived", "in_game", "estimated"):
             out[key] = new
             added[own["wiki_id"]] = status
     return out, added
@@ -467,8 +476,8 @@ def with_owned_rows(cards: Mapping[str, dict], inventory: Mapping[str, Mapping[s
 def _level_upgrades(cards: Mapping[str, dict], inventory: Mapping[str, Mapping[str, Any]],
                     raw_cards: Mapping[str, Mapping] | None = None) -> dict:
     """练级提示 inputs: ``{true_end id: (CardData with the cap-level row, Ownership at that cap)}`` for each owned,
-    non-assumed S card below its current 凸's level cap. A cap row that is neither stored nor derivable
-    (``with_owned_level``) leaves the card out; 凸 never changes."""
+    non-assumed S card below its current 凸's level cap. A cap row that is neither stored nor derivable is estimated
+    like the owned row (``with_owned_level``); 凸 never changes."""
     from agent.core.card_data_merge import with_owned_level
     from agent.core.card_stats import resolve_level_caps
     from agent.core.true_end.models import CardData, Ownership
@@ -483,7 +492,7 @@ def _level_upgrades(cards: Mapping[str, dict], inventory: Mapping[str, Mapping[s
             continue
         has_row = lambda card: any(str(k) == str(cap) for k in (card.get("levels") or {}))
         if not has_row(raw):
-            raw = with_owned_level(raw, cap, own["limit_break"])
+            raw = with_owned_level(raw, cap, own["limit_break"], estimate=True)
             if not has_row(raw):
                 continue
         try:
@@ -495,7 +504,7 @@ def _level_upgrades(cards: Mapping[str, dict], inventory: Mapping[str, Mapping[s
 
 
 def _p_order(parsed: Mapping[str, Any], inventory: Mapping[str, Mapping[str, Any]], limit: int = MAX_P_CANDIDATES,
-             ready_only: bool = False) -> list[str]:
+             ready_only: bool = False, require_te: bool = True) -> list[str]:
     """P candidates: data-ready first, then SSR before other rarities, then newer IDs; at most ``limit``."""
     from agent.core.true_end.models import Ownership, extract_card_features
     rank = []
@@ -504,7 +513,7 @@ def _p_order(parsed: Mapping[str, Any], inventory: Mapping[str, Mapping[str, Any
             continue
         own = inventory[key]
         try:
-            ready = extract_card_features(card, Ownership(key, own["limit_break"], own["level"])).ready
+            ready = extract_card_features(card, Ownership(key, own["limit_break"], own["level"]), require_te=require_te).ready
         except ValueError:
             ready = False
         rarity = str(getattr(card, "rarity", "") or "")
@@ -577,7 +586,7 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
               raw_cards: Mapping[str, Mapping] | None = None,
               progress: Callable[[int, int], None] | None = None, engine: str = "old",
               timing: dict | None = None, lock: tuple[str, ...] = (), strict: bool = False,
-              cores: Mapping[str, Any] | None = None) -> dict:
+              cores: Mapping[str, Any] | None = None, goal: str = "true_end", thorough: bool = False) -> dict:
     """True End attempt. Returns {"ok": bool, ...}; on failure ``fallback_reason`` explains why.
 
     ``pick_p`` (推荐编队): no P card is fixed; every data-ready owned P card (``MAX_P_CANDIDATES_PICK``) is searched, a P
@@ -608,7 +617,8 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
     recognised = set(owned.get("recognised") or ())
     assumed = {"lb4_cap": sum(1 for o in inventory.values() if o.get("assumed")), "p_te_eligible": 0,
                "recognised_levels": sum(1 for o in inventory.values() if o["wiki_id"] in recognised and not o.get("assumed")),
-               "derived_levels": len(derived),
+               "derived_levels": sum(1 for status in derived.values() if status != "estimated"),
+               "estimated_levels": sum(1 for status in derived.values() if status == "estimated"),
                "owned_live_rule": sum(1 for k in inventory if _live_by_rule(cards.get(k)))}
     try:
         growth = GrowthConfig.from_dict(settings.get("growth", {}))
@@ -627,8 +637,10 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
             if key not in inventory:
                 continue
             # The user's own selected P counts as TE-eligible when the data has no flag (shown as an assumption).
-            chosen = (p_card is not None and (key == p_card or inventory[key].get("wiki_id") == p_card)) or pick_p
-            if (assume.get("p_te_eligible") or chosen) and raw.get("kind") == "P" and raw.get("te_eligible") is None:
+            # When Maa picks the P card, an R / N card does not count: only P-SR and above have a True End コミュ.
+            chosen = (p_card is not None and (key == p_card or inventory[key].get("wiki_id") == p_card)) \
+                or pick_p and str(raw.get("rarity") or "").rsplit("_", 1)[-1] not in ("R", "N")
+            if goal == "true_end" and (assume.get("p_te_eligible") or chosen) and raw.get("kind") == "P" and raw.get("te_eligible") is None:
                 raw = {**raw, "te_eligible": True}
                 assumed["p_te_eligible"] += 1
             used[key] = raw
@@ -653,7 +665,8 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
             return {**base, "fallback_reason": "selected_p_unavailable",
                     "notes": ["所选 P 卡不在可计算的持有卡里（需在卡库中且已填写 Lv/凸）"]}
     elif pick_p:
-        p_cards = _p_order(parsed, inventory, MAX_P_CANDIDATES_PICK, ready_only=True) or _p_order(parsed, inventory)
+        p_cards = _p_order(parsed, inventory, MAX_P_CANDIDATES_PICK, ready_only=True, require_te=goal == "true_end") \
+            or _p_order(parsed, inventory)
     else:
         p_cards = _p_order(parsed, inventory)
     supports = [c for c in parsed.values() if c.kind == "S"]
@@ -667,7 +680,8 @@ def _true_end(owned: Mapping[str, Any], primary: str | None, *, cards: Mapping[s
         attempt = _v2_attempt(base, parsed, owned_true_end, inventory, coverage, growth, search, scenarios,
                               primary=primary, p_card=p_card, pick_p=pick_p, fixed_strategies=fixed_strategies,
                               settings_used=bool(settings), assumed=assumed, assume=assume, progress=progress,
-                              timing=timing, lock=lock, cores=cores,
+                              timing=timing, lock=lock, cores=cores, goal=goal, thorough=thorough,
+                              estimated={k for k, status in derived.items() if status == "estimated"},
                               upgrades=_level_upgrades(cards, inventory, raw_cards))
         if attempt is not None or strict:
             return attempt or {**base, "fallback_reason": "v2_unavailable"}
@@ -782,7 +796,8 @@ def _wiki_ids(value: Any, to_wiki: Mapping[str, str]) -> Any:
 def _v2_attempt(base: dict, parsed, owned_true_end, inventory, coverage, growth, search: Mapping[str, Any],
                 scenarios, *, primary, p_card, pick_p, fixed_strategies, settings_used, assumed, assume,
                 progress, timing, lock: tuple[str, ...] = (), cores: Mapping[str, Any] | None = None,
-                upgrades: Mapping | None = None) -> dict | None:
+                upgrades: Mapping | None = None, goal: str = "true_end", estimated: Any = (),
+                thorough: bool = False) -> dict | None:
     """推荐引擎 v2: one ``team_v2.search`` over every usable owned P card (or the fixed one), with the
     counterfactual explanation. Same result shape as the old path plus ``v2``; None when v2 cannot run these settings."""
     from time import perf_counter
@@ -802,7 +817,7 @@ def _v2_attempt(base: dict, parsed, owned_true_end, inventory, coverage, growth,
         p_keys = [k for k, c in parsed.items() if c.kind == "P"
                   and (inventory.get(k, {}).get("wiki_id") == p_card or k == p_card)]
     else:
-        p_keys = _p_order(parsed, inventory, limit=len(parsed), ready_only=pick_p)
+        p_keys = _p_order(parsed, inventory, limit=len(parsed), ready_only=pick_p, require_te=goal == "true_end")
     if fixed_strategies:
         strategies = list(search["strategies"])
     elif primary in STRATEGY:
@@ -817,11 +832,13 @@ def _v2_attempt(base: dict, parsed, owned_true_end, inventory, coverage, growth,
         if cores:
             # cached cores use wiki ids; a card no longer usable stays out (apply_cores refills its slot)
             keyed_cores = {stat: [{"active": [by_wiki.get(c, c) for c in core.get("active") or []],
-                                   "guest": by_wiki.get(core.get("guest"), core.get("guest"))}
+                                   "guest": by_wiki.get(core.get("guest"), core.get("guest")),
+                                   **({"rating": core["rating"]} if "rating" in core else {})}
                                   for core in rows if isinstance(core, Mapping)]
                            for stat, rows in cores.items() if isinstance(rows, list)}
         result = v2_search(parsed, owned_true_end, tuple(p_keys), growth=growth, config=cfg, scenarios=scenarios,
-                           explain=True, lock=locked, cores=keyed_cores, upgrades=upgrades)
+                           explain=True, lock=locked, cores=keyed_cores, upgrades=upgrades, goal=goal,
+                           thorough=thorough)
     except TeamConstraintError as error:
         raise TeamConstraintError(error.code, [to_wiki_id(inventory, k) for k in error.cards]) from None
     except ValueError:
@@ -847,12 +864,12 @@ def _v2_attempt(base: dict, parsed, owned_true_end, inventory, coverage, growth,
         timing["rerank_ms"] = round((stats["exact_seconds"] + (stats.get("explain_seconds") or 0)) * 1000, 1)
     usable = sum(1 for v in coverage.values() if v in ("usable", "usable_assumed"))
     snapshot = json.dumps({"inventory": [inventory[k] for k in sorted(inventory)],
-                           "cards": [asdict(parsed[k]) for k in sorted(parsed)], "growth": asdict(growth),
-                           "search": asdict(cfg), "primary": primary, "pick_p": pick_p, "assume": assume,
-                           "engine": "v2"}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+                           "cards": [parsed[k] for k in sorted(parsed)], "growth": growth,
+                           "search": cfg, "primary": primary, "pick_p": pick_p, "assume": assume,
+                           "engine": "v2"}, sort_keys=True, ensure_ascii=False, default=_json_fields).encode("utf-8")
     summary = _summary(result, digest=sha256(snapshot).hexdigest(), excluded=len(coverage) - usable, usable=usable,
                        settings_used=settings_used, assumed={k: v for k, v in assumed.items() if v})
-    summary["engine"] = ENGINE_V2
+    summary["engine"], summary["goal"] = ENGINE_V2, goal
     summary["search"] = {k: v for k, v in stats.items() if k != "finalist_keys"}
     stat = next((s for s, code in STRATEGY.items() if code == rec["team_strategy"]), None)
     explanation = _wiki_ids(result.get("explanation") or {}, to_wiki)
@@ -884,7 +901,9 @@ def _v2_attempt(base: dict, parsed, owned_true_end, inventory, coverage, growth,
                    "risk": explanation.get("risk"),
                    "alternatives": explanation.get("alternatives") or [],
                    "data_gaps": explanation.get("data_gaps") or [], "learn_plan": explanation.get("learn_plan") or [],
-                   "measures": explanation.get("measures") or {}, "main_rating": explanation.get("main_rating")}}
+                   "measures": explanation.get("measures") or {}, "main_rating": explanation.get("main_rating"),
+                   # team cards whose stats are estimated from the maximum level (card_stats.estimate_from_max)
+                   "estimated_cards": sorted({c for t in candidates for c in (*t["starters"], t["guest"])} & set(estimated))}}
 
 
 def to_wiki_id(inventory: Mapping[str, Mapping[str, Any]], key: str) -> str:
@@ -978,7 +997,8 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
               specialty: Callable[[str], str | None] | None = None,
               raw_cards: Mapping[str, Mapping] | None = None,
               progress: Callable[[int, int], None] | None = None, engine: str = "old",
-              index: Any = None, lock: Any = (), exclude: Any = (), cores: Mapping[str, Any] | None = None) -> dict:
+              index: Any = None, lock: Any = (), exclude: Any = (), cores: Mapping[str, Any] | None = None,
+              goal: str = "true_end", thorough: bool = False) -> dict:
     """Scorer-shaped result for ``auto_team_plan``. ``cards`` / ``id_map`` / ``settings`` default to the private files
     (the whole local library from :func:`load_library` / ``card_id_map.DEFAULT_MAP`` / ``DEFAULT_SETTINGS``); tests
     inject their own. ``assume`` = ``{"lb4_cap": bool, "p_te_eligible": bool}``, both off by default.
@@ -987,12 +1007,16 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
 
     ``index`` (worker, 2026-12-05): a ``team_index.PreparedIndex`` that supplies the library, id map, settings and card
     texts from memory (rebuilt when a file key changes) instead of reading them on every call.
+    ``thorough`` (v2 only): the background precompute's wider search.
+    ``goal`` (v2 only): "true_end" or "fans" (培养目标 「只过季门槛」: any P card, early auditions weigh in).
     ``lock`` / ``exclude`` (wiki ids): locked cards must be in the team, excluded cards are never used. Either one
     selects the v2 engine; an illegal lock returns ``status: "constraint_invalid"`` with ``constraint_error`` and never
     falls back to another engine."""
     from time import perf_counter
     if engine not in ENGINES:
         raise ValueError(f"engine 必须为 {ENGINES} 之一")
+    if goal not in GOALS:
+        raise ValueError(f"goal 必须为 {GOALS} 之一")
     lock, exclude = tuple(dict.fromkeys(map(str, lock or ()))), tuple(dict.fromkeys(map(str, exclude or ())))
     constrained = bool(lock or exclude)
     if constrained:
@@ -1045,7 +1069,8 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
         attempt = _true_end(owned, primary, cards=cards, id_map=id_map, settings=settings, assume=assume,
                             sources=(library or {}).get("sources"), p_card=None if pick_p else p_card,
                             pick_p=pick_p, specialty=specialty, raw_cards=raw_cards, progress=progress,
-                            engine=engine, timing=timing, lock=lock, strict=constrained, cores=cores)
+                            engine=engine, timing=timing, lock=lock, strict=constrained, cores=cores, goal=goal,
+                            thorough=thorough)
     except TeamConstraintError as error:
         return constraint_result({"code": error.code, "cards": list(error.cards)}, notes)
     except (ValueError, TypeError, KeyError, OSError) as error:
@@ -1100,7 +1125,8 @@ def recommend(owned: Mapping[str, Any], primary: str | None, *, features: Mappin
             got = fallback(records, "Vo")
             info = got.to_dict() if hasattr(got, "to_dict") else dict(got)
     else:
-        stat = primary if primary in STRATEGY else "Vo"
+        # the wing scorer's totals are not comparable across attributes: 「自动」 keeps the fixed P card's specialty here
+        stat = primary if primary in STRATEGY else (p_card and (specialty or p_specialty)(p_card)) or "Vo"
         result = fallback(records, stat)
         info = result.to_dict() if hasattr(result, "to_dict") else dict(result)
     info = {**info, "primary": stat}

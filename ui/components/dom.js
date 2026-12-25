@@ -1,6 +1,6 @@
 // DOM helpers. Data text is only ever inserted with textContent / text nodes, never parsed as HTML.
 import { ICONS } from "./icons.js?v=8";
-import { GLYPHS } from "./glyphs.js?v=8";
+import { GLYPHS } from "./glyphs.js?v=10";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -116,6 +116,12 @@ export function glyph(name, { size = 16, label = null, cls = "" } = {}) {
   path.setAttribute("d", paths.join(" "));
   svg.append(path);
   return svg;
+}
+
+/** 只有符号的按钮：前往用 next，其余用各自的操作符号；名称放在提示与读屏文字里（不用红字链接）。 */
+export function symBtn(name, cls, label, key, onclick, { title = null, disabled = false, busy = false, expanded = null } = {}) {
+  return h("button", { type: "button", class: `sym-btn${cls ? ` ${cls}` : ""}${busy ? " is-busy" : ""}`, title: title || label, "aria-label": label, disabled: disabled ? "" : null,
+    "aria-busy": busy ? "true" : null, "aria-expanded": expanded === null ? null : String(expanded), dataset: key ? { focusKey: key } : null, onclick }, glyph(name, { size: 16 }));
 }
 
 const KANA_RUN = /[぀-ヿㇰ-ㇿｦ-ﾟ]+(?:[ー・][぀-ヿㇰ-ㇿｦ-ﾟ]*)*/g;

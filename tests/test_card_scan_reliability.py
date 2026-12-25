@@ -178,6 +178,10 @@ class NegativeLibraryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.index = ci.CardIndex.from_assets()
         cls.sample = random.Random(20261205).sample(range(len(cls.index.ids)), 60)
+        if "2040160020" in cls.index.ids:
+            i = cls.index.ids.index("2040160020")
+            if i not in cls.sample:
+                cls.sample.append(i)
 
     def render(self, cid):
         from PIL import Image

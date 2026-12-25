@@ -11,7 +11,7 @@
 .plan-dialog .input { width: 100%; margin-top: 4px; }
 .plan-message { min-height: 1.4em; margin: 4px 0 0; color: var(--sc-danger); }
 .plan-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-.plan-item { display: inline-flex; align-items: center; border: 1px solid var(--sc-line); border-radius: var(--r-pill); padding-left: 4px; }
+.plan-item { display: inline-flex; align-items: center; border: 1px solid var(--sc-line); border-radius: var(--r-tag); padding-left: 4px; }
 .plan-days { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .plan-day { min-width: 36px; justify-content: center; }
 .today-mark { display: inline-flex; align-items: center; flex: none; }

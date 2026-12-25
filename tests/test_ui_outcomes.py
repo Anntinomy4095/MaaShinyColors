@@ -42,6 +42,8 @@ TEAM_EDIT_STOPS = {"team_rules_violated", "team_edit_card_not_in_list", "team_ed
                    # 选卡列表按属性排序 (agent/core/wing_team_edit.py picker sort, 2026-10-14)
                    "picker_sort_popup_unknown", "picker_sort_unverified", "picker_sort_key_unconfirmed",
                    "picker_sort_apply_unconfirmed",
+                   # 选卡列表按偶像筛选 (wte.filter_step, 2026-12-24)
+                   "picker_filter_not_automated", "picker_filter_unverified", "picker_filter_active",
                    # Auto 自动编队 edit-only prep (wing_nav._edit_only_back, 2026-10-30)
                    "team_edit_done", "team_edit_state_missing", "unit_back_no_effect", "unit_back_unexpected_screen"}
 PARTIAL = {"team_edit_card_not_in_list", "team_edit_tile_not_enabled", "team_edit_scroll_not_enabled"}
@@ -279,7 +281,7 @@ class OutcomeTextTests(unittest.TestCase):
     def test_every_mapped_code_is_a_real_outcome_or_note(self):
         weekly_collabo = {
             "started", "done", "no_event", "auto_team", "auto_team_not_prepared", "auto_team_p_card_unread",
-            "auto_team_p_card_mismatch", "target_books_not_set", "target_books_mismatch", "row1_empty",
+            "auto_team_p_card_mismatch", "target_books_not_set", "target_books_mismatch", "rank_books_unusable", "row1_empty",
             "row1_setup_off", "auto_produce_running", "soda_cap_over_policy", "auto_tutorial_shown",
             "collect_not_opened", "collect_home_not_reached", "collabo_banner_not_found",
             "collabo_navigation_exhausted", "collabo_page_unread", "collabo_level_not_set",

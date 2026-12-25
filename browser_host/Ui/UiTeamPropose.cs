@@ -124,7 +124,7 @@ internal sealed partial class UiTeamPropose : IDisposable
     }
 
     /// <summary>pCard: a P card id, or "auto" (推荐编队, 2026-10-14: Maa picks the P card); primary: Vo/Da/Vi or "auto"
-    /// (each P card's own specialty).</summary>
+    /// (Vo / Da / Vi compared).</summary>
     internal static bool ValidRequest(string? pCard, string? primary) =>
         pCard is not null && (pCard == "auto" || PCardId().IsMatch(pCard)) && primary is "Vo" or "Da" or "Vi" or "auto";
 
@@ -159,8 +159,7 @@ internal sealed partial class UiTeamPropose : IDisposable
     internal List<string> Arguments(string pCard, string primary, string engine, IReadOnlyList<string>? lockIds = null,
         IReadOnlyList<string>? excludeIds = null)
     {
-        var args = new List<string> { "--owned", _profilePath(), "--p-card", pCard, "--primary", primary, "--use-recognised-levels", "--progress" };
-        if (engine == "v2") { args.Add("--engine"); args.Add("v2"); }
+        var args = new List<string> { "--owned", _profilePath(), "--p-card", pCard, "--primary", primary, "--use-recognised-levels", "--progress", "--engine", engine };
         if (lockIds is { Count: > 0 }) { args.Add("--lock"); args.Add(string.Join(",", lockIds)); }
         if (excludeIds is { Count: > 0 }) { args.Add("--exclude"); args.Add(string.Join(",", excludeIds)); }
         return args;
