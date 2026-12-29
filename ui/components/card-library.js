@@ -46,7 +46,7 @@ export function etaText(seconds) {
 }
 
 /**
- * Download parts for the percent and the capability list (2026-12-15): 卡图, owned cards' details, the rest.
+ * Download parts for the percent and the capability list: 卡图, owned cards' details, the rest.
  * Not shown as steps; one overall bar carries the progress. Owned cards are unknown until a scan or import.
  */
 export function cardLibraryParts(model) {
@@ -119,7 +119,7 @@ export function cardLibraryStep(model) {
 }
 
 /**
- * One state card (user 2026-12-16): kind, head (short status right of the title), action, bars (two labelled bars or null),
+ * One state card: kind, head (short status right of the title), action, bars (two labelled bars or null),
  * line (one small line), percent/eta (for the summary). Complete and idle: no bars, line = 「1538 张 · 截至 12-08」.
  */
 export function cardLibraryCard(model) {

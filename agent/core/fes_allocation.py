@@ -64,7 +64,7 @@ MESSAGES = {
 
 
 def shortfall_message(code, required, available):
-    """「参加权不足：需要 18，剩余 12」 (2026-12-15); tasks then take their share in list order."""
+    """「参加权不足：需要 18，剩余 12」; tasks then take their share in list order."""
     if code == "over_allocated" and required is not None and available is not None:
         return f"参加权不足：需要 {required}，剩余 {available}，按任务顺序优先"
     if code == "over_allocated_capacity" and required is not None:

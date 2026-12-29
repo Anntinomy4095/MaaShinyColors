@@ -71,7 +71,7 @@ class UiHostGuardTests(unittest.TestCase):
     def test_ui_code_never_touches_game_capture_or_input(self) -> None:
         banned = ("CaptureBridge", "CompositionDemoForm", "BrowserHostOptions", "PipelineInput", "SendMouseInput",
                   "CompositionController", "AdditionalBrowserArguments", "BackgroundArguments", "HostGuard",
-                  "SelectionLoop", "RepeatableNavigation", "SupervisedDaily", "Process.Start")
+                  "Process.Start")
         for path in UI_HOST.glob("*.cs"):
             code = _code(path)
             for name in banned:
@@ -133,7 +133,6 @@ class UiHostGuardTests(unittest.TestCase):
     def test_only_the_engine_supervisor_starts_processes(self) -> None:
         # U2: the supervisor is the single place in the host that creates a child process.
         users = sorted(path.name for path in _sources() if re.search(r"\bnew Process\b|ProcessStartInfo|Process\.Start", _code(path)))
-        # BrowserHostForm.cs is the pre-existing legacy demo host (its own daily button), unchanged by U2.
         # UiEngineSelfTest.cs starts the project Python with tests/fixtures/ui/fake_worker.py for the self-tests.
         # UiCardScan.cs: the 「扫描持有卡」 supervisor, the only place that starts the supervised --live CardScan;
         # UiCardScanSelfTest.cs only starts a trivial PowerShell child to exercise it.
@@ -155,7 +154,7 @@ class UiHostGuardTests(unittest.TestCase):
         # Stage283SelfTest.cs only starts a PowerShell stand-in worker that answers from a canned script.
         # UiFaultSelfTest.cs (0.1.16) starts only local fixture children to exercise the fault paths.
         # UiDockSelfTest.cs runs tests/fixtures/ui/fake_engine.py (no Maa, no game) to close the window beside a run.
-        self.assertEqual(users, ["BrowserHostForm.cs", "ImmersiveTranslation.cs", "ShellOpen.cs", "Stage283SelfTest.cs", "Stage283Watch.cs",
+        self.assertEqual(users, ["ImmersiveTranslation.cs", "ShellOpen.cs", "Stage283SelfTest.cs", "Stage283Watch.cs",
                                  "UiCardLibrary.cs", "UiCardLibrarySelfTest.cs", "UiCardScan.cs", "UiCardScanSelfTest.cs", "UiDockSelfTest.cs",
                                  "UiEngineSelfTest.cs", "UiEngineSupervisor.cs", "UiFaultSelfTest.cs", "UiKnowhowScan.cs", "UiKnowhowScanSelfTest.cs",
                                  "UiStage283Preview.cs", "UiStartupCheck.cs",
@@ -255,17 +254,13 @@ class UiHostGuardTests(unittest.TestCase):
         self.assertIn("new Panel { Location = new Point(0, 44), Size = new Size(1280, 720)", form)
         self.assertIn("_webView.Bounds = new Rectangle(0, 0, 1280, 720);", form)
         self.assertIn("new Panel { Location = new Point(1280, 0)", form)
-        legacy = form.index("else if (options.CompositionGame)")
-        self.assertGreater(form.index("new DailySettingsPanel("), legacy)
         status = form[form.index("private System.Text.Json.Nodes.JsonObject UiStatus()"):]
         status = status[: status.index(END_OF_METHOD)]
         for banned in ("CaptureImage", "CapturePreviewAsync", "SendMouseInput", "InvalidateFrame"):
             self.assertNotIn(banned, status)
         options = _read(HOST / "BrowserHostOptions.cs")
-        self.assertIn('case "--legacy-settings-panel":', options)
-        self.assertIn("legacySettingsPanel && !compositionGame", options)
         self.assertIn("uiPanel && !compositionDemo", options)
-        self.assertIn("public bool DockedUiPanel => (CompositionGame && !LegacySettingsPanel) || (CompositionDemo && UiPanel);", options)
+        self.assertIn("public bool DockedUiPanel => CompositionGame || (CompositionDemo && UiPanel);", options)
         dock = _code(UI_HOST / "UiGameDock.cs")
         self.assertIn("ui-webview2-profile", _read(UI_HOST / "UiGameDock.cs"))
         self.assertNotIn("AdditionalBrowserArguments", dock)
@@ -327,8 +322,8 @@ class UiHostGuardTests(unittest.TestCase):
 
     def test_docked_host_paints_one_header_beside_the_unchanged_viewport(self) -> None:
         form = _read(HOST / "CompositionDemoForm.cs")
-        # The old grey text strip only remains for the legacy/demo layouts without the docked panel.
-        strip = form.index('"MaaShinyColors · 游戏画布 1280×720 · 后台输入实验需单独启用"')
+        # The old grey text strip only remains for the demo page without the docked panel.
+        strip = form.index('"自有 Composition 测试页 · 游戏输入关闭"')
         self.assertGreater(strip, form.index("if (!options.DockedUiPanel)"))
         self.assertIn("new Ui.UiHostChrome(Ui.UiHostChrome.Part.Header", form)
         self.assertIn("{ Bounds = new Rectangle(0, 0, 1280, 44) }", form)

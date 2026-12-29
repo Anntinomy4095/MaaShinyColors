@@ -223,11 +223,13 @@ WING_SPEND_ACTION = "wing-produce-start"
 WING_REROLL_SPEND_ACTION = "wing-reward-reroll-confirm"
 WING_TASK_CAP = 1500            # W.I.N.G. segment length in acts (Agent-side; not a click cap): normally the whole Produce
 WING_SEGMENT_RESERVE = 30       # clicks kept after the segment boundary to finish the current week cleanly
-WING_OPTION_KEYS = {"mode", "team_confirmed", "sp_mode", "sp_done", "live_mode", "segment_acts", "memory_file",
-                    "produce_config", "from_home", "minigame", "unit_search", "resume_mismatch_ok", "ocr",
-                    "allow_reward_reroll", "team_edit", "edit_only", "read_team", "verify_resume", "owned_cards", "sp_small_view",
-                    "picker_sort", "picker_filter", "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
-                    "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_book_queue", "halo_goals", "skip_taps"}
+WING_RUN_KEYS = ("mode", "team_confirmed", "sp_mode", "sp_done", "from_home", "minigame", "unit_search",
+                 "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "sp_small_view",
+                 "picker_sort", "picker_filter", "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
+                 "settings_fix", "check_options", "halo_giveup", "halo_route", "halo_book", "halo_book_plan",
+                 "halo_book_queue", "halo_goals", "skip_taps")
+WING_OPTION_KEYS = {*WING_RUN_KEYS, "live_mode", "segment_acts", "memory_file", "produce_config", "ocr",
+                    "allow_reward_reroll", "owned_cards"}
 # Options removed from a task (2026-11-07 user 「只做掘书线」: Halo路线); a saved profile may still carry them.
 RETIRED_OPTIONS = {"AutoProduce": ("Halo路线",), "MatchSkip": ("Match只采样",), "GradeFes": ("Grade采样每日上限",),
                    "CollaboFes": ("Collabo有活动时",)}   # 2026-12-02 sampling options
@@ -309,11 +311,7 @@ def wing_options(option=None, *, allow_spend=(), task_cap=WING_TASK_CAP):
     # ``read_team`` (read-only ユニット確認 / 発動中スキル for the support identities); both default off.
     # ``verify_resume`` (2026-10-13, tools/ui_wing.py): continue an in-progress Produce only after its P idol / P card /
     # configured S/Guest were verified (wing_nav.RunOptions); default off.
-    run = {k: option[k] for k in ("mode", "team_confirmed", "sp_mode", "sp_done", "from_home", "minigame", "unit_search",
-                                  "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "sp_small_view", "picker_sort", "picker_filter",
-                                  "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms",
-                                  "settings_fix", "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_book_queue", "halo_goals", "skip_taps")
-           if k in option}
+    run = {k: option[k] for k in WING_RUN_KEYS if k in option}
     # ``ocr`` (roi|frame) is a Begin parameter of the session, not a RunOptions key (2026-10-10: it used to be put
     # into ``run`` and refused as an unknown run option).
     require(option.get("ocr", "roi") in ("roi", "frame"), "Wing ocr 只能为 roi/frame")
@@ -923,11 +921,11 @@ def resolve_input_mode(config, policy, offline, simulate_input, live=False):
 
 
 def live_families(config):
-    from agent.core.webview_controller import PIPELINE_FAMILIES
+    from agent.core.webview_controller import FAMILIES
 
-    families = config.get("families") or sorted(PIPELINE_FAMILIES)
-    require(set(families) <= PIPELINE_FAMILIES and len(set(families)) == len(families),
-            f"--live 只接受动作表族 {sorted(PIPELINE_FAMILIES)}")
+    families = config.get("families") or sorted(FAMILIES)
+    require(set(families) <= FAMILIES and len(set(families)) == len(families),
+            f"--live 只接受动作表族 {sorted(FAMILIES)}")
     return sorted(families)
 
 
@@ -1642,7 +1640,7 @@ def return_home(tasker, override, *, clock, sleep, stopped, timeout_s=RETURN_HOM
 def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT_TASK_TIMEOUT_S,
                  clock=time.monotonic, sleep=time.sleep, observer=None, before_task=None, after_task=None,
                  control=None, on_stop=None, input_idle=None, stop_timeout_s=5.0, failure_snapshot=False,
-                 task_timeouts=None, retry=None):
+                 task_timeouts=None, retry=None, require_startup_action=False):
     """Ordinary failures continue; a latched run stop or global blocker skips every remaining task.
     ``before_task(plan)`` may return a reason to skip the task (e.g. the session length cap).
     ``after_task(plan)`` runs once the job ended, before the reports are drained (flushes unreported task runs).
@@ -1824,8 +1822,20 @@ def execute_plan(plans, tasker, sink=None, base_override=None, timeout_s=DEFAULT
             if sink is not None and why:
                 sink.drain()     # the return's own report belongs to no task
             if home and not stopped():
-                queue.insert(0, (plan, {**entry, "retry_reason": why}))
-                continue
+                attempt = {**entry, "retry_reason": why}
+                if plan.name != "Startup":
+                    queue.insert(0, (plan, attempt))
+                    continue
+                # GoHome already completed Startup's own HomeReached -> HomeClean check.
+                # Do not replay the title/announcement sequence on a verified home screen.
+                observed = observer(before) if observer else {}
+                # The dedicated title probe must not pass on an already idle home frame.
+                if not require_startup_action or any(c.get("result") == "sent" for c in observed.get("live_clicks", ())):
+                    status = "succeeded"
+                    entry = {"name": plan.name, "entry": plan.entry, "status": status,
+                             "node_trace": ["SC.Common.GoHome"], "first_attempt": attempt,
+                             "reports": [], "fail_reasons": [], "elapsed_seconds": round(clock() - started, 3)}
+                entry.update(observed)
         if control is not None:
             if control.reason:
                 entry["fail_reasons"].append(control.reason)
@@ -2453,7 +2463,7 @@ def _run(config, *, offline_steps=None, offline_images=None, simulate_input=Fals
                            timeout_s=float(config.get("task_timeout_s", DEFAULT_TASK_TIMEOUT_S)), observer=observe,
                            before_task=before_task, after_task=after_task, control=control, on_stop=stop_input,
                            input_idle=gate.input_idle if gate is not None else None, failure_snapshot=not offline,
-                           task_timeouts=collabo_timeouts)
+                           task_timeouts=collabo_timeouts, require_startup_action=supervised_startup)
     for result in results:  # name the input refusals next to the generic failure reason
         if result["status"] != "succeeded":
             for click in result.get("live_clicks", []):

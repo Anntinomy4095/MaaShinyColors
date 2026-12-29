@@ -251,8 +251,13 @@ class LiveTests(unittest.TestCase):
         rt = self.runtime("ereebest")
         d = rt.decide("Live", {"auto": "OFF", "live_phase": "select_card", "live_state": {"turn": 1}})
         self.assertEqual((d.action, d.intent, d.reason), ("click", "live_auto", "live_special_auto"))
-        self.assertTrue(rt.memory.live_auto_secured)
+        self.assertFalse(rt.memory.live_auto_secured)
         self.assertEqual(rt.decide("Live", {"auto": "ON"}).reason, "live:game_auto_secured")
+        self.assertTrue(rt.memory.live_auto_secured)
+        rt = self.runtime("ereebest")
+        raised = {"auto": "OFF", "live_phase": "select_judge", "selected_card": 2, "live_state": {"turn": 1}}
+        self.assertEqual(rt.decide("Live", raised).intent, "live_card_2")
+        self.assertEqual(rt.decide("Live", {"auto": "OFF", "live_phase": "select_card"}).intent, "live_auto")
         rt = self.runtime("kaeritakunai")
         self.assertIsNone(rt._live_special_auto({}))                         # toggle unread: no tap
         self.assertEqual(rt._live_special_auto({"auto": "ON"}).reason, "live:game_auto_special")

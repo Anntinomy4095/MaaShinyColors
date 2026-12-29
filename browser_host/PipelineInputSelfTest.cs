@@ -11,7 +11,7 @@ internal static class PipelineInputSelfTest
 {
     internal static async Task RunStandalone()
     {
-        var root = System.IO.Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "pipeline_input_selftests", Guid.NewGuid().ToString("N"));
+        var root = System.IO.Path.Combine(RepoPaths.Root(), "dev_assets", "private", "pipeline_input_selftests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root); var count = 0;
         await Run(root, valid => { if (!valid) { throw new InvalidOperationException($"Pipeline 输入离线自检失败（第 {count + 1} 项）。"); } count++; });
         Console.WriteLine(JsonSerializer.Serialize(new
@@ -272,25 +272,20 @@ internal static class PipelineInputSelfTest
         await RunSkipTapChecks(parent, report);
         void Reject(System.Action action) { var rejected = false; try { action(); } catch { rejected = true; } check(rejected); }
 
-        // Flag dependency: default off, requires the Composition game HTTPS host, independent of the legacy flags.
+        // Flag dependency: default off, requires the Composition game HTTPS host.
         check(!BrowserHostOptions.Parse(new[] { "--composition-game" }).EnablePipelineInput);
         check(!BrowserHostOptions.Parse(new[] { "--composition-game", "--enable-pipeline-input" }).EnableProduceExplore);
         check(BrowserHostOptions.Parse(new[] { "--composition-game", "--enable-pipeline-input" }).EnablePipelineInput);
-        var withLegacy = BrowserHostOptions.Parse(new[] { "--composition-game", "--enable-supervised-daily", "--enable-pipeline-input" });
-        check(withLegacy.EnablePipelineInput && withLegacy.EnableSupervisedDaily);
-        check(!BrowserHostOptions.Parse(new[] { "--composition-game", "--enable-pipeline-input" }).EnableSupervisedDaily);
         foreach (var args in new[] {
             new[] { "--enable-pipeline-input" },
             new[] { "--composition-demo", "--enable-pipeline-input" },
-            new[] { "--browser-demo", "--enable-pipeline-input" },
-            new[] { "--composition-game", "--enable-pipeline-input", "--url", "https://example.com/" },
-            new[] { "--composition-game", "--enable-pipeline-input", "--enable-supervised-navigation", "announcement-back" } })
+            new[] { "--composition-game", "--enable-pipeline-input", "--url", "https://example.com/" } })
         { Reject(() => BrowserHostOptions.Parse(args)); }
 
         // Vocabulary read from assets/input/pipeline_actions.json at startup (no longer embedded); B4 adds the マニー shop actions and
         // B5 the training / Fes / Grade / Match actions. The consuming ids are checked explicitly below.
         var table = PipelineActionTable.Default;
-        var source = System.IO.Path.Combine(SelectionLoopBudget.Root(), "assets", "input", "pipeline_actions.json");
+        var source = System.IO.Path.Combine(RepoPaths.Root(), "assets", "input", "pipeline_actions.json");
         check(File.Exists(source) && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant() == table.Sha256);
         // KnowhowScan: fixed tiles, calibrated dynamic slots and five scroll actions; all are non-consuming.
         var knowhow = table.Actions.Where(action => action.Family == "knowhow-scan").ToArray();
@@ -362,6 +357,7 @@ internal static class PipelineInputSelfTest
             "match-play-area-select", "match-play-retry", "match-play-lose-close", "fes-ticket-skip-open", "fes-ticket-dialog-open", "fes-ticket-plus", "fes-ticket-dialog-cancel", "fes-ticket-review", "fes-ticket-use", "fes-ticket-confirm-cancel", "fes-ticket-result-close", "fes-ticket-skip-cancel", "fes-ticket-empty-close", "live-card-1", "live-card-2", "live-card-3",
             "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo", "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle",
             "live-report-ok", "live-record-dismiss", "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
+            "business-points-close",
             "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
             "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page", "business-reward-redispatch",
             "business-dispatch-decide", "business-select-change-1", "business-select-change-2", "business-select-change-3",
@@ -602,7 +598,7 @@ internal static class PipelineInputSelfTest
         // non-consuming 「営業完了」 action per slot (sample_collect_one); per-slot dispatch / 差し入れ are not in the table (B6e bulk actions below).
         check(table.Get("home-business").Rect == new Rectangle(747, 658, 28, 40) && !table.IsConsuming("home-business") &&
             table.Get("home-business").Family == "business" && table.Inner("home-business") == new Rectangle(753, 666, 16, 24) &&
-            table.Actions.Count(a => a.Family == "business") == 19 &&
+            table.Actions.Count(a => a.Family == "business") == 20 &&
             !table.IsAction("business-claim") && !table.IsAction("business-claim-all") && !table.IsAction("business-dispatch") &&
             !table.IsAction("business-dispatch-all") && !table.IsAction("business-gift"));
         // B6e bulk_default: 一括完了 (upper-left strip of the pink button) and 一括営業 (upper part

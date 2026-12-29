@@ -161,7 +161,10 @@
 .card-scan-line { overflow-wrap: anywhere; }
 .card-scan-note { margin: 0; color: var(--sc-text-2); }
 .card-scan-note.tone-success { color: var(--sc-success); }
-.card-scan-note.tone-warning { color: var(--sc-text); }
+.card-scan-note.tone-warning {
+  padding: 8px 10px; border: 1px solid var(--st-warning-line); border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--sc-accent) 5%, var(--sc-surface)); color: var(--sc-text);
+}
 .card-scan-dialog { width: min(500px, calc(100vw - 24px)); padding: var(--sp-4); }
 .card-scan-dialog .dialog-title { margin: 0; font-size: var(--fs-16); }
 .card-scan-lines { margin: var(--sp-3) 0 0; padding-left: 1.2em; display: grid; gap: var(--sp-1); color: var(--sc-text-2); }

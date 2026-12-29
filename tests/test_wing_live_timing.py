@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from agent.core import wing_live_timing as T
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO1 = ROOT / "dev_assets/private/recordings/wing-demo-20261005-0058-01"
@@ -152,6 +153,7 @@ class SyntheticBarTest(unittest.TestCase):
 
 @unittest.skipUnless(DEMO2.is_dir() and DEMO1.is_dir(), "private W.I.N.G. demo recordings not present")
 class RecordedWingFramesTest(unittest.TestCase):
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-001954.png")
     def test_cursor_positions_demo2(self):
         expected = {1954: 651, 1956: 635, 1957: 833, 1958: 698, 2668: 543, 2671: 743}
         for seq, x in expected.items():
@@ -159,6 +161,7 @@ class RecordedWingFramesTest(unittest.TestCase):
             self.assertEqual([z[0] for z in bar.zones], ["Normal", "Good", "Perfect"], seq)
             self.assertAlmostEqual(bar.cursor_x, x, delta=3, msg=seq)
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-002305.png")
     def test_not_a_timing_bar(self):
         # #1952 select_judge, #2305 post-tap Perfect (purple fill), #2306 appeal animation
         for seq in (1952, 2305, 2306):
@@ -171,6 +174,7 @@ class RecordedWingFramesTest(unittest.TestCase):
         self.assertAlmostEqual(perfect[1], 805, delta=3)
         self.assertAlmostEqual(perfect[2], 838, delta=3)
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-001954.png")
     def test_period_from_demo2_turn1(self):
         index = {}
         for line in (DEMO2 / "index.jsonl").read_text(encoding="utf-8").splitlines():

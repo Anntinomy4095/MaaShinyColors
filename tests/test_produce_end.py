@@ -340,6 +340,20 @@ class GateTests(unittest.TestCase):
         self.assertFalse(after_click.memory.start_attempted)
         self.assertEqual(after_click.acts, 0)
 
+    def test_level_two_can_follow_another_level_only_on_exact_progress(self):
+        from agent.core import wing_nav as nav
+
+        rt = nav.WingNavRuntime(options=nav.RunOptions(mode="start", from_home=True, input_enabled=True),
+                                params={"end": {"read": False, "press_ok": True}})
+        rt.begin()
+        for level in (2, 3):
+            decision = rt.decide("TrustLevelMax", {"trust_level": level})
+            self.assertEqual(decision.intent, "trust_level_max_next")
+            self.assertEqual(rt.act("TrustLevelMax", decision), (True, "sent"))
+            for stale in (None, level, level + 2):
+                self.assertFalse(rt.next_trust_level(stale))
+        self.assertEqual(rt.decide("TrustLevelMax", {"trust_level": 3}).reason, "trust_level_max_unconfirmed")
+
     def test_trust_level_up_records_parsed_level_without_hardcoding_ten(self):
         from agent.core import wing_nav as nav
 

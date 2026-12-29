@@ -8,7 +8,7 @@ from typing import Any
 
 
 # Bumped when a slot rule changes (team_index.INDEX_VERSION keys prepared recommender data on it).
-RULES_VERSION = "slots-2026-12-05"
+RULES_VERSION = "slots-2026-12-28"
 _ENZA_CARD_ID = re.compile(r"[12][0-9]{9}\Z")
 _IDOL_NUMBER = re.compile(r"(?:idol[#-])?([0-9]{1,3})\Z")
 
@@ -77,6 +77,18 @@ def identity(card: Any) -> str:
     if number:
         return f"idol#{number}"
     return f"name:{name}" if name and name not in {"unknown", "不明"} else ""
+
+
+def is_ur_support(card: Any) -> bool:
+    """One UR support per unit, including Guest. P-UR has its own slot.
+
+    Prefer card data. Slot checks and saved picks only carry Enza ids (205 = S-UR).
+    """
+    data = _data(card) if not isinstance(card, str) else {"card_id": card}
+    rank = _field(data, "rarity")
+    if rank:
+        return rank == "S_UR" or (rank == "UR" and _field(data, "kind") == "S")
+    return _enza_id(data).startswith("205")
 
 
 def guest_only(card: Any) -> bool:

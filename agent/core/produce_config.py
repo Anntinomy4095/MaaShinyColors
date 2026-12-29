@@ -25,12 +25,13 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 import re
+from pathlib import Path
 from typing import Any, Mapping
 
 from agent.core import wing_score as wsc
 from agent.core import wing_sp as wsp
-from agent.core.daily_config import _bool, _enum, _int, _object, _str, load_json
 from agent.core.wing_policy import LIVE_MODES, STRATEGIES
 
 GOALS = ("weekly_count", "true_end", "fans")
@@ -108,6 +109,57 @@ MANUAL_OPTIONAL = {"live_mode": "policy", "event_default_choice": 0, "accept_pro
 LEARN_PLAN_MAX = 64
 LEARN_PLAN_KEYS = {"order": int, "card_id": str, "slot": str, "panel_id": str, "kind": str, "name": str,
                    "skill_identity": str, "sp": int, "target": bool, "week_by": int}
+
+
+def _object(value: Any, keys: set[str], name: str, *, required: bool = True) -> dict:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{name} 必须是对象")
+    unknown = set(value) - keys
+    missing = keys - set(value) if required else set()
+    if unknown or missing:
+        raise ValueError(f"{name} 字段错误：未知={sorted(unknown)}，缺少={sorted(missing)}")
+    return dict(value)
+
+
+def _int(value: Any, name: str, *, positive: bool = False) -> int:
+    if type(value) is not int or value < (1 if positive else 0):
+        raise ValueError(f"{name} 必须是{'正' if positive else '非负'}整数")
+    return value
+
+
+def _bool(value: Any, name: str) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"{name} 必须是布尔值")
+    return value
+
+
+def _str(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise ValueError(f"{name} 必须是非空且无首尾空格的字符串")
+    return value
+
+
+def _enum(value: Any, choices: tuple[str, ...], name: str) -> str:
+    if value not in choices or not isinstance(value, str):
+        raise ValueError(f"{name} 必须为 {choices} 之一")
+    return value
+
+
+def load_json(path: str | Path) -> dict:
+    """Reject duplicate fields and nonstandard numeric constants before parsing."""
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError(f"JSON 字段重复：{key}")
+            result[key] = value
+        return result
+
+    def constant(value):
+        raise ValueError(f"JSON 数值非法：{value}")
+
+    with Path(path).open(encoding="utf-8-sig") as stream:
+        return json.load(stream, object_pairs_hook=pairs, parse_constant=constant)
 
 
 def clean_learn_plan(value: Any) -> list[dict]:
@@ -240,7 +292,9 @@ def validate_team(value: Any) -> dict:
     clash = duplicate_idols([p_card, *slots, team["guest"]])
     if clash:
         raise ValueError(f"同一偶像不能在编队中出现两次（P/S/Guest）：{sorted(clash)}")
-    from agent.core.team_slot_rules import guest_only
+    from agent.core.team_slot_rules import guest_only, is_ur_support
+    if sum(is_ur_support(card) for card in used) > 1:
+        raise ValueError("每队最多 1 张 UR 支援卡（含 Guest）")
     support_only = [card for card in slots if card and guest_only(card)]
     if support_only:
         raise ValueError(f"支援角色只能放在 Guest：{support_only}")
@@ -386,7 +440,6 @@ def run_preflight(config: "ProduceConfig", owned: Mapping[str, Any] | None = Non
 
 def load_project_policy(path=None) -> dict:
     """``project_policy.json`` of this repository (read-only)."""
-    from pathlib import Path
     return load_json(path or Path(__file__).resolve().parents[2] / "project_policy.json")
 
 
@@ -528,7 +581,7 @@ def default_config(goal: str = "weekly_count") -> dict:
 # wing_nav.RunOptions.minigame="before_start" for a new Produce (auto = only when the adopted recommendation scores low).
 # ``settings_fix`` = 「自动改游戏设置」 (2026-10-25, default off): wing_nav.RunOptions.settings_fix, any mode.
 MINIGAME_PREFS = ("off", "auto", "always")
-LAUNCH_OPTION_KEYS = ("unit_search", "sp_mode", "minigame", "settings_fix", "scenario", "halo_book")
+LAUNCH_OPTION_KEYS = ("unit_search", "sp_mode", "minigame", "settings_fix", "check_options", "scenario", "halo_book")
 # 剧本 on the 「Produce」 tab (H2c batch 5, 2026-11-04): W.I.N.G. or say "Halo" (book; same P idol and team). say "Halo"
 # runs the dig route only (「默认不要强fes线 只做掘书线」).
 SCENARIOS = ("wing", "halo")
@@ -551,6 +604,9 @@ def launch_options(attach: Mapping[str, Any]) -> dict:
     settings_fix = attach.get("settings_fix", False)
     if type(settings_fix) is not bool:
         raise ValueError("settings_fix 必须为布尔值")
+    check_options = attach.get("check_options", True)
+    if type(check_options) is not bool:
+        raise ValueError("check_options 必须为布尔值")
     scenario = attach.get("scenario", "wing")
     if scenario not in SCENARIOS:
         raise ValueError("scenario 只能为 wing/halo")
@@ -558,7 +614,7 @@ def launch_options(attach: Mapping[str, Any]) -> dict:
     if halo_book not in HALO_BOOKS:
         raise ValueError("halo_book 只能为 " + "/".join(HALO_BOOKS))
     return {"unit_search": value, "sp_mode": sp_mode, "minigame": minigame, "settings_fix": settings_fix,
-            "scenario": scenario, "halo_route": HALO_ROUTE, "halo_book": halo_book}
+            "check_options": check_options, "scenario": scenario, "halo_route": HALO_ROUTE, "halo_book": halo_book}
 
 
 SPECIALTY_STATS = {"Vocal": "Vo", "Dance": "Da", "Visual": "Vi"}

@@ -761,7 +761,7 @@ SCREENS: tuple[ScreenRule, ...] = (
        note="獲得報酬 的书详情 / Exスキル 页签（用户在操作）：与 Reward 同一闸门"),
     _r("FesDetail", "fixed", intent="fes_detail_ok", expect=END_FLOW),
     _r("TrustLevelMax", "fixed", intent="trust_level_max_next", expect=TRUST_LEVEL_MAX_NEXT,
-       note="信赖度达到上限：确认等级和推进箭头后点击一次"),
+       note="信赖度升级或达到上限，每级只推进一次"),
     _r("ProduceEndCommu", "fixed", intent="tap_textbox", expect=END_FLOW,
        note="Produce 结束后はづき「プロデュースお疲れ様でした」（say \"Halo\" 放弃后 2026-11-01；W.I.N.G. 第三次演示 #744 同一画面）：点文本框"),
     _r("AuditionLocked", "decide", point="audition_locked", expect=("AuditionTab", "AuditionLocked", "Schedule",
@@ -811,7 +811,7 @@ SCREENS: tuple[ScreenRule, ...] = (
     _r("Hub", "decide", point="week", expect=("Schedule", "AuditionTab", "RestConfirm", "Review", "Loading",
                                                "UnitCheck", "Options")),
     _r("Schedule", "decide", point="week", expect=("Schedule", "AuditionTab", "ScheduleBusy", "SupportSkillCutIn",
-                                                    "Hub", "HubBanner", "Loading", "ActiveSkills") + COMMU_FLOW),
+                                                    "Hub", "HubBanner", "Loading", "ActiveSkills", "RankPyramid") + COMMU_FLOW),
     # ScheduleBusy: the tab / page slide reads as the busy schedule page for a frame (second demo #1262, #1270).
     _r("AuditionTab", "decide", point="audition", expect=("AuditionTab", "AuditionLocked", "Schedule", "Hub",
                                                           "Loading", "Live", "ScheduleBusy") + COMMU_FLOW),
@@ -1084,6 +1084,9 @@ class RunOptions:
     # 2026-10-25 (user, W.I.N.G. switch 「自动改游戏设置」): on the first Hub set 未読イベント早送り解除 / 警告ポップアップ
     # OFF, save, re-read and keep them (wing_options.FIX_VALUES). Off by default; needs the verified fix targets.
     settings_fix: bool = False
+    # 2026-12-29 (user, W.I.N.G. switch 「检查游戏设置」): read オプション → プロデュース設定 on the first Hub when missing/stale.
+    # True by default; turning it off skips the Options detour and uses the last record or adaptive expect screens.
+    check_options: bool = True
     # 2026-11-01 (user, say "Halo" knowhow route): on the Halo Hub open 「諦める ホームに戻る」 once and long-press
     # 「諦める」 in the dialog Maa opened (wing-giveup-*, admitted only with this option), then the usual end pages
     # (press_ok) to Home. The Halo run itself is not automated: without this option its Hub stops. Off by default.
@@ -1134,7 +1137,7 @@ class RunOptions:
             raise ValueError("minigame 需要 from_home（从首页进入小游戏）")
         for name in ("input_enabled", "allow_start_spend", "team_confirmed", "sp_done", "from_home", "unit_search",
                      "resume_mismatch_ok", "allow_reward_reroll", "team_edit", "edit_only", "read_team", "verify_resume",
-                     "picker_sort", "picker_filter", "sp_small_view", "live_timed_click", "settings_fix", "halo_giveup", "skip_taps"):
+                     "picker_sort", "picker_filter", "sp_small_view", "live_timed_click", "settings_fix", "check_options", "halo_giveup", "skip_taps"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} 必须为布尔值")
         for name, low, high in (("live_timing_period_s", .90, 1.05),
@@ -1182,7 +1185,7 @@ class RunOptions:
 
     PARAM_KEYS = ("mode", "team_confirmed", "sp_mode", "sp_done", "max_acts", "segment_acts", "from_home", "minigame",
                   "unit_search", "resume_mismatch_ok", "team_edit", "edit_only", "read_team", "verify_resume", "picker_sort", "picker_filter", "sp_small_view",
-                  "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms", "settings_fix",
+                  "live_timed_click", "live_timing_period_s", "live_timing_event_offset_ms", "settings_fix", "check_options",
                   "halo_giveup", "halo_route", "halo_book", "halo_book_plan", "halo_book_queue", "halo_goals", "skip_taps")
 
     @classmethod
@@ -1316,7 +1319,7 @@ class RunMemory:
     audition_pages: int = 0
     wins: list = dataclasses.field(default_factory=list)
     promise: dict | None = None
-    live_auto_clicks: int = 0
+    live_auto_pending: dict | None = None  # one release or toggle awaiting visual confirmation
     wing_won: bool = False
     true_end_seen: bool = False
     final_fans: dict | None = None        # {"stage": resume | season | semi | final | live, "before"}: _note_final_fans
@@ -1368,7 +1371,7 @@ class RunMemory:
     sp_run: dict | None = None
     # Static Live card mechanisms per hand-card signature; current appeal/buff are not run-wide facts.
     live_cards: dict = dataclasses.field(default_factory=dict)
-    live_auto_secured: bool = False       # the game's Auto was switched on because 1st place was secured this Live
+    live_auto_secured: bool = False       # ON observed after a permitted handover
     live_unread: int = 0                  # consecutive Live frames without a readable play phase (animations)
     live_fallback: bool = False           # this turn plays on conservative guesses (wing_live_policy fallback)
     live_step_resets: int = 0             # step-order mismatches recovered by re-reading the screen (per Live)
@@ -1590,6 +1593,7 @@ class RunMemory:
                      "live_step", "live_trend", "live_top_appeal", "stat_caps", "lesson_probe", "live_need_first",
                      "auditions_seen", "entered_audition", "end", "trust_level_max_attempted", "last_sp", "final_sp_checked", "last_stats",
                      "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured", "live_fallback", "live_step_resets",
+                     "live_auto_pending", "live_unread",
                      "room_previews", "reward_review", "produce", "segment_resumed", "resume_info", "live_special",
                      "numbers", "giveup", "halo", "halo_state", "halo_facts", "team_observed")
 
@@ -1673,14 +1677,14 @@ def same_idol(speaker: str | None, idol: str | None) -> bool | None:
 
 
 def observed_team_rule_problems(team: Mapping[str, Any] | None) -> list[str]:
-    """Slot-rule problems of a team read from the game (same idol twice, a Guest-only card in S1–S4): codes of
-    ``wing_team_edit.team_rule_problems`` restricted to those two rules. Empty for an unreadable team."""
+    """Report impossible slot combinations, independent of ownership, in a team read from the game."""
     if not isinstance(team, Mapping) or not isinstance(team.get("S"), (list, tuple)):
         return []
     from agent.core import wing_team_edit as wte
     expected = {"P": team.get("P"), **{f"S{i + 1}": c for i, c in enumerate(team["S"][:4])}, "guest": team.get("guest")}
     expected = {k: v for k, v in expected.items() if isinstance(v, str)}
-    return [p for p in wte.team_rule_problems(expected) if p.startswith("team_duplicate_idol") or p.endswith("_guest_only")]
+    return [p for p in wte.team_rule_problems(expected)
+            if p.startswith("team_duplicate_idol") or p.endswith("_guest_only") or p == "team_too_many_s_ur"]
 
 class WingNavRuntime:
     """Pure decision runtime shared by the Maa custom recognitions/actions and the offline replay."""
@@ -1731,6 +1735,7 @@ class WingNavRuntime:
         self._waits = 0
         # In-game プロデュース設定 record (wing_options.SettingsGate); the launcher's live session sets it, None = no check.
         self.settings = None
+        self._settings_adaptive_fallback = False
 
     # ---- Maa glue helpers (pure) ------------------------------------------------------------------------------
     def active_for(self, screen: str | None, is_wait: bool = False) -> bool:
@@ -1744,7 +1749,7 @@ class WingNavRuntime:
             if self._waits * wait_poll_ms(screen) > budget_ms:
                 self.stop(screen, "wait_stalled")
                 return False
-        elif screen is not None:
+        elif screen is not None and screen != self._wait_screen:
             # A guard without a screen (the generic On.* guard) is not progress; a decision on another screen or a
             # click is (see ``decide``), so the Live Hold node stays bounded by WAIT_LIMITS["Live"].
             self._wait_screen, self._waits = None, 0
@@ -1757,6 +1762,10 @@ class WingNavRuntime:
     # ---- lifecycle --------------------------------------------------------------------------------------------
     def begin(self) -> None:
         self.active, self.finished, self.acts, self.stop_text = True, None, 0, None
+        self._settings_adaptive_fallback = False
+        self.memory.options_read = None
+        if (self.memory.options_fix or {}).get("phase") not in self.FIX_DONE:
+            self.memory.options_fix = None
         self.log.append({"event": "begin", "live_input": LIVE_INPUT_ENABLED})
 
     def is_active(self) -> bool:
@@ -1810,6 +1819,7 @@ class WingNavRuntime:
         self._rest_progress(screen)
         if screen in RESULT_FLOW and screen != "Live":
             self.memory.live_step, self.memory.live_auto_secured = None, False
+            self.memory.live_auto_pending, self.memory.live_unread, self._selected_waits = None, 0, 0
             self.memory.live_trend = self.memory.live_top_appeal = None
             self.memory.live_fallback, self.memory.live_step_resets = False, 0
             self.memory.live_special = None
@@ -1892,6 +1902,12 @@ class WingNavRuntime:
         g = self.settings
         if g is None or g.passed or screen == "Options":
             return None
+        if not self.options.check_options:
+            g.passed = True
+            if not g.status()["ok"]:
+                self._settings_adaptive_fallback = True
+            self.log.append({"event": "produce_settings_skipped", "reason": "option_off", "status": g.status()})
+            return None
         fix = self._settings_fix(screen, g)
         if fix is not None:
             return fix
@@ -1908,6 +1924,12 @@ class WingNavRuntime:
             if screen not in self.SETTINGS_SCREENS:
                 return None                 # read on the first Hub; nothing before it depends on the settings
             if screen == "Hub" and m.options_read is None:
+                err = None if self.options.settings_fix else g.recent_read_failure(max_minutes=30)
+                if err is not None:
+                    g.passed = True
+                    self._settings_adaptive_fallback = True
+                    self.log.append({"event": "produce_settings_read_bypassed", "previous_error": err, "status": st})
+                    return None
                 m.options_read = wo.new_read()
                 self.log.append({"event": "produce_settings_read_start", "status": st})
                 return _click(wo.READ_INTENTS["open"], "produce_settings_read", settings=st)
@@ -2019,10 +2041,12 @@ class WingNavRuntime:
             return _click(wo.SAVED_CLOSE_INTENT, step["reason"])
         if step["action"] == "back":
             return _click(wo.READ_INTENTS["back"], step["reason"], values=g.status()["values"])
+        if step["reason"] in ("options_rows_unread", "options_unsettled", "options_scroll_budget"):
+            g.record_read_failure(step["reason"])
         texts = {"options_dialog": "オプション 页出现了对话框（如「変更を保存しますか」）：Maa 不回答，已停止",
-                 "options_rows_unread": "オプション 页没读到全部 Produce 设置：已停止，请手动返回",
-                 "options_unsettled": "オプション 页一直在变化：已停止，请手动返回",
-                 "options_scroll_budget": "オプション 页滚动次数用完仍没读全：已停止，请手动返回",
+                 "options_rows_unread": "オプション 页没读到全部 Produce 设置：已停止，请手动返回（若反复卡住，可在进阶设置关闭「检查游戏设置」）",
+                 "options_unsettled": "オプション 页一直在变化：已停止，请手动返回（若反复卡住，可在进阶设置关闭「检查游戏设置」）",
+                 "options_scroll_budget": "オプション 页滚动次数用完仍没读全：已停止，请手动返回（若反复卡住，可在进阶设置关闭「检查游戏设置」）",
                  "options_value_changed": "オプション 页的设置在读取中变了：已停止，请手动返回",
                  "options_row_moved": "设置行不在核对过的位置，没有点：已停止，请手动返回",
                  "options_toggle_unconfirmed": "点了 OFF 但读数不符：已停止，未保存，请手动处理",
@@ -2064,9 +2088,9 @@ class WingNavRuntime:
             out = {"IdolPicker", "Loading", "PickerSort"}
         elif intent and intent.startswith("halo_recruit_tile_"):
             out = {"HaloRecruit"}                     # a candidate tile only changes the selection
-        elif intent == "hub_rest" and self.setting("rest_confirm") == "OFF":
+        elif intent == "hub_rest" and (self.setting("rest_confirm") == "OFF" or self._settings_adaptive_fallback):
             out |= set(self.REST_PROGRESS)
-        elif intent == "hub_final_live" and self.setting("live_confirm") == "OFF":
+        elif intent == "hub_final_live" and (self.setting("live_confirm") == "OFF" or self._settings_adaptive_fallback):
             out |= set(LIVE_FLOW) | set(COMMU_FLOW)
         if intent and intent not in NO_DETOUR_INTENTS:
             here = self._last_intent[0]
@@ -2272,6 +2296,12 @@ class WingNavRuntime:
         runtime.owned_cards = owned
         return runtime
 
+    def next_trust_level(self, level) -> bool:
+        end = self.memory.end
+        previous = end.values.get("trust_level") if end else None
+        return (self.memory.trust_level_max_attempted and type(previous) is int
+                and type(level) is int and 2 <= previous < 12 and level == previous + 1)
+
     def _end_gate(self, screen: str, readings: Mapping[str, Any]) -> NavDecision | None:
         """End-of-Produce screens: feed the collector, then ``produce_end.end_screen_gate``. ``continue`` -> None (the
         screen's own rule runs: today's fixed taps); ``handover`` / ``hard_stop`` -> stop; ``finish`` -> finish with
@@ -2299,7 +2329,9 @@ class WingNavRuntime:
         if screen not in pe.END_SCREENS:
             return None
         if screen == "TrustLevelMax" and m.trust_level_max_attempted:
-            return _stop("trust_level_max_unconfirmed", text="上次推进信赖度页面后结果未确认，请手动推进")
+            if not self.next_trust_level(readings.get("trust_level")):
+                return _stop("trust_level_max_unconfirmed", text="上次推进信赖度页面后结果未确认，请手动推进")
+            m.trust_level_max_attempted = False
         if screen in ("Evaluation", "ClearReward", "Reward", "TrustLevelMax") and m.end is None:
             # 社長からの評価 also follows 諦める (third demo #602 -> #616): reaching it is not a W.I.N.G. win.
             m.end = pe.EndCollector(scenario=self.scenario(), wing_won=None, true_end_seen=m.true_end_seen)
@@ -3074,17 +3106,10 @@ class WingNavRuntime:
         stop now with the hook's reason, ``play`` -> one guarded click intent of the current play step. Never waits
         silently on a decision it cannot carry out."""
         m = self.memory
-        if m.live_auto_secured:
-            # 1st place was secured and the user opted in to the game's Auto: let it finish the Live.
-            if r.get("auto") == "ON":
-                m.live_auto_clicks = 0
-                return _wait("live:game_auto_secured")
-            if r.get("auto") == "OFF":
-                if m.live_auto_clicks >= 2:
-                    return _stop("live_auto_toggle_no_effect")
-                m.live_auto_clicks += 1
-                return _click("live_auto", "live_first_secured_retry")
-            return _wait("live:auto_state_unread")
+        if m.live_auto_pending or m.live_auto_secured:
+            return self._follow_live_auto(r)
+        if r.get("live_phase") == "timing" and r.get("auto") == "OFF":
+            return self._live_play(r, {})
         special = self._live_special_auto(r)
         if special is not None:
             return special
@@ -3106,12 +3131,8 @@ class WingNavRuntime:
             return _stop("live_hook_bad_result", hook=name)
         action = plan.get("action")
         if action == "live_auto":
-            if m.live_auto_clicks >= 2:
-                return _stop("live_auto_toggle_no_effect")
-            m.live_auto_clicks += 1
-            return _click("live_auto", "live_hook_auto", plan=dict(plan))
+            return self._request_live_auto(r, "live_hook_auto", plan=dict(plan))
         if action == "wait":
-            m.live_auto_clicks = 0
             return _wait(f"live:{plan.get('reason') or 'wait'}")
         if action == "play" or (action == "stop" and plan.get("reason") == "policy_no_action"):
             # The numeric scorer cannot rank without card multipliers; the focus policy decides from the screen
@@ -3166,6 +3187,50 @@ class WingNavRuntime:
         except Exception as exc:   # never blocks the Live
             self.log.append({"event": "hand_cache_failed", "error": f"{type(exc).__name__}: {exc}"})
 
+    def _request_live_auto(self, r: Mapping[str, Any], reason: str, **detail) -> NavDecision:
+        """Use the existing card and Auto nodes, one step per observed phase. OFF alone is not actionable."""
+        m = self.memory
+        phase, slot = r.get("live_phase"), r.get("selected_card")
+        turn = (r.get("live_state") or {}).get("turn")
+        if r.get("auto") != "OFF":
+            return _wait("live:auto_state_unread")
+        if phase == "select_judge" and slot in (1, 2, 3):
+            m.live_auto_pending = {"slot": slot, "turn": turn, "reason": reason, "waits": 0}
+            return _click(f"live_card_{slot}", "live_lower_for_auto", slot=slot, requested=reason)
+        if phase == "select_card" and slot is None:
+            m.live_auto_pending = {"slot": None, "turn": turn, "reason": reason, "waits": 0}
+            return _click("live_auto", reason, **detail)
+        m.live_unread += 1
+        return _wait("live:phase_unread") if m.live_unread <= LIVE_UNREAD_LIMIT else _stop("live_phase_unread")
+
+    def _follow_live_auto(self, r: Mapping[str, Any]) -> NavDecision:
+        """Do not re-tap a raised card or toggle a second time while the previous action is unconfirmed."""
+        m = self.memory
+        pending = m.live_auto_pending
+        if r.get("auto") == "ON":
+            m.live_auto_pending, m.live_auto_secured = None, True
+            m.live_step, m.live_unread, self._selected_waits = None, 0, 0
+            return _wait("live:game_auto_secured")
+        if pending is None:
+            if r.get("auto") == "OFF":
+                m.live_auto_secured = False
+                return self._decide_live("Live", dict(r))
+            m.live_unread += 1
+            return _wait("live:auto_state_unread") if m.live_unread <= LIVE_SELECTED_WAITS else _stop("live:auto_state_unread")
+        slot, selected = pending["slot"], r.get("selected_card")
+        if slot is not None:
+            turn = (r.get("live_state") or {}).get("turn")
+            if (turn is not None and pending["turn"] not in (None, turn)) or selected not in (None, slot):
+                return _stop("live_step_out_of_order")
+            if r.get("live_phase") == "select_card" and selected is None and r.get("auto") == "OFF":
+                return self._request_live_auto(r, pending["reason"])
+        pending["waits"] += 1
+        if pending["waits"] <= LIVE_SELECTED_WAITS:
+            return _wait("live:lowering_card" if slot is not None else "live:confirm_auto")
+        if slot is not None:
+            return _stop("live_card_not_lowered")
+        return _stop("live_auto_toggle_no_effect" if r.get("auto") == "OFF" else "live:auto_state_unread")
+
     def _live_special_auto(self, r: Mapping[str, Any]) -> NavDecision | None:
         """A limited audition whose 特殊ルール our play cannot follow (wing_special: S2 debuff turns, S4 2way/LA) is
         played by the game's Auto: tap the toggle only when it reads OFF (its button is the guard), then the
@@ -3177,14 +3242,11 @@ class WingNavRuntime:
         if special is None or special.live != "game_auto" or m.live_auto_secured or m.live_need_first:
             return None
         if r.get("auto") == "ON":
-            m.live_auto_secured, m.live_auto_clicks = True, 0
+            m.live_auto_secured = True
             return _wait("live:game_auto_special")
         if r.get("auto") != "OFF":
             return None
-        m.live_step, m.live_unread = None, 0
-        m.live_auto_secured, m.live_auto_clicks = True, 1
-        self.log.append({"event": "live_special_auto", "special": special.id, "rule": special.rule})
-        return _click("live_auto", "live_special_auto", special=special.id)
+        return self._request_live_auto(r, "live_special_auto", special=special.id)
 
     def _live_unread_auto(self, r: Mapping[str, Any], reason: str) -> NavDecision | None:
         """2026-10-29 user (wing4b stopped on live_selected_card_unread, a two-line tooltip): a Live our play cannot
@@ -3192,12 +3254,13 @@ class WingNavRuntime:
         must read OFF (its button is the guard); then the secured-Auto branch of ``_decide_live`` waits for the end.
         None when the toggle is unread or Auto was already handed over (the caller stops as before)."""
         m = self.memory
-        if r.get("auto") != "OFF" or m.live_auto_secured:
+        if (reason in ("live_no_judge_present", "live_target_judge_absent")
+                or r.get("auto") != "OFF" or m.live_auto_secured or m.live_auto_pending
+                or r.get("live_phase") not in ("select_card", "select_judge")
+                or (r.get("live_phase") == "select_judge" and r.get("selected_card") not in (1, 2, 3))):
             return None
-        m.live_step, m.live_unread, self._selected_waits = None, 0, 0
-        m.live_auto_secured, m.live_auto_clicks = True, 1
         self.log.append({"event": "live_unread_auto", "reason": reason})
-        return _click("live_auto", "live_unread_auto", unread=reason)
+        return self._request_live_auto(r, "live_unread_auto", unread=reason)
 
     def _live_step_reset(self, r: Mapping[str, Any], step, turn) -> NavDecision | None:
         """select_judge with a different raised card than the step remembers (a tap that landed late, a misread
@@ -3225,22 +3288,10 @@ class WingNavRuntime:
         live = r.get("live_state") if isinstance(r.get("live_state"), Mapping) else {}
         phase, turn, step = r.get("live_phase"), live.get("turn"), m.live_step
         if phase not in LIVE_PHASES:
-            # An animation can prove a secured lead, but a judge leaving after our appeal proves neither TA nor LA.
-            # Keep the early Auto path when the observed stars already cover every remaining rival reward.
-            auto_ok = m.live_mode == "game_auto" or (m.live_mode == "policy"
-                                                     and self.policy_params.get("auto_when_first", True))
-            known_live = {**live, "judges": [
-                {**j, "trend_rank": j.get("trend_rank") or (m.live_trend or {}).get(j.get("attribute"))}
-                for j in live.get("judges") or () if isinstance(j, Mapping)]}
-            secured = wlp.secured_first(known_live)
-            if auto_ok and r.get("auto") == "OFF" and not m.live_auto_secured and secured.get("secured"):
-                m.live_step, m.live_unread = None, 0
-                m.live_auto_secured, m.live_auto_clicks = True, 1
-                return _click("live_auto", "live_first_secured", secured=secured)
+            # Even a secured lead must wait for a playable hand. An animation can hide a raised card.
             m.live_unread += 1
             if m.live_unread > LIVE_UNREAD_LIMIT:
-                return self._live_unread_auto(r, "live_phase_unread") or _stop("live_phase_unread",
-                                                                              polls=m.live_unread)
+                return _stop("live_phase_unread", polls=m.live_unread)
             return _wait("live:phase_unread")
         m.live_unread = 0
         judges = live.get("judges") if isinstance(live.get("judges"), list) else []
@@ -3266,7 +3317,8 @@ class WingNavRuntime:
             step = m.live_step = None
         auto_ok = m.live_mode == "game_auto" or (m.live_mode == "policy"
                                                  and self.policy_params.get("auto_when_first", True))
-        if auto_ok and phase == "select_card" and step is None and r.get("auto") == "OFF":
+        if (auto_ok and phase == "select_card" and step is None and r.get("auto") == "OFF"
+                and any(not j.get("left") for j in judges)):
             secured = wlp.secured_first(live)
             ours, rivals = live.get("our_stars"), live.get("rival_stars") or ()
             trend1 = next((a for a, k in (m.live_trend or {}).items() if k == 1), None)
@@ -3274,9 +3326,8 @@ class WingNavRuntime:
             if secured.get("secured") or (leading and trend1 in (m.live_top_appeal or ())):
                 # Hand the rest to the game's Auto once 1st is secured -- mathematically, or most
                 # stars after taking the trend-#1 judge's Top Appeal.
-                m.live_auto_secured, m.live_auto_clicks = True, 1
-                return _click("live_auto", "live_first_secured", secured=secured, ours=ours, rivals=list(rivals),
-                              top_appeal=list(m.live_top_appeal or ()))
+                return self._request_live_auto(r, "live_first_secured", secured=secured, ours=ours,
+                                               rivals=list(rivals), top_appeal=list(m.live_top_appeal or ()))
         if step is None and phase == "select_judge" and r.get("selected_card") in (1, 2, 3):
             # Resumed mid-turn (new segment / reload, live seg22): the card already selected on screen is the turn's
             # card; the card branch may still switch or inspect from here.
@@ -3381,12 +3432,8 @@ class WingNavRuntime:
         if mode != "game_auto":
             return _stop("live_agent_mode_requires_wing_audition", hook=name)
         if r.get("auto") == "OFF":
-            if self.memory.live_auto_clicks >= 2:
-                return _stop("live_auto_toggle_no_effect")
-            self.memory.live_auto_clicks += 1
-            return _click("live_auto", "game_auto_on", hook=name)
+            return self._request_live_auto(r, "game_auto_on", hook=name)
         if r.get("auto") == "ON":
-            self.memory.live_auto_clicks = 0
             return _wait("game_auto_running")
         return _wait("auto_state_unread")
 
@@ -5481,6 +5528,8 @@ class WingNavRuntime:
         state = m.team_edit
         if state is None:
             problems = wte.team_rule_problems(expected, getattr(self, "owned_cards", None))
+            if "team_too_many_s_ur" in problems:
+                return _stop("team_too_many_s_ur", problems=problems)
             if problems:
                 return _stop("team_rules_violated", problems=problems)
             state = m.team_edit = {"pending": None, "card": None, "done": {}, "blank": 0}

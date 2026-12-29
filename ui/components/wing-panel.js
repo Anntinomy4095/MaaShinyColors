@@ -319,10 +319,14 @@ export function scenarioRail(state, entry, actions, running) {
   return root;
 }
 
+const LAST_WARN_STATUSES = ["failed", "takeover", "uncertain", "guard_refused", "stopped"];
+
 /** 培育任务的提醒，与主页同一条（同键同文，关一处两处都关）。 */
-function attention(state, actions) {
+function attention(state, actions, { skipWing = false } = {}) {
   const day = gameDay(state.now ? new Date(state.now) : new Date());
-  const items = openNotes(state, attentionItems(state, day), day).filter((item) => ["task", "run"].some((kind) => item.key === `${kind}:${WING_TASK}`));
+  const items = openNotes(state, attentionItems(state, day), day)
+    .filter((item) => ["task", "run"].some((kind) => item.key === `${kind}:${WING_TASK}`))
+    .filter((item) => !(skipWing && (item.key === `task:${WING_TASK}` || item.key === `run:${WING_TASK}`)));
   return noticeCard(items.map((item) => {
     const row = noticeRow(item, actions);
     if (!item.ack) row.action = { label: "日志", focusKey: `log-${item.key}`, onclick: () => actions.openLogs(WING_TASK) };
@@ -330,9 +334,9 @@ function attention(state, actions) {
   }), { onClose: () => actions.closeNotes(items) });
 }
 
-function lastRunLine(state, actions) {
+export function lastRunLine(state, actions = {}) {
   const run = lastWingRun(state);
-  if (!run) return null;
+  if (!run || (run.started_at && run.started_at === state.acks?.wingRun)) return null;
   const task = run.tasks.find((t) => t.name === WING_TASK);
   const when = run.started_at ? new Date(run.started_at) : null;
   const at = when && !Number.isNaN(when.getTime()) ? `${when.getMonth() + 1}/${when.getDate()} ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}` : "";
@@ -345,6 +349,27 @@ function lastRunLine(state, actions) {
       if (result) openProduceEnd({ result, wanted: state.prefs?.knowhow_wanted, onLibrary: () => actions.setTab("knowhow"), past: true });
       else button.replaceWith(h("span", { class: "muted small", text: "没有结算摘要" }));
     }, { title: "上次 Produce 的结算摘要" });
+  if (LAST_WARN_STATUSES.includes(task?.status)) {
+    const [tone, kind] = task.status === "failed" ? ["danger", "失败"] : task.status === "stopped" ? ["warn", "已停止"] : task.status === "takeover" ? ["warn", "中断"] : ["warn", "上次"];
+    const extra = [
+      h("button", { type: "button", class: "link", disabled: !!state.run?.active,
+        title: "已核对游戏进度，归档本地续跑记录并清除提示。游戏进度和消耗记录保留。",
+        onclick: () => actions.takeOverWing?.(run.started_at) }, "已接管"),
+      actions.openLogs ? h("button", { type: "button", class: "link", onclick: () => actions.openLogs(WING_TASK) }, "日志") : null,
+      end,
+    ];
+    const card = noticeCard([{ tone, kind, text: `上次${at ? ` ${at}` : ""}${text ? ` · ${text}` : ""}`, extra }], {
+      label: "上次培育结果",
+      onClose: () => {
+        if (actions.dismissWingRun) actions.dismissWingRun(run.started_at);
+        else if (actions.closeNotes) {
+          const day = gameDay(state.now ? new Date(state.now) : new Date());
+          actions.closeNotes(attentionItems(state, day).filter((item) => item.key === `task:${WING_TASK}` || item.key === `run:${WING_TASK}`));
+        }
+      },
+    });
+    return h("div", { class: "task-attention wing-last-notice page" }, card);
+  }
   return h("div", { class: "wing-last" },
     h("span", { class: "wing-last-label", text: `上次${at ? ` ${at}` : ""}` }),
     task?.status ? statusMark(task.status) : null,
@@ -418,7 +443,9 @@ class WingPanel extends HTMLElement {
       this.append(wingRunView(state, actions));
       return;
     }
-    const card = attention(state, actions);
+    const last = lastRunLine(state, actions);
+    const lastIsWarn = Boolean(last?.classList?.contains?.("wing-last-notice"));
+    const card = attention(state, actions, { skipWing: lastIsWarn });
     // 编队与局数 (group h-P 偶像与编队) starts open; 培养目标 starts collapsed (its values already sit on summaryCard above and click to expand).
     const body = h("div", { class: "task-body wing-body" },
       optionBody(state, actions, task, entry, running, { openGroups: ["h-P 偶像与编队"], summarize: (heading) => sectionSummary(state, entry, heading),
@@ -452,7 +479,7 @@ class WingPanel extends HTMLElement {
           children: () => { ensureScoreStyles(); return scoreCardSection(state); } })
         : null;
     const scroll = h("div", { class: "panel-scroll", dataset: { scrollKey: "produce" } },
-      cardDetailsBanner(state, actions), scenarioRail(state, entry, actions, running), summaryCard(state, entry, this, actions), lastRunLine(state, actions), card ? h("div", { class: "task-attention page" }, card) : null, body, recapCard);
+      cardDetailsBanner(state, actions), scenarioRail(state, entry, actions, running), summaryCard(state, entry, this, actions), last, card ? h("div", { class: "task-attention page" }, card) : null, body, recapCard);
     if (!state.wide) oneOpen([...body.childNodes, recapCard], "wing");
     this.append(scroll);
     this.append(wingRunView(state, actions));

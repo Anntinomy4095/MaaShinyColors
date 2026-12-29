@@ -52,7 +52,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.card_library_index import publish  # noqa: E402
-from tools.local_output import portable_output_allowed  # noqa: E402
 
 SRC_DIR = ROOT / "dev_assets" / "private" / "game-assets-src"
 WIKI_DIR = SRC_DIR / "wiki-support"
@@ -451,8 +450,8 @@ class Fetcher:
 
 def _write(path, data):
     path = Path(path)
-    if not portable_output_allowed(path, ROOT) and not is_gitignored(path):
-        raise ValueError(f"{path} 不在允许的本地素材目录，拒绝写入")
+    if not is_gitignored(path):
+        raise ValueError(f"{path} 未被 .gitignore 忽略，拒绝写入")
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
     tmp.write_bytes(data)

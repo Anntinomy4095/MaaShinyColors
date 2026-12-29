@@ -30,7 +30,7 @@ WHITELIST = {"ui.ready", "schema.get", "profile.get", "profile.save", "run.start
              # 设置 → 窗口: 后台运行 switch (host setting, default off since 2026-10-13) and 现在隐藏; window handling only.
              "window.background",
              # 设置 → 存储: sizes of dev_assets/private by category, 清理 (confirmed:true) and 自动清理 (host setting).
-             "storage.status", "storage.clean", "storage.auto",
+             "storage.status", "storage.clean", "storage.auto", "wing.memory.reset",
              # 资源 → 扫描持有卡 (host-launched supervised CardScan): start needs confirmed:true.
              "cards.scan.start", "cards.scan.stop", "cards.scan.status", "cards.scan.reset",
              # 资源 → 更新卡资料 (2026-10-18~): host runs the fixed incremental public-data tool; no game connection, no owned-card writes.

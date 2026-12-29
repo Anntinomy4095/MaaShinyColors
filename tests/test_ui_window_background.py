@@ -1,4 +1,4 @@
-"""设置 → 窗口 (2026-10-12): 后台运行 switch and 现在隐藏 moved off the main window. Node + fake DOM; no browser, no input."""
+"""设置 → 窗口: 后台运行 switch and 现在隐藏 moved off the main window. Node + fake DOM; no browser, no input."""
 import json
 import shutil
 import subprocess

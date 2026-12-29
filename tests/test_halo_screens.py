@@ -10,6 +10,7 @@ import unittest
 from agent.core import wing_nav as nav
 from agent.core import wing_screen as wsc
 from tools import halo_samples as hs
+from tests.private_frames import needs_manifest_frames
 
 HALO_PAGES = ("HaloRecruitConfirm", "HaloTeamFull", "HaloGrowthConfirm", "HaloLiveConfirm", "HaloLiveSelect",
               "HaloGoals", "HaloAudition", "HaloPractice", "HaloLesson", "HaloRecruit", "HaloGrowth", "HaloReport",
@@ -45,6 +46,7 @@ class HaloRuleTests(unittest.TestCase):
 
 
 @unittest.skipUnless(hs.DEFAULT_OUT.is_file() and hs.DEFAULT_OCR.is_file(), "private Halo samples (H1) not present")
+@needs_manifest_frames(hs.DEFAULT_OUT)
 class HaloReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -401,8 +401,12 @@ def plan_turn(readings: Mapping[str, Any], memory: Any, *, primary: str | None, 
             if isinstance(cards, dict):
                 remember(cards, (step.get("sigs") or [None] * 3)[selected - 1], tip, shared=selected - 1 in shared)
             reads[str(selected)] = {k: tip[k] for k in ("name", "attribute", "multiplier") if tip.get(k) is not None}
+        # In a partial hand, finish the proven selected attack instead of inspecting another slot.
+        switches = step.get("switches") or 0
+        if len(labels) < 3 and tip.get("multiplier") is not None:
+            switches = MAX_SWITCHES + 1
         choice = choose_card(hand, target["attribute"], stats, selected=selected,
-                             inspected=step.get("inspected") or (), switches=step.get("switches") or 0)
+                             inspected=step.get("inspected") or (), switches=switches)
         if choice["action"] == "select":
             return {"action": "card", "slot": choice["slot"], "target": target, "reason": choice["reason"],
                     "switch": True, "reads": reads}

@@ -136,6 +136,7 @@ export const OUTCOME_TEXT = {
   team_fingerprint_mismatch: "所选编队与要用的编队不符，已停止；未消耗；在游戏里改过编队就点「改过编队？只核对 P」",
   team_fingerprint_unverified: "所选编队的卡读不清，已停止；未消耗；请确认没有空位后再开始",
   team_duplicate_idol: "编队里有重复偶像，已停止；未消耗",
+  team_too_many_s_ur: "每队最多 1 张 UR 支援卡，请调整编队",
   unit_search_budget: "查找编队次数用完，已停止；未消耗",
   unit_page_mismatch: "编队页码读取不一致，已停止；未消耗",
   team_edit_not_automated: "出现了换卡画面，已停止；未消耗；请回到编队设置后再开始",
@@ -440,6 +441,7 @@ export const WING_OUTCOME_TEXT = {
   live_step_not_confirmed: "演出操作没确认生效，已停止；请看游戏画面",
   live_phase_unread: "演出阶段读不清，已停止；请看游戏画面",
   live_auto_toggle_no_effect: "演出自动开关没反应，已停止；请看游戏画面",
+  live_card_not_lowered: "手牌未放下，已暂停。请确认当前选牌",
   audition_locked_overlay: "所选审查未解锁，已停止；请看游戏画面",
   planned_audition_not_found: "没找到计划的审查，已停止；请看游戏画面",
   resume_config_mismatch: "进行中的 Produce 与设定不同（P 偶像/难度），已停止；请在游戏中处理后再开始",
@@ -572,7 +574,7 @@ export function outcomeText(reason, task = null) {
   return detail ? `${text}（${detail}）` : text;
 }
 
-/** Skips with a known reason (run_tasks SKIP_OUTCOMES) count as done today (user 2026-12-15): ✓, auto-untick, re-tick next day. */
+/** Skips with a known reason (run_tasks SKIP_OUTCOMES) count as done today: ✓, auto-untick, re-tick next day. */
 export const DONE_SKIPS = ["nothing_to_do", "rights_used_up", "rights_reserved", "card_at_max_level"];
 /** A task result's day status: a reasoned skip reads as "succeeded"; anything else is unchanged. */
 export function dayStatus(task) {

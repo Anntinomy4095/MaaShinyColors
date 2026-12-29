@@ -114,6 +114,12 @@
             "settings_fix": false
         }
     },
+    "SC.Produce.Config.OptionsCheck": {
+        "recognition": "DirectHit",
+        "attach": {
+            "check_options": true
+        }
+    },
     "SC.Produce.Config.Scenario": {
         "recognition": "DirectHit",
         "attach": {

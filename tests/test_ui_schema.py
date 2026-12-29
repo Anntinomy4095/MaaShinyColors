@@ -42,7 +42,7 @@ class UiSchemaExportTests(unittest.TestCase):
         # +4 Fes 参加权分配 (2026-10-07: Match回复券上限, Grade彩排次数, Grade回复券, Grade回复券上限), +1 训练列表滚动 (10-08)
         # +5 W.I.N.G. end/SP options; +Grade参加ユニット, 营业一括派出, 营业队伍 (batch 4, 10-08); +Produce找编队 (10-11)
         # +营业收取后 (10-11: 再営業へ → 決定 / 只收取; already counted in 88 together with Produce找编队)
-        self.assertEqual(len(interface_options), 115)  # −2 Match只采样 / Grade采样每日上限; # +1 Collabo满员时; +4 Collabo会场/局数/编队/等级; +3 Produce剧本/Halo路线/Halo带书, -1 Halo路线 (11-07); +3 Match推进/Match编队/Match失败重试; +2 Autoループ/Autoソーダ上限; −1 Auto核对ユニット名 (2026-10-30, Maa sets オート1); +1 Auto编队来源; −1 Auto设定オート1 (2026-10-30, always set); +3 Auto带书/育成方針/核对ユニット名 −1 Auto核对P偶像; +2 Auto设定オート1/Auto编队; +4 Produce限定试镜S1–S4; +visible Shop coin reserve; +Produce大富豪; +4 WeeklyProduce; +Produce改游戏设置; +3 新书锁定/卖书
+        self.assertEqual(len(interface_options), 116)  # +1 Produce检查游戏设置; −2 Match只采样 / Grade采样每日上限; # +1 Collabo满员时; +4 Collabo会场/局数/编队/等级; +3 Produce剧本/Halo路线/Halo带书, -1 Halo路线 (11-07); +3 Match推进/Match编队/Match失败重试; +2 Autoループ/Autoソーダ上限; −1 Auto核对ユニット名 (2026-10-30, Maa sets オート1); +1 Auto编队来源; −1 Auto设定オート1 (2026-10-30, always set); +3 Auto带书/育成方針/核对ユニット名 −1 Auto核对P偶像; +2 Auto设定オート1/Auto编队; +4 Produce限定试镜S1–S4; +visible Shop coin reserve; +Produce大富豪; +4 WeeklyProduce; +Produce改游戏设置; +3 新书锁定/卖书
         ui_only = {k for k, o in self.schema["options"].items() if o.get("ui_only")}
         self.assertEqual(ui_only, {*ui_schema.UI_ONLY_OPTIONS, *ui_schema.OWN_RUN_OPTIONS})
         self.assertFalse(ui_only & set(self.interface.options))

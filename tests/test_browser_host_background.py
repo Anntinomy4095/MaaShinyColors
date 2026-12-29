@@ -27,7 +27,7 @@ class BackgroundKeepaliveContractTests(unittest.TestCase):
         self.assertIn("FormWindowState.Minimized", snapshot[: snapshot.index("\n    }\n")])
         # No guard may re-introduce the scattered visible/minimized checks.
         self.assertNotRegex(form, r"!Visible\s*\|\|")
-        self.assertGreaterEqual(form.count("HostGuardReason is not null"), 5)
+        self.assertGreaterEqual(form.count("HostGuardReason is not null"), 4)
 
     def test_controller_is_never_hidden_or_suspended(self) -> None:
         for path in HOST.glob("*.cs"):
@@ -40,14 +40,14 @@ class BackgroundKeepaliveContractTests(unittest.TestCase):
         self.assertIn("bool BackgroundKeepalive = false", options)
         self.assertIn('case "--background-keepalive":', options)
         form = _read("CompositionDemoForm.cs")
-        self.assertIn("_keepaliveArguments = (_options.BackgroundKeepalive || (_options.CompositionGame && _uiDock is not null))", form)
+        self.assertIn("_keepaliveArguments = (_options.BackgroundKeepalive || (_options.CompositionGame && _uiDock is not null) || BackgroundSwitchTest)", form)
+        self.assertIn("IsHeartbeatPage && _uiDock?.IsIsolatedTest == true", form)
         self.assertIn("_browserArguments = HostGuard.GameArguments(_keepaliveArguments);", form)
         # 2026-11-04: every game environment pins the locale and sRGB output, whatever the OS language or monitor.
         guard = _read("HostGuard.cs")
         self.assertIn('GameLanguage = "en-US"', guard)
         self.assertIn('RenderArguments = "--force-color-profile=srgb"', guard)
         self.assertIn("Language = HostGuard.GameLanguage", form)
-        self.assertIn("Language = HostGuard.GameLanguage", _read("BrowserHostForm.cs"))
         launcher = (ROOT / "tools/packaging/launcher/Launcher.cs").read_text(encoding="utf-8")
         self.assertNotIn("--background-keepalive", launcher)
         # 2026-10-13: 后台运行 is back to default off (UiHostPrefs.BackgroundRun = false); the CLI flag stays an override.

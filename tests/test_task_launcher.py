@@ -230,7 +230,7 @@ class LauncherExecutionTests(unittest.TestCase):
         self.assertEqual([e for e, _ in tasker.posted], ["SC.A.Entry", "SC.B.Entry", "SC.C.Entry"])
         self.assertEqual([r["status"] for r in results], ["succeeded", "failed", "succeeded"])
 
-    def retry_run(self, attempts, home="ok", clicks=((), ()), reason="unknown_screen", name="Shop"):
+    def retry_run(self, attempts, home="ok", clicks=((), ()), reason="unknown_screen", name="Shop", probe=False):
         """One task whose attempts end as ``attempts``; ``clicks``: live clicks sent by each attempt."""
         history, sink_items, posted = [], [], []
 
@@ -254,9 +254,19 @@ class LauncherExecutionTests(unittest.TestCase):
         plans = [launcher.TaskPlan(name, "SC.X.Entry", {}), launcher.TaskPlan("Training", "SC.Common.GoHome", {})][:1]
         results = launcher.execute_plan(
             plans, Tasker({}), sink=Sink(), retry=lambda plan, entry: launcher.page_retry_reason(plan.name, entry),
+            require_startup_action=probe,
             observer=lambda before=None: {"n": len(history)} if before is None else {"live_clicks": history[before["n"]:]})
         self.assertEqual(len(results), 1)
         return results[0], posted
+
+    def test_startup_recovery_finishes_only_after_verified_go_home(self):
+        self.assertEqual(self.retry_run(["fail"], name="Startup", probe=True)[0]["status"], "failed")
+        sent = ([{"action": "game-start", "result": "sent"}],)
+        self.assertEqual(self.retry_run(["fail"], name="Startup", probe=True, clicks=sent)[0]["status"], "succeeded")
+        entry, posted = self.retry_run(["fail"], name="Startup")
+        self.assertEqual(posted, ["SC.X.Entry", "SC.Common.GoHome"])
+        self.assertEqual((entry["status"], entry["first_attempt"]["status"]), ("succeeded", "failed"))
+        self.assertEqual(self.retry_run(["fail"], name="Startup", home="fail")[0]["status"], "failed")
 
     def test_a_task_lost_on_a_wrong_page_runs_once_more_from_home(self):
         nav, spend = {"action": "nav-back", "result": "sent"}, {"action": "shop-exchange-confirm", "result": "sent", "spend": True}

@@ -36,6 +36,7 @@
                 "Produce事件选项",
                 "ProduceP道具",
                 "Produce大富豪",
+                "Produce检查游戏设置",
                 "Produce改游戏设置",
                 "Produce终局清空SP",
                 "Produce报酬读取",
@@ -1188,6 +1189,34 @@
                         "SC.Produce.Config.Minigame": {
                             "attach": {
                                 "minigame": "always"
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "Produce检查游戏设置": {
+            "type": "switch",
+            "label": "检查游戏设置",
+            "description": "开局前读取オプション里的确认弹窗设置；关闭后跳过设置页，沿用上次记录或自适应处理。",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "SC.Produce.Config.OptionsCheck": {
+                            "attach": {
+                                "check_options": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "SC.Produce.Config.OptionsCheck": {
+                            "attach": {
+                                "check_options": false
                             }
                         }
                     }

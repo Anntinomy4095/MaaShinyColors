@@ -13,6 +13,7 @@ from pathlib import Path
 
 from agent.core import produce_config as pc
 from agent.core import wing_nav as nav
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "dev_assets" / "private" / "recordings" / "wing-demo-20261005-0058-01" / "index.jsonl"
@@ -215,10 +216,8 @@ class LivePlayIntentTests(unittest.TestCase):
         self.assertEqual(rt.decide("Live", focus(None)).reason, "live:phase_unread")       # animation: bounded wait
         for _ in range(nav.LIVE_UNREAD_LIMIT):
             last = rt.decide("Live", focus(None))
-        # 2026-10-29: a gap that outlasts the re-reads hands the Live to the game's Auto (its toggle read OFF) ...
-        self.assertEqual((last.action, last.intent, last.reason), ("click", "live_auto", "live_unread_auto"))
-        self.assertEqual(rt.decide("Live", {**focus(None), "auto": "ON"}).reason, "live:game_auto_secured")
-        # ... and stops with its reason when the Auto toggle is unread too.
+        # OFF on its own does not prove that all cards are down.
+        self.assertEqual((last.action, last.reason), ("stop", "live_phase_unread"))
         rt = runtime(live=play_hook())
         for _ in range(nav.LIVE_UNREAD_LIMIT + 1):
             last = rt.decide("Live", {**focus(None), "auto": None})
@@ -288,15 +287,18 @@ class LivePlayIntentTests(unittest.TestCase):
         rt2.memory.live_mode = "game_auto"
         self.assertEqual(rt2.decide("Live", close).intent, "live_card_1")            # not secured: keep playing
 
-    def test_animation_only_switches_to_auto_for_an_observed_secured_lead(self):
+    def test_animation_waits_for_a_fresh_hand_even_with_a_secured_lead(self):
         """A retired judge after our appeal is not proof of Top Appeal ownership."""
         rt = runtime(live=play_hook())
         rt.memory.live_trend = {"Vo": 3, "Da": 1, "Vi": 2}
         rt.memory.live_step = {"turn": 3, "step": "timing", "target": "Da"}
         d = rt.decide("Live", focus(None, trend=(None, None, None), left=("Da",), stars=(120, [20, 15])))
+        self.assertEqual(d.action, "wait")
+        d = rt.decide("Live", focus("select_card", turn=4, left=("Da",), stars=(120, [20, 15])))
         self.assertEqual((d.intent, d.reason), ("live_auto", "live_first_secured"))
-        self.assertTrue(rt.memory.live_auto_secured)
+        self.assertFalse(rt.memory.live_auto_secured)
         self.assertEqual(rt.decide("Live", {**focus(None), "auto": "ON"}).reason, "live:game_auto_secured")
+        self.assertTrue(rt.memory.live_auto_secured)
         other = runtime(live=play_hook())                       # trend #2 judge left: keep waiting
         other.memory.live_trend = {"Vo": 3, "Da": 1, "Vi": 2}
         other.memory.live_step = {"turn": 3, "step": "timing", "target": "Vi"}
@@ -318,6 +320,57 @@ class LivePlayIntentTests(unittest.TestCase):
                 self.assertNotEqual(uncertain.decide("Live", focus("select_card", turn=4, left=("Da",), stars=stars)).intent,
                                     "live_auto")
                 self.assertFalse(uncertain.memory.live_top_appeal)
+
+    def test_auto_releases_exactly_one_card_then_waits_for_on(self):
+        rt = runtime()
+        rt.memory.live_mode = "game_auto"
+        raised = dict(focus("select_judge", selected=2, tooltip=tip(1)), need_first=False, estimate={"p_pass": 1})
+        rt.memory.live_step = {"turn": 1, "step": "card", "slot": 2}
+        first = rt.decide("Live", raised)
+        self.assertEqual((first.intent, first.reason), ("live_card_2", "live_lower_for_auto"))
+        self.assertEqual(rt.decide("Live", raised).reason, "live:lowering_card")
+        self.assertEqual(rt.decide("Live", focus(None)).action, "wait")
+        down = focus("select_card")
+        self.assertEqual(rt.decide("Live", {**down, "auto": None}).action, "wait")
+        self.assertEqual(rt.decide("Live", down).intent, "live_auto")
+        self.assertFalse(rt.memory.live_auto_secured)
+        self.assertEqual(rt.memory.live_step["slot"], 2)
+        self.assertEqual(rt.decide("Live", down).reason, "live:confirm_auto")
+        self.assertEqual(rt.decide("Live", {**down, "auto": "ON"}).reason, "live:game_auto_secured")
+        self.assertTrue(rt.memory.live_auto_secured)
+        self.assertIsNone(rt.memory.live_step)
+        self.assertIsNone(rt.memory.live_auto_pending)
+
+    def test_release_is_not_repeated_or_carried_across_turns(self):
+        for slot in (1, 2, 3):
+            rt = runtime(live=lambda *_: {"action": "live_auto"})
+            raised = focus("select_judge", selected=slot, tooltip=tip(1))
+            self.assertEqual(rt.decide("Live", raised).intent, f"live_card_{slot}")
+            for _ in range(nav.LIVE_SELECTED_WAITS):
+                self.assertEqual(rt.decide("Live", raised).action, "wait")
+            self.assertEqual(rt.decide("Live", raised).reason, "live_card_not_lowered")
+        for changed in (focus("select_card", turn=2), focus("select_judge", selected=3)):
+            rt = runtime(live=lambda *_: {"action": "live_auto"})
+            rt.decide("Live", focus("select_judge", selected=2))
+            self.assertEqual(rt.decide("Live", changed).reason, "live_step_out_of_order")
+            rt.decide("ResultJudge")
+            self.assertIsNone(rt.memory.live_auto_pending)
+
+    def test_missing_neighbour_keeps_the_read_selected_attack_and_judge(self):
+        rt = runtime()
+        r = focus("select_judge", selected=2, tooltip=tip(1))
+        r["live_state"]["options"].pop()
+        for _ in range(nav.LIVE_SELECTED_WAITS):
+            self.assertEqual(rt.decide("Live", r).action, "wait")
+        self.assertEqual(rt.decide("Live", r).intent, "live_judge_2")
+        self.assertEqual(rt.decide("Live", focus("timing")).intent, "live_appeal_timing")
+
+    def test_no_judges_never_prove_a_win_or_request_auto(self):
+        rt = runtime()
+        r = focus("select_card", stars=(1, [0]), left=("Vo", "Da", "Vi"))
+        for _ in range(nav.LIVE_SELECTED_WAITS):
+            self.assertEqual(rt.decide("Live", r).action, "wait")
+        self.assertEqual(rt.decide("Live", r).reason, "live_no_judge_present")
 
     def test_real_live_plan_never_auto_and_never_waits_silently(self):
         rt = runtime()
@@ -341,11 +394,11 @@ class LivePlayIntentTests(unittest.TestCase):
         self.assertTrue(clicks and all(n.startswith("SC.Wing.Click.") for n in clicks))
         rt = runtime()
         rt.active_for("Live", True)
-        rt.active_for(None)                               # the generic On.* guard is not progress
+        rt.active_for("Live")                             # Round.Live on the same screen is not progress
         self.assertEqual(rt._waits, 1)
         for _ in range(nav.WAIT_LIMITS["Live"]):
             rt.active_for("Live", True)
-            rt.active_for(None)
+            rt.active_for("Live")
         self.assertEqual(rt.finished, "wait_stalled")
 
 
@@ -353,7 +406,7 @@ def full_cards():
     p = {"1040010010": {"te_flag": True, "level": 50, "rarity": "SSR", "live_skill_attr": "Vo", "live_skill_mult": 3.0}}
     s = {}
     for i, attr in enumerate(("Vo", "Vo", "Vo", "Vo", "Da", "Vi"), start=2):
-        s[f"20500{i}0010"] = {"level": 50, "rarity": "SSR", "uncap": 4, "live_skill_attr": attr,
+        s[f"20400{i}0010"] = {"level": 50, "rarity": "SSR", "uncap": 4, "live_skill_attr": attr,
                                "live_skill_mult": 2.5, "live_skill_name": f"skill{i}", "passive_attr": attr,
                                "passive_pct": 30, "passive_rate": 30, "passive_cond": 1.0, "mastery_stamina": 3,
                                "mastery_sp": 3, "mastery_cap": 0, "audition_mastery": 0, "events_value": 20,
@@ -460,6 +513,7 @@ class AutoTeamUiTests(unittest.TestCase):
 
 
 @unittest.skipUnless(DEMO.is_file() and OCR.is_file(), "private W.I.N.G. demo recording not present")
+@needs_frames("recordings/wing-demo-20261005-0058-01/frame-000418.png")
 class ReplaySmokeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

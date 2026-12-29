@@ -3,9 +3,6 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
 from agent.core.models import Scenario
@@ -104,28 +101,6 @@ class ProduceInputTests(unittest.TestCase):
         payload["candidates"] = [payload["candidates"][0]]
         payload["candidates"][0]["stamina_cost"] = 200
         self.assertEqual(decide_from_params({"scenario": payload}).chosen.candidate.candidate_id, "vocal_lesson")
-
-    def test_cli_fixture_sample_strict_and_rejections(self) -> None:
-        command = [sys.executable, str(ROOT / "tools" / "simulate_produce.py")]
-        fixture = ROOT / "tests" / "fixtures" / "produce" / "basic_turn.json"
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "observed.json"
-            path.write_text(json.dumps(observed_payload()), encoding="utf-8")
-            for args in ([str(fixture)], ["--sample", "--low-stamina-threshold", "50"], [str(path), "--require-confidence"]):
-                result = subprocess.run(command + args, capture_output=True, text=True, encoding="utf-8", env=self._utf8_env())
-                with self.subTest(args=args):
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("chosen", json.loads(result.stdout))
-            for args in ([], [str(fixture), "--require-confidence"], ["--sample", "--low-stamina-threshold", "nan"], [str(path), "--sample"]):
-                result = subprocess.run(command + args, capture_output=True, text=True, encoding="utf-8", env=self._utf8_env())
-                with self.subTest(args=args):
-                    self.assertEqual(result.returncode, 2)
-                    self.assertNotIn("Traceback", result.stderr)
-
-    @staticmethod
-    def _utf8_env() -> dict[str, str]:
-        import os
-        return dict(os.environ, PYTHONIOENCODING="utf-8")
 
 
 if __name__ == "__main__":

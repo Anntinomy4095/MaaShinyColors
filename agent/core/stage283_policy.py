@@ -176,7 +176,7 @@ def _rules(state: dict, session: dict, multiplier: Decimal, *, disabled_index=No
         found = RANK_SUM.search(effect_text)
         rank_sum = int(found.group(1)) if found else None
         forced_slots = _forced_slots(battle, effect_text)
-        same_rank_linked = FORCED_SAME_RANK in effect_text
+        same_rank_linked = is_rank_linked(effect_text) or bool(battle.get("linked_rank"))
     deck = session.get("deck") or {}
     if deck.get("added") or deck.get("deleted"):
         battle = dict(battle)
@@ -189,7 +189,8 @@ def _rules(state: dict, session: dict, multiplier: Decimal, *, disabled_index=No
                                                confirm_left=battle.get("confirm_left"),
                                                owned_count=count, battle=battle, strict=False)
     if options["confirm_max"] < confirm_min:
-        return None, unmodelled
+        confirm_min = options["confirm_max"]
+        unmodelled.append("confirm_min_impossible")
     unmodelled += ["?"] * unknown
     rules = score.Rules(confirm_min=confirm_min, stage_multiplier=multiplier, rank_sum_max=rank_sum,
                         forced_slots=forced_slots, same_rank_linked=same_rank_linked, **options)
@@ -199,6 +200,12 @@ def _rules(state: dict, session: dict, multiplier: Decimal, *, disabled_index=No
 RANK_SUM = re.compile(r"合計ランクが([0-9]+)以下")   # live 2026-12-20 S2 stage
 FORCED_RANDOM = "強制的に選ばれる"
 FORCED_SAME_RANK = "同ランクのフォトカードが強制的に"
+
+
+def is_rank_linked(effect: str) -> bool:
+    return "同ランク" in effect and "強制" in effect
+
+
 INSIGHT_DISABLE = "心得の効果が無効になる"
 OFF_ATTR_RATIO = Decimal("0.55")   # dump junk & save changes when cur_mul <= 0.55 * peak future mul
 
@@ -206,6 +213,52 @@ OFF_ATTR_RATIO = Decimal("0.55")   # dump junk & save changes when cur_mul <= 0.
 def forced_key(battle: dict, session: dict) -> tuple:
     return (session.get("season"), session.get("week"), battle.get("turn"), battle.get("confirm_left"),
             battle.get("change_left"))
+
+
+def hand_key(screen, battle: dict, session: dict) -> list:
+    """Slots survive raising/lowering, but not replacement, a new stage or a new deal."""
+    return [screen, *forced_key(battle, session), len(battle.get("hand") or ())]
+
+
+def expand_linked(hand, chosen):
+    ranks = {hand[i].get("rank") for i in chosen} - {None}
+    return chosen | {i for i, c in enumerate(hand) if c.get("selectable", True) and c.get("rank") in ranks}
+
+
+def selection_problem(state, kind, chosen, *, linked=False, forced=()):
+    """Check the final zero-based selection, including any automatic raises, before input."""
+    battle = state["battle"]
+    hand = battle["hand"]
+    rules, _ = _rules(state, state.get("session") or {}, Decimal(1))
+    if not chosen or any(type(i) is not int or not 0 <= i < len(hand) for i in chosen):
+        return "incomplete"
+    if len(chosen) > (CHANGE_MAX if kind == "change" else rules.confirm_max):
+        return "too_many_cards"
+    if not set(forced).union(s - 1 for s in rules.forced_slots) <= chosen:
+        return "forced_selection"
+    if any(not hand[i].get("selectable", True) and not hand[i].get("selected") for i in chosen):
+        return "blocked_card"
+    if (linked or rules.same_rank_linked) and expand_linked(hand, chosen) != chosen:
+        return "linked_selection"
+    if kind == "play" and rules.rank_sum_max is not None:
+        ranks = [hand[i].get("rank") for i in chosen]
+        if any(r is None for r in ranks) or sum(ranks) > rules.rank_sum_max:
+            return "rank_sum"
+    return None
+
+
+def no_legal_play(state):
+    """Separate a proven hard conflict from a transient missing recommendation."""
+    battle, session = state["battle"], state.get("session") or {}
+    hand = battle["hand"]
+    if battle.get("change_left") != 0 or not hand or any(c.get("rank") is None for c in hand):
+        return False
+    rules, _ = _rules(state, session, Decimal(1))
+    # Additional cards can only increase the sum/count. Test the smallest possible groups.
+    required = {s - 1 for s in rules.forced_slots}
+    groups = [required] if required else [{i} for i, c in enumerate(hand) if c.get("selectable", True)]
+    return bool(groups) and all(selection_problem(state, "play", expand_linked(hand, g) if rules.same_rank_linked else g)
+                                for g in groups)
 
 
 def _forced_slots(battle: dict, effect_text: str) -> tuple[int, ...]:
@@ -543,6 +596,37 @@ def missing_locked_role(state: dict, session: dict) -> bool:
             and not session.get("stage_roles"))
 
 
+def _fallback_unplayable(cards, hand, rules: score.Rules, battle: dict, session: dict, strategy: dict,
+                         build_role, stage: stage_effects.StageEffect, unmodelled: list[str], *,
+                         reason_code: str = "fallback_play") -> dict | None:
+    """Only a scoring minimum may be missed. Never relax a constraint on actual input."""
+    selectable = [slot for slot in range(1, len(cards) + 1) if not cards[slot - 1].blocked]
+    if not selectable:
+        return None
+    effect_text = (session.get("stage_rules") or {}).get("effect_text")
+    change_left = battle.get("change_left") or 0
+    drawless = no_draw(len(hand), effect_text)
+    role_meta = {"role_target": strategy["role_target"], "build_role": build_role, "aim_role": build_role,
+                 "reason_code": reason_code}
+    if change_left > 0 and not drawless and stage.hidden_draw != "all" and "confirm_min_impossible" not in unmodelled:
+        throw = _legal_change(selectable, cards, rules)
+        if throw:
+            return {"kind": "change", "cards": [slot - 1 for slot in throw], "role": "change", "expected": 0,
+                    "after": None, "zone": False, "keep_changes": False, "alternatives": [],
+                    "highlight": [hand[slot - 1]["box"] for slot in throw],
+                    "unmodelled": list(unmodelled) + ["fallback_play"], "strategy": strategy, **role_meta}
+    if rules.confirm_min == 1 and "confirm_min_impossible" not in unmodelled:
+        return None
+    found = score.best_plays(cards, replace(rules, confirm_min=1), limit=1)
+    if not found:
+        return None
+    play = found[0]
+    return {"kind": "play", "cards": [slot - 1 for slot in play.selected], "scoring": [slot - 1 for slot in play.scoring],
+            "role": play.role, "expected": 0, "after": None, "zone": False, "keep_changes": True,
+            "alternatives": [], "highlight": [hand[slot - 1]["box"] for slot in play.selected],
+            "unmodelled": list(unmodelled) + ["fallback_play"], "strategy": strategy, **role_meta}
+
+
 def _role_lock(state, session, rules, cards, hand, strategy, *, build_role=None, effect=stage_effects.NONE):
     """Only the first scored role counts in this stage: before it, pick the role with the best repeated value; after it,
     play only that role, changing (or, with no change left, playing as discards) the cards that do not build it."""
@@ -553,7 +637,8 @@ def _role_lock(state, session, rules, cards, hand, strategy, *, build_role=None,
     # retaining all distinct results avoids mistaking a truncated ranking for absence of the locked role.
     plays = score.best_plays(cards, rules, limit=None)
     if not plays:
-        return None
+        return _fallback_unplayable(cards, hand, rules, battle, session, strategy, build_role, effect,
+                                    ["role_lock"], reason_code="locked_role")
     roles_seen = session.get("stage_roles") or []
     if not roles_seen:
         def value(play):
@@ -600,7 +685,10 @@ def _role_lock(state, session, rules, cards, hand, strategy, *, build_role=None,
             throw = [slot - 1 for slot in (chosen["discard"] if chosen else cands[0][1])]
         else:
             keep = sorted(pool, key=lambda slot: -_keep_value(cards, slot, pool))[:min(3, max(0, len(pool) - 1))]
-            throw = [slot - 1 for slot in pool if slot not in keep and not cards[slot - 1].blocked][:5]
+            discard = _legal_change([slot for slot in pool if slot not in keep], cards, rules)
+            if not discard:
+                kind, discard = "play", plays[0].selected
+            throw = [slot - 1 for slot in discard]
     else:
         # A discard is still a real confirm: use a legal selection (exact count/rank sum included), even with ≤3 cards.
         throw = [slot - 1 for slot in plays[0].selected]
@@ -613,32 +701,72 @@ BLIND_PLAY = 5
 CHANGE_MAX = 5
 
 
+def _blind_pick(pool: list[int], must: list[int], limit: int) -> list[int]:
+    if limit <= 0:
+        return []
+    ordered = list(must) + [i for i in pool if i not in must]
+    seen, out = set(), []
+    for i in ordered:
+        if i not in seen:
+            seen.add(i)
+            out.append(i)
+        if len(out) >= limit:
+            break
+    return sorted(out)
+
+
 def _advise_hidden(state: dict, session: dict, strategy: dict, hand: list) -> dict | None:
     """Face-down cards (a stage effect, live 2026-12-19 S1 W8: all eight dealt face down). The visible cards are scored on
     their own. Face-down cards scored almost nothing when played (five blind cards: 160 pt), so while changes remain they
     are discarded (with the visible discards, at most CHANGE_MAX) unless the visible play already reaches the goal; with
-    no change left and nothing visible, five are played blind."""
+    no change left and nothing visible, blind cards are played up to confirm_max."""
     build_role = roles.resolve_build_role(session, strategy["role_target"])
     role_meta = {"role_target": strategy["role_target"], "build_role": build_role, "aim_role": build_role, "reason_code": None}
     shown = [index for index, card in enumerate(hand) if not card.get("hidden")]
     hidden = [index for index, card in enumerate(hand) if card.get("hidden") and card.get("selectable", True)]
+    selectable_all = [index for index, card in enumerate(hand) if card.get("selectable", True)]
     if not hidden and not shown:
         return None
-    change_left = (state.get("battle") or {}).get("change_left") or 0
+    battle = state.get("battle") or {}
+    rules_now, _ = _rules(state, session, Decimal(1))
+    confirm_min = rules_now.confirm_min if rules_now is not None else 1
+    confirm_max = rules_now.confirm_max if rules_now is not None else BLIND_PLAY
+    forced_orig = [i for i in (battle.get("forced_cards") or ()) if isinstance(i, int) and 0 <= i < len(hand)]
+    forced_shown = [i for i in forced_orig if i in shown]
+    forced_hidden = [i for i in forced_orig if i in hidden]
+    change_left = battle.get("change_left") or 0
     stage = stage_effects.of_session(state["screen"], session)
-    if (state["screen"] == "battle_stage" and no_draw(len(hand), (session.get("stage_rules") or {}).get("effect_text"))
-            or stage.hidden_draw == "all"):   # a change would only bring more backs
+    effect = (session.get("stage_rules") or {}).get("effect_text") if state["screen"] == "battle_stage" else None
+    if no_draw(len(hand), effect) or stage.hidden_draw == "all":  # match plan_battle before dropping hidden cards
         change_left = 0
     if change_left > 0 and not shown:
-        return {"kind": "change", "cards": hidden[:CHANGE_MAX], "role": "change", "expected": None, "after": None,
-                "zone": False, "keep_changes": False, "alternatives": [], "highlight": [hand[i]["box"] for i in hidden[:CHANGE_MAX]],
+        picked = _blind_pick(hidden, forced_hidden, min(CHANGE_MAX, len(hidden)))
+        if not picked:
+            return None
+        return {"kind": "change", "cards": picked, "role": "change", "expected": None, "after": None,
+                "zone": False, "keep_changes": False, "alternatives": [], "highlight": [hand[i]["box"] for i in picked],
                 "unmodelled": ["hidden"], "strategy": strategy, "hidden": len(hidden), **role_meta}
     if shown:
-        inner = dict(state, battle=dict(state.get("battle") or {},
-                                         change_left=change_left, hand=[dict(hand[i], index=n) for n, i in enumerate(shown)]))
-        advice = advise(inner, session, strategy)
+        inner_battle = dict(battle, change_left=change_left, hand=[dict(hand[i], index=n) for n, i in enumerate(shown)])
+        if forced_orig:
+            inner_battle["forced_cards"] = [shown.index(i) for i in forced_shown]
+        advice = advise(dict(state, battle=inner_battle), session, strategy)
         if advice is None:
-            return None
+            if not selectable_all:
+                return None
+            if change_left > 0:
+                picked = _blind_pick(hidden + [i for i in shown if hand[i].get("selectable", True)], forced_orig,
+                                     min(CHANGE_MAX, len(selectable_all)))
+                return {"kind": "change", "cards": picked, "role": "change", "expected": None, "after": None,
+                        "zone": False, "keep_changes": False, "alternatives": [],
+                        "highlight": [hand[i]["box"] for i in picked], "unmodelled": ["hidden"],
+                        "strategy": strategy, "hidden": len(hidden), **role_meta}
+            limit = min(confirm_max, max(confirm_min, 1), len(selectable_all))
+            picked = _blind_pick([i for i in shown if hand[i].get("selectable", True)] + hidden, forced_orig, limit)
+            return {"kind": "play", "cards": picked, "role": "blind", "expected": None, "after": None,
+                    "zone": False, "keep_changes": True, "alternatives": [],
+                    "highlight": [hand[i]["box"] for i in picked], "unmodelled": ["hidden"],
+                    "strategy": strategy, "hidden": len(hidden), **role_meta}
         for key in ("cards", "scoring"):
             advice[key] = [shown[i] for i in advice.get(key) or ()]
         if "keep" in advice:
@@ -648,14 +776,22 @@ def _advise_hidden(state: dict, session: dict, strategy: dict, hand: list) -> di
         # Only the first hand is face down: later draws are visible, so with a full play in sight the backs leave with it.
         first_only = stage.hidden_initial and len(shown) >= 5 and advice["kind"] == "play"
         if hidden and change_left > 0 and not first_only and (advice["kind"] == "change" or not advice.get("keep_changes")):
-            discards = hidden + [i for i in advice["cards"] if advice["kind"] == "change"]
-            advice.update(kind="change", cards=sorted(discards[:CHANGE_MAX]), zone=False, role=None,
+            discards = _blind_pick(hidden + [i for i in advice["cards"] if advice["kind"] == "change"], forced_orig,
+                                   min(CHANGE_MAX, len(selectable_all)))
+            advice.update(kind="change", cards=discards, zone=False, role=None,
                           expected=None, after=None, keep_changes=False,
-                          highlight=[hand[i]["box"] for i in sorted(discards[:CHANGE_MAX])])
-        elif advice["kind"] == "play" and hidden and advice.get("scoring") and (state["battle"].get("confirm_left") or 1) > 1:
+                          highlight=[hand[i]["box"] for i in discards])
+        elif advice["kind"] == "play" and hidden and advice.get("scoring") and (battle.get("confirm_left") or 1) > 1:
             _play_backs(advice, hidden, hand, state, session)
+        elif advice["kind"] == "play" and forced_hidden:
+            merged = _blind_pick(advice["cards"], forced_orig, min(confirm_max, len(selectable_all)))
+            advice["cards"] = merged
+            advice["highlight"] = [hand[i]["box"] for i in merged]
         return advice
-    cards = hidden[:BLIND_PLAY]
+    limit = min(BLIND_PLAY, confirm_max, len(hidden))
+    cards = _blind_pick(hidden, forced_hidden, limit)
+    if not cards:
+        return None
     return {"kind": "play", "cards": cards, "role": "blind", "expected": None, "after": None, "zone": False,
             "keep_changes": True, "alternatives": [], "highlight": [hand[i]["box"] for i in cards], "unmodelled": ["hidden"],
             "strategy": strategy, "hidden": len(hand), **role_meta}
@@ -667,10 +803,13 @@ def _play_backs(advice: dict, hidden: list[int], hand: list, state: dict, sessio
     rules, _ = _rules(state, session, Decimal(1))
     if rules is None or rules.rank_sum_max is not None or any(e.max_submitted is not None for e in rules.turn_effects):
         return
-    extra = [i for i in advice["cards"] if i not in advice["scoring"]]
-    room = max(len(advice["cards"]), rules.confirm_max) - len(advice["scoring"])
-    advice["cards"] = sorted(advice["scoring"] + (hidden + extra)[:room])
-    advice["highlight"] = [hand[i]["box"] for i in advice["cards"]]
+    forced = [i for i in ((state.get("battle") or {}).get("forced_cards") or ()) if isinstance(i, int) and 0 <= i < len(hand)]
+    base = list(dict.fromkeys([*advice["scoring"], *forced]))
+    extra = [i for i in advice["cards"] if i not in base]
+    limit = rules.confirm_max
+    picked = _blind_pick(hidden + extra, base, min(limit, len(hand)))
+    advice["cards"] = picked
+    advice["highlight"] = [hand[i]["box"] for i in picked]
 
 
 def _boosted_positions(rules: score.Rules) -> set[str]:
@@ -794,6 +933,7 @@ def _legal_change(discard: list[int], cards, rules: score.Rules) -> list[int]:
     """Never exchange a protected card incidentally through a forced rank group."""
     if not set(rules.forced_slots) <= set(discard):
         return []
+    discard = sorted(discard, key=lambda slot: slot not in rules.forced_slots)
     if not rules.same_rank_linked:
         return discard[:CHANGE_MAX] if set(rules.forced_slots) <= set(discard[:CHANGE_MAX]) else []
     out: list[int] = []
@@ -806,7 +946,7 @@ def _legal_change(discard: list[int], cards, rules: score.Rules) -> list[int]:
         if len(out) + len(group) <= CHANGE_MAX and set(group) <= set(discard):
             out.extend(group)
             seen_ranks.add(r)
-    return sorted(out)
+    return sorted(out) if set(rules.forced_slots) <= set(out) else []
 
 
 def _flush_draw_key(draw, cards, rules: score.Rules, boosted: set[str], num_boosted: bool) -> tuple:
@@ -865,7 +1005,7 @@ def selected_play(state: dict, session: dict) -> dict | None:
     scored, _ = _cards([hand[i] for i in shown], effect, battle.get("turn"))
     slots = tuple(shown.index(i) + 1 for i in cards)
     play = score.score_selection(scored, slots, rules)
-    legal = play is not None
+    legal = play is not None and "confirm_min_impossible" not in unmodelled
     if play is None:     # price it anyway, so the panel can say what it would have been
         free = replace(rules, confirm_min=1, confirm_max=5, rank_sum_max=None, forced_slots=(), same_rank_linked=False)
         play = score.score_selection(scored, slots, free)
@@ -967,7 +1107,7 @@ def _order_trial(names, play: score.Play, trace: dict, factor: Decimal) -> dict:
 def advise(state: dict, session: dict, strategy: dict | None = None) -> dict | None:
     """Best play for the visible hand, or None when the readings are not complete enough to score."""
     advice = _advise(state, session, strategy)
-    if advice:
+    if advice and "fallback_play" not in advice.get("unmodelled", ()):
         advice.update(play_breakdown(state, session, advice))
         advice["skill"] = skills.advise(state, session, advice)
     return advice
@@ -997,6 +1137,8 @@ def _advise(state: dict, session: dict, strategy: dict | None = None) -> dict | 
     turn = battle.get("turn")
     cards, loose_marks = _cards(hand, stage, turn)
     build_role = roles.resolve_build_role(session, strategy["role_target"])
+    if "confirm_min_impossible" in unmodelled:
+        return _fallback_unplayable(cards, hand, rules, battle, session, strategy, build_role, stage, unmodelled)
     if state["screen"] == "battle_stage" and ROLE_LOCK in str((session.get("stage_rules") or {}).get("effect_text") or ""):
         locked = _role_lock(state, session, rules, cards, hand, strategy, build_role=build_role, effect=stage)
         if locked:
@@ -1018,12 +1160,15 @@ def _advise(state: dict, session: dict, strategy: dict | None = None) -> dict | 
     if simulate:
         goal = gap if tier == "success" and battle["confirm_left"] == 1 else want
         plays = _disabled_plays(cards, state, session, rules, goal)
+        if not plays:
+            plays = score.best_plays(cards, rules, limit=8)
     else:
         plays = score.best_plays(cards, rules, limit=None if drawless else 8)
     if order_unknown:
         plays = sorted((_any_order(cards, play, rules) for play in plays), key=lambda play: -play.points)
     if not plays:
-        return None
+        return _fallback_unplayable(cards, hand, rules, battle, session, strategy, build_role, stage,
+                                    unmodelled + [f"mark:{mark}" for mark in loose_marks])
     # Direct-play tie-breaking (Design): prefer matching build_role on exact score ties; never downgrade points.
     best = plays[0]
     if build_role:

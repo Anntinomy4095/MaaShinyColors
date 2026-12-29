@@ -45,12 +45,13 @@ class CoreTests(unittest.TestCase):
         from agent.core.true_end import team_v2
 
         def vector(cid, prior):
-            return SimpleNamespace(feature=SimpleNamespace(card=SimpleNamespace(card_id=cid)), priors=lambda slot: (prior,) * 7)
+            return SimpleNamespace(feature=SimpleNamespace(card=SimpleNamespace(card_id=cid)),
+                                   ur_support=cid == "b-5", priors=lambda slot: (prior,) * 7)
         rows = tuple(vector(f"{idol}-{n}", 10 * n + k) for k, idol in enumerate("abcdef") for n in range(1, 6))
         idols = {v.feature.card.card_id: v.feature.card.card_id[0] for v in rows}
         with patch.object(team_v2, "PREFILTER_PER_ROLE", 1), patch.object(team_v2, "PREFILTER_TOP", 2):
             got = {v.feature.card.card_id for v in team_v2._prefilter(rows, "active", frozenset({"a-1"}), idols)}
-        self.assertEqual(got, {"a-1", *(f"{idol}-5" for idol in "abcdef")})
+        self.assertEqual(got, {"a-1", "b-4", *(f"{idol}-5" for idol in "abcdef")})
 
     def test_rated_sets_lead_the_cores_and_are_rated_for_the_next_p(self):
         rated = [r for r in self.cores["Vo"] if "rating" in r]

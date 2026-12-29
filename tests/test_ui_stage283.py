@@ -1018,7 +1018,7 @@ class Stage283ContractTests(unittest.TestCase):
         self.assertIn("core.HistoryChanged += (_, _) => _stage283?.RouteChanged(core.Source);", form)
         self.assertNotIn("SetBall", form)
         self.assertIn("if (error is null) { watch.Reread(); }", form)
-        self.assertIn("new Stage283Overrides(SelectionLoopBudget.Root(), watch.SessionInsights);", form)
+        self.assertIn("new Stage283Overrides(RepoPaths.Root(), watch.SessionInsights);", form)
         # a Maa run or scan starting stops an idle worker at once (the host's run edge)
         keep_awake = form[form.index("private void KeepAwakeTick(bool running)"):][:400]
         self.assertIn("if (running) { _stage283?.RunStarted(); }", keep_awake)

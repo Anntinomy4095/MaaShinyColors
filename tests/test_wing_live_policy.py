@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from agent.core import wing_live_policy as wlp
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO2 = ROOT / "dev_assets/private/recordings/wing-demo2-20261006-0106-02"
@@ -94,6 +95,7 @@ class ExcellentCardTests(unittest.TestCase):
                                                                          ("Vo", False)])
         # rivals' judgement labels beside the ranking panel are not our appeal animation
         self.assertEqual(wsc.live_phase(down + [("Perfect!", (878, 189, 128, 42))], hand), "select_card")
+        self.assertEqual(wsc.live_phase(down + [("Perfect!", (881, 435, 120, 38))], hand), "select_card")
         self.assertIsNone(wsc.live_phase(down + [("Perfect!", (420, 300, 200, 60))], hand))
         import numpy as np
         image = np.full((720, 1280, 3), (250, 200, 230), dtype=np.uint8)
@@ -105,6 +107,17 @@ class ExcellentCardTests(unittest.TestCase):
         raised = np.roll(image, -wsc.LIVE_EXCELLENT_LIFT, axis=0)
         self.assertEqual(wsc.live_hand(down[::2], raised)[1], {"slot": 2, "attribute": "All", "raised": True})
         self.assertIsNone(wsc.live_hand(down[::2], np.full_like(image, 200))[1]["attribute"])
+
+
+    def test_raised_card_with_one_missing_neighbour_needs_a_matching_tooltip(self):
+        from agent.core import wing_screen as wsc
+        shown = [("Vi.", (450, 640, 35, 29)), ("Vi.", (681, 607, 36, 29))]
+        tip = [("ビジュアルアピール", (492, 491, 172, 22)), ("Visual1倍アピール", (496, 517, 144, 23))]
+        hand = wsc.live_hand(shown)
+        self.assertIsNone(wsc.live_phase(shown, hand))
+        self.assertEqual(wsc.live_phase(shown + tip, hand), "select_judge")
+        self.assertIsNone(wsc.live_phase(shown + tip + [("Perfect!", (420, 300, 200, 60))], hand))
+        self.assertIsNone(wsc.live_phase(shown + tip, wsc.live_hand([shown[0], ("Da.", shown[1][1])])))
 
 
 class StarterCardTests(unittest.TestCase):
@@ -358,6 +371,7 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(wlp.target_judge([{**j, "present": not j["left"]} for j in a["live_state"]["judges"]],
                                           primary="Vo", estimate=None)["attribute"], "Da")   # the user hit Da
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000794.png")
     def test_excellent_card_on_old_demo_frames(self):
         from agent.core import wing_screen as wsc
         from tools import wing_demo_replay as replay
@@ -365,6 +379,7 @@ class NativeTests(unittest.TestCase):
             hand = wsc.live_hand(_ocr(seq), replay.load_rgb(DEMO2 / f"frame-{seq:06d}.png"))
             self.assertEqual(hand[slot - 1], {"slot": slot, "attribute": "All", "raised": False}, seq)
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000671.png")
     def test_recorded_play_replay(self):
         from tools import wing_play_replay
         summary = wing_play_replay.analyse("boxes")["summary"]

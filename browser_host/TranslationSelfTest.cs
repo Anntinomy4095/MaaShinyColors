@@ -391,7 +391,7 @@ internal static class TranslationSelfTest
                 if (frames[i] is { } frame) { g.DrawImage(frame, x + (80 - frame.Width) / 2, 126); drawn++; frame.Dispose(); }
             }
         }
-        var folder = Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "ui-selftest");
+        var folder = Path.Combine(RepoPaths.Root(), "dev_assets", "private", "ui-selftest");
         Directory.CreateDirectory(folder);
         strip.Save(Path.Combine(folder, "translation-ball.png"), ImageFormat.Png);
         // A 4x crop of the hint row for inspection.
@@ -410,7 +410,7 @@ internal static class TranslationSelfTest
     /// command-line switch still forces it on. Pure file I/O under the self-test folder.</summary>
     private static void BallPrefsChecks(BrowserHostOptions options, Dictionary<string, bool> checks)
     {
-        var folder = Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "ui-selftest");
+        var folder = Path.Combine(RepoPaths.Root(), "dev_assets", "private", "ui-selftest");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "translation-ball.host-window.json");
         File.Delete(path);

@@ -27,7 +27,7 @@ import itertools
 import math
 from typing import Any, Iterable, Mapping
 
-from agent.core.team_slot_rules import guest_only
+from agent.core.team_slot_rules import guest_only, is_ur_support
 
 ATTRIBUTES = ("Vo", "Da", "Vi")
 RARITIES = ("UR", "SSR", "SR", "R")
@@ -272,6 +272,7 @@ def select_team(cards: Iterable[Mapping[str, Any] | CardRecord], primary: str = 
                              rejected)
 
     locked_ids = {s.card.id for s in scored.values() if s.card.locked}
+    ur_ids = {s.card.id for s in scored.values() if is_ur_support(s.card)}
     if len(locked_ids) > 5:
         return TeamSelection("rejected", best_p.id, (), None, None, 0.0, ("more_than_5_locked_s_cards",), None,
                              rejected)
@@ -285,6 +286,8 @@ def select_team(cards: Iterable[Mapping[str, Any] | CardRecord], primary: str = 
             return None, ("hard:primary_starters_lt_3",)
         if not locked_ids <= {x.card.id for x in starters} | {guest.card.id}:
             return None, ("hard:locked_card_missing",)
+        if len(ur_ids.intersection(x.card.id for x in (*starters, guest))) > 1:
+            return None, ("hard:multiple_ur_supports",)
         idols = [idol_key(p_card)] + [idol_key(m.card) for m in starters + (guest,)]
         if len(set(idols)) != len(idols):
             return None, ("hard:duplicate_idol",)

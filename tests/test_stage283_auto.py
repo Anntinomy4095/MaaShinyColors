@@ -53,6 +53,80 @@ def settle(state, memory=None, options=None):
 
 
 class BattleTests(unittest.TestCase):
+    def test_linked_limits_and_blocked_sibling_from_policy_to_input(self):
+        state = battle_state(screen="battle_stage", change=0)
+        session = state["session"]
+        session["insights"] = ["慎重な選択"]
+        session["stage_rules"]["effect_text"] = "選んだフォトカードと同ランクのフォトカードが強制的に選択される"
+        battle = state["battle"]
+        battle["multiplier"] = {"attr": "Vo", "value": 2}
+        for i, card in enumerate(battle["hand"]):
+            card["rank"] = 9 if i < 4 else 8
+        state["advice"] = policy.advise(state, session)
+        self.assertIsNone(state["advice"])
+        self.assertEqual(settle(state)[0]["reason"], "advice:no_legal_play")
+        state["advice"] = {"kind": "play", "cards": [1, 2, 3]}
+        self.assertEqual(settle(state)[0]["reason"], "advice:too_many_cards")
+        battle["hand"][0]["selectable"] = False
+        state["advice"] = policy.advise(state, session)
+        self.assertEqual(state["advice"]["cards"], [1, 2, 3])
+        tap, memory = settle(state)
+        self.assertEqual(tap["expect"]["index"], 1)
+        for i in (1, 2, 3):
+            battle["hand"][i]["selected"] = True
+        self.assertEqual(settle(state, memory)[0]["action"], "confirm")
+
+    def test_new_limit_invalidates_queued_taps_and_confirmation(self):
+        state = battle_state(screen="battle_stage")
+        _, memory = settle(state)
+        state["session"]["stage_rules"]["effect_text"] = "選んだフォトカードの合計ランクが5以下でないと確定できない"
+        state["battle"]["hand"][0]["selected"] = True
+        state["t"] = 1
+        self.assertEqual(settle(state, memory)[0]["reason"], "advice:rank_sum")
+        state["battle"]["hand"][2]["selected"] = True
+        self.assertEqual(settle(state)[0]["reason"], "advice:rank_sum")
+
+    def test_linked_rank_single_tap_then_confirm(self):
+        def frame(selected=()):
+            s = battle_state(selected, screen="battle_stage", advice={"kind": "play", "cards": [0]})
+            s["session"]["stage_rules"]["effect_text"] = "選んだフォトカードと同ランクのフォトカードが強制的に選択される"
+            s["battle"]["hand"][1]["rank"] = s["battle"]["hand"][0]["rank"]
+            return s
+        tap, mem = settle(frame())
+        self.assertEqual(tap["action"], "tap_card")
+        self.assertNotIn("batch", tap["expect"])
+        finish, _ = settle(frame([0, 1]), mem)
+        self.assertEqual(finish["action"], "confirm")
+
+    def test_linked_pair_observed_at_takeover_without_stage_title(self):
+        def frame(selected):
+            s = battle_state(selected, screen="battle_stage", advice={"kind": "play", "cards": [0]})
+            s["battle"]["hand"][1]["rank"] = s["battle"]["hand"][0]["rank"]
+            return s
+        _, mem = settle(frame([]))
+        decision, _ = settle(frame([0, 1]), mem)
+        self.assertEqual(decision["action"], "confirm")
+
+    def test_manual_pair_does_not_establish_linkage(self):
+        def frame(selected):
+            s = battle_state(selected, screen="battle_stage", advice={"kind": "play", "cards": [0, 1]})
+            s["battle"]["hand"][1]["rank"] = s["battle"]["hand"][0]["rank"]
+            return s
+        _, mem = settle(frame([]))
+        _, mem = step(frame([0]), mem)
+        decision, mem = settle(frame([0, 1]), mem)
+        self.assertEqual(decision["action"], "confirm")
+        self.assertFalse(mem["linked_rank"])
+
+    def test_unexpected_link_does_not_loop(self):
+        def frame(selected):
+            return battle_state(selected, screen="battle_stage", advice={"kind": "play", "cards": [0]})
+        first, mem = settle(frame([]))
+        second, mem = settle(frame([0, 1]), mem)
+        self.assertEqual([first["expect"]["index"], second["expect"]["index"]], [0, 1])
+        decision, _ = settle(frame([]), mem)
+        self.assertEqual(decision["reason"], "advice:selection_cycle")
+
     def test_new_advice_invalidates_a_still_tappable_batch_target(self):
         _, memory = settle(battle_state())
         next_hand = battle_state(selected=(0,), advice={"kind": "play", "cards": [0, 4]}, t=1)
@@ -358,14 +432,15 @@ class StageEffectTests(unittest.TestCase):
                 "targets": {"page": "board_stage", "exp": exp, "reroll_cost": cost,
                             "buttons": {"start": [320, 525, 180, 60], "reroll": [530, 525, 185, 60]}}}
 
-    def test_first_stage_and_each_season_have_a_bounded_reroll_budget(self):
+    def test_first_stage_and_each_season_have_exp_governed_rerolls(self):
         memory = {}
-        for cost in (100, 150, 200):
-            decision = auto.plan_board(self.board(cost=cost), auto.options_of({}), memory)
+        for cost in (100, 150, 200, 250):
+            decision = auto.plan_board(self.board(exp=1000, cost=cost), auto.options_of({}), memory)
             self.assertEqual(decision["action"], "reroll_effect")
-        self.assertEqual(auto.plan_board(self.board(), auto.options_of({}), memory)["action"], "start_stage")
-        self.assertEqual(memory["rerolls"], 3)
-        self.assertEqual(auto.plan_board(self.board(season=2), auto.options_of({}), memory)["action"], "reroll_effect")
+        self.assertEqual(memory["rerolls"], 4)
+        # S1 stops once exp - cost drops below EXP_KEEP_AFTER_REROLL_S1 (150).
+        self.assertEqual(auto.plan_board(self.board(exp=399, cost=250), auto.options_of({}), memory)["action"], "start_stage")
+        self.assertEqual(auto.plan_board(self.board(season=2, exp=400, cost=400), auto.options_of({}), memory)["action"], "reroll_effect")
         self.assertEqual((memory["reroll_stage"], memory["rerolls"]), ([2, 8], 1))
 
     def test_missing_or_good_fresh_effect_never_uses_the_old_bad_one(self):
@@ -376,9 +451,11 @@ class StageEffectTests(unittest.TestCase):
             self.assertNotIn("reroll_effect", actions)
 
     def test_only_read_sampled_prices_and_sufficient_exp_can_reroll(self):
-        for exp, cost in ((None, 100), (249, 100), (1000, None), (1000, 0), (1000, -100), (1000, 900)):
+        for exp, cost in ((None, 100), (249, 100), (1000, None), (1000, 0), (1000, -100), (5000, 3050), (1000, 125)):
             self.assertNotEqual(auto.plan_board(self.board(exp=exp, cost=cost), auto.options_of({}), {}).get("action"),
                                 "reroll_effect")
+        # S2+ accepts higher scaled reroll prices (up to 3000, multiples of 50) when EXP suffices.
+        self.assertEqual(auto.plan_board(self.board(season=2, exp=1000, cost=900), auto.options_of({}), {})["action"], "reroll_effect")
         # S3 (300) and S4 (400) reroll prices are now accepted when affordable.
         self.assertEqual(auto.plan_board(self.board(exp=450, cost=300), auto.options_of({}), {})["action"], "reroll_effect")
         self.assertEqual(auto.plan_board(self.board(exp=250), auto.options_of({}), {})["action"], "reroll_effect")
@@ -393,21 +470,91 @@ class StageEffectTests(unittest.TestCase):
         sl = {"insights": ["ポジション：星と月", "思い出の数々", "アピールテクニック", "ポジション：ステラ", "ダブルアピール"]}
         self.assertEqual(auto.stage_effect_risk("手札や心得の順番を入れ替えることができない", 4, sl), 0)
         self.assertEqual(auto.stage_effect_risk("確定した時、手札からランダムなフォトカードを2枚使用済みにする", 4, sl), 1)
+        self.assertEqual(auto.stage_effect_risk("5枚のフォトカードを確定しなければ、パフォーマンスptには反映されません", 4, sl), 1)
+        self.assertEqual(auto.stage_effect_risk("5枚のフォトカードを確定しなければ、パフォーマンスptには反映されません", 4, {"insights": ["慎重な選択"]}), 4)
         self.assertEqual(auto.stage_effect_risk("毎ターンランダムに1枚のフォトカードが選択できなくなる", 4, sl), 2)
         self.assertEqual(auto.stage_effect_risk("すべての心得を裏返して、シャッフルする", 4, sl), 3)
-        self.assertEqual(auto.stage_effect_risk("2ターン目以降の各ターン、1枚の心得の効果が無効になる", 4, sl), 3)
+        self.assertEqual(auto.stage_effect_risk("すべての心得を裏返して、シャッフルする", 4, {"insights": []}), 0)
+        self.assertEqual(auto.stage_effect_risk("すべての心得を裏返して、シャッフルする", 4, {"insights": ["アピールテクニック"]}), 0)
+        self.assertEqual(auto.stage_effect_risk("2ターン目以降の各ターン、1枚の心得の効果が無効になる", 4, sl), 2)
+        self.assertEqual(auto.stage_effect_risk("フォトカードの補充時、裏向きで配られる（変更、スキルによる追加は対象外）", 4, sl), 2)
         self.assertEqual(auto.stage_effect_risk("最初の手札が、裏向きで配られる", 4, sl), 4)
         # Insight-aware exemptions.
         self.assertEqual(auto.stage_effect_risk("変更回数が0でスタートする", 3, {"insights": ["背水の陣"]}), 0)
         self.assertEqual(auto.stage_effect_risk("変更回数が0でスタートする", 3, sl), 4)
         self.assertEqual(auto.stage_effect_risk("確定できる枚数-1", 2, {"insights": ["繋がる心"]}), 1)
         self.assertEqual(auto.stage_effect_risk("確定できる枚数-1", 2, sl), 4)
-        # S4 moderate effect (選択不可) kept at exp=560 / cost=400, rerolled at exp=800 / cost=400.
+        # For a moderate effect, keep enough for a second reroll at the next observed price step.
         self.assertFalse(auto.effect_is_bad("毎ターンランダムに1枚のフォトカードが選択できなくなる", sl, season=4, exp=560, cost=400))
-        self.assertTrue(auto.effect_is_bad("毎ターンランダムに1枚のフォトカードが選択できなくなる", sl, season=4, exp=800, cost=400))
+        self.assertFalse(auto.effect_is_bad("毎ターンランダムに1枚のフォトカードが選択できなくなる", sl, season=4, exp=800, cost=400))
+        self.assertTrue(auto.effect_is_bad("毎ターンランダムに1枚のフォトカードが選択できなくなる", sl, season=4, exp=850, cost=400))
         # High-EXP mental safety keeps メンタルダメージ.
         self.assertEqual(auto.stage_effect_risk("毎ターンメンタルダメージが30発生する", 3, sl, mental=400), 0)
         self.assertEqual(auto.stage_effect_risk("毎ターンメンタルダメージが30発生する", 3, sl, mental=260), 3)
+
+    def test_score_conflict_rerolls_or_stops_and_rechecks_new_effect(self):
+        def board(effect, exp, cost, t=0):
+            state = self.board(effect, exp=exp, cost=cost, season=3, t=t)
+            state["session"]["insights"] = ["慎重な選択"]
+            return state
+
+        bad = "５枚 のフォトカードを確定しなければ、パフォーマンスptには反映されません"
+        act, memory = settle(board(bad, 650, 300))
+        self.assertEqual(act["action"], "reroll_effect")
+        self.assertIn("心得最多出 3 张", act["reason"])
+        # Same effect after a verified spend. Use the final 350, then stop on an unaffordable conflict.
+        act, memory = settle(board(bad, 350, 350, 2), memory)
+        self.assertEqual(act["action"], "reroll_effect")
+        stop, _ = settle(board(bad, 0, 400, 4), memory)
+        self.assertEqual((stop["kind"], stop["reason"]), ("pause", "stage:score_impossible"))
+        good, _ = settle(board("確定できる枚数-1", 0, 400, 4), memory)
+        self.assertEqual(good["action"], "start_stage")
+        for cost in (None, 125):
+            self.assertEqual(settle(board(bad, 900, cost))[0]["kind"], "pause")
+        missing = board(bad, 900, 300)
+        del missing["targets"]["buttons"]["reroll"]
+        self.assertEqual(settle(missing)[0]["kind"], "pause")
+
+    def test_insights_must_settle_and_forgotten_cap_does_not_stop_entry(self):
+        state = self.board("ちょうど5枚", season=3, exp=100, cost=300)
+        _, memory = step(state)
+        state["session"].update(insights=["慎重な選択"], insight_count=1)
+        self.assertEqual(step(dict(state, t=1), memory)[0]["reason"], "unstable")
+        state["session"]["insight_count"] = 0
+        self.assertEqual(settle(state)[0]["action"], "start_stage")
+
+    def test_insight_combinations_change_reroll_priority(self):
+        cases = [
+            ("確定できる枚数-1", ["慎重な選択"], 0),
+            ("確定できる枚数-2", ["繋がる心"], 4),
+            ("5枚のフォトカードを確定しなければ", ["クイックアピール"], 3),
+            ("毎ターン引くフォトカードは3枚になる", ["慎重な選択"], 1),
+            ("毎ターン引くフォトカードは3枚になる", [], 3),
+            ("変更回数が0でスタートする", ["背水の陣", "好奇心旺盛"], 3),
+            ("変更回数が0でスタートする", ["背水の陣", "Grow to Glow"], 3),
+            ("すべてのアルファベットカードにデバフがかかる", ["撮影OK!"], 3),
+            ("すべてのアルファベットカードにデバフがかかる", ["アピールテクニック"], 0),
+            ("引くフォトカードが可能な限り別々のランクになる", ["分景"], 4),
+            ("引くフォトカードが可能な限り別々のランクになる", ["一対一"], 3),
+            ("手札からランダムなフォトカードを2枚使用済みにする", ["憧れの背中"], 3),
+            ("初期手札数-1", ["自慢の引き出し"], 1),
+            ("初期手札数-1", ["ストイックスタート"], 3),
+            ("選んだフォトカードと同ランクのフォトカードが強制的に選択される", ["慎重な選択"], 4),
+            ("フォトカードの補充時、裏向きで配られる", ["猛烈なアピール"], 4),
+            ("毎ターンランダムに1枚のフォトカードが選択できなくなる", ["猛烈なアピール"], 3),
+        ]
+        for text, names, level in cases:
+            with self.subTest(effect=text, insights=names):
+                self.assertEqual(auto.stage_effect_risk(text, session={"insights": names}), level)
+
+    def test_last_affordable_reroll_is_reserved_for_higher_risk(self):
+        effect = "フォトカードの補充時、裏向きで配られる"
+        frame = self.board(effect, season=4, exp=400, cost=400)
+        self.assertEqual(settle(frame)[0]["action"], "start_stage")
+        frame["session"]["insights"] = ["猛烈なアピール"]
+        self.assertEqual(settle(frame)[0]["action"], "reroll_effect")
+        self.assertFalse(auto.effect_is_bad("初期手札数-1", season=3, exp=600, cost=300))
+        self.assertTrue(auto.effect_is_bad("初期手札数-1", season=3, exp=650, cost=300))
 
     def test_forced_random_card_is_never_lowered(self):
         hand = [
@@ -426,6 +573,50 @@ class StageEffectTests(unittest.TestCase):
         # Must raise index 1 directly instead of trying to lower forced index 0.
         self.assertEqual((decision["action"], decision["expect"]["index"], decision["expect"]["selected"]), ("tap_card", 1, True))
         self.assertEqual(memory["forced_cards"], [0])
+
+        # Late pre-selection appearing on frame 2 updates forced_cards instead of lowering it.
+        memory2 = auto.new_memory()
+        early = dict(state, battle=dict(state["battle"], hand=[dict(hand[0], selected=False), hand[1]]))
+        auto.plan_battle(early, auto.options_of({}), memory2)
+        self.assertEqual(memory2["forced_cards"], [])
+        auto.plan_battle(state, auto.options_of({}), memory2)
+        self.assertEqual(memory2["forced_cards"], [0])
+
+    def test_unread_unselectable_card_marked_blocked_after_two_raise_misses(self):
+        hand = [
+            {"index": 0, "position": "S", "rank": 9, "selected": False, "selectable": True, "box": [195, 419, 86, 178]},
+            {"index": 1, "position": "S", "rank": 8, "selected": False, "selectable": True, "box": [281, 419, 86, 178]},
+        ]
+        state = {"screen": "battle_stage", "battle": {"turn": 1, "confirm_left": 5, "change_left": 1, "hand": hand},
+                 "targets": {"page": "battle", "buttons": {}}}
+        pending = {"action": "tap_card", "expect": {"screen": "battle_stage", "turn": 1, "confirm_left": 5,
+                                                     "count": 2, "index": 0, "selected": True}}
+        memory = auto.new_memory()
+        self.assertTrue(auto._tap_missed(pending, state, memory))
+        self.assertNotIn("blocked_cards", memory)
+        self.assertTrue(auto._tap_missed(pending, state, memory))
+        self.assertEqual(memory["blocked_cards"], [0])
+        self.assertEqual(memory["blocked_turn"], ["battle_stage", None, None, 1, 5, 1, 2])
+        self.assertEqual(memory["tap_misses"]["count"], 2)
+        state["battle"]["change_left"] = 0
+        state["battle"]["hand"][0]["rank"] = 13
+        state["advice"] = {"kind": "play", "cards": [0]}
+        self.assertEqual(auto.plan_battle(state, auto.options_of({}), memory)["action"], "tap_card")
+        self.assertNotIn("blocked_cards", memory)
+        self.assertNotIn("tap_misses", memory)
+
+    def test_active_skill_limit_stops_opening_support_after_cap(self):
+        memory = auto.new_memory()
+        memory["skills_fired"] = 2
+        state = {
+            "screen": "battle_stage",
+            "session": {"stage_rules": {"effect_text": "アクティブステージスキルが2回までしか使用できない"}},
+            "advice": {"skill": {"action": "fire", "slot": 1, "tag": "+センス", "amount": 2}},
+            "targets": {"loading": False},
+        }
+        self.assertIsNone(auto._plan_skill(state, memory, {}))
+        memory["skills_fired"] = 1
+        self.assertEqual(auto._plan_skill(state, memory, {})["action"], "open_support")
 
     def test_a_changed_effect_without_confirmed_exp_spend_is_not_repeated(self):
         decision, memory = settle(self.board())
@@ -842,6 +1033,31 @@ PLANS = {"plan_add": [237, 190, 120, 180], "plan_delete": [393, 190, 120, 180], 
 
 
 class BoardAndEntryTests(unittest.TestCase):
+    def test_known_work_report_can_be_taken_over(self):
+        popup = {"screen": "popup", "targets": {"page": "popup", "buttons": {"close": [545, 615, 190, 75]}}}
+        pending = {"action": "start_plan", "expect": {}}
+        self.assertEqual(auto.verify(pending, popup), "wait")
+        self.assertIsNone(auto.plan_popup(popup, {}, {}))
+        popup["targets"]["work_report"] = True
+        self.assertEqual(auto.verify(pending, popup), "ok")
+        self.assertEqual(auto.plan_popup(popup, {}, {})["action"], "close_popup")
+
+    def test_returning_board_must_advance_before_next_action(self):
+        for action, page in [("confirm_quit", "board_jishuren"), ("start_eigyo", "board_plan")]:
+            pending = {"action": action, "expect": {}}
+            self.assertEqual(auto.verify(pending, board(page, {})), "wait")
+            self.assertEqual(auto.verify(pending, board("board_stage", {}, loading=True)), "wait")
+            self.assertEqual(auto.verify(pending, board("board_stage", {})), "ok")
+        report = {"screen": "popup", "targets": {"page": "popup", "buttons": {"close": [545, 615, 190, 75]}}}
+        self.assertEqual(auto.verify(pending, report), "ok")
+        mem = auto.new_memory()
+        mem["pending"] = dict(pending, t0=0)
+        _, mem = step(board("board_plan", PLANS, "eigyo"), mem)
+        waiting, mem = step(board("board_plan", PLANS, "eigyo"), mem)
+        self.assertEqual(waiting["kind"], "wait")
+        decision, _ = settle(report, mem)
+        self.assertEqual(decision["action"], "close_popup")
+
     def test_lesson_genre_follows_main_attribute(self):
         decision, _ = settle(board("board_lesson", TABS, "Vo"), options={"main_attr": "Da"})
         self.assertEqual((decision["action"], decision["targets"][0]), ("choose_attr", TABS["tab_Da"]))
@@ -1348,8 +1564,8 @@ class Stage283AutoReplayTests(unittest.TestCase):
                 path = self.frames_dir / ("frame-%06d.png" % number)
                 if path.exists():
                     frames.append((number * 0.5, path))
-        if not frames:
-            self.skipTest("no frames in the sampled ranges")
+        if len(frames) < 100:
+            self.skipTest("缺少截图：captures-20261202-105152Z 的战斗连续帧")
         acts = self.check(self.replay(frames), "12-02")
         self.assertGreater(acts["tap_card"] + acts["confirm"] + acts["change"], 0)
 

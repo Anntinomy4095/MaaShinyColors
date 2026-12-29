@@ -79,10 +79,20 @@ def prepare(rt, live, image, digest, *, memory=False):
             return False
         if bar is None:
             return _untimed(rt, live, "bar_unread")
-    fit = wlt.fit_phase(state["obs"][-FRAMES:], period_s=PERIOD_S)
+    rows = state["obs"][-FRAMES:]
+    period = PERIOD_S
+    fit = wlt.fit_phase(rows, period_s=period)
+    # Frame timing can drift from the measured default. Only use an alternative
+    # within the host's supported range when all three cursor positions agree.
+    if len(rows) == FRAMES and (not fit or fit["spread_ms"] > 30):
+        estimate = wlt.estimate_period([((start + end) / 2000, x) for start, end, x in rows])
+        if estimate and estimate[1] * estimate[0] <= 0.020:
+            candidate = wlt.fit_phase(rows, period_s=estimate[0], max_spread_ms=25)
+            if candidate:
+                period, fit = estimate[0], candidate
     planned = dataclasses.replace(bar, cursor_x=fit["cursor_x"]) if fit else bar
     rt.authority.configure_appeal_timing(True)
-    refusal, plan = rt.authority.stage_appeal_timing(image, planned, period_s=PERIOD_S,
+    refusal, plan = rt.authority.stage_appeal_timing(image, planned, period_s=period,
                                                      event_offset_ms=EVENT_OFFSET_MS, action=ACTION)
     rt._log({"event": "live_timing_plan", "turn": live.turn, "refusal": refusal, "plan": plan, "fit": fit,
              "frame_cursor_x": bar.cursor_x, "observations": [list(o) for o in state["obs"]]})

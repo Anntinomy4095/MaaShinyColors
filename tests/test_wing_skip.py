@@ -12,6 +12,7 @@ from agent.core import wing_nav as nav
 from agent.core import wing_skip as ws
 from tools import run_tasks
 from tools import wing_nav_build as build
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 RECORDINGS = ROOT / "dev_assets/private/recordings"
@@ -53,6 +54,7 @@ class CueTest(unittest.TestCase):
         self.assertEqual((ws.arrival_cue(talk("on")), ws.ff_state(talk("on"))), (None, "on"))
 
     @unittest.skipUnless(HAS_RECORDINGS, "private demo recordings missing")
+    @needs_frames("recordings/wing-demo-20261005-0058-01/frame-000920.png")
     def test_labelled_demo_frames(self):
         """Pages that wait for a decision (and a conversation whose 早送り is OFF) are recognised by colour; commu SKIP and
         the busy schedule keep the taps going."""
@@ -284,6 +286,7 @@ class NativeReplayTest(unittest.TestCase):
             return run_tasks.run_wing_offline(images, advances, {"sp_mode": "skip", **option}, timeout_s=60.0,
                                               extra_override=OfflineMaaReplayTests.SHORT_AFTER)
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000528.png")
     def test_bursts_between_the_decision_and_the_hub(self):
         out = self.replay(skip_taps=True)
         scenario, log = out["scenario"], out["session"].runtime.log
@@ -296,6 +299,7 @@ class NativeReplayTest(unittest.TestCase):
         hub = next(i for i, e in enumerate(log) if e["event"] == "decide" and e["screen"] == "Hub")
         self.assertLess(log.index(entry), hub)          # no burst once the Hub is up
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000528.png")
     def test_off(self):
         out = self.replay()
         self.assertEqual(out["scenario"].actions[0], "wing-commu-skip")

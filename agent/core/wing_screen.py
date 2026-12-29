@@ -808,7 +808,7 @@ LIVE_SPECIAL_BOX = (120, 95, 580, 100)                         # green-sparkle c
 LIVE_SPECIAL_MIN_PIXELS = 300                                  # live 2026-10-15: 748 green px lowered; 2026-11-30: 941 raised / 736 lowered
 LIVE_SPECIAL_RAISED_Y = 640                                    # icon centroid above this y = selected (raised ~627, lowered ~652)
 LIVE_EXCELLENT_TEXT_RAISED_Y = 650                             # OCR 「Excellent」 above this y = selected card
-LIVE_RANKING_PANEL = (860, 340)                                # x >= / y < : rivals' 「Good」/「Perfect」 labels
+LIVE_RANKING_PANEL = (860, 510)                                # includes the lowest rival's judgement
 _JUDGE_RGB = {"Vo": lambda r, g, b: (r > 200) & (g < 110) & (b > 60) & (b < 170),
               "Da": lambda r, g, b: (b > 200) & (r < 90) & (g > 50) & (g < 170),
               "Vi": lambda r, g, b: (r > 215) & (g > 100) & (g < 185) & (b < 70)}
@@ -974,13 +974,17 @@ def live_phase(texts: Texts, hand: list[dict]) -> str | None:
     if any(re.search(r"Appeal|Start|Bonus|Live ?Sk|Perfect!|Memory", t) and b[1] < 560 and 200 < b[0] < 1000
            and not (b[0] >= px and b[1] < py) for t, b in joined):
         return None
-    attrs = [c["attribute"] for c in hand]
-    if None in attrs:
-        return None
     raised = [c["raised"] for c in hand]
     if raised.count(True) == 1:
+        # A missing neighbour must not hide a selected attack with a matching skill tooltip.
+        if any(c["attribute"] is None for c in hand):
+            from agent.core import wing_live_policy as wlp
+            tip = wlp.parse_tooltip(texts) or {}
+            attr = hand[raised.index(True)]["attribute"]
+            if not tip.get("multiplier") or attr not in (wlp.ALL, tip.get("attribute")) or not attr:
+                return None
         return "select_judge"
-    if not any(raised):
+    if all(c["attribute"] is not None and c["raised"] is False for c in hand):
         return "select_card"
     return None
 
@@ -1166,8 +1170,10 @@ def _value_right_of(texts: Texts, label: str, pattern: str = r"[\d,]{1,11}") -> 
 
 def parse_live_skill_titles(texts: Texts, x_range=(80, 115), y_range=(270, 660)) -> list[str]:
     """Live-skill titles of the フェスアイドル誕生 list (third demo #621: titles at x ~92, descriptions at x ~52)."""
+    from agent.core import wing_skill_panel as wsp
+
     rows = sorted((b[1], _clean(t)) for t, b in texts if x_range[0] <= b[0] <= x_range[1]
-                  and y_range[0] <= b[1] <= y_range[1] and len(_clean(t)) >= 2)
+                  and y_range[0] <= b[1] <= y_range[1] and wsp._is_skill_name_token(_clean(t)))
     return [t for _, t in rows]
 
 
@@ -1698,7 +1704,7 @@ def number_rois(screen: str | None, nodes: Mapping[str, Any], image=None) -> dic
 
 def read_numbers(screen: str | None, evaluator: Evaluator, frame: Frame) -> dict:
     """Only the number fields ``read_screen`` reads on ``screen`` (season, weeks_left, fans_left, stats, sp, fans), with
-    the same readers: the OCR evaluation (tools/evaluate_ocr_models.py --wing) scores exactly what the runtime reads."""
+    the same readers: the OCR evaluation (tools/wing_ocr_eval.py) scores exactly what the runtime reads."""
     T = lambda name: evaluator.texts(name, frame) if name in evaluator.nodes else ()  # noqa: E731
     out: dict = {}
     if screen in HEADER_SCREENS:

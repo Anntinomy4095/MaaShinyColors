@@ -104,7 +104,7 @@ internal static class Stage283SelfTest
     /// <summary>The 高亮框 switch: default on, saved and restored (stage283_highlight); an invalid value is the default.</summary>
     private static void PrefsChecks(Dictionary<string, bool> checks)
     {
-        var folder = Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "ui-selftest");
+        var folder = Path.Combine(RepoPaths.Root(), "dev_assets", "private", "ui-selftest");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "stage283.host-window.json");
         File.Delete(path);
@@ -120,7 +120,7 @@ internal static class Stage283SelfTest
 
     private static void WatchChecks(Form host, Rectangle canvas, Dictionary<string, bool> checks, byte[] battle, byte[] plain)
     {
-        var root = Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "ui-selftest", "stage283-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(RepoPaths.Root(), "dev_assets", "private", "ui-selftest", "stage283-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         // The real command line: fixed arguments, the repository's .venv Python; refused when it is missing.
         var noPython = new Stage283Watch(host.Handle, () => canvas, () => Task.FromResult<TranslationFrame?>(new TranslationFrame([], battle)),

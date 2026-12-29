@@ -23,7 +23,7 @@ from agent.core import team_recommend as tr  # noqa: E402
 from true_end_fixtures import card, growth_input  # noqa: E402
 
 P_WIKI = "1040010010"
-S_WIKI = [f"20500{i}0010" for i in range(2, 9)]   # seven S cards, idols 002..008
+S_WIKI = [f"20400{i}0010" for i in range(2, 9)]   # seven non-UR S cards, idols 002..008
 SMALL_SEARCH = {"candidate_per_role": 3, "beam_width": 12, "projection_budget": 300, "evaluate_top": 1,
                 "screening_trials": 1, "confirmation_trials": 1}
 SCENARIO = {"name": "synthetic-assumption", "player_judgments": {"Perfect": 1}, "npc_judgments": {"Good": 1},
@@ -69,6 +69,15 @@ def recommend(own, **kwargs):
 
 
 class TrueEndEngineTests(unittest.TestCase):
+    def test_legacy_search_counts_ur_guest_and_not_the_p(self):
+        cards = fixture_cards()
+        cards[te_id(P_WIKI)]["rarity"] = "UR"
+        for k in S_WIKI[:3]:
+            cards[te_id(k)]["rarity"] = "UR"
+        rec = recommend(owned(), cards=cards, engine="old")
+        self.assertEqual(rec["engine"], "true_end")
+        self.assertEqual(len(set(S_WIKI[:3]) & {*rec["starters"], rec["guest"]}), 1)
+
     def test_true_end_proposal_maps_back_to_wiki_ids(self):
         result = recommend(owned())
         self.assertEqual((result["engine"], result["fallback_reason"], result["status"]), ("true_end", None, "needs_confirmation"))

@@ -718,7 +718,7 @@ class LocateTests(unittest.TestCase):
 try:
     from tests import test_daily_b5_tasks as b5
     from tools import run_tasks as launcher
-    HAVE_REPLAY = b5.HAVE_MAA and b5.frames_present()
+    HAVE_REPLAY = b5.HAVE_MAA and b5.frames_present(b5.TRAINING_FRAMES)
 except Exception:  # pragma: no cover
     HAVE_REPLAY = False
 

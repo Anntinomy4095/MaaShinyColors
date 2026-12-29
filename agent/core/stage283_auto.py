@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import copy
 import json
+from typing import NamedTuple
 
+from agent.core import stage283_effects as effects
 from agent.core import stage283_policy as policy
 from agent.core import stage283_roles as roles
+from agent.core import stage283_stage_effects as stage_effects
 from agent.core.stage283_learn import RANK_SETTLED, TIER_VALUE, active_family, family_tokens
 
 CANVAS = (1280, 720)
@@ -172,7 +175,8 @@ def signature(state: dict) -> str:
     if targets.get("page") == "eigyo_select":
         data += [[(c.get("cost"), c.get("exp")) for c in targets.get("eigyo") or ()]]
     if targets.get("page") == "board_stage":
-        data += [_stage_effect(state), _stage_id(state), targets.get("reroll_cost")]
+        data += [_stage_effect(state), _stage_id(state), targets.get("reroll_cost"),
+                 session.get("insights"), session.get("insight_count")]
     if targets.get("page") == "run_end":
         data += [targets.get("groups_checked")]
     if targets.get("page") == "stage_route":
@@ -216,9 +220,15 @@ def _next_in_batch(pending: dict, state: dict):
     if not advice.get("cards") or (expect["index"] in advice["cards"]) != expect["selected"]:
         return None  # new readings changed the recommendation during this sequence of raises
     hand = battle.get("hand") or []
+    if (expect.get("hand_key") != policy.hand_key(state.get("screen"), battle, state.get("session") or {})
+            or policy.selection_problem(state, advice.get("kind"), set(advice["cards"]))):
+        return None
     if (state.get("screen") != expect["screen"] or battle.get("turn") != expect["turn"]
             or battle.get("confirm_left") != expect["confirm_left"] or len(hand) != expect["count"]):
         return None
+    if "selection_move" in expect:
+        if [i for i, c in enumerate(hand) if c.get("selected")] != expect["selection_move"][0]:
+            return None  # another card moved as well; re-plan from the observed group
     card = hand[expect["index"]]
     if ((card.get("position"), card.get("rank")) != (expect["position"], expect["rank"])
             or card.get("selected") is None or bool(card["selected"]) == expect["selected"]
@@ -360,7 +370,16 @@ def verify(pending: dict, state: dict) -> str:
         if page != "run_end":
             return "wait"
         return "ok" if (targets.get("groups_checked") or {}).get(str(expect["group"])) == expect["checked"] else "wait"
-    goal = {"confirm_quit": ("week_board",), "start_lesson": ("battle_lesson",), "enter_jishuren": ("jishuren",),
+    if action in ("confirm_quit", "start_eigyo"):
+        # The old board is visible again while the next week loads.
+        if targets.get("loading") or state.get("error"):
+            return "wait"
+        if action == "start_eigyo" and screen == "popup":
+            return "ok"
+        old = "board_jishuren" if action == "confirm_quit" else "board_plan"
+        boards = ("board_lesson", "board_jishuren", "board_stage", "board_plan")
+        return "ok" if screen == "week_board" and page in boards and page != old else "wait"
+    goal = {"start_lesson": ("battle_lesson",), "enter_jishuren": ("jishuren",),
             "start_stage": ("battle_stage",), "start_produce": ("week_board", "battle_lesson")}.get(action)
     if goal:
         return "ok" if screen in goal else "wait"
@@ -380,12 +399,12 @@ def verify(pending: dict, state: dict) -> str:
         if targets.get("loading") or state.get("error"):
             return "wait"
         return "ok" if screen in ("week_board", "jishuren", "popup") else "wait"
+    if action == "start_plan" and screen == "popup" and targets.get("work_report") and "close" in targets.get("buttons", {}):
+        return "ok"
     goal_page = {"start_plan": "eigyo_select", "entry_produce": "stage_select", "entry_next": "unit_select",
                  "decide_unit": "stage_route"}.get(action)
     if goal_page:
         return "ok" if page == goal_page else "wait"
-    if action == "start_eigyo":
-        return "ok" if page != "eigyo_select" and screen in ("popup", "week_board") else "wait"
     if action == "result_ok":
         return "ok" if screen != "result" and screen in ("week_board", "popup", "unknown", "battle_stage") else "wait"
     if action == "decide_route":
@@ -409,6 +428,13 @@ def _plan_skill(state: dict, memory: dict, guard: dict) -> dict | None:
     if (not skill or _targets(state).get("loading")
             or memory.get("skill_fails", 0) >= MAX_SKILL_FAILS):
         return None
+    if state.get("screen") == "battle_stage" and skill.get("action") != "look":
+        import re
+        effect_text = str(((state.get("session") or {}).get("stage_rules") or {}).get("effect_text") or "")
+        if "アクティブステージスキル" in effect_text:
+            m = re.search(r"(\d+)\s*回", effect_text)
+            if m and memory.get("skills_fired", 0) >= int(m.group(1)):
+                return None
     tried = memory.setdefault("skill_looks", [])
     if skill["action"] == "look":
         if skill["slot"] in tried:      # its dialog proved nothing: once per lesson or stage is enough
@@ -437,6 +463,12 @@ def _plan_order(state: dict, memory: dict, guard: dict) -> dict | None:
     return dict(_act("drag_insight", box(start), expect, guard, f"心得 {want[to]} {start + 1} → {to + 1}"), drag_to=box(to))
 
 
+def _clear_hand(memory):
+    for key in ("blocked_cards", "blocked_turn", "raise_misses", "tap_misses", "linked_rank",
+                "selection_turn", "selection_moves", "forced_turn", "forced_cards"):
+        memory.pop(key, None)
+
+
 def plan_battle(state: dict, options: dict, memory: dict | None = None) -> dict:
     battle = state.get("battle") or {}
     advice = state.get("advice")
@@ -445,6 +477,8 @@ def plan_battle(state: dict, options: dict, memory: dict | None = None) -> dict:
     turn, confirm_left, change_left = battle.get("turn"), battle.get("confirm_left"), battle.get("change_left")
     missing = [name for name, value in (("hand", hand), ("turn", turn), ("confirm_left", confirm_left),
                                         ("advice", advice)) if value is None]
+    if missing == ["advice"] and policy.no_legal_play(state):
+        return _pause("advice:no_legal_play")
     if missing:
         return _wait("readings:" + ",".join(missing))
     kind, want, zone = advice.get("kind"), set(advice.get("cards") or ()), bool(advice.get("zone"))
@@ -453,9 +487,12 @@ def plan_battle(state: dict, options: dict, memory: dict | None = None) -> dict:
     forced_set: set[int] = set()
     if memory is not None and state["screen"] == "battle_stage" and policy.FORCED_RANDOM in str(rules.get("effect_text") or ""):
         turn_key = policy.forced_key(battle, state["session"])
+        detected_forced = list(battle.get("forced_cards") or [i for i, c in enumerate(hand) if c.get("selected")])
         if memory.get("forced_turn") != turn_key:
             memory["forced_turn"] = turn_key
-            memory["forced_cards"] = list(battle.get("forced_cards") or [i for i, c in enumerate(hand) if c.get("selected")])
+            memory["forced_cards"] = detected_forced
+        elif not memory.get("forced_cards") and detected_forced:
+            memory["forced_cards"] = detected_forced
         forced_set = set(memory.get("forced_cards") or ())
     effect = rules.get("effect_text") if state["screen"] == "battle_stage" else None
     if kind == "change" and policy.no_draw(len(hand), effect):
@@ -469,10 +506,35 @@ def plan_battle(state: dict, options: dict, memory: dict | None = None) -> dict:
         return _wait("advice:incomplete")
     if kind == "change" and not (isinstance(change_left, int) and change_left > 0):
         return _wait("readings:change_left")
-    if len(want) > 5:
-        return _pause("advice:too_many_cards")
-    if len(want | forced_set) > 5 or (battle.get("forced_cards") and not forced_set <= want):
-        return _wait("advice:forced_selection")
+    key = policy.hand_key(state["screen"], battle, state.get("session") or {})
+    linked = policy.is_rank_linked(effect or "") or bool(battle.get("linked_rank"))
+    if memory is not None and state["screen"] == "battle_stage":
+        if memory.get("selection_turn") != key:
+            memory.update(selection_turn=key, selection_moves=[], linked_rank=False)
+        # The stage title can be missed on takeover. A verified single raise
+        # moving a second card of the same rank also establishes the rule.
+        previous = memory["selection_moves"]
+        if previous:
+            before, index = previous[-1]
+            rank = hand[index].get("rank")
+            if index not in before and rank is not None and hand[index].get("selected") and any(
+                    i != index and i not in before and c.get("selected") and c.get("rank") == rank
+                    for i, c in enumerate(hand)):
+                memory["linked_rank"] = True
+        linked = linked or memory.get("linked_rank", False)
+    want.update(forced_set)
+    if linked:
+        want = policy.expand_linked(hand, want)
+    if memory is not None and memory.get("blocked_turn") not in (None, key):
+        for field in ("blocked_cards", "blocked_turn", "raise_misses", "tap_misses"):
+            memory.pop(field, None)
+    problem = policy.selection_problem(state, kind, want, linked=linked, forced=forced_set)
+    if problem:
+        # A newly observed link changes the next watcher's input. A known rule cannot improve by waiting.
+        if (linked and memory is not None and memory.get("linked_rank") and not battle.get("linked_rank")
+                and not policy.is_rank_linked(effect or "")):
+            return _wait("advice:linked_replan")
+        return _pause("advice:" + problem)
     guard = {"screen": state["screen"], "turn": turn, "confirm_left": confirm_left, "hand": len(hand)}
     if memory is not None:
         drag = _plan_order(state, memory, guard)
@@ -485,19 +547,28 @@ def plan_battle(state: dict, options: dict, memory: dict | None = None) -> dict:
     order = [i for i, c in enumerate(hand) if c.get("selected") and i not in want and i not in forced_set]
     order += [i for i in sorted(want) if not hand[i].get("selected")]
     if order:
+        if linked:
+            # A single tap can move a whole rank. Re-read the group before choosing another.
+            order = order[:1]
+        selected = {i for i, c in enumerate(hand) if c.get("selected")}
         # Keep the planned order. The next capture verifies the previous selection and the next card
         # together so an unchanged hand needs no additional settle round between taps.
         taps = []
         for index in order:
             card = hand[index]
-            if index in want and not card.get("selectable", True):
-                return _pause("advice:blocked_card")
             target = card_target(card)
             if target is None:
                 return _wait("readings:card_box")
             raise_ = not card.get("selected")
             expect = {"screen": state["screen"], "turn": turn, "confirm_left": confirm_left, "count": len(hand),
-                      "index": index, "position": card.get("position"), "rank": card.get("rank"), "selected": raise_}
+                      "index": index, "position": card.get("position"), "rank": card.get("rank"), "selected": raise_,
+                      "hand_key": key}
+            if memory is not None and state["screen"] == "battle_stage":
+                move = [sorted(selected), index]
+                if move in memory["selection_moves"]:
+                    return _pause("advice:selection_cycle")
+                expect["selection_move"] = move
+                selected.symmetric_difference_update({index})
             taps.append((target, expect, f"{'raise' if raise_ else 'lower'} card {index} for {kind} {sorted(want)}"))
         return _tap_batch(taps, guard)
     if kind == "change":
@@ -879,7 +950,8 @@ def main_attr(options: dict, session: dict, selected) -> str | None:
 
 def plan_board(state: dict, options: dict, memory: dict | None = None) -> dict:
     memory = {} if memory is None else memory
-    for key in ("order_fails", "skill_fails", "skill_looks", "skill_open"):
+    _clear_hand(memory)
+    for key in ("order_fails", "skill_fails", "skill_looks", "skill_open", "skills_fired"):
         memory.pop(key, None)
     targets = _targets(state)
     buttons = targets.get("buttons") or {}
@@ -971,99 +1043,162 @@ def plan_board(state: dict, options: dict, memory: dict | None = None) -> dict:
         stage = _stage_id(state)
         rerolls = memory.get("rerolls", 0) if memory.get("reroll_stage") == stage else 0
         min_keep = EXP_KEEP_AFTER_REROLL_S1 if (len(stage) == 2 and stage[0] == 1) else 0
-        valid_cost = type(cost) is int and 50 <= cost <= 800 and cost % 50 == 0
-        build_role = roles.resolve_build_role(session, options.get("role_target", "auto"))
+        valid_cost = type(cost) is int and 50 <= cost <= 3000 and cost % 50 == 0
+        risk = _stage_risk(effect, session, targets.get("mental"), options.get("role_target"))
+        reason = f"风险 {risk.level} · {risk.reason}"
         if ("reroll" in buttons and valid_cost and type(exp) is int and exp - cost >= min_keep
-                and rerolls < MAX_REROLLS
-                and effect_is_bad(effect, session, season=season, mental=targets.get("mental"),
-                                  exp=exp, cost=cost, build_role=build_role)):
+                and _should_reroll(risk.level, stage[0] if stage else season, exp, cost)):
             if not (len(stage) == 2 and all(type(v) is int for v in stage) and 1 <= stage[0] <= 4 and 1 <= stage[1] <= 9):
                 return _wait("readings:stage_id")
             memory["reroll_stage"], memory["rerolls"] = list(stage), rerolls + 1
             return _act("reroll_effect", buttons["reroll"], {"exp": exp, "cost": cost, "effect": effect, "stage": stage}, guard,
-                        f"ステージ効果変更 −{cost} exp: {effect[:24]}")
-        return _act("start_stage", buttons["start"], {}, guard, f"start stage: {effect[:24]}")
+                        f"刷新舞台效果 −{cost} 经验 · {reason} · {effect[:24]}")
+        if risk.impossible:
+            return _pause("stage:score_impossible")
+        return _act("start_stage", buttons["start"], {}, guard, f"开始舞台 · {reason} · {effect[:24]}")
     return _wait("readings:board")
 
 
-# Structured risk model covering all 28 stage effects.
-# Risk 0: safe/beneficial (never reroll); 1: mild (keep); 2: moderate (spare EXP only; keep in S4 unless exp >= 2*cost);
-# 3: high (reroll whenever affordable); 4: lethal (always reroll down to 0 EXP in S2–S4).
+# Risk is shared with route selection. Only a proven scoring contradiction stops entry.
 EFFECT_WAITS = 4
-BAD_EFFECTS = ("裏向き", "1種類の役", "確定回数", "変更回数が0", "確定できる枚数", "30以下", "強制的に", "使用済み",
-               "5枚のフォトカードを確定", "平均値", "3枚になる", "メンタルダメージ", "初期手札数", "無効になる",
-               "選択できなくなる", "減少していく", "別々のポジション", "シャッフル", "裏返して")
-MAX_REROLLS = 3   # per stage; cost scales by season (S1: 100→150→200, S2: 200+, S3: 300+, S4: 400+)
+
+
+class StageRisk(NamedTuple):
+    level: int
+    reason: str
+    impossible: bool = False
+
+
+def _stage_risk(effect, session, mental, build_role):
+    from agent.core.stage283_read import stage_rules_from_text
+
+    text = stage_effects.normal(effect)
+    if not text:
+        return StageRisk(0, "未读到舞台效果")
+    current = session or {}
+    held = [n for n in current.get("insights") or () if isinstance(n, str) and n.strip()]
+    count = current.get("insight_count")
+    # As in the scorer, a dropped count with no known forgotten slot invalidates the old list.
+    if type(count) is int and len(held) > count:
+        held = []
+    table = effects.lookup(effects.load_catalog()) if held else {}
+    items = [table.get(effects.name_key(n)) for n in held]
+    names = [item["name_ja"] for item in items if item]
+    mods = [mod for item in items if item for mod in item["effects"]]
+    unknown = (len(names) < len(current.get("insights") or ()) or (type(count) is int and count > len(held)))
+    if build_role in (None, "auto") and current:
+        build_role = roles.resolve_build_role(dict(current, insights=names), "auto")
+    parsed = stage_effects.parse(text, current.get("unit"))
+    sizes = stage_rules_from_text(text)
+    exact, maximum = sizes["confirm_exact"], sizes["confirm_max"]
+    cap = min((m["value"] for m in mods if m["op"] == "cap_submitted_cards"), default=5)
+    size = next((m["value"] for m in mods if m["op"] == "set_role_size"), 5)
+    if exact and exact > cap:
+        return StageRisk(4, f"需出 {exact} 张才得分，心得最多出 {cap} 张", True)
+    if parsed.kind == "forced" or "同ランク" in text:
+        return StageRisk(4, "强制选牌可能超过张数上限" if cap < 5 else "强制选牌或同点联动")
+    if parsed.kind == "rank_sum" or "30以下" in text:
+        return StageRisk(4, "点数合计限制")
+    if parsed.kind == "role_lock" or "1種類の役" in text:
+        return StageRisk(4, "整场只能靠一种牌型得分")
+    if parsed.kind == "average" or "平均値" in text:
+        return StageRisk(4, "三属性平均计分")
+    if maximum is not None or "確定できる枚数" in text:
+        limit = maximum or 4
+        if cap <= limit:
+            return StageRisk(0, "心得已有更严的出牌上限")
+        if limit >= size and build_role != "full_house" and "シナジー共鳴" not in names:
+            return StageRisk(1, "仍能凑齐同花或顺子")
+        return StageRisk(4, f"最多出 {limit} 张，难以组成目标牌型")
+    if exact or "5枚のフォトカードを確定" in text:
+        if "クイックアピール" in names and (exact or 5) > 3:
+            return StageRisk(3, "规定张数使クイックアピール失效")
+        return StageRisk(1, "可以满足规定张数")
+
+    def delta(op):
+        return sum(m["value"] for m in mods if m["op"] == op)
+
+    exchanges = delta("change_exchange_limit")
+    hand = delta("change_initial_hand_size")
+    confirms = delta("change_confirm_limit")
+    if "裏向き" in text:
+        if parsed.hidden_draw == "refill":
+            if exchanges < 0:
+                return StageRisk(4, "补牌背面朝上，心得又减少换牌机会")
+            return StageRisk(2, "仅补牌翻面，仍可换明牌")
+        return StageRisk(4, "初始手牌或抽牌翻面")
+    if "変更回数が0" in text:
+        if "背水の陣" in names:
+            if exchanges > 0 or "好奇心旺盛" in names:
+                return StageRisk(3, "背水生效，但额外换牌或好奇心旺盛受限")
+            return StageRisk(0, "零换牌触发背水の陣")
+        return StageRisk(4, "无法换牌")
+    if parsed.distinct == "rank":
+        if build_role == "full_house":
+            return StageRisk(4, "不同点数妨碍葫芦")
+        pair_roles = {"pair", "two_pair", "three_kind", "four_kind", "full_house"}
+        if any(pair_roles.intersection(m.get("when", {}).get("role_contains_any", ())) for m in mods):
+            return StageRisk(3, "不同点数妨碍同点牌型心得")
+        return StageRisk(0, "不依赖同点牌型")
+    if parsed.distinct == "position":
+        return (StageRisk(0, "不依赖同花") if build_role in ("full_house", "straight")
+                else StageRisk(3, "不同位置妨碍同花"))
+    if parsed.debuff_class:
+        if any(m.get("per", {}).get("rank_class") == parsed.debuff_class and
+               m["per"].get("unit") == "scoring_card" for m in mods):
+            return StageRisk(3, "减益命中计分牌心得")
+        return StageRisk(2 if build_role == "straight" else 0, "部分点数牌减益")
+    if "デバフ" in text or parsed.kind == "decline":
+        if any(t in text for t in family_tokens(names, current.get("unit"))):
+            return StageRisk(3, "减益命中主力位置")
+        return StageRisk(0, "未命中主力位置")
+    if "メンタルダメージ" in text:
+        return StageRisk(0 if type(mental) is int and mental >= 340 else 3, "每回合损失精神")
+    if "確定回数" in text:
+        return StageRisk(2 if confirms > 0 else 3, "确认次数减少")
+    if "初期手札数" in text or parsed.kind == "unselectable":
+        if hand < 0 or exchanges < 0:
+            return StageRisk(3, "手牌受限，心得又减少手牌或换牌")
+        return StageRisk(1 if hand > 0 and "初期手札数" in text else 2, "可选牌减少")
+    if parsed.used_hand:
+        if any((m.get("per", {}).get("unit") == "retained_card" and m["op"] != "gain_experience")
+               or "all_retained_cards_match_positions" in m.get("when", {}) for m in mods):
+            return StageRisk(3, "随机移除手牌，影响留牌心得")
+        return StageRisk(1, "随机移除手牌")
+    if parsed.draw_per_turn or "3枚になる" in text:
+        if parsed.draw_per_turn and cap <= parsed.draw_per_turn:
+            return StageRisk(1, "补牌数量足够覆盖出牌上限")
+        return StageRisk(3, "每回合补牌受限")
+    if parsed.shuffled or "シャッフル" in text or "裏返して" in text:
+        if session is not None and not unknown and len(names) <= 1:
+            return StageRisk(0, "无需调整心得顺序")
+        return StageRisk(3, "心得顺序被打乱")
+    if "無効になる" in text:
+        if not unknown and session is not None and not names:
+            return StageRisk(0, "没有可失效的心得")
+        return StageRisk(2, "心得失效但目标分降低")
+    return StageRisk(0, "未发现关键冲突")
 
 
 def stage_effect_risk(effect: str, season: int | None = None, session: dict | None = None,
                       mental: int | None = None, *, build_role: str | None = None) -> int:
-    """Return 0..4 risk level for one stage effect given the held insights, build role, formation and mental."""
-    if not effect:
-        return 0
-    insights = [str(n) for n in ((session or {}).get("insights") or ()) if isinstance(n, str)]
-    has_last_stand = "背水の陣" in insights
-    has_connect = "繋がる心" in insights
-    has_retry = "もっとリトライ！" in insights
-    if build_role is None and session:
-        build_role = roles.resolve_build_role(session, "auto")
-    # Risk 0: safe or neutral/beneficial rules.
-    if any(w in effect for w in ("順番を入れ替えることができない", "アクティブステージスキル",
-                                  "フォトライブラリーから", "20枚のフォトカードを手札に")):
-        return 0
-    if "別々のランク" in effect:
-        return 4 if build_role == "full_house" else 0
-    if "変更回数が0" in effect:
-        return 0 if has_last_stand else 4
-    if "アルファベット" in effect and "デバフ" in effect:
-        if has_retry:
-            return 3
-        return 2 if build_role == "straight" else 0
-    if "デバフ" in effect or "減少" in effect:
-        if session:
-            tokens = family_tokens(insights, session.get("unit"))
-            return 3 if any(token in effect for token in tokens) else 0
-        return 0
-    if "メンタルダメージ" in effect:
-        return 0 if (isinstance(mental, int) and mental >= 340) else 3
-    # Risk 1: mild inconvenience.
-    if "手札から" in effect and "使用済み" in effect:
-        return 1
-    if "5枚のフォトカードを確定" in effect:
-        return 1
-    # Risk 2: moderate (handled by reader/policy; in S4 reroll only with exp >= 2*cost).
-    if "選択できなくなる" in effect or "初期手札数" in effect:
-        return 2
-    if "アルファベット" in effect and "裏向き" in effect:
-        return 2
-    # Risk 4: lethal disruptors.
-    if "確定できる枚数" in effect:
-        if build_role == "full_house":
-            return 4
-        return 1 if has_connect else 4
-    if any(w in effect for w in ("裏向き", "1種類の役", "30以下", "強制的に選ばれる", "同ランク", "平均値")):
-        return 4
-    # Risk 3: high disruptors.
-    if "別々のポジション" in effect:
-        return 0 if build_role in ("full_house", "straight") else 3
-    if any(w in effect for w in ("シャッフル", "裏返して", "無効になる", "確定回数", "3枚になる")):
-        return 3
-    return 0
+    return _stage_risk(effect, session, mental, build_role).level
+
+
+def _should_reroll(level, season, exp, cost):
+    if level != 2:
+        return level >= 3
+    if type(exp) is not int or type(cost) is not int:
+        return True  # advisory callers only; plan_board requires a verified balance and price
+    # Keep a way out if a moderate effect is replaced by a much worse one (+50 per redraw).
+    reserve = cost + 50 + (EXP_KEEP_AFTER_REROLL_S1 if season == 1 else 0)
+    return exp - cost >= max(reserve, 0 if season == 4 else 300)
 
 
 def effect_is_bad(effect: str, session: dict | None = None, *, season: int | None = None,
                   mental: int | None = None, exp: int | None = None, cost: int | None = None,
                   build_role: str | None = None) -> bool:
-    risk = stage_effect_risk(effect, season=season, session=session, mental=mental, build_role=build_role)
-    if risk >= 3:
-        return True
-    if risk == 2:
-        if season == 4 and isinstance(exp, int) and isinstance(cost, int):
-            return exp >= cost * 2
-        if isinstance(exp, int) and isinstance(cost, int):
-            return exp - cost >= 300
-        return True
-    return False
+    return _should_reroll(_stage_risk(effect, session, mental, build_role).level, season, exp, cost)
 
 
 def plan_eigyo(state: dict, options: dict) -> dict:
@@ -1131,7 +1266,8 @@ def plan_popup(state: dict, options: dict, memory: dict) -> dict | None:
             return _act("extra_eigyo", buttons["go"], {}, guard, "追加営業へ")
         if "skip" in buttons:
             return _act("close_popup", buttons["skip"], {"title": title}, guard, "見送る 追加営業")
-    if title is None and "close" in buttons and last in ("start_eigyo", "extra_eigyo", "start_plan", "confirm_rest", "confirm_card_pick"):
+    if title is None and "close" in buttons and (targets.get("work_report") or last in (
+            "start_eigyo", "extra_eigyo", "start_plan", "confirm_rest", "confirm_card_pick")):
         return _act("close_popup", buttons["close"], {"title": title}, guard, "close 営業 result")
     if targets.get("tip") and "close" in buttons:   # a one-time tip; it shows nothing to decide
         return _act("close_popup", buttons["close"], {"title": title}, guard, f"close tip {title}")
@@ -1516,10 +1652,25 @@ def _tap_missed(pending: dict, state: dict, memory: dict) -> bool | None:
             or battle.get("turn") != expect["turn"] or battle.get("confirm_left") != expect["confirm_left"]
             or len(battle.get("hand") or ()) != expect["count"]):
         return None
-    turn = [expect["screen"], expect["turn"], expect["confirm_left"]]
+    turn = policy.hand_key(expect["screen"], battle, state.get("session") or {})
+    if expect.get("hand_key", turn) != turn:
+        return None
     seen = memory.get("tap_misses") or {}
     count = seen["count"] + 1 if seen.get("turn") == turn else 1
     memory["tap_misses"] = {"turn": turn, "count": count}
+    hand = battle.get("hand") or ()
+    idx = expect.get("index")
+    if expect.get("selected") is True and type(idx) is int and 0 <= idx < len(hand) and not hand[idx].get("selected"):
+        rm = memory.get("raise_misses") or {}
+        counts = dict(rm["counts"]) if rm.get("turn") == turn else {}
+        counts[str(idx)] = counts.get(str(idx), 0) + 1
+        memory["raise_misses"] = {"turn": turn, "counts": counts}
+        if counts[str(idx)] >= 2:
+            blocked = list(memory.get("blocked_cards") or ()) if memory.get("blocked_turn") == turn else []
+            if idx not in blocked:
+                blocked.append(idx)
+                memory["blocked_turn"] = turn
+                memory["blocked_cards"] = blocked
     return count <= MAX_TAP_MISSES
 
 
@@ -1553,9 +1704,11 @@ def _step(state: dict, options: dict, memory: dict) -> dict:
         result = verify(pending, state)
         if result == "fail":
             return _pause("no_change:" + pending["action"])
+        skipped = False
         if result == "wait" and now - pending["t0"] > SKIPPABLE.get(pending["action"], float("inf")):
             give_up(pending, memory)
             result = "ok"
+            skipped = True
         if result == "wait":
             if _may_retap(pending, state, memory, now):
                 return dict(_act(pending["action"], pending["target"], pending["expect"], {"screen": state.get("screen")},
@@ -1572,6 +1725,12 @@ def _step(state: dict, options: dict, memory: dict) -> dict:
                     return _pause("no_change:tap_card")
             return _wait("verify:" + pending["action"])
         memory["last_done"] = {"action": pending["action"], "t": now}
+        if pending["action"] in ("change", "confirm", "zone_confirm"):
+            _clear_hand(memory)
+        if pending["action"] == "fire_skill" and not skipped:
+            memory["skills_fired"] = memory.get("skills_fired", 0) + 1
+        if pending["action"] == "tap_card" and "selection_move" in pending["expect"]:
+            memory.setdefault("selection_moves", []).append(pending["expect"]["selection_move"])
         if pending["action"] == "confirm_card_pick":
             # A closeable tip may intervene. Defer recording until the schedule is visible.
             memory["pick_to_record"] = pending["expect"]

@@ -198,7 +198,7 @@ class ProposalReplayTests(unittest.TestCase):
             self.assertEqual(self.by_id[case_id]["simulated_clicks"], [], case_id)
             self.assertFalse(self.by_id[case_id]["framework_succeeded"], case_id)
 
-    def test_every_replay_frame_exists_and_reports_one_real_path_per_page(self):
+    def test_every_page_is_left_by_its_own_back_node(self):
         covered = {p.key for p in pages.PAGES}
         self.assertEqual(covered, {"Present", "IdolList", "KnowhowList", "Business", "MatchStages", "MatchInfo", "MatchUnit",
                                    "GradeDifficulty", "GradeUnit",
@@ -206,7 +206,9 @@ class ProposalReplayTests(unittest.TestCase):
                                    "ShopPremium", "AutoSchedule", "TrainingEvent",
                                    "CollaboEvent", "CollaboDifficulty", "CollaboUnit",
                                    "Stage283Picker", "Stage283Unit", "Stage283Select", "Stage283Top"})
-        self.assertGreaterEqual(len([c for c in harness.PROPOSAL_CASES if c.outcome == "home"]), len(covered))
+        visited = {node for case in self.report["cases"] for node in case["node_trace"]}
+        self.assertEqual({key for key in covered if f"SC.Nav.{key}.Back" not in visited},
+                         {"TrainingEvent"})      # no undimmed frame of it yet
 
 
 if __name__ == "__main__":

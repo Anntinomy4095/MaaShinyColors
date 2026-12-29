@@ -502,6 +502,11 @@ STOP_TEXT = (
     ("uncertain:start_produce", "开局结果不确定"), ("start_spend_uncertain", "上次开局结果未确认"),
     ("spend_not_allowed", "未允许消耗体力开局"), ("stamina:", "体力确认框不符"), ("no_change:", "点击后画面未变化"),
     ("stuck:", "画面长时间无进展"), ("geometry:", "按钮位置不符"),
+    ("stage:score_impossible", "心得出牌上限低于舞台得分要求，无法自动刷新，已暂停"),
+    ("advice:no_legal_play", "没有可确认的牌组，换牌次数已用完"),
+    ("advice:rank_sum", "所选牌的点数合计超过上限"),
+    ("advice:too_many_cards", "选牌数量超过上限"),
+    ("advice:blocked_card", "所选牌中有无法选择的牌"),
     ("advice:", "出牌建议不可用"), ("error_reload:", "错误重载次数已达上限"),
     ("eigyo:", "营业档位低于精神线"), ("click_not_sent", "点击未发出"), ("click_unavailable", "点击守卫未通过"),
     ("click_unconfirmed", "点击未确认"), ("decision_too_slow", "识别过慢"), ("lost", "画面未识别"),
@@ -912,7 +917,11 @@ class Stage283Executor:
         try:
             try:
                 ctx = {"auto": True, "stage_roles": list(self.memory.get("stage_roles") or []),
-                       "stage_zero_roles": list(self.memory.get("stage_zero_roles") or [])}
+                       "stage_zero_roles": list(self.memory.get("stage_zero_roles") or []),
+                       "linked_rank": bool(self.memory.get("linked_rank")),
+                       "selection_turn": self.memory.get("selection_turn"),
+                       "blocked_turn": self.memory.get("blocked_turn"),
+                       "blocked_cards": list(self.memory.get("blocked_cards") or [])}
                 self.watcher.context = ctx
                 state = self.watcher.state(frame)
             except Exception:  # noqa: BLE001 - same as the worker: a recognition bug is a wait, never a guess

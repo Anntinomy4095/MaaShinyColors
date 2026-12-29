@@ -914,7 +914,7 @@ def constraint_problem(owned: Mapping[str, Any], lock: tuple[str, ...], exclude:
                        p_card: str | None = None) -> dict | None:
     """The first id-level problem of 锁定 / 排除 (before any card data is read), or None. Slot legality that needs the
     card data (readiness, scenario) is checked by ``team_v2.search``."""
-    from agent.core.team_slot_rules import guest_only, identity
+    from agent.core.team_slot_rules import guest_only, identity, is_ur_support
     excluded = set(exclude)
     both = [c for c in lock if c in excluded]
     if both:
@@ -943,6 +943,9 @@ def constraint_problem(owned: Mapping[str, Any], lock: tuple[str, ...], exclude:
     guests = [c for c in ss if guest_only(c)]
     if len(guests) > 1:
         return {"code": "lock_guest_conflict", "cards": guests}
+    ur = [c for c in ss if is_ur_support(c)]
+    if len(ur) > 1:
+        return {"code": "lock_ur_conflict", "cards": ur}
     return None
 
 

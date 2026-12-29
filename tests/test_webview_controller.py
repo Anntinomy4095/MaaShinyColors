@@ -9,16 +9,12 @@ from pathlib import Path
 
 from agent.core import pipeline_actions as pa
 from agent.core import webview_controller as wc
-from tools import grade_protocol
-from tools import repeatable_navigation_protocol as rp
-from tools import navigation_protocol as nav
 
 FIXTURE = Path(__file__).parent / "fixtures/replay/ready.png"
 PNG = FIXTURE.read_bytes()
 SHA = hashlib.sha256(PNG).hexdigest()
 TOKEN = "a" * 64
 PID = 4242
-DAY = "2026-10-02"
 POLICY_ON = {"live_input_enabled": True}
 AUDIT_ROOT = wc.PRIVATE / "run_logs" / "_unittest_webview_controller"
 
@@ -44,9 +40,7 @@ class FakeBridge:
         self.session = {"pid": PID}
         self.status_value = {"ready": True, "browser_demo": False, "input_enabled": False, "width": 1280,
                              "height": 720, "composition_game": True, "minimized": False, "window_visible": True,
-                             "webview_visible": True, "supervised_daily": True, "supervised_navigation": None,
-                             "supervised_training": True, "supervised_scroll": True, "supervised_shop": True,
-                             "supervised_grade": True, "repeatable_navigation": True, "pipeline_input": True,
+                             "webview_visible": True, "pipeline_input": True,
                              "frame_sha256": hashlib.sha256(png).hexdigest(), "frame_age_ms": 10.0,
                              "source_capture_width": 1280, "source_capture_height": 720,
                              "capture_seq": 0, "frame_binding_seq": 0, "capture_pending": False, **status}
@@ -59,34 +53,6 @@ class FakeBridge:
             if type(self.status_value.get(key)) is int:
                 self.status_value[key] += 1 if key == "capture_seq" else 2
         return self.png
-
-
-def daily_session():
-    actions = (list(nav.DAILY_ACTION_POINTS) + list(nav.DAILY_TRAINING_ACTION_POINTS)
-               + list(nav.DAILY_SCROLL_ACTION_POINTS) + list(nav.DAILY_SHOP_ACTION_POINTS))
-    paths = {}
-    for action in actions:
-        if action in nav.DAILY_SHOP_ACTION_POINTS:
-            paths[action] = str(nav.shop_budget_path(action, DAY))
-        else:
-            paths[action] = str(nav.DAILY_SCROLL_BUDGET_PATHS.get(action, nav.DAILY_BUDGET_PATHS.get(
-                action, nav.ROOT / "dev_assets/private/daily_navigation" / f"{action}.json")))
-    return {"version": 1, "host": "127.0.0.1", "port": 50001, "token": TOKEN, "pid": PID, "input_enabled": True,
-            "browser_demo_only": False, "transport": nav.DAILY_TRANSPORT, "actions": actions, "budget_paths": paths}
-
-
-def grade_session():
-    return {"version": 1, "host": "127.0.0.1", "port": 50002, "token": TOKEN, "pid": PID, "input_enabled": True,
-            "browser_demo_only": False, "transport": grade_protocol.TRANSPORT,
-            "actions": list(grade_protocol.GRADE_ACTION_POINTS),
-            "budget_paths": {a: str(grade_protocol.budget_path(a, DAY)) for a in grade_protocol.GRADE_ACTION_POINTS}}
-
-
-def repeatable_session():
-    return {"version": 1, "host": "127.0.0.1", "port": 50003, "token": TOKEN, "pid": PID, "input_enabled": True,
-            "browser_demo_only": False, "transport": rp.TRANSPORT, "ledger_root": str(rp.LEDGER_ROOT),
-            "game_day": DAY, "per_action_max": rp.PER_ACTION_MAX, "day_max": rp.DAY_MAX,
-            "actions": rp.allowed_actions(True, True, True)}
 
 
 SECRET = "07" * 32
@@ -123,21 +89,14 @@ class WebViewControllerTest(unittest.TestCase):
 
     def send(self, session, request):
         self.sent.append((session["port"], request))
-        if request["command"] == "repeatable-navigate":
-            return {"ok": True, "attempted": True, "reason": "native_gesture_sent_postcondition_required",
-                    "state": "pending", "action_count": 1, "day_count": 1}
         return {"ok": True, "attempted": True, "reason": "native_gesture_sent_postcondition_required"}
 
-    def gate(self, families=(), repeatable=False, spend=None, bridge=None, enabled=True, pipeline=False, table=None,
-             limits=None):
-        config = wc.RunConfig(enabled, frozenset(families), repeatable) if enabled else wc.RunConfig()
-        endpoints = {"daily": wc.Endpoint("daily", daily_session()), "grade": wc.Endpoint("grade", grade_session()),
-                     "repeatable": wc.Endpoint("repeatable", repeatable_session())}
-        if pipeline:
-            endpoints = {"pipeline": wc.Endpoint("pipeline", pipeline_session(table or TABLE))}
+    def gate(self, families=(), spend=None, bridge=None, enabled=True, table=None, limits=None):
+        config = wc.RunConfig(enabled, frozenset(families)) if enabled else wc.RunConfig()
+        endpoints = {"pipeline": wc.Endpoint("pipeline", pipeline_session(table or TABLE))}
         return wc.WebViewInputGate(bridge or FakeBridge(), config, endpoints, spend, self.audit, self.send,
                                    policy=POLICY_ON, clock=self.clock, decode=lambda blob: FakeImage(),
-                                   action_table=table, limits=limits, frame_guard_enabled=pipeline)
+                                   action_table=table, limits=limits, frame_guard_enabled=True)
 
     def log(self):
         path = AUDIT_ROOT / "2026-10-02.jsonl"
@@ -145,9 +104,12 @@ class WebViewControllerTest(unittest.TestCase):
 
     def capture_and_click(self, gate, point, *, action=None):
         self.assertEqual(gate.screencap().shape, (720, 1280, 3))
-        if gate.config.pipeline:
-            self.permit(gate, point, action=action)
+        self.permit(gate, point, action=action)
         return gate.click(*point)
+
+    def authorize(self, gate, action, sha=None):
+        gate.spend_gate.authorize(action, sha or gate.latest_frame_sha256, "SC.Test.Approve",
+                                  capture_seq=gate._frame.host_capture_seq, frame_binding_seq=gate._frame.host_binding_seq)
 
     def permit(self, gate, point, action=None):
         """Synthetic completed parent recognition for transport-only unit tests."""
@@ -171,7 +133,7 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(self.log()[-1]["reason"], "input_disabled")
 
     def timed_gate(self, **status):
-        gate = self.gate(PIPELINE, pipeline=True,
+        gate = self.gate(PIPELINE,
                          bridge=FakeBridge(capture_started_ms=1_000_000, capture_completed_ms=1_000_040, **status))
         gate.endpoints["pipeline"].session["appeal_timing_protocol"] = wc.APPEAL_TIMING_PROTOCOL
         authority = wc.LiveSpendAuthority(gate)
@@ -285,111 +247,70 @@ class WebViewControllerTest(unittest.TestCase):
 
     def test_enable_requires_policy_and_family_needs_enable(self):
         with self.assertRaises(ValueError):
-            wc.WebViewInputGate(FakeBridge(), wc.RunConfig(True, frozenset({"daily"})), policy={"live_input_enabled": False})
+            wc.WebViewInputGate(FakeBridge(), wc.RunConfig(True, frozenset({"popup"})), policy={"live_input_enabled": False})
         with self.assertRaises(ValueError):
-            wc.RunConfig(False, frozenset({"daily"}))
+            wc.RunConfig(False, frozenset({"popup"}))
         with self.assertRaises(ValueError):
             wc.RunConfig.from_dict({"input_enabled": True, "families": ["arbitrary"]})
+        with self.assertRaises(ValueError):
+            wc.RunConfig.from_dict({"input_enabled": True, "families": ["popup"], "repeatable": True})
         self.assertEqual(wc.RunConfig.from_dict({}), wc.RunConfig())
 
-    def test_unknown_and_ambiguous_coordinates_denied(self):
-        gate = self.gate({"daily"})
-        self.assertFalse(self.capture_and_click(gate, (300, 300)))
-        self.assertEqual(self.log()[-1]["reason"], "unknown_point")
-        self.assertFalse(self.capture_and_click(gate, (57, 662)))
-        self.assertTrue(self.log()[-1]["reason"].startswith("ambiguous_point:"))
-        gate.set_scope({"mission-back"})
-        self.assertTrue(self.capture_and_click(gate, (57, 662)))
-        self.assertEqual(self.sent[-1][1]["action"], "mission-back")
-        with self.assertRaises(ValueError):
-            gate.set_scope({"shop-exchange-confirm-1"})
+    def test_spend_grant_bound_to_frame_sequence_and_ttl(self):
+        action = "shop-exchange-confirm"
+        point = TABLE.centre(action)
 
-    def test_mapping_per_family(self):
-        cases = [({"daily"}, False, (62, 429), "home-mission", 50001, "daily-navigate"),
-                 ({"training"}, False, (516, 299), "idol-training", 50001, "daily-navigate"),
-                 ({"shop"}, False, (495, 110), "shop-money-tab", 50001, "daily-navigate"),
-                 ({"grade"}, False, (1188, 541), "fes-grade-entry", 50002, "daily-navigate"),
-                 ({"daily"}, True, (62, 429), "home-mission", 50003, "repeatable-navigate"),
-                 ({"grade"}, True, (1167, 453), "grade-mode-grade", 50003, "repeatable-navigate"),
-                 ({"training"}, True, (1085, 347), "training-bronze-plus", 50001, "daily-navigate")]
-        for families, repeatable, point, action, port, command in cases:
-            with self.subTest(action=action, repeatable=repeatable):
-                self.sent.clear()
-                self.assertTrue(self.capture_and_click(self.gate(families, repeatable), point))
-                (sent_port, request), = self.sent
-                self.assertEqual((sent_port, request["command"], request["action"], request["frame_sha256"]),
-                                 (port, command, action, SHA))
-                self.assertEqual(request["token"], TOKEN)
-        gate = self.gate({"scroll"})
-        gate.screencap()
-        self.assertFalse(gate.scroll(0, -240))  # three scroll sets share a delta
-        gate.set_scope({"match-skip-scroll-down", "match-skip-scroll-up"})
-        self.assertTrue(gate.scroll(0, -240))
-        self.assertEqual(self.sent[-1][1]["action"], "match-skip-scroll-down")
-        gate.screencap()
-        self.assertFalse(gate.scroll(0, -120))
+        def armed(sha=None):
+            gate = self.gate(PIPELINE, spend=wc.SpendGate({action}, clock=self.clock))
+            gate.screencap()
+            self.authorize(gate, action, sha)
+            self.permit(gate, point, action)
+            return gate
 
-    def test_spend_requires_spend_gate_grant(self):
-        for families, point, action in (({"shop"}, (740, 626), "shop-exchange-confirm-2"),
-                                        ({"training"}, (740, 510), "training-confirm-one-bronze"),
-                                        ({"grade"}, (638, 360), "grade-difficulty-normal")):
-            with self.subTest(action=action):
-                self.sent.clear()
-                denied = self.gate(families, repeatable=True)
-                self.assertFalse(self.capture_and_click(denied, point))
-                self.assertEqual(self.log()[-1]["reason"], "spend_not_authorized")
-                with self.assertRaises(ValueError):
-                    denied.spend_gate.authorize(action, SHA, "SC.Test")
-                spend = wc.SpendGate({action}, clock=self.clock)
-                gate = self.gate(families, repeatable=True, spend=spend)
-                gate.screencap()
-                spend.authorize(action, gate.latest_frame_sha256, "SC.Test.Approve")
-                self.assertTrue(gate.click(*point))
-                (port, request), = self.sent
-                self.assertEqual(request["command"], "daily-navigate")  # never the repeatable ledger
-                self.assertEqual((port, request["action"]), (50002 if families == {"grade"} else 50001, action))
-                gate.screencap()
-                self.assertFalse(gate.click(*point))  # grant is one-shot
-                with self.assertRaises(ValueError):
-                    spend.authorize(action, SHA, "SC.Test.Approve")  # per-run cap
-
-    def test_spend_grant_bound_to_frame_and_ttl(self):
-        spend = wc.SpendGate({"shop-exchange-confirm-1"}, clock=self.clock)
-        gate = self.gate({"shop"}, spend=spend)
-        gate.screencap()
-        spend.authorize("shop-exchange-confirm-1", "b" * 64, "SC.Test")
-        self.assertFalse(gate.click(740, 626))
+        gate = armed("b" * 64)
+        self.assertFalse(gate.click(*point))
         self.assertEqual(self.log()[-1]["reason"], "spend_grant_frame_mismatch")
-        spend = wc.SpendGate({"shop-exchange-confirm-1"}, clock=self.clock)
-        gate = self.gate({"shop"}, spend=spend)
-        gate.screencap()
-        spend.authorize("shop-exchange-confirm-1", SHA, "SC.Test")
+        gate = armed()
         self.clock.now += 6
-        self.assertFalse(gate.click(740, 626))
-        self.assertIn(self.log()[-1]["reason"], ("spend_grant_expired", "frame_missing_or_stale"))
+        self.assertFalse(gate.click(*point))
+        self.assertNotEqual(self.log()[-1]["result"], "sent")
         self.assertEqual(self.sent, [])
+        gate = armed()
+        self.assertTrue(gate.click(*point))
+        self.assertEqual(self.sent[-1][1]["action"], action)
+        gate.screencap()
+        with self.assertRaises(ValueError):
+            self.authorize(gate, action)  # one grant per action and run by default
+        self.permit(gate, point, action)
+        self.assertFalse(gate.click(*point))
+        self.assertEqual(self.log()[-1]["reason"], "spend_not_authorized")
+        self.assertEqual(len(self.sent), 1)
 
     def test_stale_or_changed_frame_denied(self):
-        gate = self.gate({"daily"})
+        gate = self.gate(PIPELINE)
         self.assertFalse(gate.click(62, 429))  # no screencap yet
         gate.screencap()
+        self.permit(gate, (62, 429))
         self.clock.now += 5.5
         self.assertFalse(gate.click(62, 429))
-        self.assertEqual(self.log()[-1]["reason"], "frame_missing_or_stale")
-        gate = self.gate({"daily"}, bridge=FakeBridge(frame_sha256="c" * 64))
-        self.assertFalse(self.capture_and_click(gate, (62, 429)))
+        self.assertEqual(self.sent, [])
+        gate = self.gate(PIPELINE)
+        gate.screencap()
+        self.permit(gate, (62, 429))
+        gate.bridge.status_value["frame_sha256"] = "c" * 64
+        self.assertFalse(gate.click(62, 429))
         self.assertTrue(self.log()[-1]["reason"].startswith("frame_or_host_binding_failed"))
-        gate = self.gate({"daily"})
+        gate = self.gate(PIPELINE)
         self.assertTrue(self.capture_and_click(gate, (62, 429)))
         self.assertFalse(gate.click(62, 429))  # a sent click drops the frame binding
         self.assertEqual(len(self.sent), 1)
 
     def test_screencap_refuses_minimized_or_wrong_size(self):
-        gate = self.gate({"daily"}, bridge=FakeBridge(minimized=True))
+        gate = self.gate(PIPELINE, bridge=FakeBridge(minimized=True))
         self.assertEqual(gate.screencap().shape, (0, 0, 3))
         self.assertIsNone(gate.latest_frame_sha256)
         bad = PNG[:16] + (1279).to_bytes(4, "big") + PNG[20:]
-        gate = self.gate({"daily"}, bridge=FakeBridge(png=bad))
+        gate = self.gate(PIPELINE, bridge=FakeBridge(png=bad))
         self.assertEqual(gate.screencap().shape, (0, 0, 3))
         self.assertIn("1280x720", gate.capture_error)
         real = wc.WebViewInputGate(FakeBridge(), audit=self.audit, send=self.send, clock=self.clock)
@@ -397,30 +318,28 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(real.latest_frame_sha256, SHA)
 
     def test_audit_log_written(self):
-        gate = self.gate({"daily"})
+        gate = self.gate(PIPELINE)
         self.assertTrue(self.capture_and_click(gate, (62, 429)))
         capture, intent, result = self.log()
         self.assertEqual((capture["kind"], capture["result"], capture["capture_seq"]), ("capture", "captured", 1))
         self.assertEqual((intent["result"], result["result"]), ("intent", "sent"))
         self.assertEqual(intent["attempt"], result["attempt"])
-        self.assertEqual((result["action"], result["frame_sha256"], result["endpoint"]), ("home-mission", SHA, "daily"))
+        self.assertEqual((result["action"], result["frame_sha256"], result["endpoint"]), ("home-mission", SHA, "pipeline"))
 
-    def test_frame_diagnostics_match_and_legacy_host_remain_compatible(self):
-        gate = self.gate(PIPELINE, pipeline=True)
+    def test_frame_diagnostics_match(self):
+        gate = self.gate(PIPELINE)
         self.assertTrue(self.capture_and_click(gate, (62, 429)))
         record = self.log()[-1]
         self.assertTrue(record["frame_binding_match"])
         self.assertEqual(record["host_at_click"]["frame_sha256"], SHA)
         self.assertEqual(record["host_at_click"]["binding_event"], "unknown")
         self.assertEqual(record["host_at_click"]["capture_seq"], 1)
-        legacy = self.gate({"daily"}, bridge=FakeBridge(capture_seq=None, frame_binding_seq=None))
-        self.assertTrue(self.capture_and_click(legacy, (62, 429)))
 
     def test_host_emergency_stop_reply_latches_the_run_stop(self):
         """紧急停止 for a command-line run: the host refuses with emergency_stop and the whole run stops."""
         from types import SimpleNamespace
         stops = []
-        gate = self.gate(PIPELINE, pipeline=True)
+        gate = self.gate(PIPELINE)
         gate.run_control = SimpleNamespace(poll=lambda: bool(stops), request_stop=stops.append, input_event=lambda r: True)
         gate.send = lambda session, request: {"ok": False, "attempted": False, "reason": wc.HOST_EMERGENCY_STOP}
         self.assertFalse(self.capture_and_click(gate, (62, 429)))
@@ -436,7 +355,7 @@ class WebViewControllerTest(unittest.TestCase):
                                         ("unknown", None, None)):
             with self.subTest(event=event):
                 bridge = FakeBridge(capture_seq=0, frame_binding_seq=0)
-                gate = self.gate(PIPELINE, pipeline=True, bridge=bridge)
+                gate = self.gate(PIPELINE, bridge=bridge)
                 gate.screencap()
                 self.permit(gate, (62, 429))
                 bridge.status_value.update(frame_sha256=sha, capture_seq=capture_seq,
@@ -471,7 +390,7 @@ class WebViewControllerTest(unittest.TestCase):
 
     def test_capture_diagnostics_do_not_change_click_history_or_copy_secrets(self):
         bridge = FakeBridge(token=TOKEN, spend_secret=SECRET, frame_binding_event=SECRET, capture_source=TOKEN)
-        gate = self.gate(PIPELINE, pipeline=True, bridge=bridge)
+        gate = self.gate(PIPELINE, bridge=bridge)
         authority = wc.LiveSpendAuthority(gate)
         mark = authority.click_mark()
         gate.screencap(source="maa_custom_controller")
@@ -490,7 +409,7 @@ class WebViewControllerTest(unittest.TestCase):
             if action.consuming or not action.enabled or action.drag_rect is not None:
                 continue  # needs a grant (test_pipeline_consuming_action_needs_a_frame_bound_grant) / drag-only
             # 3 points per action; a fresh gate per action keeps 325+ actions under the 600-click run cap.
-            gate = self.gate(PIPELINE, pipeline=True, limits=wc.ClickLimits(run_max=600))
+            gate = self.gate(PIPELINE, limits=wc.ClickLimits(run_max=600))
             plus = pa.is_dynamic_target_action(action.id)  # Plus / filter tick send the observed point (in-rect)
             x, y, w, h = action.rect
             for point in ((x, y), (x + w - 1, y + h - 1), (x + w // 2, y + h // 2)):
@@ -505,7 +424,7 @@ class WebViewControllerTest(unittest.TestCase):
                                      | ({"target"} if plus else set()))
                     if plus:
                         self.assertEqual(request["target"], list(point))
-                    self.assertEqual(self.log()[-1]["endpoint"], "pipeline")
+                    self.assertEqual(gate.history[-1]["endpoint"], "pipeline")
         # outside every rect, including business slots; (140, 400) moved to (10, 300): the 4-button Grade rehearsal covers it (cb2ad94)
         for point in ((0, 0), (0, 710), (10, 300), (1221, 30)):
             with self.subTest(point=point):
@@ -516,7 +435,7 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(self.log()[-1]["reason"], "scroll_not_in_pipeline_vocabulary")
 
     def test_pipeline_family_and_scope_filter(self):
-        gate = self.gate({"popup"}, pipeline=True)
+        gate = self.gate({"popup"})
         self.assertFalse(self.capture_and_click(gate, (57, 661)))  # nav-back, nav family disabled
         self.assertEqual(self.log()[-1]["reason"], "pipeline_frame_guard_missing")
         self.assertTrue(self.capture_and_click(gate, (640, 521)))
@@ -526,21 +445,19 @@ class WebViewControllerTest(unittest.TestCase):
             gate.set_scope({"nav-back"})
         with self.assertRaises(ValueError):
             wc.RunConfig(True, frozenset({"popup", "daily"}))
-        with self.assertRaises(ValueError):
-            wc.RunConfig(True, frozenset({"popup"}), repeatable=True)
 
     def test_pipeline_refuses_consuming_actions_without_their_own_grant(self):
         table = pa.parse_table(SPEND_TABLE_RAW)
-        spend = wc.SpendGate({"shop-exchange-confirm-1"}, clock=self.clock)
-        gate = self.gate({"popup"}, spend=spend, pipeline=True, table=table)
+        spend = wc.SpendGate({"shop-exchange-confirm"}, clock=self.clock)
+        gate = self.gate({"popup"}, spend=spend, table=table)
         gate.screencap()
-        spend.authorize("shop-exchange-confirm-1", gate.latest_frame_sha256, "SC.Test.Approve")
+        self.authorize(gate, "shop-exchange-confirm")
         self.permit(gate, (250, 50))
         self.assertFalse(gate.click(250, 50))  # a grant for another action does not cover popup-buy
         self.assertEqual(self.log()[-1]["reason"], "spend_not_authorized")
         self.assertEqual(self.log()[-1]["action"], "popup-buy")
         self.permit(gate, (50, 50))
-        self.assertFalse(gate.click(740, 626))  # the legacy spend point is not a pipeline action
+        self.assertFalse(gate.click(740, 626))  # outside this table
         self.assertEqual(self.log()[-1]["reason"], "unknown_point")
         self.assertEqual(self.sent, [])
         self.permit(gate, (50, 50))
@@ -596,7 +513,7 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertIsNone(authority.authorize("shop-exchange-confirm", pixels, "SC.Shop.Check.Confirm"))
         with self.assertRaises(ValueError):  # three grants per action and run at most
             spend.authorize("shop-exchange-confirm", SHA, "SC.Shop.Check.Confirm", capture_seq=1, frame_binding_seq=2)
-        no_spend = wc.LiveSpendAuthority(self.gate(PIPELINE, pipeline=True, spend=wc.SpendGate()))
+        no_spend = wc.LiveSpendAuthority(self.gate(PIPELINE, spend=wc.SpendGate()))
         self.assertFalse(no_spend.can_spend("shop-exchange-confirm"))
         self.assertEqual(no_spend.authorize("shop-exchange-confirm", pixels, "SC.Shop.Check.Confirm"),
                          "spend_action_not_allowed")
@@ -605,15 +522,15 @@ class WebViewControllerTest(unittest.TestCase):
 
     def test_pipeline_grant_signing_still_matches_the_host_format(self):
         wall = [1759374000.0]
-        spend = wc.SpendGate({"shop-exchange-confirm-1"}, clock=self.clock, wall_clock=lambda: wall[0])
-        spend.authorize("shop-exchange-confirm-1", SHA, "SC.Test.Approve", capture_seq=17, frame_binding_seq=29)
+        spend = wc.SpendGate({"shop-exchange-confirm"}, clock=self.clock, wall_clock=lambda: wall[0])
+        spend.authorize("shop-exchange-confirm", SHA, "SC.Test.Approve", capture_seq=17, frame_binding_seq=29)
         self.clock.now += 1.5
-        grant = spend.take(wc.action_point("shop-exchange-confirm-1"))
-        request = {"action": "shop-exchange-confirm-1", "frame_sha256": SHA, "nonce": "b" * 32,
+        grant = spend.take_action("shop-exchange-confirm")
+        request = {"action": "shop-exchange-confirm", "frame_sha256": SHA, "nonce": "b" * 32,
                    "capture_seq": 17, "frame_binding_seq": 29}
         signed = spend.pipeline_grant(grant, pipeline_session(), request)
         self.assertEqual(signed["expires_at"], 1759374000000 + 3500)
-        self.assertEqual(signed["hmac"], wc.sign_spend_grant(SECRET, "shop-exchange-confirm-1", SHA, "b" * 32,
+        self.assertEqual(signed["hmac"], wc.sign_spend_grant(SECRET, "shop-exchange-confirm", SHA, "b" * 32,
                                                              signed["expires_at"], 17, 29))
 
     def test_pipeline_grant_vector_matches_host(self):
@@ -662,7 +579,7 @@ class WebViewControllerTest(unittest.TestCase):
                                     ("home-mission", "SC.MissionStatus.OpenMission", (800, 680))):
             with self.subTest(action=action, point=point), self.assertRaises(ValueError):
                 request(action, node, point)
-        gate = self.gate({"match-fes"}, pipeline=True)
+        gate = self.gate({"match-fes"})
         gate.screencap()
         self.permit(gate, (584, 514), "match-skip-plus-5")
         self.assertTrue(gate.click(584, 514), self.log())
@@ -727,7 +644,7 @@ class WebViewControllerTest(unittest.TestCase):
                                       target=(50, 50), drag_to=(60, 60), drag_ms=400)
 
     def drag_gate(self, table):
-        gate = self.gate({"popup"}, pipeline=True, table=table)
+        gate = self.gate({"popup"}, table=table)
         gate.endpoints["pipeline"] = wc.Endpoint("pipeline", self.drag_session(table))
         gate.screencap()
         return gate
@@ -761,8 +678,8 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertIn("拖动", self.log()[-1]["reason"])
 
-    def test_swipe_outside_pipeline_mode_is_refused(self):
-        gate = self.gate({"daily"})
+    def test_swipe_without_a_drag_action_is_refused(self):
+        gate = self.gate(PIPELINE)
         gate.screencap()
         self.assertFalse(gate.swipe(1100, 530, 1100, 210, 400))
         self.assertEqual(self.sent, [])
@@ -770,7 +687,7 @@ class WebViewControllerTest(unittest.TestCase):
     def test_overlapping_point_sends_only_the_completed_recognition_action(self):
         table = self.overlap_table()
         for action in table.ids:
-            gate = self.gate({"popup"}, pipeline=True, table=table)
+            gate = self.gate({"popup"}, table=table)
             gate.screencap()
             self.permit(gate, (50, 50), action)
             self.assertTrue(gate.click(50, 50), self.log())
@@ -782,7 +699,7 @@ class WebViewControllerTest(unittest.TestCase):
     def test_invalid_parent_never_takes_a_grant_for_an_overlapping_action(self):
         table = self.overlap_table(consuming=True)
         spend = wc.SpendGate({"shop-exchange-confirm"}, clock=self.clock)
-        gate = self.gate({"popup"}, pipeline=True, table=table, spend=spend)
+        gate = self.gate({"popup"}, table=table, spend=spend)
         gate.screencap()
         spend.authorize("shop-exchange-confirm", gate.latest_frame_sha256, "SC.Test.Approve",
                         capture_seq=gate._frame.host_capture_seq, frame_binding_seq=gate._frame.host_binding_seq)
@@ -795,12 +712,12 @@ class WebViewControllerTest(unittest.TestCase):
     def test_recognition_action_must_match_point_family_and_scope(self):
         table = self.overlap_table()
         for point, scope in (((150, 50), None), ((50, 50), {"overlap-b"})):
-            gate = self.gate({"popup"}, pipeline=True, table=table)
+            gate = self.gate({"popup"}, table=table)
             gate.screencap()
             self.permit(gate, (50, 50), "overlap-a")
             gate.set_scope(scope)
             self.assertFalse(gate.click(*point))
-        gate = self.gate({"nav"}, pipeline=True, table=table)
+        gate = self.gate({"nav"}, table=table)
         gate.screencap()
         token = gate.frame_permits.issue("SC.Test.A", "overlap-a", 1, 2, FakeImage(), gate._frame)
         self.assertTrue(gate.frame_permits.arm(token, 1, 2, "SC.Test.A"))
@@ -815,7 +732,7 @@ class WebViewControllerTest(unittest.TestCase):
             with self.subTest(action=action, node=node), self.assertRaises(ValueError):
                 wc.pipeline_click_request(pipeline_session(), bridge.status(), SHA, action,
                                           capture_seq=1, frame_binding_seq=2, node_name=node)
-        gate = self.gate({"present"}, pipeline=True)
+        gate = self.gate({"present"})
         gate.screencap()
         self.assertNotIn("present-list-scroll-down", gate.enabled_actions())
         self.assertIsNone(gate.frame_permits.issue("SC.Present.ScrollDown", "present-list-scroll-down",
@@ -839,13 +756,13 @@ class WebViewControllerTest(unittest.TestCase):
                     capture_seq=sequences[0], frame_binding_seq=sequences[1])
 
     def test_pipeline_requires_host_flag(self):
-        gate = self.gate(PIPELINE, bridge=FakeBridge(pipeline_input=False), pipeline=True)
+        gate = self.gate(PIPELINE, bridge=FakeBridge(pipeline_input=False))
         self.assertFalse(self.capture_and_click(gate, (62, 429)))
         self.assertTrue(self.log()[-1]["reason"].startswith("frame_or_host_binding_failed"))
         self.assertEqual(self.sent, [])
 
     def test_pipeline_requires_parent_permit_and_stays_disabled_by_default(self):
-        gate = self.gate(PIPELINE, pipeline=True)
+        gate = self.gate(PIPELINE)
         gate.screencap()
         self.assertFalse(gate.click(62, 429))
         self.assertEqual(self.log()[-1]["reason"], "pipeline_frame_guard_missing")
@@ -856,7 +773,7 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_same_pixels_recapture_invalidates_the_parent_permit(self):
-        gate = self.gate(PIPELINE, pipeline=True)
+        gate = self.gate(PIPELINE)
         gate.screencap()
         self.permit(gate, (62, 429))
         first = gate._frame
@@ -868,7 +785,7 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_first_unknown_click_attempt_also_consumes_parent_permit(self):
-        gate = self.gate(PIPELINE, pipeline=True)
+        gate = self.gate(PIPELINE)
         gate.screencap()
         self.permit(gate, (62, 429))
         self.assertFalse(gate.click(0, 0))
@@ -878,7 +795,7 @@ class WebViewControllerTest(unittest.TestCase):
 
     def test_external_same_pixel_host_capture_is_rejected_by_sequence(self):
         bridge = FakeBridge()
-        gate = self.gate(PIPELINE, pipeline=True, bridge=bridge)
+        gate = self.gate(PIPELINE, bridge=bridge)
         gate.screencap()
         self.permit(gate, (62, 429))
         bridge.screencap()  # identical PNG; only the host sequence changes
@@ -890,9 +807,9 @@ class WebViewControllerTest(unittest.TestCase):
     def test_pipeline_session_validation(self):
         self.assertEqual(wc.validate_pipeline_session(pipeline_session(), PID)["port"], 50004)
         bad = []
-        for key, value in (("transport", "webview2-composition-daily"), ("audit_root", str(wc.ROOT / "docs")),
+        for key, value in (("transport", "webview2-composition-other"), ("audit_root", str(wc.ROOT / "docs")),
                            ("actions", TABLE.ids[:-1]), ("actions", list(reversed(TABLE.ids))),
-                           ("actions", sorted(wc.all_actions())), ("consuming_actions", ["shop-exchange-confirm-1"]),
+                           ("consuming_actions", ["shop-exchange-confirm-1"]),
                            ("action_table_sha256", "0" * 64), ("spend_secret", "x" * 64), ("host", "0.0.0.0"),
                            ("input_enabled", False), ("version", 1), ("version", True),
                            ("frame_binding_protocol", "SC.PipelineFrameBinding.v1")):
@@ -935,21 +852,18 @@ class WebViewControllerTest(unittest.TestCase):
                 hits[path.relative_to(root).as_posix()] = count
         self.assertEqual(hits, {"core/webview_controller.py": 4})   # the constant and the session validator only
 
-    def test_load_endpoints_by_family(self):
+    def test_load_endpoints(self):
         root = AUDIT_ROOT / "sessions"
         root.mkdir(parents=True)
         base = root / "capture.json"
-        Path(str(base) + ".daily-input.json").write_text(json.dumps(daily_session()), encoding="utf-8")
-        legacy, pipeline = wc.RunConfig(True, frozenset({"daily"})), wc.RunConfig(True, PIPELINE)
-        self.assertEqual(set(wc.load_endpoints(base, PID, legacy)), {"daily"})
-        self.assertEqual(wc.load_endpoints(base, PID, pipeline), {})  # no pipeline session -> no endpoint
+        config = wc.RunConfig(True, PIPELINE)
+        self.assertEqual(wc.load_endpoints(base, PID, config), {})  # no pipeline session -> no endpoint
         Path(str(base) + wc.PIPELINE_SUFFIX).write_text(json.dumps(pipeline_session()), encoding="utf-8")
-        self.assertEqual(set(wc.load_endpoints(base, PID, pipeline)), {"pipeline"})
-        self.assertEqual(set(wc.load_endpoints(base, PID, legacy)), {"daily"})
+        self.assertEqual(set(wc.load_endpoints(base, PID, config)), {"pipeline"})
         self.assertEqual(wc.load_endpoints(base, PID, wc.RunConfig()), {})
 
     def test_run_task_and_session_click_caps(self):
-        gate = self.gate(PIPELINE, pipeline=True, limits=wc.ClickLimits(run_max=3, task_max=2, session_max_s=60))
+        gate = self.gate(PIPELINE, limits=wc.ClickLimits(run_max=3, task_max=2, session_max_s=60))
         gate.begin_task("Startup")
         self.assertTrue(self.capture_and_click(gate, (640, 521), action="popup-reward-ok"))
         self.assertTrue(self.capture_and_click(gate, (640, 521), action="popup-reward-ok"))
@@ -965,7 +879,7 @@ class WebViewControllerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.begin_task("Loose", 3)  # task caps can only tighten
         self.assertEqual([h["result"] for h in gate.history], ["sent", "sent", "denied", "sent", "denied"])
-        timed = self.gate(PIPELINE, pipeline=True, limits=wc.ClickLimits(session_max_s=10))
+        timed = self.gate(PIPELINE, limits=wc.ClickLimits(session_max_s=10))
         self.clock.now += 11
         self.assertFalse(self.capture_and_click(timed, (62, 429)))
         self.assertEqual(self.log()[-1]["reason"], "session_time_cap_reached")
@@ -978,16 +892,9 @@ class WebViewControllerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             wc.AuditLog(wc.ROOT / "docs")
 
-    def test_spending_points_never_collide_with_navigation(self):
-        spend_points = {wc.action_point(a) for a in wc.LEGACY_SPENDING_ACTIONS}
-        others = {wc.action_point(a) for family in wc.CLICK_FAMILIES.values() for a in family
-                  if a not in wc.SPENDING_ACTIONS}
-        self.assertFalse(spend_points & others)
-        self.assertEqual(set(wc.CLICK_FAMILIES["grade"]), set(grade_protocol.GRADE_ACTION_POINTS))
-
     def test_maa_controller_denies_swipe_and_text(self):
         try:
-            controller = wc.create_webview_controller(self.gate({"daily"}))
+            controller = wc.create_webview_controller(self.gate(PIPELINE))
         except (ImportError, OSError, RuntimeError) as exc:
             self.skipTest("MaaFramework unavailable: " + str(exc))
         self.assertEqual(controller.get_features(), 0)

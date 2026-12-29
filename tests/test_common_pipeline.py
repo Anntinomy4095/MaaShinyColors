@@ -53,6 +53,8 @@ EXPECTED_TARGETS = {
     # 2026-11-01 live: the OK can open a シナリオイベント page instead: 「シナリオ再生確認」 closes on キャンセル (never
     # 再生する), then the page ← returns home.
     "SC.Popup.ScenarioPlay.Cancel": [470, 436, 140, 60],
+    # 2026-12-29 (issue-20261228-214055): アイテム有効期限のお知らせ closes on キャンセル only (never 使う).
+    "SC.Popup.ItemExpiry.Cancel": [470, 436, 140, 60],
     "SC.Nav.ScenarioEvent.Back": [20, 628, 74, 66],
     "SC.Popup.FesPeriodReward.Close": [470, 627, 65, 18],
     "SC.Popup.Birthday.Close": [1193, 33, 56, 45],
@@ -404,6 +406,34 @@ class CommonPipelineContractTests(unittest.TestCase):
         self.assertEqual(resource_bundles.bundle_paths(include_private=False), paths[:1])
         if len(paths) > 1:
             self.assertEqual(paths[1], ROOT / "dev_assets/private/resource_native")
+
+    def test_item_expiry_popup_cancel_target_and_replay(self):
+        cancel = self.clicks["SC.Popup.ItemExpiry.Cancel"]
+        x, y, w, h = cancel["target"]
+        cancel_btn = (457, 434, 165, 76)
+        use_btn = (657, 434, 165, 76)
+        self.assertTrue(cancel_btn[0] <= x and x + w <= cancel_btn[0] + cancel_btn[2]
+                        and cancel_btn[1] <= y and y + h <= cancel_btn[1] + cancel_btn[3])
+        self.assertTrue(x + w <= use_btn[0] or use_btn[0] + use_btn[2] <= x
+                        or y + h <= use_btn[1] or use_btn[1] + use_btn[3] <= y)
+        self.assertNotIn("SC.Popup.ItemExpiry.Guard", self.nodes["SC.Popup.ItemExpiry.Settled"]["any_of"])
+        frames = [
+            ROOT / "dev_assets/private/item-expiry-20261228/20261227-item-expiry.png",
+            ROOT / "dev_assets/private/item-expiry-20261228/20261228-item-expiry.png",
+        ]
+        if not (HAVE_MAA and all(p.is_file() for p in frames)):
+            self.skipTest("需要 MaaFramework 与私有道具过期弹窗截图")
+        from tests.maa_probe import NodeProbe
+
+        probe = NodeProbe()
+        for path in frames:
+            with self.subTest(frame=path.name):
+                self.assertTrue(probe.hits(path, "SC.Popup.ItemExpiry.Guard"))
+                self.assertTrue(probe.hits(path, "SC.Popup.CloseKnown"))
+                self.assertFalse(probe.hits(path, "SC.Common.Home.Guard"))
+        clean_home = ROOT / "dev_assets/private/captures-20261001/home.png"
+        if clean_home.is_file():
+            self.assertFalse(probe.hits(clean_home, "SC.Popup.ItemExpiry.Guard"))
 
     def test_project_check_accepts_common_pipeline(self):
         result = inspect_project(ROOT)

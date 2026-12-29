@@ -82,11 +82,11 @@ class CheckScriptContractTests(unittest.TestCase):
         self.assertEqual(script.count("if ($LASTEXITCODE -ne 0) { throw"), 3)
 
     def test_other_scripts_use_the_resolver_and_docs_stay_generic(self):
-        for name in ("check_browser_demo.ps1", "check_browser_input_probe.ps1", "check_observation.ps1",
-                     "run_offline_click_experiment.ps1"):
-            text = (ROOT / "scripts" / name).read_text(encoding="utf-8")
-            with self.subTest(name):
-                self.assertIn("Resolve-ProjectPython", text)
+        for path in sorted((ROOT / "scripts").glob("*.ps1")):
+            if path.name == "resolve_python.ps1":
+                continue
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path.name):
                 self.assertNotIn(".venv\\Scripts\\python.exe", text)
                 self.assertNotIn(".venv/Scripts/python.exe", text)
         guide = (ROOT / "README.md").read_text(encoding="utf-8")

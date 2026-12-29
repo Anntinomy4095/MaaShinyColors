@@ -73,6 +73,37 @@ class Stage283WorkerFramingTests(unittest.TestCase):
                 self.assertNotEqual(following["advice"]["role"], resumed["advice"]["role"])
                 self.assertIsNone(following["advice"]["locked"])
 
+    def test_context_applies_linked_rank_and_blocked_cards(self):
+        import numpy as np
+        from agent.core import stage283_read as reader
+        from agent.core import stage283_screen as screens
+        from agent.core.stage283_session import SessionStore, empty_session, save
+
+        with tempfile.TemporaryDirectory() as folder:
+            store = SessionStore(Path(folder) / "session.json")
+            session = empty_session()
+            session.update(season=2, week=8)
+            save(session, store.path)
+            hand = [{"position": "SLON"[i % 4], "rank": 2 + i, "marks": [], "selectable": True,
+                     "box": [100 * i, 419, 85, 178]} for i in range(8)]
+            battle = {"turn": 1, "confirm_left": 5, "change_left": 0, "hand": hand, "mental": 400,
+                      "zone": "available", "multiplier": {"attr": "Vo", "value": 2}}
+            watcher = worker.Watcher(lambda crop: [], store)
+            frame = np.zeros((720, 1280, 3), np.uint8)
+            with mock.patch.object(screens, "detect", return_value=screens.Detection("battle_stage", 1, True, "stage")), \
+                    mock.patch.object(reader, "read_battle", side_effect=lambda *args, **kwargs: (battle, [])):
+                key = ["battle_stage", 2, 8, 1, 5, 0, 8]
+                watcher.context = {"auto": True, "linked_rank": True, "selection_turn": key, "blocked_turn": key,
+                                   "blocked_cards": [0, 1, 2]}
+                out = watcher.state(frame)
+                self.assertTrue(out["battle"]["linked_rank"])
+                self.assertFalse(any(out["battle"]["hand"][i]["selectable"] for i in (0, 1, 2)))
+                self.assertFalse(set(out["advice"]["cards"]) & {0, 1, 2})
+                battle["change_left"] = 1
+                following = watcher.state(frame)
+                self.assertFalse(following["battle"].get("linked_rank"))
+                self.assertTrue(all(c["selectable"] for c in following["battle"]["hand"]))
+
     def test_auto_receives_the_current_effect_without_changing_the_host_protocol(self):
         import numpy as np
         from agent.core import stage283_auto as auto

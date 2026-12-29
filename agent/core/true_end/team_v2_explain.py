@@ -147,7 +147,7 @@ class _Team:
         return self.cache[key]
 
     def legal(self, team: Sequence[CardVector]) -> bool:
-        return len({self.idols[v.feature.card.card_id] for v in team}) == 6
+        return len({self.idols[v.feature.card.card_id] for v in team}) == 6 and sum(v.ur_support for v in team) <= 1
 
     def replaced(self, swaps: Mapping[int, CardVector]) -> tuple[CardVector, ...]:
         return tuple(swaps.get(i, v) for i, v in enumerate(self.team))

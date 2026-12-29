@@ -48,7 +48,8 @@
   .acts .btn { min-height: 42px; font-size: var(--fs-14); }
   .acts .main { flex: 1; font-size: var(--fs-16); }
   .todo .row { min-height: 42px; font-size: var(--fs-13); }
-  .todo-text { min-width: 0; }
+  .todo-text { flex: 1 1 auto; min-width: 0; }
+  .todo-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   .todo-go { width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-13); color: inherit; text-align: left; cursor: pointer; }
   .todo-go .push { flex: none; color: var(--sc-text-2); }
   .todo-go:hover .push { color: var(--sc-primary-text); }

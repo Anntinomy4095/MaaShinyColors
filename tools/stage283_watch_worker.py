@@ -181,7 +181,7 @@ class Watcher:
     def state(self, frame) -> dict:
         from agent.core import stage283_read as reader
         from agent.core import stage283_screen as screens
-        from agent.core.stage283_policy import FORCED_RANDOM, advise, forced_key, missing_locked_role, selected_play
+        from agent.core.stage283_policy import FORCED_RANDOM, advise, forced_key, hand_key, missing_locked_role, selected_play
         from agent.core.stage283_session import load, overlay, public
 
         detection = screens.detect(frame, self.read, lambda image: reader.read_dialog_title(image, self.read))
@@ -271,6 +271,20 @@ class Watcher:
                     session = dict(session, **{field: list(context[field])})
             if isinstance(context.get("forced_cards"), (list, tuple)):
                 battle = dict(battle, forced_cards=list(context["forced_cards"]))
+                state["battle"] = battle
+            current_hand = hand_key(screen, battle, session)
+            if context.get("linked_rank") and screen == "battle_stage" and context.get("selection_turn") == current_hand:
+                battle = dict(battle, linked_rank=True)
+                state["battle"] = battle
+            blocked_cards = context.get("blocked_cards")
+            if (isinstance(blocked_cards, (list, tuple)) and blocked_cards
+                    and context.get("blocked_turn") == current_hand
+                    and battle.get("hand")):
+                patched_hand = [dict(c) for c in battle["hand"]]
+                for idx in blocked_cards:
+                    if type(idx) is int and 0 <= idx < len(patched_hand):
+                        patched_hand[idx]["selectable"] = False
+                battle = dict(battle, hand=patched_hand)
                 state["battle"] = battle
             # Raising a card changes its geometry, not the best play. Rebind highlights on the current frame.
             hand = battle.get("hand") or []

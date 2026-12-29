@@ -56,7 +56,7 @@ UNKNOWN_DIR = Path(__file__).resolve().parents[2] / "dev_assets" / "private" / "
 MAX_UNKNOWN_SAMPLES = 20
 # Frames whose number was rejected / left unconfirmed by wing_numbers, or whose decision stopped or waited on an
 # unread field, go to <unknown_dir>/../ocr-eval/<date>/ (PNG + field, ROI, read, reason) for the per-field OCR
-# evaluation (tools/evaluate_ocr_models.py --wing). Live runs only, bounded per run.
+# evaluation (tools/wing_ocr_eval.py). Live runs only, bounded per run.
 MAX_OCR_EVAL_SAMPLES = 20
 OCR_EVAL_SKIP_REASONS = ("live:phase_unread",)   # Live animation frames: nothing to read, not an OCR miss
 APPEAL_FOLLOW_FRAMES = 4         # frames kept after each sent timed APPEAL (our judgement; Perfect calibration)
@@ -989,6 +989,11 @@ class WingSession:
                 return False
             screen = self.classify(context, image, hint=self.successors.get(self.last_act))
             self.observe(screen)
+            if screen == "TrustLevelMax" and self.last_act == ("TrustLevelMax", "trust_level_max_next"):
+                # During the sparkle animation only a newly read next level proves progress.
+                backend = FrameOcrBackend(self.backend_factory(context), self.ocr_cache, self.frame_digest(image))
+                evaluator = wsc.ScreenClassifier(self.load_nodes(), backend=backend).evaluator
+                return rt.next_trust_level(wsc.read_screen(screen, evaluator, frame_of(image)).get("trust_level"))
             if screen == "HazukiCommu" and self.last_act == ("HazukiCommu", "tap_textbox"):
                 line = self._hazuki_line(context, image)
                 # Character animation alone does not advance the conversation.

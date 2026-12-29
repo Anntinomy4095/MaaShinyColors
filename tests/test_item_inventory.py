@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agent.core import item_inventory as ii  # noqa: E402
+from tests.private_frames import needs_frames  # noqa: E402
 
 LAYOUT = ii.LAYOUTS["produce_item_select"]
 ITEM_ANCHORS = [("プロデュースアイテム準備", 1.0, (50, 20, 300, 30)), ("アイテム選択", 1.0, (990, 22, 128, 28)),
@@ -220,6 +221,7 @@ class RealFrameTests(unittest.TestCase):
         path = folder / f"frame-{seq:06d}.png"
         return path, ii.recognise(self.scan.load_image(path), self.index, "produce_item_select", _dump_texts(analysis, seq))
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000447.png")
     def test_item_grid_accuracy(self):
         correct = accepted = 0
         for folder, analysis, seq in ((D2, "wing-demo2-analysis", 448), (D2, "wing-demo2-analysis", 447),
@@ -233,6 +235,7 @@ class RealFrameTests(unittest.TestCase):
                     correct += 1
         self.assertEqual((accepted, correct), (45, 45))
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000451.png")
     def test_dialog_and_transition_frames_are_not_misread(self):
         _, dialog = self.read(D2, "wing-demo2-analysis", 451)
         self.assertEqual(dialog["refused"], "dialog_overlay")

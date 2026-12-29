@@ -230,13 +230,13 @@ export function attentionItems(state, day) {
   for (const [name, st] of Object.entries(state.taskStatus || {})) {
     if (!ATTENTION[st?.status]) continue;
     seen.add(name);
-    out.push({ key: `task:${name}`, tone: ATTENTION[st.status], tab: name === "AutoProduce" ? "produce" : "tasks", ack: ["uncertain", "takeover"].includes(st.status) ? name : null,
+    out.push({ key: `task:${name}`, tone: ATTENTION[st.status], tab: name === "AutoProduce" || name === "Stage283Auto" ? "produce" : "tasks", ack: ["uncertain", "takeover"].includes(st.status) ? name : null,
       text: `${taskName(state, name)}：${outcomeText(st.reason, name) || HINT[st.status]}` });
   }
   const acked = ackedTasks(state, day);
   for (const [name, status] of Object.entries(todayStatuses(state.runs || [], day))) {
     if (seen.has(name) || acked.includes(name) || !["uncertain", "takeover"].includes(status)) continue;
-    out.push({ key: `run:${name}`, tone: ATTENTION[status], tab: name === "AutoProduce" ? "produce" : "tasks", ack: name,
+    out.push({ key: `run:${name}`, tone: ATTENTION[status], tab: name === "AutoProduce" || name === "Stage283Auto" ? "produce" : "tasks", ack: name,
       text: `${taskName(state, name)}：${OUTCOME_LABEL[status]}，请在游戏中核对` });
   }
   if (out.some((item) => item.tone === "danger" || item.tone === "uncertain")) {

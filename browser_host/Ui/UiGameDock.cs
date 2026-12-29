@@ -11,6 +11,23 @@ namespace MaaShinyColors.BrowserHost.Ui;
 /// </summary>
 internal sealed class UiGameDock : IDisposable
 {
+    internal static UiCardReset.ResetResult ArchiveWingMemory(string root, bool busy)
+    {
+        if (busy) { return new(0, "任务运行中，结束后可接管。"); }
+        var folder = Path.Combine(root, "dev_assets", "private", "wing-ui");
+        var path = Path.Combine(folder, "memory.json");
+        try
+        {
+            UiCardReset.CheckPath(root, path);
+            if (!File.Exists(path)) { return new(0, null); }
+            File.Move(path, Path.Combine(folder, $"memory-{DateTime.UtcNow:yyyyMMddTHHmmss}-{Guid.NewGuid():N}-manual.json"));
+            return new(1, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new(0, "续跑记录归档失败，请检查文件是否被占用。");
+        }
+    }
     internal const int PanelWidth = UiShellForm.DefaultPanelWidth;
 
     /// <summary>
@@ -19,6 +36,7 @@ internal sealed class UiGameDock : IDisposable
     /// Null (the default) keeps the normal dev_assets/private/ui paths.
     /// </summary>
     internal static (string Profile, string UserData)? SelfTestPaths { get; set; }
+    internal bool IsIsolatedTest { get; }
 
     internal UiGameDock(Func<JsonObject> hostStatus, Func<string?> sessionPath, IUiDevTools? devTools = null,
         Action<UiRunNotification>? notify = null)
@@ -27,6 +45,7 @@ internal sealed class UiGameDock : IDisposable
         var data = Path.Combine(root, "dev_assets", "private");
         var uiFolder = UiPaths.OutputUiFolder();
         var paths = SelfTestPaths;
+        IsIsolatedTest = paths.HasValue;
         Protocol = UiProtocol.LoadEmbedded();
         Schema = UiTaskSchema.LoadFromUiFolder(uiFolder);
         Profiles = new UiProfileStore(paths?.Profile ?? Path.Combine(data, "ui", "profile.json"), Schema)
@@ -75,6 +94,7 @@ internal sealed class UiGameDock : IDisposable
             }
             return result;
         };
+        Router.ResetWing = () => ArchiveWingMemory(root, Storage.Blocker() is not null);
         var cardReset = new UiCardReset(root, uiFolder, () => Storage.Blocker() is not null);
         Router.ResetCards = () =>
         {

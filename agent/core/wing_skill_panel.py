@@ -291,7 +291,7 @@ def read_panel(nodes: Iterable[Mapping]) -> dict:
     # The six inner-ring nodes around the avatars always cost 20 (0 once learned) on both teams'
     # panels, so at least four of them (OCR misses an 「SP: 0」 now and then) must be read there, none with another cost.
     # 2026-10-14 live: support cards that cut SP costs by 10 (the new UR, 咲耶 Twilight) make an inner node cost 10,
-    # so the ring also allows 10. Issue #1 (2026-12-01) shows a centered panel with a 15 SP inner node.
+    # so the ring also allows 10. Issue #1 shows a centered panel with a 15 SP inner node.
     # 2026-10-29 live (wing5b/wing6, S4 every SP session skipped): OCR missed three 「SP: 0」 ring labels on a learned
     # panel, so three are enough when no label sits on the avatars (a panned view has labels there).
     need = 3 if not any(slot in at for slot in CENTRE_SLOTS) else 4
@@ -397,6 +397,13 @@ def condition_met(condition: str | None, p_idol: str | None = None, members=()) 
 INFO_NAME_Y = (562, 605)
 INFO_DESC_Y = (606, 700)
 INFO_X = (580, 1075)
+_SINGLE_SKILL_CHAR = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
+
+
+def _is_skill_name_token(text: str) -> bool:
+    """Accept normal multi-char skill names and single-character Kana/Kanji names (e.g. 「洸」),
+    while still rejecting single-character ASCII/digit/punctuation OCR noise."""
+    return len(text) >= 2 or bool(_SINGLE_SKILL_CHAR.fullmatch(text))
 
 
 def parse_info_text(texts: Texts) -> dict | None:
@@ -411,7 +418,7 @@ def parse_info_text(texts: Texts) -> dict | None:
         t = _clean(text)
         if re.fullmatch(r"(Plus|Link|SP|必要|\d{1,3}|[.…·:：]+|SP[:：]?\d{1,3}|上限.?|Vo\.?|Da\.?|Vi\.?)", t):
             continue
-        if INFO_NAME_Y[0] <= cy < INFO_NAME_Y[1] and 620 <= x <= 935 and len(t) >= 2:   # left of Plus/SP badges
+        if INFO_NAME_Y[0] <= cy < INFO_NAME_Y[1] and 620 <= x <= 935 and _is_skill_name_token(t):   # left of Plus/SP badges
             name_parts.append(t)
         elif INFO_DESC_Y[0] <= cy < INFO_DESC_Y[1]:
             desc_parts.append(t)
@@ -431,7 +438,7 @@ def parse_learn_confirm(texts: Texts, *, sp: int | None = None) -> dict:
         m = re.search(r"SPを(\d{1,3})消費", t)
         if m:
             out["cost"] = int(m.group(1))
-        if 405 <= box[0] <= 470 and 275 <= box[1] <= 305 and len(t) >= 2:
+        if 405 <= box[0] <= 470 and 275 <= box[1] <= 305 and _is_skill_name_token(t):
             out["name"] = t
     numbers = [(box[0], normalise(text)) for text, box in texts if 400 <= box[1] <= 440 and 600 <= box[0] <= 860]
     digits = "".join(re.sub(r"[^\d▶>»]", "", t) for _, t in sorted(numbers))
@@ -457,7 +464,7 @@ def parse_forget_rows(texts: Texts) -> list[dict] | None:
     buttons = [b for t, b in texts if _clean(t) == "選択" and b[0] >= 780]
     rows = []
     for index, (lo, hi) in enumerate(FORGET_ROWS, 1):
-        name = [t for t, b in texts if 340 <= b[0] <= 480 and lo <= b[1] + b[3] / 2 < lo + 70 and len(_clean(t)) >= 2
+        name = [t for t, b in texts if 340 <= b[0] <= 480 and lo <= b[1] + b[3] / 2 < lo + 70 and _is_skill_name_token(_clean(t))
                 and _clean(t) != "選択"]
         desc = [t for t, b in sorted(texts, key=lambda tb: (tb[1][1], tb[1][0]))
                 if 300 <= b[0] <= 330 and lo + 40 <= b[1] + b[3] / 2 < hi]

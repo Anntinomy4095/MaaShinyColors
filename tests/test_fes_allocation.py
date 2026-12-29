@@ -181,7 +181,7 @@ class DefaultsConsistencyTests(unittest.TestCase):
         self.assertEqual(ui_schema.task_config(self.plan("MatchSkip"), "match.json", mt.MatchConfig),
                          mt.MatchConfig(stage="latest", sample_only=False))
         self.assertEqual(ui_schema.task_config(self.plan("GradeFes"), "grade.json", gt.GradeConfig),
-                         gt.GradeConfig(live_play=True))  # 2026-10-11: 自动演出 on by default
+                         gt.GradeConfig(live_play=True, live_timed_click=True))  # daily Grade pipeline defaults
         options = self.interface.options
         self.assertEqual(options["Match次数"]["default_case"], "全部用完")
         self.assertEqual(options["Match回复券"]["default_case"], "No")

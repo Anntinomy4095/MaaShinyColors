@@ -173,7 +173,7 @@ export function rowMenuItems(state, actions, { name, index, prev, next }) {
   return [
     { label: "仅运行此任务", disabled: running || !selected || startBlockers(selected).length > 0,
       onSelect: () => actions.startRun(name) },
-    // pick a few tasks without 全取消 first: this one ticked, the other rows unticked
+    // 2026-11-23 (user): pick a few tasks without 全取消 first: this one ticked, the other rows unticked
     { label: "只勾选此项", disabled: running, onSelect: () => actions.setOnly(name) },
     { label: "上移", disabled: running || prev === null, onSelect: () => actions.moveTask(index, prev) },
     { label: "下移", disabled: running || next === null, onSelect: () => actions.moveTask(index, next) },

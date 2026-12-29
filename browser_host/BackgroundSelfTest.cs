@@ -51,7 +51,7 @@ internal static class BackgroundSelfTest
         var profile = Path.Combine(root, "selftest-profiles", $"{stamp}-{(flags ? "flags" : "noflags")}");
         Directory.CreateDirectory(profile);
         var options = new BrowserHostOptions(new Uri("https://sc-local.test/" + CompositionDemoForm.HeartbeatPage), profile,
-            OfflineDemo: false, BrowserDemo: true, BridgeSession: Path.Combine(profile, "bridge-selftest.json"),
+            BridgeSession: Path.Combine(profile, "bridge-selftest.json"),
             CompositionDemo: true, BackgroundKeepalive: true, DemoPage: CompositionDemoForm.HeartbeatPage,
             OmitBackgroundArguments: !flags);
         var form = new CompositionDemoForm(options);

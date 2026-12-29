@@ -54,6 +54,18 @@ class SpecialtyTests(unittest.TestCase):
 
 
 class ChooseTests(unittest.TestCase):
+    def test_ur_limit_on_main_team_alternatives_locks_and_reused_picks(self):
+        ur = ["2050110010", "2050120010"]
+        lib = {**library(), **{k: card(k, "UR", lb4=90) for k in ur}}
+        own, kwargs = owned(s=[*S, *ur]), dict(specialties=specs(dict.fromkeys(ur, "Vocal")), main_attr="Vo")
+        pick = st.choose(own, lib, **kwargs)
+        self.assertEqual(len(set(ur) & set(pick["s_cards"])), 1)
+        self.assertEqual(st.choose(own, lib, lock=ur, **kwargs)["status"], "rejected")
+        self.assertEqual(st.choose(own, lib, pick=["1040010010", *ur, "2040040010", "2040050010"],
+                                   **kwargs)["status"], "rejected")
+        for alt in st.compare(own, lib, **kwargs)["alternatives"]:
+            self.assertLessEqual(len(set(ur) & set(alt["s_cards"])), 1)
+
     def test_auto_attribute_follows_s_cards_and_rules(self):
         team = st.choose(owned(), library(), specialties=specs())
         self.assertEqual(team["status"], "ok")

@@ -828,7 +828,7 @@
         "Grade倍速": {
             "type": "select",
             "label": "演出中的倍速",
-            "description": "开启：打开倍速。不改：保持游戏当前设置。",
+            "description": "开启后切换到 3 倍速，选择「不改」可保留当前速度。",
             "default_case": "开启",
             "cases": [
                 {

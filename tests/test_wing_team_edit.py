@@ -7,6 +7,7 @@ from pathlib import Path
 
 from agent.core import wing_nav as nav
 from agent.core import wing_team_edit as wte
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 SHIPPED_INTENTS = wte.VERIFIED_INTENTS          # recorded tiles + assets/input/wing_picker_verified.json (live set)
@@ -70,6 +71,8 @@ class PlanTest(unittest.TestCase):
 
     def test_team_rules(self):
         self.assertEqual(wte.team_rule_problems(wte.expected_slots(TEAM)), [])
+        two_ur = {**wte.expected_slots(TEAM), "S1": "2050070010", "guest": "2050170010"}
+        self.assertIn("team_too_many_s_ur", wte.team_rule_problems(two_ur))
         dup = wte.expected_slots({**TEAM, "guest": "2040020010"})           # guest = P idol 002
         self.assertTrue(any(p.startswith("team_duplicate_idol") for p in wte.team_rule_problems(dup)))
         self.assertIn("team_guest_not_owned", wte.team_rule_problems(wte.expected_slots(TEAM), {"s": ["2040040090"]}))
@@ -494,6 +497,7 @@ class NativeReplay(unittest.TestCase):
         cls.picker = lambda self, n: wsc.read_picker(self.frame(n))
         cls.cards = lambda self, n: wuc.read_unit_cards(self.frame(n))
 
+    @needs_frames("captures-20261011-164549Z/frame-000163.png")
     def test_picks_match_user_taps(self):
         for frame, card, intent in ((93, TEAM["P"], "picker_tile_r2c7"),       # user (1179,399) -> #98 P
                                     (163, TEAM["S"][0], "picker_tile_r1c2"),   # user (441,243)
@@ -502,11 +506,13 @@ class NativeReplay(unittest.TestCase):
             self.assertEqual(wte.find_tile(r["picker_tiles"], r["picker_offset"], r["picker_thumb_top"], card)
                              .get("intent"), intent, frame)
 
+    @needs_frames("captures-20261011-164549Z/frame-000220.png")
     def test_final_formation_needs_no_edit(self):
         rt = runtime()
         d = rt.decide("UnitSelect", unit(self.cards(220)))
         self.assertEqual((d.action, d.intent), ("click", "unit_next"), d.detail)
 
+    @needs_frames("captures-20261011-164549Z/frame-000176.png")
     def test_mid_edit_formation_opens_s3(self):
         rt = runtime()
         d = rt.decide("UnitSelect", unit(self.cards(176)))       # S3 2040180020 / S4 / guest still the old cards

@@ -101,7 +101,7 @@ internal sealed class Stage283Watch : IDisposable
         _runActive = runActive;
         _command = command;
         _routeMatch = routeMatch;
-        _root = Path.GetFullPath(root ?? SelectionLoopBudget.Root());
+        _root = Path.GetFullPath(root ?? RepoPaths.Root());
         _t = timings ?? new Timings();
         _retryMs = _t.RetryMinMs;
         _timer.Interval = _t.TickMs;

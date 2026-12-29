@@ -181,6 +181,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Common.Home.Guard"
         ],
         "pre_delay": 0,

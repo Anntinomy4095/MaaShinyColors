@@ -356,10 +356,34 @@ class LiveRuntimeTests(unittest.TestCase):
     CARDS = ({"step": "speed"}, {"step": "memory"}, {"step": "card", "slot": 1}, {"step": "card", "slot": 2},
              {"step": "card", "slot": 3})
 
+    def test_speed_steps_only_from_off_or_a_verified_two(self):
+        self.round(*self.CARDS)
+        self.assertTrue(self.round(*self.CARDS)[0])
+        FakeVision.hits = (WAIT - {"SC.Grade.Live.Anchor.SpeedOff"}) | {"SC.Grade.Live.Anchor.SpeedTwo"}
+        self.assertTrue(self.round(*self.CARDS)[0])
+        FakeVision.hits = (WAIT - {"SC.Grade.Live.Anchor.SpeedOff"}) | {"SC.Grade.Live.Anchor.SpeedThree"}
+        self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])
+        self.assertEqual(self.rt.run.live.speed_result, "changed")
+
+    def test_verified_three_never_cycles_back_to_off(self):
+        FakeVision.hits = (WAIT - {"SC.Grade.Live.Anchor.SpeedOff"}) | {"SC.Grade.Live.Anchor.SpeedThree"}
+        self.round(*self.CARDS)
+        self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])
+        self.assertEqual(self.rt.run.live.speed_result, "already_on")
+
+    def test_live_already_at_two_or_three(self):
+        FakeVision.hits = (WAIT - {"SC.Grade.Live.Anchor.SpeedOff"}) | {"SC.Grade.Live.Anchor.SpeedTwo"}
+        self.round(*self.CARDS)
+        self.assertTrue(self.round(*self.CARDS)[0])
+        FakeVision.hits = WAIT - {"SC.Grade.Live.Anchor.SpeedOff"}
+        self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])
+        self.assertEqual(self.rt.run.live.speed_from, 2)
+        self.assertEqual(self.rt.run.live.speed_result, "unverified")
+
     def test_one_turn_speed_then_card_then_judge_then_timing(self):
         self.assertEqual(self.round(*self.CARDS), [False] * 5)        # first reading: not yet stable
         self.assertEqual(self.round(*self.CARDS), [True, False, False, False, False])  # 倍速 once
-        FakeVision.hits = FakeVision.hits - {"SC.Grade.Live.Anchor.SpeedOff"}           # 倍速 took effect
+        FakeVision.hits = (FakeVision.hits - {"SC.Grade.Live.Anchor.SpeedOff"}) | {"SC.Grade.Live.Anchor.SpeedThree"}
         self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])  # card 2 (LINK) to Vi
         self.assertEqual(self.rt.run.live.speed_result, "changed")
         FakeContext.swap_x = 570
@@ -931,7 +955,7 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertEqual((run.phase, run.intent["takeover"], run.intent["stage"]), ("awaiting_result", True, "LiveTurn"))
         self.round(*self.CARDS)
         self.assertEqual(self.round(*self.CARDS), [False, False, False, True, False])   # card 2 to Da at TURN 3
-        self.assertEqual((run.live.turn, run.live.plan.target, run.live.speed_result), (3, "Da", "already_on"))
+        self.assertEqual((run.live.turn, run.live.plan.target, run.live.speed_result), (3, "Da", "unverified"))
         FakeVision.hits = {"SC.Nav.FesMain.Guard"}
         FakeVision.texts = {"rights": "18/20"}
         self.round()
@@ -1042,7 +1066,7 @@ class LiveFilesTests(unittest.TestCase):
                 step, guard = node["all_of"]
                 self.assertTrue(guard.endswith(".Guard") and step.startswith("SC.Grade.Live.Step."), name)
                 self.assertGreaterEqual(node["post_delay"], 800)
-        self.assertEqual(nodes["SC.Grade.Live.Speed"]["max_hit"], 2)  # one re-tap
+        self.assertEqual(nodes["SC.Grade.Live.Speed"]["max_hit"], 3)  # two steps and one re-tap
         self.assertEqual(nodes["SC.Grade.Live.Report.Ok"]["max_hit"], 4)  # B5j/B5k: report + ranking OK, one re-tap each
         # B5k: the ranking page's OK is the same node / action (same button place): no new action, no new click node.
         self.assertEqual(nodes["SC.Grade.Live.Report.Ok"]["all_of"],
@@ -1369,7 +1393,8 @@ class LiveReplayTests(unittest.TestCase):
     def test_live_takeover_at_turn_3_with_the_real_policy(self):
         """No popup, no navigation: the live loop takes over; the dropped card (frames end) is re-tapped once."""
         steps = [(f, 1) for f in self.TAKEOVER_FRAMES[:-1]] + [(self.TAKEOVER_FRAMES[-1], "click")]
-        task, report = self.run_live(FES_MAIN_19, decide=None, steps=steps, spend=False)
+        task, report = self.run_live(FES_MAIN_19, decide=None, steps=steps, spend=False,
+                                     task={"name": "GradeFes", "option": {"Grade自动演出": "开启", "Grade倍速": "保持"}})
         self.assertEqual(task["simulated_actions"], ["live-card-2", "live-card-2"])
         self.assertEqual(task["simulated_spends"], [])
         self.assertEqual((task["status"], report["outcome"]), ("takeover", "live_unfinished"))
@@ -1380,7 +1405,7 @@ class LiveReplayTests(unittest.TestCase):
         self.assertIn("Da(流行2 ×1.5 69.2%)", turn["explain"])
         self.assertIn("Vi(流行1 ×2 審査終了)", turn["explain"])
         self.assertEqual(events[-1]["reason"], "card_tapped_no_effect")
-        self.assertEqual(events[-1]["live"]["speed"], "already_on")  # 「2倍速」 shown: never touched
+        self.assertEqual(events[-1]["live"]["speed"], "untouched")  # 保持 leaves the existing 2x alone
 
     # ---- 2026-10-22: 思い出アピール on the official TURN 6/6 (Maa's own deduplicated frames of the second live)
     MEMORY_DIR = PRIVATE / "grade-live-memory-20261022-frames"

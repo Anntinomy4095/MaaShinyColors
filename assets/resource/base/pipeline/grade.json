@@ -505,6 +505,18 @@
             "SC.Grade.Live.Anchor.TrendWord.Vi"
         ]
     },
+    "SC.Grade.Live.Anchor.SpeedTwo": {
+        "recognition": "OCR",
+        "roi": [1095, 33, 90, 44],
+        "expected": ["^[2２]\\s*倍速$"],
+        "threshold": 0.75
+    },
+    "SC.Grade.Live.Anchor.SpeedThree": {
+        "recognition": "OCR",
+        "roi": [1095, 33, 90, 44],
+        "expected": ["^[3３]\\s*倍速$"],
+        "threshold": 0.75
+    },
     "SC.Grade.Live.Anchor.SpeedOff": {
         "recognition": "TemplateMatch",
         "template": "native/grade_live/speed_off.png",
@@ -1382,7 +1394,7 @@
     "SC.Grade.Config.Timing": {
         "recognition": "DirectHit",
         "attach": {
-            "live_timed_click": false
+            "live_timed_click": true
         }
     },
     "SC.Grade.Config.Recovery": {
@@ -1982,10 +1994,10 @@
         ],
         "pre_delay": 0,
         "post_delay": 800,
-        "max_hit": 2,
+        "max_hit": 3,
         "timeout": 10000,
         "focus": {
-            "Node.Action.Starting": "Live：等待选卡且显示「倍速OFF」，按一次倍速（每局最多一次，之后不再触碰）。"
+            "Node.Action.Starting": "选牌前确认当前倍速，逐档切换到 3 倍速。"
         },
         "next": [
             "SC.Grade.Live.Selected"

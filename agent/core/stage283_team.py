@@ -35,7 +35,7 @@ from agent.core.team_slot_rules import eligible, identity
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "ui" / "game-assets" / "manifest.json"
-MODEL_VERSION = "stage283-team-v5"
+MODEL_VERSION = "stage283-team-v7"
 ATTRIBUTES = ("Vo", "Da", "Vi")
 POSITIONS = ("ステラ", "ルーナ", "ソール", "ノヴァ")   # S1..S4 on the 283 ユニット編成 page
 SLOTS = ("P", "S1", "S2", "S3", "S4")
@@ -113,10 +113,13 @@ def _valid_bonus(value: Any) -> bool:
 def _best_four(ss: list[dict], used: set[str], lock: Iterable[str] = ()) -> list[dict]:
     """The first four S cards of different idols, the locked ones always among them ([] when they do not fit)."""
     lock, picked = set(lock), []
+    has_ur = False
     for s in (*(s for s in ss if s["id"] in lock), *ss) if lock else ss:
         if len(picked) == 4:
             break
-        if s["idol"] and s["idol"] not in used:
+        ur = s["rarity"] == RARITY_RANK["UR"]
+        if s["idol"] and s["idol"] not in used and not (has_ur and ur):
+            has_ur |= ur
             picked.append(s)
             used.add(s["idol"])
     if lock:
@@ -124,6 +127,13 @@ def _best_four(ss: list[dict], used: set[str], lock: Iterable[str] = ()) -> list
             return []
         picked.sort(key=ss.index)
     return picked
+
+
+def _replacement(four: list[dict], candidate: dict) -> dict | None:
+    """A swap must remove both conflicts. Two different occupied slots cannot be replaced at once."""
+    conflicts = [s for s in four if s["idol"] == candidate["idol"]
+                 or s["rarity"] == candidate["rarity"] == RARITY_RANK["UR"]]
+    return None if len(conflicts) > 1 else conflicts[0] if conflicts else four[-1]
 
 
 class _Pool(NamedTuple):
@@ -331,9 +341,10 @@ def compare(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *,
             break
         if s["id"] in ids or not s["idol"] or s["idol"] in idols or s["idol"] == best.p["idol"]:
             continue
+        out = _replacement(best.four, s)
+        if out is None:
+            continue
         idols.add(s["idol"])
-        same = [m for m in best.four if m["idol"] == s["idol"]]
-        out = same[0] if same else best.four[-1]
         found.append(("swap", _rate(pool, best.p, [s if m is out else m for m in best.four], best.axis)))
     found = sorted((x for x in found if base - score(x[1]) <= SWAP_GAP), key=lambda x: -score(x[1]))[:SWAP_LIMIT]
     seen = {best.p["idol"]}
@@ -373,8 +384,9 @@ def compare(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *,
         after = power.estimated_bonus(s["card"], s["attrs"], target, lb)
         raised = {**s, "level": target, "bonus": {a: s["bonus"][a] * after[a] / before[a] if s["measured"] else after[a]
                                                   for a in ATTRIBUTES}}
-        same = [m for m in best.four if m["idol"] == s["idol"]]
-        out = same[0] if same else best.four[-1]
+        out = _replacement(best.four, s)
+        if out is None:
+            continue
         gain = round(score(_rate(pool, best.p, [raised if m is out else m for m in best.four], best.axis)) - base, 1)
         if gain >= HINT_MIN:
             hints.append({"card_id": s["id"], "level": s["level"], "target_level": target, "limit_break": lb,

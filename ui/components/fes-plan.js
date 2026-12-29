@@ -59,8 +59,8 @@ export function fesAllocation(state, now = new Date()) {
         reserve: int(state, entry, "Match参加权保留"), recovery: value(state, entry, "Match回复券") === "Yes", cap: int(state, entry, "Match回复券上限", 1) };
       order.push("MatchSkip");
     }
-    if (entry.name === "GradeFes" && state.schema.options["Grade每日次数"]) {   // ticking Grade is its consent (fixed on)
-      // one 模式 (グレードフェス / フェスリハーサル) + one count; 五倍消耗 = 5 rights per play (Grade五倍消耗).
+    if (entry.name === "GradeFes" && state.schema.options["Grade每日次数"]) {   // ticking Grade is its consent (fixed on, 2026-12-15)
+      // 2026-10-09: one 模式 (グレードフェス / フェスリハーサル) + one count; 五倍消耗 = 5 rights per play (Grade五倍消耗).
       const daily = gradeDailyPlan(state, entry, now);
       const lives = daily.planned_runs;
       const rehearsalMode = value(state, entry, "Grade模式") === "フェスリハーサル";

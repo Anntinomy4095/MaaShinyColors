@@ -8,6 +8,7 @@ from agent.core import pipeline_actions as pa
 from agent.core import wing_nav as nav
 from agent.core import wing_screen as wsc
 from agent.core import wing_team_edit as wte
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURES = ROOT / "dev_assets/private/captures-20261221-111312Z"
@@ -195,6 +196,7 @@ class RecordedPopupTests(unittest.TestCase):
         screen = self.classifier.classify(frame).screen
         return screen, wsc.read_screen(screen, self.classifier.evaluator, frame)
 
+    @needs_frames("captures-20261221-111312Z/frame-000117.png")
     def test_filter_to_the_card(self):
         with mock.patch("agent.core.stage283_team._default_library", return_value=LIBRARY):
             flow = FlowTests()

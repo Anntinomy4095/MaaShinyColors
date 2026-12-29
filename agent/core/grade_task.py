@@ -183,7 +183,7 @@ class GradeConfig:
     bulk: bool = False           # まとめて消費 ticked: one play costs BULK_COST rights (2026-12-02; was fixed off)
     samples_runs_per_day: int = 0
     live_play: bool = False      # B5d: play the live after ライブ開始 (off: read-only observation as in B5c)
-    live_speed: str = "on"       # turn 倍速 ON once when it shows 倍速OFF ("keep": never touch it)
+    live_speed: str = "on"       # step through verified OFF / 2x faces ("keep": never touch it)
     # Rehearsal spends one right at difficulty selection and directly enters a ten-turn live; select one mode.
     rehearsal_runs: int = 0
     use_recovery_tickets: bool = False   # separate resource; refused while project_policy fes_tickets is disabled

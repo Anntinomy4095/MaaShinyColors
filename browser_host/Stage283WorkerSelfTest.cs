@@ -21,7 +21,7 @@ internal static class Stage283WorkerSelfTest
     {
         var checks = new Dictionary<string, bool>();
         var notes = new JsonObject();
-        var root = SelectionLoopBudget.Root();
+        var root = RepoPaths.Root();
         var stageDir = Path.Combine(root, "dev_assets", "private", "stage283");
         Directory.CreateDirectory(stageDir);
         var keep = new[] { "session.json", "overrides.json" }.ToDictionary(n => n, n =>

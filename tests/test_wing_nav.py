@@ -241,6 +241,11 @@ class RuntimeDecisions(unittest.TestCase):
         self.rt = nav.WingNavRuntime()
         self.rt.begin()
 
+    def test_last_lesson_can_go_straight_to_rank_pyramid(self):
+        screens = self.rt.expect_screens(nav.RULES["Schedule"].expect)
+        self.assertIn("RankPyramid", screens)
+        self.assertEqual(self.rt.decide("RankPyramid").intent, "rank_next")
+
     def test_act_always_refused(self):
         decision = self.rt.decide("CommuSkip")
         self.assertEqual(decision.intent, "commu_skip")
@@ -279,12 +284,14 @@ class RuntimeDecisions(unittest.TestCase):
         self.rt.overrides["live"] = None
         self.assertEqual(self.rt.decide("Live", {"auto": "OFF"}).reason, "live_agent_mode_requires_wing_audition")
         self.rt.memory.live_mode = "game_auto"
-        self.assertEqual(self.rt.decide("Live", {"auto": "OFF"}).intent, "live_auto")
+        self.assertEqual(self.rt.decide("Live", {"auto": "OFF"}).action, "wait")
+        down = {"auto": "OFF", "live_phase": "select_card"}
+        self.assertEqual(self.rt.decide("Live", down).intent, "live_auto")
         self.assertEqual(self.rt.decide("Live", {"auto": "ON"}).action, "wait")
-        self.rt.decide("Live", {"auto": "OFF"})
-        self.rt.decide("Live", {"auto": "OFF"})
-        self.assertEqual(self.rt.decide("Live", {"auto": "OFF"}).reason, "live_auto_toggle_no_effect")
-        self.assertEqual(self.rt.decide("Live", {}).action, "wait")
+        self.assertEqual(self.rt.decide("Live", down).intent, "live_auto")
+        for _ in range(nav.LIVE_SELECTED_WAITS):
+            self.assertEqual(self.rt.decide("Live", down).action, "wait")
+        self.assertEqual(self.rt.decide("Live", down).reason, "live_auto_toggle_no_effect")
 
     def test_event_choice_uses_wing_events(self):
         d = self.rt.decide("Choice", {"options": {"Left": "夏葉なら大丈夫", "Center": "二週間後ボーカルレッスン", "Right": "まずは"}})
@@ -418,18 +425,21 @@ class SelectedCardSettleTest(unittest.TestCase):
             got = [rt._live_play(r, {}).action for _ in range(nav.LIVE_SELECTED_WAITS + 1)]
         self.assertEqual(got, ["wait"] * nav.LIVE_SELECTED_WAITS + ["stop"])
 
-    def test_unread_turn_hands_the_live_to_game_auto(self):
-        """2026-10-29 user (wing4b stopped on live_selected_card_unread): after the re-reads, Auto instead of a stop."""
+    def test_unread_turn_only_hands_over_after_a_verified_release(self):
         import unittest.mock as um
         from agent.core import wing_live_policy as wlp
         rt = nav.WingNavRuntime()
-        r = {"live_phase": "select_judge", "live_state": {"turn": 1}, "auto": "OFF"}
+        r = {"live_phase": "select_judge", "selected_card": 2, "live_state": {"turn": 1}, "auto": "OFF"}
         with um.patch.object(wlp, "plan_turn", return_value={"action": "stop", "reason": "live_selected_card_unread"}):
             got = [rt._live_play(r, {}) for _ in range(nav.LIVE_SELECTED_WAITS + 1)]
         self.assertEqual([d.action for d in got], ["wait"] * nav.LIVE_SELECTED_WAITS + ["click"])
-        self.assertEqual((got[-1].intent, got[-1].reason), ("live_auto", "live_unread_auto"))
-        self.assertTrue(rt.memory.live_auto_secured)
+        self.assertEqual((got[-1].intent, got[-1].reason), ("live_card_2", "live_lower_for_auto"))
+        self.assertFalse(rt.memory.live_auto_secured)
         self.assertEqual(rt.log[-1], {"event": "live_unread_auto", "reason": "live_selected_card_unread"})
+        self.assertEqual(rt.decide("Live", {"live_phase": "select_card", "auto": "OFF"}).intent, "live_auto")
+        for _ in range(nav.LIVE_SELECTED_WAITS):
+            self.assertEqual(rt.decide("Live", {}).action, "wait")
+        self.assertEqual(rt.decide("Live", {}).reason, "live:auto_state_unread")
 
 
 class SameIdolOcrTests(unittest.TestCase):

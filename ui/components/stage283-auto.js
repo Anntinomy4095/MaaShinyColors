@@ -1,10 +1,12 @@
 // 培育 → 「283 Stage」 (v0.2): full-auto & semi-auto entry aligned with W.I.N.G. settings. 目标 / 风格 share the host
 // strategy (stage283.strategy.set) with the semi-auto 「283」 tab.
 import { h, symBtn, icon, jaText } from "./dom.js";
-import { foldSection, oneOpen, sectionDeck } from "./common.js";
+import { foldSection, oneOpen, sectionDeck, STATUS_HINT } from "./common.js";
 import { unitPicker } from "./choice.js";
 import { liveStartProblems } from "./daily-panel.js";
 import { stage283LoopReading } from "./display.js";
+import { noticeCard } from "./notice-card.js";
+import { outcomeText } from "./outcomes.js";
 import { anyCardArt } from "./game-assets.js";
 import { liveIndicator } from "./task-panel.js";
 import { ownedCards } from "./team-store.js";
@@ -26,10 +28,33 @@ const TEAM_TIP = { auto: "按持有卡牌推荐编队，写入所选编队", uni
 // 风格 rules, in the tooltip only
 const ROLE_TIP = Object.fromEntries(ROLE_TARGET.map(([k, , tip]) => [k, tip]));
 const STYLE_TIP = {
-  safe: "营业后至少保留 250 点精神，第三季起提高到 350 点。每次自主练最多刷新 1 次，每场舞台最多重抽 3 次",
-  balanced: "营业后至少保留 200 点精神，第三季起提高到 300 点。每次自主练最多刷新 3 次，每场舞台最多重抽 3 次",
-  bold: "营业后至少保留 150 点精神，第三季起提高到 250 点。每次自主练最多刷新 5 次，每场舞台最多重抽 3 次",
+  safe: "营业后至少保留 250 点精神，第三季起提高到 350 点。每次自主练最多刷新 1 次，舞台效果按可用经验重抽",
+  balanced: "营业后至少保留 200 点精神，第三季起提高到 300 点。每次自主练最多刷新 3 次，舞台效果按可用经验重抽",
+  bold: "营业后至少保留 150 点精神，第三季起提高到 250 点。每次自主练最多刷新 5 次，舞台效果按可用经验重抽",
 };
+const S283_TASK = "Stage283Auto";
+const LAST_WARN_STATUSES = ["failed", "takeover", "uncertain", "guard_refused", "stopped"];
+
+export function lastStage283Run(state) {
+  return (state.runs || []).find((r) => r.mode === "supervised_stage283" && (r.tasks || []).some((t) => t.name === S283_TASK)) || null;
+}
+
+export function lastStage283RunLine(state, actions = {}) {
+  const run = lastStage283Run(state);
+  if (!run || (run.started_at && run.started_at === state.acks?.s283Run)) return null;
+  const task = run.tasks.find((t) => t.name === S283_TASK);
+  if (!LAST_WARN_STATUSES.includes(task?.status)) return null;
+  const when = run.started_at ? new Date(run.started_at) : null;
+  const at = when && !Number.isNaN(when.getTime()) ? `${when.getMonth() + 1}/${when.getDate()} ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}` : "";
+  const text = outcomeText(task?.reason, S283_TASK) || STATUS_HINT[task?.status] || "";
+  const [tone, kind] = task.status === "failed" ? ["danger", "失败"] : task.status === "stopped" ? ["warn", "已停止"] : task.status === "takeover" ? ["warn", "中断"] : ["warn", "上次"];
+  const extra = actions.openLogs ? [h("button", { type: "button", class: "link", onclick: () => actions.openLogs(S283_TASK) }, "日志")] : [];
+  const card = noticeCard([{ tone, kind, text: `上次${at ? ` ${at}` : ""}${text ? ` · ${text}` : ""}`, extra }], {
+    label: "上次 283 Stage 结果",
+    onClose: () => actions.dismissS283Run?.(run.started_at),
+  });
+  return h("div", { class: "task-attention s283a-last-notice page" }, card);
+}
 export const AUTO_READY = true;
 
 export function autoModel(state) {
@@ -355,7 +380,7 @@ export function stage283AutoView(state, actions) {
         disabled: !s283.supported, "aria-checked": String(s283.overlay), dataset: { focusKey: "s283a-overlay" },
         onclick: () => actions.stage283Overlay?.(!s283.overlay) },
       h("span", { class: "toggle-track" }, h("span", { class: "toggle-thumb" }))))) });
-  return h("div", { class: "s283a-page", role: "group", "aria-label": "283 Stage 设置" }, hero, modeRow,
+  return h("div", { class: "s283a-page", role: "group", "aria-label": "283 Stage 设置" }, hero, lastStage283RunLine(state, actions), modeRow,
     h("div", { class: "task-body wing-body" }, state.wide ? sectionDeck([semi ? assistFold : teamFold, strategyFold], { key: "s283", label: "283 Stage 设置" })
       : oneOpen([strategyFold, semi ? assistFold : teamFold], "s283")));
 }

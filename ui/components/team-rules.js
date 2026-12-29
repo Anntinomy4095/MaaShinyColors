@@ -12,6 +12,7 @@
 // Errors block 开始 while the task is enabled. Pure functions; no DOM.
 import { anyCardArt, idolNumber } from "./game-assets.js";
 import { ownedCards } from "./team-store.js";
+import { guestOnly, isUrSupport } from "./team-picker.js";
 import { teamSnapshot } from "./team-snapshot.js";
 import { wingScenario } from "./display.js";
 import { autoProposal, matchingCandidate, noProposalText, requestMatches, teamProposal } from "./team-proposal.js";
@@ -129,6 +130,8 @@ export function teamCheck(state, taskName, entry) {
     const id = slots.find((s) => idolNumber(s.id) === idol).id;
     errors.push(`同一偶像出现两次：${idolName(id)}（${labels.join(" / ")}）`);
   }
+  if ([...team.s, team.guest].filter(isUrSupport).length > 1) errors.push("每队最多 1 张 UR 支援卡（含 Guest）");
+  if (team.s.some((id) => id && guestOnly(id))) errors.push("支援角色只能放在 Guest");
   if (fromGame) {
     // the snapshot was read from the game: a card missing from 持有卡牌 means the list is out of date
     if (!guestOwned || sMissing) notes.push("游戏内编队有卡不在持有卡牌里：可在「资源」页更新");

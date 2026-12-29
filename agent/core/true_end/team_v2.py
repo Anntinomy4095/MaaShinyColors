@@ -11,7 +11,7 @@ from typing import Mapping
 
 from .battle import Scenario
 
-from ..team_slot_rules import TeamConstraintError, eligible, identity
+from ..team_slot_rules import TeamConstraintError, eligible, identity, is_ur_support
 from .growth import GrowthConfig, estimate_team_growth
 from .models import CardData, CardFeatures, Ownership, extract_card_features, validate_team
 from .optimizer import SearchConfig, TeamCandidate, _summary, evaluate_team
@@ -21,7 +21,7 @@ from .team_v2_features import (APPROXIMATIONS, CardVector, RouteBudget, TeamScor
                                compile_card, compile_route, order_key, score_team)
 
 # Bumped when the v2 search or its fast score changes (team_index.INDEX_VERSION).
-MODEL_VERSION = "v2-two-pass-20261225b"
+MODEL_VERSION = "v2-two-pass-20261228"
 COLORS = {"VO": "Vo", "DA": "Da", "VI": "Vi"}
 P_PER_COLOR = 4
 GUEST_SEEDS = 10
@@ -62,12 +62,14 @@ def _ranked(cards: tuple[CardVector, ...], slot: str, dimension: int) -> tuple[C
 def _greedy(p: CardVector, guest: CardVector, ordered: tuple[CardVector, ...],
             idols: Mapping[str, str], prefix: tuple[CardVector, ...] = ()) -> tuple[CardVector, ...]:
     chosen = list(prefix)
+    has_ur = guest.ur_support or any(v.ur_support for v in prefix)
     used = {idols[v.feature.card.card_id] for v in (p, guest, *prefix)}
     for card in ordered:
         if len(chosen) == 4:
             break
         idol = idols[card.feature.card.card_id]
-        if idol not in used:
+        if idol not in used and not (has_ur and card.ur_support):
+            has_ur = has_ur or card.ur_support
             used.add(idol)
             chosen.append(card)
     return tuple(chosen)
@@ -83,9 +85,9 @@ def _prefilter(cards: tuple[CardVector, ...], slot: str, keep: frozenset[str],
         chosen.update(v.feature.card.card_id for v in order[:PREFILTER_TOP if dim == COMPOSITE_PRIOR
                                                             else PREFILTER_PER_ROLE])
         if dim == COMPOSITE_PRIOR:
-            best: dict[str, str] = {}
+            best: dict[tuple[str, bool], str] = {}
             for v in order:
-                best.setdefault(idols[v.feature.card.card_id], v.feature.card.card_id)
+                best.setdefault((idols[v.feature.card.card_id], v.ur_support), v.feature.card.card_id)
             chosen.update(best.values())
     return tuple(v for v in cards if v.feature.card.card_id in chosen)
 
@@ -120,7 +122,7 @@ class _Candidates:
         return _greedy(p, guest, ordered, self.idols, lead[:4])
 
     def add(self, p: CardVector, active: tuple[CardVector, ...], guest: CardVector) -> RankedTeam | None:
-        if len(active) != 4:
+        if len(active) != 4 or sum(v.ur_support for v in active) + guest.ur_support > 1:
             return None
         if self.locked_ids and not self.locked_ids <= {v.feature.card.card_id for v in (*active, guest)}:
             return None
@@ -252,6 +254,9 @@ def _check_locks(locked: tuple[str, ...], resolved: Mapping[str, CardFeatures]
         if idol in idols:
             raise TeamConstraintError("lock_same_idol", [idols[idol], key])
         idols[idol] = key
+    ur = [k for k in ss if is_ur_support(resolved[k])]
+    if len(ur) > 1:
+        raise TeamConstraintError("lock_ur_conflict", ur)
     as_active = {k for k in ss if resolved[k].ready and eligible(resolved[k], "active")}
     as_guest = {k for k in ss if resolved[k].ready_as_guest and eligible(resolved[k], "guest")}
     illegal = [k for k in ss if k not in as_active and k not in as_guest]
@@ -309,7 +314,9 @@ def _climb(team: tuple[CardVector, ...], rate, finder: _Candidates, ps: tuple[Ca
     slot is fast-scored and the best few are rated. The fast score alone ranks the top teams of a strong account almost
     at random (review 2026-12-25: +3 to +6 points on the user's Da / Vi teams)."""
     cid = lambda v: v.feature.card.card_id  # noqa: E731
-    legal = lambda t: len({finder.idols[cid(v)] for v in t}) == 6  # noqa: E731
+    def legal(t):
+        return len({finder.idols[cid(v)] for v in t}) == 6 and sum(v.ur_support for v in t) <= 1
+
     active_ids, guest_ids = {cid(v) for v in finder.active[0]}, {cid(v) for v in finder.guests}
     best = rate(team)
     for _ in range(CLIMB_ROUNDS):

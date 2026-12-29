@@ -81,6 +81,8 @@ ANCHORS = {
     # PP-OCR v6 sometimes reads "l" as "I" or "1", and whole-frame OCR reads "Lv." as "LVo" while
     # skipping the stylized level digit (read separately via SC.Wing.Read.TrustLevelMax.Level).
     "TrustLevelMax.Title": ocr([300, 395, 685, 150], [r"^信頼度\s*Leve[lI1]\s*(?:MAX|U[pP]!{0,2})$"]),
+    "TrustLevelMax.Name": ocr([300, 395, 304, 150], [r"^信頼度$"]),
+    "TrustLevelMax.Up": ocr([580, 395, 405, 150], [r"^Leve[lI1]\s*U[pP]!{0,2}$"]),
     "TrustLevelMax.LevelLabel": ocr([877, 170, 86, 60], [r"^L[vV][.o0]?$"]),
     "TrustLevelMax.Advance": {
         "recognition": "ColorMatch", "roi": [1043, 614, 30, 27], "lower": [65, 45, 67],
@@ -489,7 +491,10 @@ SCREENS = {
     "BookSelect": ["BookSelect.Title", "BookSelect.Auto"],
     "FesBirthSkillDialog": ["FesBirth.SkillTitle", "FesBirth.SkillBody"],
     "ProduceEndCommu": ["EndCommu.Speaker", "EndCommu.Text"],
-    "TrustLevelMax": ["TrustLevelMax.Title", "TrustLevelMax.LevelLabel", "TrustLevelMax.Advance"],
+    "TrustLevelMax": {"any": [
+        ["TrustLevelMax.Title", "TrustLevelMax.LevelLabel", "TrustLevelMax.Advance"],
+        ["TrustLevelMax.Name", "TrustLevelMax.Up", "TrustLevelMax.LevelLabel", "TrustLevelMax.Advance"],
+    ]},
     "UnitEditDialog": {"any": [["UnitSwitch.Title", "UnitDialog.Cancel"], ["UnitCopyConfirm.Title"],
                                ["UnitCopyDone.Title"], ["AutoForm.Title", "AutoForm.Body"]]},
     "FesDetailPopup": {"any": [["FesMark.Title"], ["DeckDetail.Title"]]},
@@ -621,7 +626,7 @@ def build() -> dict:
                     **({"rate_limit": 250} if intent not in nav.CONSUMING_INTENTS and intent != "live_appeal_timing"
                        else {}),
 
-                    "max_hit": 1 if intent in ("fes_birth", "fes_birth_ok", "trust_level_max_next",
+                    "max_hit": 11 if intent == "trust_level_max_next" else 1 if intent in ("fes_birth", "fes_birth_ok",
                                                *nav.CONSUMING_INTENTS) else 999,
                     # on_error: the click was refused (gate/host) or no expected screen followed within the timeout;
                     # either way the result is not proven -> stop, never retry.

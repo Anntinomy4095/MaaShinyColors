@@ -329,6 +329,43 @@
         "threshold": 0.85,
         "method": 5
     },
+    "SC.Business.Points.Title": {
+        "recognition": "OCR",
+        "roi": [295, 59, 402, 59],
+        "expected": ["^ユニット営業ポイント確認$"],
+        "threshold": 0.7
+    },
+    "SC.Business.Points.Button": {
+        "recognition": "OCR",
+        "roi": [558, 560, 164, 74],
+        "expected": ["^閉じる$"],
+        "threshold": 0.7
+    },
+    "SC.Business.Points.Ready": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Business.Check",
+        "custom_recognition_param": {"stage": "points_ready"}
+    },
+    "SC.Business.Points.Close": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": ["SC.Business.Points.Title", "SC.Business.Points.Button", "SC.Business.Points.Ready"],
+        "action": "Click",
+        "target": [580, 572, 120, 48],
+        "max_hit": 1,
+        "pre_delay": 0,
+        "post_delay": 450,
+        "timeout": 10000,
+        "next": ["SC.Business.Points.Settled"],
+        "on_error": ["SC.Business.Abort"],
+        "focus": {"Node.Action.Starting": "关闭营业点数确认"}
+    },
+    "SC.Business.Points.Settled": {
+        "recognition": "Or",
+        "any_of": ["SC.Business.Report.Guard", "SC.Business.Report.AnyPage", "SC.Business.Reward.Guard", "SC.Business.Top.Guard"],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
     "SC.Business.Report.Guard": {
         "recognition": "And",
         "all_of": [
@@ -752,6 +789,7 @@
             "[JumpBack]SC.Business.LeftHome",
             "[JumpBack]SC.Business.Error",
             "[JumpBack]SC.Business.Sample",
+            "[JumpBack]SC.Business.Points.Close",
             "[JumpBack]SC.Business.ReportTakeover",
             "[JumpBack]SC.Business.TopTakeover",
             "[JumpBack]SC.Business.TopWait",

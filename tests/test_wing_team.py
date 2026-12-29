@@ -27,6 +27,16 @@ def pool():
 
 
 class TeamTests(unittest.TestCase):
+    def test_ur_limit_includes_the_guest(self):
+        cards = pool()
+        cards[1].update(rarity="S_UR", locked=True)
+        cards[2].update(rarity="UR")
+        pick = wt.select_team(cards)
+        self.assertIn("vo_a", (*pick.starters, pick.guest))
+        self.assertNotIn("vo_b", (*pick.starters, pick.guest))
+        cards[2].update(locked=True)
+        self.assertEqual(wt.select_team(cards).status, "rejected")
+
     def test_picks_primary_team(self) -> None:
         t = wt.select_team(pool(), "Vo")
         self.assertEqual(t.p_card, "p_natsuha")

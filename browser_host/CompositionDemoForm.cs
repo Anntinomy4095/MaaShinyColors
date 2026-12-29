@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MaaShinyColors.BrowserHost;
 
-/// <summary>Visual host with separate owned-demo and supervised-navigation boundaries.</summary>
+/// <summary>The game window (and the owned demo page of the self-tests).</summary>
 internal sealed class CompositionDemoForm : Form
 {
     [DllImport("user32.dll")]
@@ -41,26 +41,15 @@ internal sealed class CompositionDemoForm : Form
     private bool _translationBallWanted;
     // v0.2 283 Stage 半自动: read-only watch worker + click-through highlight boxes (docked game host only).
     private Stage283Watch? _stage283;
-    private LocalDemoInputBridge? _inputBridge;
-    private SupervisedNavigationBridge? _navigationBridge;
-    private SupervisedDailyBridge? _dailyBridge;
-    private SupervisedDailyBridge? _gradeBridge;
-    private NavigationBudget? _navigationBudget;
-    private SelectionLoopBridge? _selectionLoopBridge;
-    private SelectionLoopBudget? _selectionLoopBudget;
-    private RepeatableNavigationBridge? _repeatableBridge;
-    private RepeatableNavigationBudget? _repeatableBudget;
     private PipelineInputBridge? _pipelineBridge;
     private PipelineInputGate? _pipelineGate;
     private readonly System.Windows.Forms.Timer _activityTimer = new() { Interval = 40 };
     private long _lastExternalPipelineTimestamp;
     private bool _ready;
-    private bool _used;
     private string _pageResult = "starting";
     private int? _sourceWidth;
     private int? _sourceHeight;
     private string? _lastFrameSha256;
-    private string? _lastScrollFrameSha256;
     private long _lastFrameTimestamp;
     // CapturePreview API interval observations, never the image's actual game-render timestamp.
     private double? _captureStartedMs;
@@ -80,7 +69,7 @@ internal sealed class CompositionDemoForm : Form
     private Ui.UiGameDock? _uiDock;
     private Ui.UiGameData? _gameData;
     private string? _bridgeSessionPath;
-    // Legacy/demo-only text strip; the docked layout paints the shared header and footer instead.
+    // Demo-only text strip; the docked layout paints the shared header and footer instead.
     private readonly Label? _header;
     private readonly Ui.UiHostChrome? _chromeHeader;
     private readonly Ui.UiHostChrome? _chromeFooter;
@@ -105,6 +94,7 @@ internal sealed class CompositionDemoForm : Form
     private readonly TaskCompletionSource _heartbeatSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string DemoUri => "https://sc-local.test/" + _options.DemoPage;
     internal bool IsHeartbeatPage => _options.CompositionDemo && _options.DemoPage == HeartbeatPage;
+    private bool BackgroundSwitchTest => IsHeartbeatPage && _uiDock?.IsIsolatedTest == true;
     internal const string HeartbeatPage = "heartbeat.html";
     internal BackgroundKeeper? Keeper => _keeper;
     internal Heartbeat? LatestHeartbeat { get; private set; }
@@ -112,7 +102,7 @@ internal sealed class CompositionDemoForm : Form
 
     public CompositionDemoForm(BrowserHostOptions options)
     {
-        if (!(options.CompositionDemo || options.CompositionGame) || options.OfflineDemo)
+        if (options.CompositionDemo == options.CompositionGame)
         { throw new ArgumentException("Composition 宿主类型无效。"); }
         _options = options;
         Text = options.WindowTitle;
@@ -120,8 +110,8 @@ internal sealed class CompositionDemoForm : Form
         AutoScaleMode = AutoScaleMode.None;
         // U4: the new UI panel sits to the right of the unchanged 1280x720 viewport (scaled with the display DPI).
         var panelWidth = (int)Math.Round(Ui.UiGameDock.PanelWidth * DeviceDpi / 96.0);
-        ClientSize = new Size(options.DockedUiPanel ? 1280 + panelWidth : options.CompositionGame ? 1640 : 1280, 788);
-        // the docked layout has no system title bar or frame (the header is the caption); legacy layouts keep theirs.
+        ClientSize = new Size(options.DockedUiPanel ? 1280 + panelWidth : 1280, 788);
+        // the docked layout has no system title bar or frame (the header is the caption); the undocked demo keeps its.
         FormBorderStyle = options.DockedUiPanel ? FormBorderStyle.None : FormBorderStyle.FixedSingle;
         // 2026-10-11: the docked window can be resized and maximized; the whole dock scales (see ApplyDockLayout).
         MaximizeBox = options.DockedUiPanel;
@@ -188,6 +178,10 @@ internal sealed class CompositionDemoForm : Form
             _uiDock.Router.ExternalStop = StopExternalRun;
             // a saved 独立窗口 starts detached (shown after the game window, before the panel page initializes).
             if (_prefs.PanelDetached) { DetachPanel(show: false); }
+            if (options.CompositionGame || BackgroundSwitchTest)
+            {
+                _uiDock.Router.BackgroundRun = (op, enabled) => op == "hide" ? (HideToBackground() is { } mode && mode != BackgroundKeeper.None ? true : null) : SetBackgroundRun(enabled);
+            }
             if (options.CompositionGame)
             {
                 // Host icons: 刷新 after the wordmark (confirmed manual reload), 静音 at the right end (game view audio only).
@@ -204,8 +198,7 @@ internal sealed class CompositionDemoForm : Form
                 _gameData.Changed += () => _uiDock.Router.EmitStatus();
                 _activityTimer.Tick += (_, _) => KeepAwakeTick(PanelRunActive || ExternalPipelineRecent);
                 _activityTimer.Start();
-                _uiDock.Router.TeamScreen = new Ui.UiTeamScreen(SelectionLoopBudget.Root(), CaptureForTranslation, () => PanelRunActive);
-                _uiDock.Router.BackgroundRun = (op, enabled) => op == "hide" ? (HideToBackground() is { } mode && mode != BackgroundKeeper.None ? true : null) : SetBackgroundRun(enabled);
+                _uiDock.Router.TeamScreen = new Ui.UiTeamScreen(RepoPaths.Root(), CaptureForTranslation, () => PanelRunActive);
                 _uiDock.Router.WindowBackgroundOptions = SetBackgroundOptions;
                 _uiDock.Engine.Output += (name, data) =>
                 {
@@ -239,28 +232,12 @@ internal sealed class CompositionDemoForm : Form
             };
             ApplyDockLayout();
         }
-        else if (options.CompositionGame)
-        {
-            // Legacy (--legacy-settings-panel): native preferences outside the recognition canvas; they cannot authorize input.
-            Controls.Add(new DailySettingsPanel(() =>
-                $"网页：{(_ready ? "已加载" : "未就绪")}；窗口：{WindowStatusText()}\n" +
-                $"后台导航实验：{(_options.EnableSupervisedDaily ? "开启" : "关闭")}\n" +
-                $"训练实验：{(_options.EnableSupervisedTraining ? "开启" : "关闭")}；滚动实验：{(_options.EnableSupervisedScroll ? "开启" : "关闭")}\n" +
-                $"商店实验：{(_options.EnableSupervisedShop ? "开启" : "关闭")}；Grade 实验：{(_options.EnableSupervisedGrade ? "开启" : "关闭")}\n" +
-                $"Pipeline 输入实验：{(_options.EnablePipelineInput ? "开启" : "关闭")}；本次点击：{_pipelineGate?.RunCount ?? 0}\n" +
-                $"监督探索网格：{(_options.EnableProduceExplore ? "开启" : "关闭")}")
-                { Location = new Point(1280, 44), Size = new Size(360, 720) });
-        }
         if (!options.DockedUiPanel)
         {
-            _header = new Label { Text = options.CompositionGame
-                ? "MaaShinyColors · 游戏画布 1280×720 · 后台输入实验需单独启用"
-                : "自有 Composition 测试页 · 游戏输入关闭", Dock = DockStyle.Top, Height = 44 };
+            _header = new Label { Text = "自有 Composition 测试页 · 游戏输入关闭", Dock = DockStyle.Top, Height = 44 };
             Controls.Add(_header);
         }
-        // Docked game host: keep clear of the 静音 icon at the right end of the 1280 px header strip.
-        var headerRight = options.DockedUiPanel ? 1280 - (options.CompositionGame ? Px(80) : 0) : ClientSize.Width;
-        if (KeepaliveWanted || (_options.CompositionGame && _uiDock is not null))
+        if (KeepaliveWanted || (_options.CompositionGame && _uiDock is not null) || BackgroundSwitchTest)
         {
             // 后台运行: minimize hides the window (DWM cloak) instead of minimizing it, so rendering, capture and input
             // continue. The docked game host uses the setting in 设置 → 窗口.
@@ -327,10 +304,7 @@ internal sealed class CompositionDemoForm : Form
             ("close_timer", _closeTimer.Dispose), ("connection_timer", _connectionTimer.Dispose), ("after_run", () => { _afterRunTimer?.Stop(); _afterRunTimer?.Dispose(); }),
             ("session_switch", () => Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch),
             ("panel", () => _uiDock?.Dispose()), ("tray", () => _keeper?.Dispose()),
-            ("pipeline_bridge", () => _pipelineBridge?.Dispose()), ("repeatable_bridge", () => _repeatableBridge?.Dispose()),
-            ("selection_bridge", () => _selectionLoopBridge?.Dispose()), ("daily_bridge", () => _dailyBridge?.Dispose()),
-            ("grade_bridge", () => _gradeBridge?.Dispose()), ("navigation_bridge", () => _navigationBridge?.Dispose()),
-            ("input_bridge", () => _inputBridge?.Dispose()), ("capture_bridge", () => _captureBridge?.Dispose()),
+            ("pipeline_bridge", () => _pipelineBridge?.Dispose()), ("capture_bridge", () => _captureBridge?.Dispose()),
             ("webview", () => _webView?.Close()), ("visual", () => _visual?.Dispose()),
         })
         { Ui.UiHostErrorLog.Guard(root, "close." + name, step); }
@@ -361,7 +335,7 @@ internal sealed class CompositionDemoForm : Form
         {
             Directory.CreateDirectory(_options.UserDataFolder);
             // One user-data folder must always see the same argument set; keep a separate profile per mode.
-            _keepaliveArguments = (_options.BackgroundKeepalive || (_options.CompositionGame && _uiDock is not null))
+            _keepaliveArguments = (_options.BackgroundKeepalive || (_options.CompositionGame && _uiDock is not null) || BackgroundSwitchTest)
                 && !_options.OmitBackgroundArguments;
             _browserArguments = HostGuard.GameArguments(_keepaliveArguments);
             var environment = _browserEnvironment = await CoreWebView2Environment.CreateAsync(null, _options.UserDataFolder,
@@ -439,17 +413,9 @@ internal sealed class CompositionDemoForm : Form
                 frame_changing = _frameChanges.Changing(),
                 frame_change_age_ms = _frameChanges.ChangeAgeMs,
                 window_visible = Visible, webview_visible = _viewport.Visible,
-                browser_demo = _options.BrowserDemo, composition_demo = _options.CompositionDemo,
+                browser_demo = _options.CompositionDemo, composition_demo = _options.CompositionDemo,
                 composition_game = _options.CompositionGame,
-                input_enabled = false, local_input_enabled = _options.EnableLocalInput,
-                supervised_navigation = _options.SupervisedNavigation,
-                supervised_daily = _options.EnableSupervisedDaily,
-                supervised_training = _options.EnableSupervisedTraining,
-                supervised_scroll = _options.EnableSupervisedScroll,
-                training_selection_loop = _options.EnableTrainingSelectionLoop,
-                repeatable_navigation = _options.EnableRepeatableNavigation,
-                supervised_shop = _options.EnableSupervisedShop,
-                supervised_grade = _options.EnableSupervisedGrade,
+                input_enabled = false,
                 pipeline_input = _options.EnablePipelineInput,
                 produce_explore = _options.EnableProduceExplore && _pipelineGate?.Explore is not null,
                 explore_grid_version = _pipelineGate?.Explore is null ? null : ProduceExploreGrid.Version,
@@ -469,25 +435,6 @@ internal sealed class CompositionDemoForm : Form
                 translation = _translation?.Stats(),
             })));
             _bridgeSessionPath = path;
-            if (_options.EnableLocalInput)
-            { _inputBridge = new LocalDemoInputBridge(path + ".local-input.json", () => OnUi(ClickDemo)); }
-            if (_options.SupervisedNavigation is not null)
-            {
-                _navigationBudget = new NavigationBudget(_options.SupervisedNavigation);
-                _navigationBridge = new SupervisedNavigationBridge(path + ".navigation-input.json",
-                    _options.SupervisedNavigation, _navigationBudget.Path,
-                    (sha, width, height) => OnUi(() => NavigateOnce(sha, width, height)));
-            }
-            if (_options.EnableSupervisedDaily)
-            { _dailyBridge = new SupervisedDailyBridge(path + ".daily-input.json", (request, cancellation) => OnUi(() => NavigateDailyOnce(request, cancellation)), _options.EnableSupervisedTraining, _options.EnableSupervisedScroll, _options.EnableSupervisedShop); }
-            if (_options.EnableSupervisedGrade)
-            { _gradeBridge = SupervisedDailyBridge.Grade(path + ".grade-input.json", (request, cancellation) => OnUi(() => NavigateDailyOnce(request, cancellation))); }
-            if (_options.EnableRepeatableNavigation)
-            {
-                _repeatableBudget = new RepeatableNavigationBudget();
-                _repeatableBridge = new RepeatableNavigationBridge(path + ".repeatable-navigation.json", _repeatableBudget,
-                    _options.EnableSupervisedTraining, (request, cancellation) => OnUi(() => RepeatableNavigation(request, cancellation)), _options.EnableSupervisedShop, _options.EnableSupervisedGrade);
-            }
             if (_options.EnablePipelineInput)
             {
                 _pipelineGate = new PipelineInputGate(_options.EnableProduceExplore ? ProduceExploreGrid.Default : null);
@@ -495,12 +442,6 @@ internal sealed class CompositionDemoForm : Form
                     (request, cancellation) => OnUi(() => PipelineClick(request, cancellation)));
                 _actionTableWatch = new System.Threading.Timer(_ => Ui.UiHostErrorLog.Guard(
                     Ui.UiPaths.RepoRoot(), "action_table.watch", CheckActionTableFile), null, 5_000, 5_000);
-            }
-            if (_options.EnableTrainingSelectionLoop)
-            {
-                _selectionLoopBudget = new SelectionLoopBudget(_options.TrainingSelectionResolution!, _options.TrainingSelectionResolutionSha256!);
-                _selectionLoopBridge = new SelectionLoopBridge(path + ".selection-loop-input.json", _selectionLoopBudget,
-                    (request, cancellation) => OnUi(() => SelectionLoop(request, cancellation)));
             }
             if (_options.CompositionGame && _chromeHeader is { } header)
             {
@@ -1012,7 +953,7 @@ internal sealed class CompositionDemoForm : Form
     /// check fails, so the panel says so before a run (UX review #4, 2026-10-24).</summary>
     private static bool RecognitionReady()
     {
-        var root = SelectionLoopBudget.Root();
+        var root = RepoPaths.Root();
         return File.Exists(Path.Combine(root, "assets", "resource", "recognition", "manifest.json"))
             || File.Exists(Path.Combine(root, "dev_assets", "private", "resource_native", "manifest.json"));
     }
@@ -1132,7 +1073,7 @@ internal sealed class CompositionDemoForm : Form
     {
         var watch = _stage283 = new Stage283Watch(Handle, TranslationViewport, SampleForTranslation, CaptureForTranslation,
             () => PanelRunActive || ExternalPipelineRecent, routeMatch: Stage283Route.Matcher);
-        var overrides = new Stage283Overrides(SelectionLoopBudget.Root(), watch.SessionInsights);
+        var overrides = new Stage283Overrides(RepoPaths.Root(), watch.SessionInsights);
         watch.SetOverlay(_prefs.Stage283Overlay);
         watch.SetStrategy(_prefs.Stage283Goal, _prefs.Stage283Style, _prefs.Stage283RoleTarget);
         watch.Changed += () => { if (dock.Router.StatusSubscribed) { dock.Router.EmitStatus(); } };
@@ -1281,7 +1222,7 @@ internal sealed class CompositionDemoForm : Form
     {
         try
         {
-            var dir = Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "wing_timing_burst",
+            var dir = Path.Combine(RepoPaths.Root(), "dev_assets", "private", "wing_timing_burst",
                 DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'"));
             Directory.CreateDirectory(dir);
             var frames = new System.Text.Json.Nodes.JsonArray();
@@ -1356,105 +1297,8 @@ internal sealed class CompositionDemoForm : Form
         { throw new InvalidOperationException("帧绑定与输入必须在宿主 UI 线程执行。"); }
     }
 
-    private async Task<NavigationResult> NavigateOnce(string sha, int sourceWidth, int sourceHeight)
-    {
-        var navigation = _options.SupervisedNavigation;
-        if (!_options.CompositionGame || navigation is null || _navigationBudget is null || HostGuardReason is not null ||
-            !Uri.TryCreate(_webView.CoreWebView2.Source, UriKind.Absolute, out var source) ||
-            source.Scheme != "https" || source.Host != "shinycolors.enza.fun")
-        { return new(false, false, "host_state_guard_failed"); }
-        if (_lastFrameSha256 is null || sha.Length != 64 || sha != _lastFrameSha256 ||
-            sourceWidth != _sourceWidth || sourceHeight != _sourceHeight ||
-            Stopwatch.GetElapsedTime(_lastFrameTimestamp).TotalMilliseconds > 5000)
-        { return new(false, false, "frame_binding_guard_failed"); }
-        if (!_navigationBudget.Consume(navigation, sha)) { return new(false, false, "one_shot_budget_exhausted"); }
-        InvalidateFrame("navigation_gesture");
-        var fixedPoint = navigation switch
-        {
-            "announcement-back" => new Point(57, 662),
-            "mission-entry" => new Point(62, 429),
-            "touch-to-start" => new Point(640, 630),
-            _ => throw new InvalidOperationException("未知固定导航；禁止任意坐标。")
-        };
-        var point = new Point((int)Math.Round(fixedPoint.X * sourceWidth / 1280.0), (int)Math.Round(fixedPoint.Y * sourceHeight / 720.0));
-        try
-        {
-            await SendNativeGesture(point);
-            return new(true, true, "native_gesture_sent_postcondition_required");
-        }
-        catch (Exception exception) { return new(false, true, "native_input_failed_no_retry: " + exception.Message); }
-    }
-
     private Task SendNativeGesture(Point point) => NativeGesture.Send(
         (kind, keys) => _webView.SendMouseInput(kind, keys, 0, point));
-
-    private async Task<SelectionLoopResponse> SelectionLoop(SelectionLoopRequest request, CancellationToken cancellation)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        if (!_options.EnableTrainingSelectionLoop || _selectionLoopBudget is null) { return new(false, false, "selection_loop_disabled", "blocked", 1); }
-        var snapshot = _selectionLoopBudget.Inspect();
-        if (request.Command == "selection-loop-status") { return new(true, false, "readonly_ledger_status", snapshot.State, snapshot.Attempts); }
-        if (!_options.CompositionGame || HostGuardReason is not null ||
-            !DailyNavigationPolicy.IsGameUri(_webView.CoreWebView2.Source))
-        { return new(false, false, "host_state_guard_failed", snapshot.State, snapshot.Attempts); }
-        var frame = new DailyNavigationRequest(SelectionLoopBudget.Action, request.FrameSha256!, request.SourceWidth, request.SourceHeight, request.Nonce!);
-        bool Bound() => DailyNavigationPolicy.FrameMatches(frame, _lastFrameSha256, _sourceWidth, _sourceHeight,
-            Stopwatch.GetElapsedTime(_lastFrameTimestamp).TotalMilliseconds);
-        if (!Bound()) { return new(false, false, "frame_binding_guard_failed", snapshot.State, snapshot.Attempts); }
-        if (request.Command == "selection-loop-confirm")
-        {
-            var confirmed = _selectionLoopBudget.Confirm(request.Nonce!, request.FrameSha256!, request.ProofPath!, request.ProofSha256!);
-            snapshot = _selectionLoopBudget.Inspect();
-            return new(confirmed, false, confirmed ? "selection_postcondition_confirmed" : "pending_identity_mismatch", snapshot.State, snapshot.Attempts);
-        }
-        cancellation.ThrowIfCancellationRequested();
-        if (!_selectionLoopBudget.Begin(request.Nonce!, request.FrameSha256!))
-        { return new(false, false, "pending_replay_or_budget_exhausted", snapshot.State, snapshot.Attempts); }
-        snapshot = _selectionLoopBudget.Inspect();
-        // Recheck after disk I/O; an intervening manual gesture may invalidate the frame.
-        if (!Bound()) { return new(false, false, "frame_changed_after_pending_no_retry", snapshot.State, snapshot.Attempts); }
-        InvalidateFrame("selection_gesture");
-        var point = new Point((int)Math.Round(461.0*request.SourceWidth/1280), (int)Math.Round(236.0*request.SourceHeight/720));
-        try
-        {
-            await SendNativeGesture(point); _selectionLoopBudget.MarkNativeSent(request.Nonce!);
-            return new(true, true, "native_selection_sent_postcondition_required", "pending", snapshot.Attempts);
-        }
-        catch (Exception exception) { return new(false, true, "native_selection_unknown_no_retry: " + exception.Message, "pending", snapshot.Attempts); }
-    }
-
-    private async Task<RepeatableNavigationResponse> RepeatableNavigation(RepeatableNavigationRequest request, CancellationToken cancellation)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        if (!_options.EnableRepeatableNavigation || _repeatableBudget is null || !RepeatableNavigationBudget.IsRepeatable(request.Action))
-        { return new(false, false, "repeatable_navigation_disabled", "blocked", 0, 0); }
-        RepeatableNavigationResponse Respond(bool ok, bool attempted, string reason)
-        {
-            var snapshot = _repeatableBudget.Inspect(request.Action);
-            return new(ok, attempted, reason, snapshot.State, snapshot.ActionCount, snapshot.DayCount);
-        }
-        if (request.Command == "repeatable-status") { return Respond(true, false, "readonly_ledger_status"); }
-        var frame = new DailyNavigationRequest(request.Action, request.FrameSha256!, request.SourceWidth, request.SourceHeight, request.Nonce!);
-        if (request.Command == "repeatable-confirm")
-        {
-            if (!_options.EnableSupervisedDaily || !_options.CompositionGame || _options.SupervisedNavigation is not null ||
-                HostGuardReason is not null ||
-                !DailyNavigationPolicy.IsGameUri(_webView.CoreWebView2.Source))
-            { return Respond(false, false, "host_state_guard_failed"); }
-            if (!DailyNavigationPolicy.FrameMatches(frame, _lastFrameSha256, _sourceWidth, _sourceHeight,
-                Stopwatch.GetElapsedTime(_lastFrameTimestamp).TotalMilliseconds))
-            { return Respond(false, false, "frame_binding_guard_failed"); }
-            var outcome = _repeatableBudget.ConfirmOutcome(request.Action, request.Nonce!, request.FrameSha256!, request.ProofPath!, request.ProofSha256!);
-            return Respond(outcome is not null, false, outcome switch
-            {
-                "confirmed" => "repeatable_postcondition_confirmed",
-                "interrupted" => "repeatable_interruption_recorded",
-                _ => "pending_identity_mismatch",
-            });
-        }
-        var result = await NavigateDailyOnce(frame, cancellation, _repeatableBudget);
-        return Respond(result.ok, result.attempted, result.reason);
-    }
 
     /// <summary>The opt-in pipeline transport: same host/frame guards, in-memory limits only, no ledger.</summary>
     private Task<NavigationResult> PipelineClick(PipelineClickRequest request, CancellationToken cancellation)
@@ -1468,8 +1312,8 @@ internal sealed class CompositionDemoForm : Form
         return RunPipelineGate(_pipelineGate, request, cancellation);
     }
 
-    private string? PipelineHostGuard() => !_options.CompositionGame || _options.SupervisedNavigation is not null ||
-        HostGuardReason is not null || !DailyNavigationPolicy.IsGameUri(_webView.CoreWebView2.Source)
+    private string? PipelineHostGuard() => !_options.CompositionGame ||
+        HostGuardReason is not null || !BrowserNavigationPolicy.IsGameUri(_webView.CoreWebView2.Source)
         ? "host_state_guard_failed" : null;
 
     /// <summary>One request through one gate: the existing host guard, frame binding, admission, audit and gesture.</summary>
@@ -1537,7 +1381,7 @@ internal sealed class CompositionDemoForm : Form
         PipelineActionTable table;
         try
         {
-            table = PipelineActionTable.Load(PipelineActionTable.DefaultPath(), SelectionLoopBudget.Root());
+            table = PipelineActionTable.Load(PipelineActionTable.DefaultPath(), RepoPaths.Root());
             if (_options.EnableProduceExplore) { ProduceExploreGrid.RequireDisjointIds(table); }
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or
@@ -1605,90 +1449,6 @@ internal sealed class CompositionDemoForm : Form
     private bool ExternalPipelineRecent => _lastExternalPipelineTimestamp != 0 &&
         Stopwatch.GetElapsedTime(_lastExternalPipelineTimestamp).TotalSeconds < 60;
 
-    private async Task<NavigationResult> NavigateDailyOnce(DailyNavigationRequest request, CancellationToken cancellation,
-        RepeatableNavigationBudget? repeatable = null)
-    {
-        // Only the separate repeatable endpoint passes a ledger; the daily endpoint keeps one-shot budgets.
-        if (repeatable is not null && (!_options.EnableRepeatableNavigation || !RepeatableNavigationBudget.IsRepeatable(request.Action)))
-        { return new(false, false, "repeatable_action_not_whitelisted"); }
-        cancellation.ThrowIfCancellationRequested();
-        if (DailyNavigationPolicy.IsTraining(request.Action) && !_options.EnableSupervisedTraining)
-        { return new(false, false, "training_not_explicitly_enabled"); }
-        if (DailyNavigationPolicy.IsGrade(request.Action) && !_options.EnableSupervisedGrade)
-        { return new(false, false, "grade_not_explicitly_enabled"); }
-        // Difficulty taps may consume a フェス参加権: never on the repeatable ledger.
-        if (repeatable is not null && DailyNavigationPolicy.IsGradeConsuming(request.Action))
-        { return new(false, false, "consuming_action_never_repeatable"); }
-        if (DailyNavigationPolicy.IsShop(request.Action) && !_options.EnableSupervisedShop)
-        { return new(false, false, "shop_not_explicitly_enabled"); }
-        // Consuming exchange confirms never use the repeatable ledger.
-        if (repeatable is not null && DailyNavigationPolicy.IsShopConsuming(request.Action))
-        { return new(false, false, "consuming_action_never_repeatable"); }
-        var scroll = DailyNavigationPolicy.IsScroll(request.Action);
-        if (scroll && !_options.EnableSupervisedScroll)
-        { return new(false, false, "scroll_not_explicitly_enabled"); }
-        if (!_options.EnableSupervisedDaily || !_options.CompositionGame || _options.SupervisedNavigation is not null ||
-            HostGuardReason is not null ||
-            !DailyNavigationPolicy.IsGameUri(_webView.CoreWebView2.Source))
-        { return new(false, false, "host_state_guard_failed"); }
-        if (!DailyNavigationPolicy.FrameMatches(request, _lastFrameSha256, _sourceWidth, _sourceHeight,
-            Stopwatch.GetElapsedTime(_lastFrameTimestamp).TotalMilliseconds))
-        { return new(false, false, "frame_binding_guard_failed"); }
-        if (scroll && request.FrameSha256 == _lastScrollFrameSha256)
-        { return new(false, false, "scroll_frame_unchanged_no_retry"); }
-        // Resolve the original announcement ledger, never issue it a fresh daily budget.
-        if (repeatable is not null)
-        {
-            try
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var refusal = repeatable.Begin(request.Action, request.Nonce, request.FrameSha256);
-                if (refusal is not null) { return new(false, false, refusal); }
-            }
-            catch (Exception exception) { return new(false, false, "budget_guard_failed_no_reset: " + exception.Message); }
-            // Recheck after disk I/O; an intervening manual gesture may invalidate the frame. Pending stays.
-            if (!DailyNavigationPolicy.FrameMatches(request, _lastFrameSha256, _sourceWidth, _sourceHeight,
-                Stopwatch.GetElapsedTime(_lastFrameTimestamp).TotalMilliseconds))
-            { return new(false, false, "frame_changed_after_pending_no_retry"); }
-            InvalidateFrame("repeatable_gesture");
-            var fixedRepeatable = DailyNavigationPolicy.FixedPoint(request.Action);
-            var repeatablePoint = new Point((int)Math.Round(fixedRepeatable.X * request.SourceWidth / 1280.0),
-                (int)Math.Round(fixedRepeatable.Y * request.SourceHeight / 720.0));
-            try
-            {
-                await SendNativeGesture(repeatablePoint);
-                repeatable.MarkNativeSent(request.Nonce);
-                return new(true, true, "native_gesture_sent_postcondition_required");
-            }
-            catch (Exception exception) { return new(false, true, "native_input_failed_no_retry: " + exception.Message); }
-        }
-        try
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var accepted = scroll
-                ? new ReadOnlyScrollBudget(request.Action).Consume(request.Action, request.FrameSha256, request.Nonce)
-                : new NavigationBudget(request.Action).Consume(request.Action, request.FrameSha256, request.Nonce);
-            if (!accepted)
-            { return new(false, false, scroll ? "scroll_budget_or_replay_guard_failed" : "one_shot_budget_exhausted"); }
-        }
-        catch (Exception exception) { return new(false, false, "budget_guard_failed_no_reset: " + exception.Message); }
-        InvalidateFrame("daily_gesture");
-        if (scroll) { _lastScrollFrameSha256 = request.FrameSha256; }
-        var fixedPoint = DailyNavigationPolicy.FixedPoint(request.Action);
-        var point = new Point((int)Math.Round(fixedPoint.X * request.SourceWidth / 1280.0),
-            (int)Math.Round(fixedPoint.Y * request.SourceHeight / 720.0));
-        try
-        {
-            if (scroll)
-            {
-                NativeScroll.Send(request.Action, point, (kind, keys, data, target) => _webView.SendMouseInput(kind, keys, data, target));
-                return new(true, true, "native_wheel_sent_postcondition_required");
-            }
-            await SendNativeGesture(point);
-            return new(true, true, "native_gesture_sent_postcondition_required");
-        }
-        catch (Exception exception) { return new(false, true, "native_input_failed_no_retry: " + exception.Message); }
-    }
 
     /// <summary>The only place window state is sampled for guards (see HostGuard).</summary>
     private HostSnapshot Snapshot()
@@ -1702,7 +1462,7 @@ internal sealed class CompositionDemoForm : Form
     }
 
     private bool LoginActive => _options.CompositionGame && (_loginWindows.Count != 0 ||
-        !DailyNavigationPolicy.IsGameUri(GameSource()));
+        !BrowserNavigationPolicy.IsGameUri(GameSource()));
 
     /// <summary>The game page's address, or "" when its browser process is gone (reading it throws then).</summary>
     private string GameSource()
@@ -1712,13 +1472,6 @@ internal sealed class CompositionDemoForm : Form
     }
 
     internal string? HostGuardReason => _gameData?.Busy == true ? "game_data_busy" : LoginActive ? "login_required" : HostGuard.Renderable(Snapshot());
-
-    private string WindowStatusText() => HostGuardReason switch
-    {
-        null when (_keeper?.HideMode ?? BackgroundKeeper.None) != BackgroundKeeper.None => $"后台隐藏（{_keeper!.HideMode}），仍在渲染",
-        null => "可见",
-        var reason => "不可用：" + reason,
-    };
 
     private const int WmSysCommand = 0x0112, ScMinimize = 0xF020, WmNcHitTest = 0x0084, HtClient = 1, HtCaption = 2;
     private const int WsMinimizeBox = 0x00020000, WsMaximizeBox = 0x00010000, WsSysMenu = 0x00080000, CsDropShadow = 0x00020000;
@@ -2027,24 +1780,4 @@ internal sealed class CompositionDemoForm : Form
         if (!IsHeartbeatPage) { throw new InvalidOperationException("仅心跳自测页可发送测试点击。"); }
         return SendNativeGesture(point);
     }
-
-    private async Task<bool> ClickDemo()
-    {
-        if (!_options.EnableLocalInput || _used || HostGuardReason is not null ||
-            _webView.CoreWebView2.Source != "https://sc-local.test/index.html") { return false; }
-        // Independent fresh-pixel guard at the host boundary, never DOM inspection.
-        using var stream = new MemoryStream(await CaptureImage("local_demo_guard"));
-        using var image = new Bitmap(stream);
-        var ready = 0; var complete = 0;
-        for (var y = 380; y < 540; y++) for (var x = 430; x < 850; x++)
-        { var color = image.GetPixel(x, y); if (color.R >= 10 && color.R <= 35 && color.G >= 145 && color.G <= 180 && color.B >= 55 && color.B <= 95) { ready++; } }
-        for (var y = 250; y < 380; y++) for (var x = 320; x < 960; x++)
-        { var color = image.GetPixel(x, y); if (color.R >= 25 && color.R <= 70 && color.G >= 85 && color.G <= 115 && color.B >= 215 && color.B <= 255) { complete++; } }
-        if (ready < 30000 || complete >= 45000) { return false; }
-        _used = true;
-        var point = new Point((int)Math.Round(640.0 * _sourceWidth!.Value / 1280), (int)Math.Round(460.0 * _sourceHeight!.Value / 720));
-        await SendNativeGesture(point);
-        return true;
-    }
 }
-

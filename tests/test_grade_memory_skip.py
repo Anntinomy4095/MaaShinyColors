@@ -19,6 +19,7 @@ from pathlib import Path
 from agent.core import fes_live_policy as pol
 from agent.core import grade_task as gt
 from agent.core import task_common as tc
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIVATE = ROOT / "dev_assets/private"
@@ -158,6 +159,7 @@ class MemorySkipReplayTests(unittest.TestCase):
             harness.probe.run(current, override)
         return result
 
+    @needs_frames("captures-20261203-064719Z/frame-000005.png")
     def test_cutin_guard_matches_only_the_memory_cutin_on_every_live_frame(self):
         live_frames = sorted(n for n in self.t if n <= 113)               # ライブ開始 .. LIVE REPORT OK / Loading
         result = self.cutin_frames([capture(n) for n in live_frames])
@@ -177,6 +179,7 @@ class MemorySkipReplayTests(unittest.TestCase):
             expected.append(f"failures/{ISSUE2_WHITE.name}")
         self.assertEqual(hits, sorted(expected))
 
+    @needs_frames("captures-20261203-064719Z/frame-000039.png")
     def test_film_cutin_skip_then_next_turn(self):
         """TURN 6/10: memory -> judge Da already tapped; the film is tapped once, the cut-in gets one skip tap per fresh
         frame (042, 043), the performance (TURN + pause) ends the skipping, TURN 7 is played straight from the film."""
@@ -244,10 +247,12 @@ class MemorySkipReplayTests(unittest.TestCase):
         self.assertEqual(live.skip_taps, 0)
         return harness, live
 
+    @needs_frames("captures-20261203-064719Z/frame-000098.png")
     def test_turn_10_ends_on_its_own_and_the_rehearsal_report_is_closed_once(self):
         harness, live = self._after_report_loading()
         self.assertIsNone(harness.rt.run.outcome)
 
+    @needs_frames("captures-20261203-064719Z/frame-000098.png")
     def test_now_loading_on_fes_main_is_waited_out_without_a_fixed_delay(self):
         """Loading icon on Fes main: the run keeps waiting past the old 60 s/20 s bounds (up to LOADING_CAP_SECONDS) and
         gives up only after the cap; there is no minimum delay."""
@@ -263,6 +268,7 @@ class MemorySkipReplayTests(unittest.TestCase):
         self.assertEqual(run.outcome, "played_reported")
         self.assertTrue(any(e.get("reason") == "loading_timeout" for e in harness.events()))
 
+    @needs_frames("captures-20261203-064719Z/frame-000098.png")
     def test_loading_gone_fes_main_continues_without_a_rights_drop(self):
         """Fes main without the icon (the rights counter still reads the old value): played, expected rights recorded."""
         harness, live = self._after_report_loading()

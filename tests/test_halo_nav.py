@@ -10,6 +10,7 @@ from pathlib import Path
 from agent.core import wing_nav as nav
 from tools import run_tasks
 from tools import halo_samples as hs
+from tests.private_frames import needs_manifest_frames
 
 NONE = dict.fromkeys(("vo", "da", "vi", "me", "hirameki", "rest", "work", "limit", "best"), 0)
 
@@ -813,6 +814,7 @@ class LiveAndPagesTests(unittest.TestCase):
 
 
 @unittest.skipUnless(hs.DEFAULT_OUT.is_file() and hs.DEFAULT_OCR.is_file(), "private Halo samples (H1) not present")
+@needs_manifest_frames(hs.DEFAULT_OUT)
 class H1ReplayTests(unittest.TestCase):
     """Real H1 frames: the plain pages' taps land on the user's own tapped cell, and two チーム合同練習 visits drive the
     circular carousel (frames indexed by their page dots)."""

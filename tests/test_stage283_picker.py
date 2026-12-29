@@ -4,6 +4,7 @@ import unittest
 
 from agent.core import stage283_picker as picker
 from agent.core import wing_team_edit as wte
+from tests.private_frames import needs_frames
 
 CAP = Path(__file__).resolve().parents[1] / "dev_assets/private/captures-20261221-111312Z"
 
@@ -27,6 +28,33 @@ class _PickerCase(unittest.TestCase):
 
 
 class PickerTests(_PickerCase):
+    def test_filtered_list_rechecks_an_unread_tile_before_pausing(self):
+        bad = dict(page(tile("other"), tile(None, 2, status="rejected"), bottom=True),
+                   picker_filter_on=True, picker_scrollbar="none", now=1.0)
+        self.assertEqual(self.step(bad)["action"], "wait")
+        self.assertEqual(self.step(dict(bad, now=1.2))["action"], "wait")
+        good = dict(bad, now=2.5, picker_tiles=[tile("other"), tile("wanted", 2)])
+        self.assertEqual(self.step(good)["action"], "pick_card")
+        self.setUp()
+        self.assertEqual(self.step(bad)["action"], "wait")
+        self.assertEqual(self.step(dict(bad, now=2.5))["reason"], "team_edit_scan_incomplete")
+        self.setUp()
+        self.assertEqual(self.step(bad)["action"], "wait")
+        blank = dict(bad, now=2.5, picker_tiles=[tile("other"), tile(None, 2, status="rejected", blank=True)])
+        self.assertEqual(self.step(blank)["reason"], "team_edit_scan_incomplete")
+
+    def test_transient_gap_does_not_poison_the_rest_of_the_list(self):
+        first = dict(page(tile("other"), tile(None, 2, status="rejected")), now=1.0)
+        self.assertEqual(self.step(first)["action"], "wait")
+        clean = dict(page(tile("other"), tile("shared", 2)), now=2.5)
+        self.assertEqual(self.step(clean)["action"], "scroll")
+        last = dict(page(tile("shared"), thumb=612, bottom=True), now=4.0, settled=True)
+        self.assertEqual(self.step(last)["reason"], "team_edit_card_not_found")
+        self.setUp()
+        self.assertEqual(self.step(first)["action"], "wait")
+        self.assertEqual(self.step(dict(first, now=2.5))["action"], "scroll")
+        self.assertEqual(self.step(dict(last, picker_tiles=[tile("other")]))["reason"], "team_edit_scan_incomplete")
+
     def test_incomplete_scans_are_not_reported_as_missing_cards(self):
         from agent.core.stage283_exec import stop_text
 
@@ -133,6 +161,7 @@ class PickerReplayTests(_PickerCase):
         with Image.open(CAP / f"frame-{n:06d}.png") as image:
             return dict(picker.read_picker(np.asarray(image.convert("RGB"))), picker_kind=kind)
 
+    @needs_frames("captures-20261221-111312Z/frame-000117.png")
     def test_s04_replacements_and_s07_badge(self):
         p = self.read(28, "produce")
         self.assertTrue(p["picker_at_top"])
@@ -150,6 +179,7 @@ class PickerReplayTests(_PickerCase):
         self.active.update(slot="S2", other="S1", kind="s_swap")
         self.assertEqual(self.step(swapped)["intent"], wte.tile_intent(1, 1))
 
+    @needs_frames("captures-20261221-111312Z/frame-000094.png")
     def test_real_s06_opened_mid_list(self):
         mid = self.read(94)
         self.assertFalse(mid["picker_at_top"])

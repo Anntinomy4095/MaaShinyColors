@@ -51,10 +51,10 @@ internal sealed class PipelineActionTable
     /// <summary>The host's current table: read from the repository file on first use, replaced only by <see cref="Reload"/>.</summary>
     internal static PipelineActionTable Default
     {
-        get { lock (CurrentSync) { return _current ??= Load(DefaultPath(), SelectionLoopBudget.Root()); } }
+        get { lock (CurrentSync) { return _current ??= Load(DefaultPath(), RepoPaths.Root()); } }
     }
 
-    internal static string DefaultPath() => Path.Combine(SelectionLoopBudget.Root(), RelativePath);
+    internal static string DefaultPath() => Path.Combine(RepoPaths.Root(), RelativePath);
 
     /// <summary>
     /// Reads and fully validates a table file: <see cref="Parse"/> (schema, rects, consuming/enabled, node uniqueness)
@@ -75,7 +75,7 @@ internal sealed class PipelineActionTable
     /// </summary>
     internal static PipelineActionTable Reload(string? path = null, string? repoRoot = null)
     {
-        var root = repoRoot ?? SelectionLoopBudget.Root();
+        var root = repoRoot ?? RepoPaths.Root();
         var table = Load(path ?? Path.Combine(root, RelativePath), root);
         Commit(table);
         return table;

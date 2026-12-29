@@ -613,6 +613,9 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if run is None or run.finished:
             return False
         vision = self.vision(context)
+        if stage == "points_ready":
+            return self._reads_top(run) and run.phase in (
+                "active", "claim_sent", "report_wait", "report_sent", "bulk_sent", "bulk_report_wait", "bulk_report_sent")
         if stage == "left_home":
             if run.phase != "opening" or vision.hit(HOME_GUARD, image):
                 return False

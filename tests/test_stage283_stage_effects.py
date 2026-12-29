@@ -347,6 +347,75 @@ class LiveHandTests(unittest.TestCase):
             self.assertIsNone(reader.read_battle(frame, self.read, kind="stage")[0]["multiplier"])
             found = reader.read_battle(frame, self.read, kind="stage", average=True)[0]["multiplier"]
         self.assertEqual(found, {"attr": None, "value": 6})
+        # Explicit 「平均」 label in BOX_ATTR_LABEL reads multiplier even when average=False.
+        def avg_read(crop):
+            if crop.shape[:2] == (reader.BOX_ATTR_LABEL[3] - reader.BOX_ATTR_LABEL[1],
+                                   reader.BOX_ATTR_LABEL[2] - reader.BOX_ATTR_LABEL[0]):
+                return [("平均", 0.95)]
+            if crop.shape[:2] == (reader.BOX_MULTIPLIER[3] - reader.BOX_MULTIPLIER[1],
+                                   reader.BOX_MULTIPLIER[2] - reader.BOX_MULTIPLIER[0]):
+                return [("6", 0.95)]
+            return []
+        with mock.patch.object(reader, "read_attr_icon", return_value=None):
+            found_label = reader.read_battle(frame, avg_read, kind="stage", average=False)[0]["multiplier"]
+        self.assertEqual(found_label, {"attr": None, "value": 6})
+
+    def test_dimmed_face_down_backs_and_grid_fallback(self):
+        from agent.core import stage283_read as reader
+
+        def draw_back(img, left, top, scale=1.0):
+            # Dark border above top row so _border_top finds it.
+            img[top - 3:top, left:left + reader.CARD_W] = (40, 40, 40)
+            # Neutral top edge (white when lit, grey when dimmed).
+            edge = int(round(240 * scale))
+            img[top:top + 3, left:left + reader.CARD_W] = (edge, edge, edge)
+            # Light-blue gingham body.
+            img[top + 3:top + reader.CARD_H, left:left + reader.CARD_W] = (
+                int(round(165 * scale)), int(round(205 * scale)), int(round(242 * scale))
+            )
+
+        frame = np.full((720, 1280, 3), 30, dtype=np.uint8)
+        left0, step = reader.hand_layout(8)
+        for i in range(8):
+            raised = i in (0, 1, 2)
+            draw_back(frame, int(round(left0 + step * i)), reader.TOP_RAISED if raised else reader.TOP_LOWERED,
+                      scale=1.0 if raised else 0.6)
+        self.assertGreaterEqual(
+            reader._back_share(frame, int(round(left0 + step * 5)), reader.TOP_LOWERED, int(step), level=144.0),
+            reader.BACK_BLUE_MIN,
+        )
+        hand = reader.read_hand(frame, lambda crop: [])
+        self.assertIsNotNone(hand)
+        self.assertEqual(len(hand), 8)
+        self.assertTrue(all(c.get("hidden") for c in hand))
+        self.assertEqual([c["index"] for c in hand if c["selected"]], [0, 1, 2])
+
+        # Partial dealing frame (4 cards inside an 8-card span with an adjacent neighbour) must stay None.
+        partial = np.full((720, 1280, 3), 30, dtype=np.uint8)
+        l4, s4 = reader.hand_layout(4)
+        for i in range(4):
+            draw_back(partial, int(round(l4 + s4 * i)), reader.TOP_LOWERED, scale=1.0)
+        draw_back(partial, int(round(l4 + s4 * 4)), reader.TOP_LOWERED, scale=1.0)
+        self.assertIsNone(reader._layout_slots_with_backs(partial, 4))
+
+    def test_dim_wide_fan_never_fits_an_eight_card_subgrid(self):
+        from agent.core import stage283_read as reader
+
+        left, step = reader.hand_layout(20)
+        top = reader.TOP_LOWERED
+        for seam in (95, 105, 145):
+            frame = np.full((720, 1280, 3), 30, dtype=np.uint8)
+            for i in range(20):
+                x = round(left + step * i)
+                frame[top:top + 3, x:x + reader.CARD_W] = 144
+                frame[top + 3:top + reader.CARD_H, x:x + reader.CARD_W] = (99, 123, 145)
+                frame[top:top + reader.CARD_H, x - 1] = seam
+            hand = reader.read_hand(frame, lambda crop: [])
+            if seam == 145:
+                self.assertIsNone(hand)
+            else:
+                self.assertEqual(len(hand), 20)
+                self.assertTrue(all(c["hidden"] for c in hand))
 
     def test_twenty_cards_with_raised_ones(self):
         """The frames of the two stops of 2026-12-25: a raised card runs over the next three 35 px strips, and the tap box of

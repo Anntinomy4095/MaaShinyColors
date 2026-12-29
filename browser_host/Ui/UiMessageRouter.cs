@@ -134,6 +134,7 @@ internal sealed class UiMessageRouter
     /// <summary>设置 → 存储 (storage.status / storage.clean / storage.auto): set by the game dock; null = not available.</summary>
     internal UiStorage? Storage { get; set; }
     internal Func<(int Moved, string? Error)>? ResetKnowhow { get; set; }
+    internal Func<UiCardReset.ResetResult>? ResetWing { get; set; }
     internal Func<UiCardReset.ResetResult>? ResetCards { get; set; }
     internal UiSupport? Support { get; set; }
     internal UiStartupCheck? Startup { get; set; }
@@ -459,6 +460,11 @@ internal sealed class UiMessageRouter
                 var reset = ResetKnowhow();
                 EmitStatus();
                 return Reply(source, id, command, reset.Error is null ? new JsonObject { ["backed_up"] = reset.Moved } : null, reset.Error);
+            case "wing.memory.reset":
+                if (ResetWing is null) { return Reply(source, id, command, null, "请在游戏窗口内接管。"); }
+                var wingReset = ResetWing();
+                EmitStatus();
+                return Reply(source, id, command, wingReset.Error is null ? new JsonObject { ["backed_up"] = wingReset.Moved } : null, wingReset.Error);
             case "cards.scan.reset":
                 if (ResetCards is null) { return Reply(source, id, command, null, "需要打开游戏窗口后才能清空持有卡数据。"); }
                 var cardReset = ResetCards();

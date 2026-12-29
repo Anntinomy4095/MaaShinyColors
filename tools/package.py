@@ -95,8 +95,8 @@ VC_RUNTIME = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp14
 INCLUDE_PREFIXES = ("agent/", "assets/")
 RUNTIME_TOOLS = (
     "auto_team_propose.py", "build_native_resource.py", "card_inventory_scan.py", "card_library_index.py",
-    "check_project.py", "grade_protocol.py", "immersive_translation_worker.py", "import_local_resources.py",
-    "local_output.py", "navigation_protocol.py", "owned_levels_scan.py", "repeatable_navigation_protocol.py",
+    "check_project.py", "immersive_translation_worker.py", "import_local_resources.py",
+    "local_output.py", "owned_levels_scan.py",
     "replay_ocr.py", "replay_screenshots.py", "run_tasks.py", "shinycolorsdb_import.py", "stage283_advisor.py",
     "stage283_team_advisor.py", "stage283_watch_worker.py", "team_precompute.py", "team_propose_worker.py",
     "team_screen_read.py", "ui_engine.py", "ui_game_assets.py", "ui_game_assets_fetch.py",

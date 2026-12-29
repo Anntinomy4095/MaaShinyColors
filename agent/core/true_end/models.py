@@ -7,6 +7,7 @@ import re
 from typing import Any, Mapping
 from ..support_effects import normalised_support_kind, support_skill_expectation
 from ..card_stats import resolve_level_caps
+from ..team_slot_rules import is_ur_support
 
 ATTRIBUTES = ("Vo", "Da", "Vi")
 STATS = (*ATTRIBUTES, "Me")
@@ -378,5 +379,7 @@ def validate_team(p: CardFeatures, active: tuple[CardFeatures, ...], guest: Card
     cards = (p, *active, guest)
     if len({c.card.card_id for c in cards}) != 6 or len({c.card.idol for c in cards}) != 6:
         raise ValueError("duplicate card or idol across P/active/guest")
+    if sum(is_ur_support(s) for s in (*active, guest)) > 1:
+        raise ValueError("每队最多 1 张 UR 支援卡（含 Guest）")
     if any(not c.ready for c in (p, *active)) or not guest.ready_as_guest:
         raise ValueError("team contains unknown or unparsed mechanics")

@@ -287,7 +287,7 @@ class GridRuntimeTests(unittest.TestCase):
 try:
     from tests import test_daily_b5_tasks as b5
     from tools import run_tasks as launcher
-    HAVE_REPLAY = b5.HAVE_MAA and b5.frames_present()
+    HAVE_REPLAY = b5.HAVE_MAA and b5.frames_present(b5.TRAINING_FRAMES)
 except Exception:  # pragma: no cover
     HAVE_REPLAY = False
 
@@ -316,6 +316,9 @@ class GridReplayTests(unittest.TestCase):
         patcher = mock.patch.object(pa, "default_table", return_value=GRID_TABLE)
         patcher.start()
         self.addCleanup(patcher.stop)
+        levels = mock.patch.object(ts, "owned_levels", return_value={})   # never the levels of this machine's own library
+        levels.start()
+        self.addCleanup(levels.stop)
 
     def run_training(self, frames, steps=None, override=None, spend=()):
         option = {"训练卡": tt.CARD_IDS[tt.CARD_ID]}

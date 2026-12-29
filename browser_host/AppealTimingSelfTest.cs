@@ -9,7 +9,7 @@ internal static class AppealTimingSelfTest
 {
     internal static async Task RunStandalone()
     {
-        var root = Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "appeal_timing_selftests", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(RepoPaths.Root(), "dev_assets", "private", "appeal_timing_selftests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var count = 0;
         void Check(bool value) { if (!value) { throw new InvalidOperationException($"Appeal 定时离线自检失败（第 {count + 1} 项）。"); } count++; }

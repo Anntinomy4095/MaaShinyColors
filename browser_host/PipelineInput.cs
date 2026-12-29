@@ -75,8 +75,8 @@ internal static class PipelineInputPolicy
         long captureSequence, long bindingSequence, bool capturePending = false) =>
         !capturePending && frame.CaptureSequence > 0 && frame.BindingSequence > 0 &&
         frame.CaptureSequence == captureSequence && frame.BindingSequence == bindingSequence &&
-        DailyNavigationPolicy.FrameMatches(new(frame.Action, frame.FrameSha256, frame.SourceWidth, frame.SourceHeight, frame.Nonce),
-            sha, width, height, ageMs);
+        sha is not null && frame.FrameSha256 == sha && frame.SourceWidth == width && frame.SourceHeight == height &&
+        double.IsFinite(ageMs) && ageMs >= 0 && ageMs <= 5000;
 
     private static string[] Names(JsonElement root)
     {
@@ -295,7 +295,7 @@ internal sealed class PipelineInputGate
     internal int RunWindow { get { lock (_sync) { return _runWindow; } } }
     internal double RequiredGapMs { get { lock (_sync) { return _requiredGapMs; } } }
 
-    internal static string DefaultAuditRoot() => System.IO.Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "run_logs");
+    internal static string DefaultAuditRoot() => System.IO.Path.Combine(RepoPaths.Root(), "dev_assets", "private", "run_logs");
     internal PipelineInputGate(ProduceExploreGrid? explore = null) : this(PipelineActionTable.Default, explore) { }
     /// <summary>A fresh gate (new spend secret, nonce set, limits and session clock) over <paramref name="table"/>.</summary>
     internal PipelineInputGate(PipelineActionTable table, ProduceExploreGrid? explore) : this(RandomNumberGenerator.GetBytes(32), DefaultAuditRoot(), () => DateTimeOffset.UtcNow,
@@ -306,7 +306,7 @@ internal sealed class PipelineInputGate
         PipelineActionTable table, Func<int, int> random, Func<double, CancellationToken, Task> delay, ProduceExploreGrid? explore = null)
     {
         var root = System.IO.Path.GetFullPath(auditRoot);
-        var prefix = System.IO.Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private") + System.IO.Path.DirectorySeparatorChar;
+        var prefix = System.IO.Path.Combine(RepoPaths.Root(), "dev_assets", "private") + System.IO.Path.DirectorySeparatorChar;
         if (!root.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { throw new InvalidOperationException("Pipeline 审计目录必须位于private。"); }
         if (secret.Length != 32) { throw new InvalidOperationException("消费授权密钥长度无效。"); }
         if (limits.MinIntervalMs < 800 || limits.IntervalJitterMaxMs is < 0 or > 5000 || limits.PerActionPerMinute is < 1 or > 60 ||
@@ -326,7 +326,11 @@ internal sealed class PipelineInputGate
     internal string FamilyOf(string id) => IsExplore(id) ? ProduceExploreGrid.Family : Table.Get(id).Family;
     private Point SamplePoint(string id) => IsExplore(id) ? Explore!.Sample(id, _random) : Table.Sample(id, _random);
 
-    internal string GameDay() => RepeatableNavigationBudget.GameDayOf(_utcNow());
+    internal string GameDay() => GameDayOf(_utcNow());
+
+    /// <summary>JST game day (05:00 rollover).</summary>
+    internal static string GameDayOf(DateTimeOffset now) =>
+        now.ToUniversalTime().AddHours(9 - 5).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     internal string AuditPath(string day) => System.IO.Path.Combine(AuditRoot, $"host-{day}.jsonl");
     internal string SpendAuditPath(string day) => System.IO.Path.Combine(AuditRoot, $"host-spend-{day}.jsonl");
 

@@ -45,6 +45,14 @@ ALL = [k for k in CARDS if k != P]
 
 
 class ChooseTests(unittest.TestCase):
+    def test_ur_slots_reserved_for_locked_card_before_choosing_guest(self):
+        lib = {**CARDS, HAZUKI: {**CARDS[HAZUKI], "rarity": "S_UR"}, sid(2): {**CARDS[sid(2)], "rarity": "S_UR"}}
+        inventory = owned(HAZUKI, *(sid(n) for n in range(2, 8)))
+        result = ht.choose(inventory, lib, P, lock=[sid(2)])["proposal"]
+        self.assertNotIn(HAZUKI, [*result["s_cards"], result["guest"]])
+        self.assertIn(sid(2), [*result["s_cards"], result["guest"]])
+        self.assertIsNone(ht.choose(inventory, lib, P, lock=[sid(2), HAZUKI]))
+
     def test_best_advice_guest_then_stamina_then_missing_advice(self):
         got = ht.choose(owned(*ALL), CARDS, P)
         team = got["proposal"]

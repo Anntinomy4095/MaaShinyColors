@@ -2,6 +2,9 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MaaShinyColors.BrowserHost;
 
+/// <summary>Outcome of one program input: refused before anything was sent, or attempted (never retried).</summary>
+internal sealed record NavigationResult(bool ok, bool attempted, string reason);
+
 internal static class NativeGesture
 {
     internal static async Task Send(Action<CoreWebView2MouseEventKind, CoreWebView2MouseEventVirtualKeys> send)

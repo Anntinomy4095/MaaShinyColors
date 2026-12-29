@@ -1117,6 +1117,20 @@
         }
       }
     },
+    "wing.memory.reset": {
+      "description": "手动接管后归档本机 W.I.N.G. 续跑记录，保留运行历史与消耗账本。",
+      "params": {
+        "type": "object",
+        "required": ["confirmed"],
+        "additionalProperties": false,
+        "properties": { "confirmed": { "const": true } }
+      },
+      "result": {
+        "type": "object",
+        "required": ["backed_up"],
+        "properties": { "backed_up": { "type": "integer", "minimum": 0 } }
+      }
+    },
     "cards.scan.reset": {
       "description": "确认后备份并清空本机持有卡扫描导出（owned-levels.js / inventory-scan.js）、界面副本与历史扫描/续扫记录；卡牌基础资料与图标保留。",
       "params": {

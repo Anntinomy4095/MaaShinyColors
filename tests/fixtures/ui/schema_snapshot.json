@@ -4,8 +4,8 @@
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.2.1",
-    "version": "0.2.1",
+    "title": "MaaShinyColors v0.2.2",
+    "version": "0.2.2",
     "interface_version": 2
   },
   "run_config": {
@@ -320,6 +320,7 @@
         "Produce事件选项",
         "ProduceP道具",
         "Produce大富豪",
+        "Produce检查游戏设置",
         "Produce改游戏设置",
         "Produce终局清空SP",
         "Produce报酬读取",
@@ -1821,7 +1822,7 @@
       "key": "Grade倍速",
       "type": "select",
       "label": "演出中的倍速",
-      "description": "开启：打开倍速。不改：保持游戏当前设置。",
+      "description": "开启后切换到 3 倍速，选择「不改」可保留当前速度。",
       "default_case": "开启",
       "cases": [
         {
@@ -2542,6 +2543,21 @@
         },
         {
           "name": "每次"
+        }
+      ]
+    },
+    "Produce检查游戏设置": {
+      "key": "Produce检查游戏设置",
+      "type": "switch",
+      "label": "检查游戏设置",
+      "description": "开局前读取オプション里的确认弹窗设置；关闭后跳过设置页，沿用上次记录或自适应处理。",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes"
+        },
+        {
+          "name": "No"
         }
       ]
     },

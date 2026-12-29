@@ -23,6 +23,11 @@ export function guestOnly(id) {
   return GUEST_ONLY_IDOLS.includes(idolNumber(id));
 }
 
+// Same Enza card ID rule as team_slot_rules.is_ur_support. P-UR does not consume this slot.
+export function isUrSupport(id) {
+  return /^205[0-9]{7}$/.test(id);
+}
+
 /** Why `card` cannot take `slot` ("p" | "active" | "guest") in a team that already holds `used` ({id: slot label}), or
  *  null. Same card > same idol > Guest only; ownership is checked by the caller. */
 export function slotBlock(cardId, slot, used = {}) {
@@ -31,6 +36,8 @@ export function slotBlock(cardId, slot, used = {}) {
   const other = Object.entries(used).find(([id]) => idolNumber(id) === idol);
   if (idol && other) return { lock: "同一偶像", sub2: `同偶像在 ${other[1]}`, tip: `同一偶像已在 ${other[1]}：同一编队不能重复偶像（P / S / Guest）` };
   if (slot !== "guest" && guestOnly(cardId)) return { lock: "仅 Guest", tip: "仅 Guest：这名偶像只能放在 Guest" };
+  if (isUrSupport(cardId) && Object.keys(used).some(isUrSupport))
+    return { lock: "UR 已满", tip: "每队最多 1 张 UR 支援卡（含 Guest）" };
   return null;
 }
 const SPECIALTY_SHORT = { Vocal: "Vo", Dance: "Da", Visual: "Vi", Mental: "Me", Balanced: "均衡" };

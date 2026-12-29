@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 from .battle import (BattleSkill, BattleSupport, Passive, ProducedIdol, Scenario, calculate_p_appeal,
                      calculate_support_appeal, evaluate_scenarios, excellent_components, middle_audition)
-from ..team_slot_rules import guest_only
+from ..team_slot_rules import guest_only, is_ur_support
 from .features import GUEST_ROLES, ROLES, score_card_prior
 from .growth import (UNIT_MEMBERS, GrowthConfig, GrowthProjection, estimate_partial_growth, estimate_team_growth,
                      on_stage, passive_buffs)
@@ -194,11 +194,11 @@ def prune_candidates(cards: tuple[CardFeatures, ...], strategy: str, slot: str, 
             union[card.card.card_id] = card
         # A narrow prior cannot eliminate every legal four-active-plus-guest
         # assignment when the inventory actually has five distinct identities.
-        retained_idols = {c.card.idol for c in union.values()}
+        retained_idols = {c.card.idol for c in union.values() if not is_ur_support(c)}
         for card in sorted(cards, key=lambda c: (-score_card_prior(c, strategy, "HYBRID", slot, weights=cfg.role_weights), c.card.card_id)):
             if len(retained_idols) >= 5:
                 break
-            if card.card.idol not in retained_idols:
+            if card.card.idol not in retained_idols and not is_ur_support(card):
                 union[card.card.card_id] = card
                 retained_idols.add(card.card.idol)
     # Mechanical hybrid prior affects traversal only, never final team rating.
@@ -237,6 +237,7 @@ def beam_search(p: CardFeatures, supports: tuple[CardFeatures, ...], strategy: s
     active_pool = prune_candidates(tuple(s for s in supports if s.ready and not guest_only(s)), strategy, "active", cfg)
     guest_pool = prune_candidates(tuple(s for s in supports if s.ready_as_guest), strategy, "guest", cfg)
     states = [((), g, -1, 0.0) for g in guest_pool]
+    ur = {s.card.card_id for s in supports if is_ur_support(s)}
     spent, limited = 0, False
     budget = max(4, cfg.projection_budget // len(cfg.strategies))
     for depth in range(4):
@@ -245,14 +246,17 @@ def beam_search(p: CardFeatures, supports: tuple[CardFeatures, ...], strategy: s
         allowance = max(1, (budget - spent) // (4 - depth))
         stop = False
         for chosen, guest, start, _ in states:
+            has_ur = any(v.card.card_id in ur for v in (*chosen, guest))
             idols = {p.card.idol, guest.card.idol, *(c.card.idol for c in chosen)}
             for index in range(start + 1, len(active_pool)):
                 card = active_pool[index]
-                if card.card.idol in idols:
+                if card.card.idol in idols or (has_ur and card.card.card_id in ur):
                     continue
-                future_idols = {c.card.idol for c in active_pool[index + 1:]
-                                if c.card.idol not in idols and c.card.idol != card.card.idol}
-                if len(future_idols) < 3 - depth:
+                future = [c for c in active_pool[index + 1:]
+                          if c.card.idol not in idols and c.card.idol != card.card.idol]
+                available = {c.card.idol for c in future if c.card.card_id not in ur}
+                extra = not has_ur and card.card.card_id not in ur and any(c.card.idol not in available for c in future)
+                if len(available) + extra < 3 - depth:
                     continue  # A partial state must have enough distinct identities left.
                 team = (*chosen, card)
                 key = tuple(c.card.card_id for c in team), guest.card.card_id

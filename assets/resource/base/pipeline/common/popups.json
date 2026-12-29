@@ -195,6 +195,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -255,6 +256,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -316,6 +318,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -374,6 +377,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -434,6 +438,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -494,6 +499,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -554,6 +560,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -614,6 +621,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",
@@ -756,6 +764,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.Birthday.Guard",
             "SC.Popup.NewGacha.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Gacha.Guard"
         ],
         "pre_delay": 0,
@@ -921,6 +930,85 @@
             "Node.Recognition.Succeeded": "「マッチライブ更新」已关闭；没关掉：不再点击，结束任务。"
         }
     },
+    "SC.Popup.ItemExpiry.Panel": {
+        "doc": "2026-12-29 (issue-20261228-214055): white body background behind the expiry warning, checked before OCR (measured 22662/28000 on both 12-27 and 12-28 frames).",
+        "recognition": "ColorMatch",
+        "roi": [380, 380, 560, 50],
+        "lower": [225, 225, 225],
+        "upper": [255, 255, 255],
+        "count": 16800,
+        "method": 4,
+        "connected": false
+    },
+    "SC.Popup.ItemExpiry.Title": {
+        "recognition": "OCR",
+        "roi": [280, 185, 420, 60],
+        "expected": ["アイテム有効期限のお知らせ"],
+        "threshold": 0.5
+    },
+    "SC.Popup.ItemExpiry.Body": {
+        "recognition": "OCR",
+        "roi": [380, 380, 560, 50],
+        "expected": ["有効期限が過ぎますとアイテムの使用ができなくなります"],
+        "threshold": 0.5
+    },
+    "SC.Popup.ItemExpiry.CancelLabel": {
+        "recognition": "OCR",
+        "roi": [445, 430, 190, 84],
+        "expected": ["キャンセル"],
+        "threshold": 0.5
+    },
+    "SC.Popup.ItemExpiry.Guard": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Popup.ItemExpiry.Panel",
+            "SC.Popup.ItemExpiry.Title",
+            "SC.Popup.ItemExpiry.Body",
+            "SC.Popup.ItemExpiry.CancelLabel"
+        ],
+        "box_index": 1
+    },
+    "SC.Popup.ItemExpiry.Cancel": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.Popup.ItemExpiry.Panel",
+            "SC.Popup.ItemExpiry.Title",
+            "SC.Popup.ItemExpiry.Body",
+            "SC.Popup.ItemExpiry.CancelLabel"
+        ],
+        "box_index": 1,
+        "action": "Click",
+        "target": [470, 436, 140, 60],
+        "pre_delay": 0,
+        "post_delay": 500,
+        "max_hit": 2,
+        "timeout": 10000,
+        "next": ["SC.Popup.ItemExpiry.Settled"],
+        "on_error": ["SC.Common.FailTask"],
+        "focus": {
+            "Node.Action.Starting": "道具过期提醒「アイテム有効期限のお知らせ」：只点キャンセル关闭，不点使う"
+        }
+    },
+    "SC.Popup.ItemExpiry.Settled": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Common.Home.Guard",
+            "SC.Loading.Present",
+            "SC.Popup.LoginBoard",
+            "SC.Popup.Announcement.Guard",
+            "SC.Popup.Reward.Guard",
+            "SC.Popup.EventFanReward.Guard",
+            "SC.Popup.MissionCompleted.Guard",
+            "SC.Popup.Pickup.Guard",
+            "SC.Popup.Story.Guard",
+            "SC.Popup.NewGacha.Guard",
+            "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.Birthday.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
     "SC.Common.Settled.Popups": {
         "recognition": "Or",
         "any_of": [
@@ -935,6 +1023,7 @@
             "SC.Popup.EventFanReceipt.Guard",
             "SC.Popup.EventMissionReceipt.Guard",
             "SC.Popup.ScenarioPlay.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Popup.MissionCompleted.Guard",
             "SC.Popup.MissionHelp.Guard",
             "SC.Popup.MatchHelp.Guard",
@@ -962,6 +1051,7 @@
             "SC.Popup.EventFanReceipt.Guard",
             "SC.Popup.EventMissionReceipt.Guard",
             "SC.Popup.ScenarioPlay.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Popup.MissionCompleted.Guard",
             "SC.Popup.MissionHelp.Guard",
             "SC.Popup.MatchHelp.Guard",
@@ -988,6 +1078,7 @@
             "SC.Popup.EventFanReceipt.Close",
             "SC.Popup.EventMissionReceipt.Close",
             "SC.Popup.ScenarioPlay.Cancel",
+            "SC.Popup.ItemExpiry.Cancel",
             "SC.Popup.MissionCompleted.Close",
             "SC.Popup.MissionHelp.Close",
             "SC.Popup.MatchHelp.Close",
@@ -1072,6 +1163,7 @@
             "SC.Popup.Story.Guard",
             "SC.Popup.NewGacha.Guard",
             "SC.Popup.GachaAnnouncement.Guard",
+            "SC.Popup.ItemExpiry.Guard",
             "SC.Nav.Mission.Guard",
             "SC.Nav.IdolPortal.Guard",
             "SC.Nav.TrainingList.Guard",

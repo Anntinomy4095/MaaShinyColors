@@ -145,7 +145,7 @@ class FrameSaver:
 
 
 # ---------------------------------------------------------------- numeric OCR preprocessing (pure numpy)
-# Same arithmetic as the verified training/shop OCR path (tools/run_daily_training.py, agent/core/shop_custom.py):
+# Same arithmetic as the verified training/shop OCR path (agent/core/shop_custom.py):
 # fixed crop -> channel -> normalise -> threshold -> bilinear x3 -> pad 6, then Maa OCR only_rec at 0.95.
 OCR_SCALE, OCR_PADDING = 3, 6
 LEVEL_VARIANTS = ("threshold128", "percentile_gray", "otsu", "bold128")

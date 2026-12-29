@@ -11,6 +11,7 @@ from agent.core import wing_nav as nav
 from agent.core import wing_skill_panel as wsp
 from agent.core import wing_sp
 from agent.core import wing_sp_view as wsv
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO2 = ROOT / "dev_assets/private/recordings/wing-demo2-20261006-0106-02/index.jsonl"
@@ -113,6 +114,54 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(wsp.choose_forget(rows, None, "Vo")["reason"], "new_skill_unread")
         self.assertTrue(wsp.same_skill("ポーカルアピール", "ボーカルアピールI"))
         self.assertFalse(wsp.same_skill("DIVEIN!", "DIVEIN!+"))
+
+    def test_single_character_skill_name_parsers(self):
+        """GitHub #5: single-kanji skill name 「洸」 (風野灯織【洸】) must pass all skill-name parsers while ASCII/symbol noise stays filtered."""
+        from agent.core import wing_screen as ws
+        from agent.core import wing_skill_catalog as wsc
+
+        info_texts = [
+            ("洸", (640, 570, 26, 26)),
+            (".", (625, 572, 10, 16)),
+            ("A", (680, 572, 14, 20)),
+            ("1", (700, 572, 14, 20)),
+            ("?", (720, 572, 14, 20)),
+            ("Vi3倍アピール", (640, 620, 140, 26)),
+        ]
+        info = wsp.parse_info_text(info_texts)
+        self.assertIsNotNone(info)
+        self.assertEqual(info["name"], "洸")
+        self.assertEqual(info["kind"], "live_skill")
+
+        confirm_texts = [
+            ("SPを20消費してスキルを習得しますか?", (418, 223, 430, 27)),
+            ("洸", (430, 285, 26, 26)),
+            ("86", (646, 414, 52, 29)),
+            ("▶66", (709, 414, 95, 29)),
+        ]
+        self.assertEqual(wsp.parse_learn_confirm(confirm_texts, sp=86),
+                         {"cost": 20, "sp_before": 86, "sp_after": 66, "name": "洸"})
+
+        forget_texts = [
+            ("洸", (360, 100, 26, 26)), ("Vi3倍アピール", (315, 145, 120, 24)), ("選択", (820, 110, 60, 30)),
+            ("ボーカル", (360, 236, 90, 26)), ("Vo1倍アピール", (315, 280, 120, 24)), ("選択", (820, 246, 60, 30)),
+            ("ダンス", (360, 373, 90, 26)), ("Da1倍アピール", (315, 417, 120, 24)), ("選択", (820, 383, 60, 30)),
+            ("キュア", (360, 511, 90, 26)), ("メンタル5%回復", (315, 555, 120, 24)), ("選択", (820, 521, 60, 30)),
+        ]
+        rows = wsp.parse_forget_rows(forget_texts)
+        self.assertIsNotNone(rows)
+        self.assertEqual(rows[0]["name"], "洸")
+
+        title_texts = [
+            ("洸", (92, 300, 24, 24)),
+            (".", (92, 340, 10, 16)),
+            ("1", (92, 380, 14, 20)),
+            ("ボーカルアピール", (92, 420, 120, 24)),
+        ]
+        self.assertEqual(ws.parse_live_skill_titles(title_texts), ["洸", "ボーカルアピール"])
+        self.assertTrue(wsp.same_skill("洸", "洸"))
+        entry = {"name": "洸", "multiplier": 3.0, "attributes": ["Vi"], "source": "panel"}
+        self.assertEqual(wsc.lookup({"洸": entry}, "洸"), entry)
 
     def test_p_card_skill_is_tier_one_whatever_its_attribute(self):
         node = wing_sp.SPNode("p", "live_skill", 20, 3.0, ("Vi",), source="p_card")
@@ -421,6 +470,9 @@ class NativeFrameTests(unittest.TestCase):
         evaluator = wsc.Evaluator(wsc.load_nodes(), wsc.BoxBackend(), {"SC.Wing.State": lambda p, f: True})
         return wsc.read_screen(screen, evaluator, wsc.Frame(texts, lambda: image, key=f"{seq}"))
 
+    @needs_frames("recordings/wing-demo3-20261006-1643-03/frame-000491.png",
+                 "recordings/wing-demo2-20261006-0106-02/frame-000671.png",
+                 "recordings/wing-demo2-20261006-0106-02/frame-001516.png")
     def test_canonical_entries_of_two_teams(self):
         for demo, ocr, seq in ((DEMO3, OCR3, 491), (DEMO2, OCR2, 671), (DEMO2, OCR2, 1516)):
             with self.subTest(seq):
@@ -431,6 +483,7 @@ class NativeFrameTests(unittest.TestCase):
         p_skill = self.read(DEMO3, OCR3, 491, "Review")["panel"]["slots"]["skill_node_c08_r06"]
         self.assertEqual((p_skill["cost"], p_skill["state"], p_skill["petal"]), (0, "learned", "top_right"))
 
+    @needs_frames("recordings/wing-demo3-20261006-1643-03/frame-000386.png")
     def test_shifted_native_frame_has_unique_center_and_no_click_targets(self):
         readings = self.read(DEMO3, OCR3, 386, "Review")
         shifted = readings["panel"]
@@ -452,6 +505,7 @@ class NativeFrameTests(unittest.TestCase):
         self.assertIn(resumed.intent, centered["panel"]["slots"])
         self.assertEqual(resumed.reason, "sp_inspect")
 
+    @needs_frames("recordings/wing-demo3-20261006-1643-03/frame-000397.png")
     def test_info_bar_and_dialogs(self):
         r = self.read(DEMO3, OCR3, 397, "Review")
         self.assertEqual((r["skill_text"]["kind"], r["skill_text"]["value"], r["skill_info"]),

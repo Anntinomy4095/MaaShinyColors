@@ -73,6 +73,8 @@ APPEAL_BAR = "SC.Grade.Live.Anchor.AppealLabel"  # APPEAL timing bar
 MEMORY_ARROW = "SC.Grade.Live.Anchor.MemoryArrow"  # yellow arrow at the chosen judge after the memory appeal's film
 JUDGE_BANDS = (("Vo", 0, 180), ("Da", 180, 345), ("Vi", 345, 520))  # judge panel rows (y), arrow centre -> judge
 SPEED_OFF = "SC.Grade.Live.Anchor.SpeedOff"      # 倍速OFF button face
+SPEED_TWO = "SC.Grade.Live.Anchor.SpeedTwo"
+SPEED_THREE = "SC.Grade.Live.Anchor.SpeedThree"
 REPORT_GUARD = "SC.Grade.Live.Report.Guard"      # LIVE REPORT title + SCORE + OK
 REPORT_MONEY2X = "SC.Grade.Live.Anchor.ReportMoney2x"  # 「獲得マニー 2倍」 campaign badge (record only)
 REPORT_MISSION = "SC.Grade.Live.Anchor.ReportMission"  # 「ミッション報酬獲得」 row (record only)
@@ -112,6 +114,7 @@ class LivePlay:
     pair: tuple = None            # (stage, screen kind) and since when it holds (stuck detection)
     pair_since: float = 0.0
     speed_tapped: bool = False
+    speed_from: int = 0
     speed_result: str = None
     report: dict = None
     report_first: float = None
@@ -368,34 +371,43 @@ class LiveMixin:
             live.prev_sig, live.sig_round = sig, live.rounds
         if not live.stable:
             return False
-        speed_off = self._cached(live, image, "speed_off",
-                                 lambda: self.vision(self.context_for_live).hit(SPEED_OFF, image))
+        def speed_reading():
+            vision = self.vision(self.context_for_live)
+            if vision.hit(SPEED_OFF, image):
+                return 1
+            if vision.hit(SPEED_TWO, image):
+                return 2
+            return 3 if vision.hit(SPEED_THREE, image) else 0
+
+        speed = (self._cached(live, image, "speed", speed_reading)
+                 if run.config.live_speed == "on" and live.speed_result is None else 0)
         now = self.clock()
         speed_retapped = any(k == "speed" for _, k in live.retaps)
         if step == "speed":
             if run.config.live_speed != "on" or live.speed_result is not None:
                 return False
-            if not live.speed_tapped:
-                if not speed_off:
-                    live.speed_result = "already_on"
-                    return False
+            if speed in (0, 3):
+                # A missing label does not prove 3x. Never toggle blindly or stall a paid turn.
+                live.speed_result = ("changed" if live.speed_tapped else "already_on") if speed == 3 else "unverified"
+                return False
+            if speed > live.speed_from:
+                live.speed_from = speed
                 live.speed_tapped, live.speed_since, live.taps = True, now, live.taps + 1
-                run.note({"live": "speed_toggle", "turn": state.turn})
+                run.note({"live": "speed_toggle", "turn": state.turn, "from": speed})
                 return True
-            # 倍速 tapped but 「倍速OFF」 still shown: one re-tap after LIVE_RETAP_SECONDS on two fresh unchanged frames.
-            if (speed_off and not speed_retapped and now - live.speed_since >= gt.LIVE_RETAP_SECONDS
-                    and self._twice(live, "speed", (sig, True))):
+            if (speed == live.speed_from and not speed_retapped and now - live.speed_since >= gt.LIVE_RETAP_SECONDS
+                    and self._twice(live, "speed", (sig, speed))):
                 if self._retap(live, "speed", turn=state.turn):
                     live.speed_since = now
                     return True
             return False
         if live.speed_tapped and live.speed_result is None:
-            if not speed_off:
-                live.speed_result = "changed"
+            if speed != live.speed_from:
+                live.speed_result = "changed" if speed == 3 else "unverified"
             elif now - live.speed_since < gt.LIVE_RETAP_SECONDS or not speed_retapped:
                 return False  # wait for the 倍速 effect (the Speed step may re-tap once) before choosing a card
             else:
-                live.speed_result = "off_still_shown"
+                live.speed_result = "off_still_shown" if speed == 1 else "two_still_shown"
         decision = live.cache.get("decision")
         if decision is None:
             decide = getattr(self, "live_decide", None) or policy.decide

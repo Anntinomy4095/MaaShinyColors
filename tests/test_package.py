@@ -119,7 +119,7 @@ class SelectionTests(unittest.TestCase):
                      "host/x.pdb", "a/.git/config", "NOTES.md", "docs/notes.md", "agent/.cache/x",
                      "ui/NOTES.local.md", "agent/.local/skills/x.md"):
             self.assertIsNotNone(package.is_forbidden(path), path)
-        self.assertIsNone(package.is_forbidden("tools/capture_browser_window.py"))
+        self.assertIsNone(package.is_forbidden("tools/record_session.py"))
         self.assertIsNone(package.is_forbidden("agent/core/wing_nav.py"))
 
     def test_output_folder_is_confined(self):

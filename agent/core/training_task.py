@@ -6,8 +6,8 @@ configured card) -> detail with no ticket (Zero) -> + Bronze -> detail with one 
 result dialog (トレーニング成功 / 大成功 / 超成功, title by OCR) -> 閉じる -> detail again (After: inventory -1,
 level up or EXP closer) -> home.
 
-The numeric fields, crops and preprocessing are those of the verified legacy runner (tools/run_daily_training.py,
-2026-10-01 live: Bronze 22614 -> 22613, Lv2 -> 3). Inventory is hidden by the dialogs; the dialog stages are bound
+The numeric fields, crops and preprocessing are those of the verified 2026-10 training runner
+(2026-10-01 live: Bronze 22614 -> 22613, Lv2 -> 3). Inventory is hidden by the dialogs; the dialog stages are bound
 to the baseline read on the detail page of the same run.
 """
 from __future__ import annotations

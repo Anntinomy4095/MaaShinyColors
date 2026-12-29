@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from agent.core import wing_screen as wsc
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -15,6 +16,13 @@ def frame(*texts, image=None):
 
 
 class Emulation(unittest.TestCase):
+    def test_fes_birth_small_kana_still_needs_review_button(self):
+        classifier = wsc.ScreenClassifier()
+        title = ("フェスアィドル誕生", (50, 22, 226, 28))
+        review = ("振り返り", (926, 643, 110, 37))
+        self.assertFalse(classifier.screen_hit("FesBirth", wsc.Frame([title])))
+        self.assertTrue(classifier.screen_hit("FesBirth", wsc.Frame([title, review])))
+
     def test_box_in_roi(self):
         self.assertTrue(wsc.box_in_roi((10, 10, 20, 20), (0, 0, 40, 40)))
         self.assertTrue(wsc.box_in_roi((5, 513, 1251, 107), (380, 505, 520, 120)))  # centre inside
@@ -62,7 +70,9 @@ class Emulation(unittest.TestCase):
                 # Guard classifies reliably even when whole-frame OCR misses the stylized level digit.
                 self.assertEqual(classifier.classify(frame(text, lv, image=image)).screen, "TrustLevelMax")
         lv = ("Lv.", (877, 170, 85, 59))
-        for level_text, expected in (("8", 8), ("1O", 10), ("12", 12), ("1", None), ("13", None), ("0", None)):
+        split = frame(("信頼度", (317, 411, 263, 112)), ("LevelUp!!", (591, 427, 364, 99)), lv, image=image)
+        self.assertTrue(classifier.screen_hit("TrustLevelMax", split))
+        for level_text, expected in (("2", 2), ("8", 8), ("1O", 10), ("12", 12), ("1", None), ("13", None), ("0", None)):
             f = frame(("信頼度LevelUp!!", (304, 407, 661, 134)), lv, (level_text, (944, 148, 135, 125)), image=image)
             self.assertEqual(classifier.classify(f).screen, "TrustLevelMax")
             self.assertEqual(wsc.read_screen("TrustLevelMax", classifier.evaluator, f)["trust_level"], expected)
@@ -224,6 +234,7 @@ OCR = ROOT / "dev_assets/private/wing-demo-analysis/ocr.jsonl"
 
 
 @unittest.skipUnless(DEMO.is_file() and OCR.is_file(), "private W.I.N.G. demo recording not present")
+@needs_frames("recordings/wing-demo-20261005-0058-01/frame-000418.png")
 class DemoReplay(unittest.TestCase):
     """Walk all 476 demo samples through classifier, readers and runtime (boxes backend, zero input)."""
 
@@ -369,6 +380,7 @@ OCR2 = ROOT / "dev_assets/private/wing-demo2-analysis/ocr.jsonl"
 
 
 @unittest.skipUnless(DEMO2.is_file() and OCR2.is_file(), "private second W.I.N.G. demo recording not present")
+@needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000506.png")
 class SecondDemoReplay(unittest.TestCase):
     """All 1358 samples of the second demo (items, 大富豪, manual Live) through classifier, readers and runtime."""
 
@@ -417,6 +429,7 @@ OCR3 = ROOT / "dev_assets/private/wing-demo3-analysis/ocr-03.jsonl"
 
 
 @unittest.skipUnless(DEMO3.is_file() and OCR3.is_file(), "private third W.I.N.G. demo recording not present")
+@needs_frames("recordings/wing-demo3-20261006-1643-01/frame-000003.png")
 class ThirdDemoReplay(unittest.TestCase):
     """All samples of the three third-demo segments (idol list, unit edits, 諦める, the full end flow)."""
 

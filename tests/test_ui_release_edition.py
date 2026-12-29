@@ -17,9 +17,7 @@ class RecordingRemovalTests(unittest.TestCase):
         self.assertNotIn("devRecorder", panel)
 
     def test_host_keeps_single_frame_capture(self):
-        capture = (ROOT / "browser_host/BrowserHostForm.cs").read_text(encoding="utf-8")
         game = (ROOT / "browser_host/CompositionDemoForm.cs").read_text(encoding="utf-8")
-        self.assertIn("SaveCaptureAsync", capture)
         self.assertIn("CaptureBridge", game)
         self.assertIn("CaptureImage", game)
         self.assertNotIn("VideoRecorder", game)

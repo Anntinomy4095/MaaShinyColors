@@ -113,7 +113,7 @@ console.log(JSON.stringify({ tomorrow: next([a, b], done), weekend: next([b]), a
         self.assertEqual(out["last"], ["09:00 完成", "09:00 已开始", None])
 
     def test_an_entry_runs_its_own_tasks_again_on_the_same_day(self):
-        # user 2026-12-25: a task that is already done today still runs at the set time; only what finished after that
+        # A task that is already done today still runs at the set time; only what finished after that
         # time (the start had to wait, or the program was opened later) is not repeated
         out = self.run_node("""
 const now = new Date(at(12)), day = S.gameDay(now), rec = (name, status) => ({ started_at: now.toISOString(), finished_at: now.toISOString(), tasks: [{ name, status }] });
@@ -157,7 +157,7 @@ console.log(JSON.stringify({ done, unsure: idle(['Shop', 'Training'], [rec('Shop
         self.assertIn("已完成，未重复运行`", app[app.index("const clockStep"):app.index("setInterval(clockStep")])
 
     def test_a_developer_task_never_joins_a_live_run(self):
-        # 周常检查 in a saved entry refused the whole run
+        # 2026-12-25 live: 周常检查 in a saved entry refused the whole run
         out = self.run_node("""
 const names = ['PresentClaim', 'Shop', 'WeeklyCheck'], e = entry('a', '09:00', { tasks: names }), now = new Date(at(9));
 const s = (runMode) => ({ ...list(names), prefs: { developer: true }, runMode });

@@ -188,6 +188,14 @@ class WeeklyPlanTests(unittest.TestCase):
         te = pc.ProduceConfig.from_dict(pc.default_config("true_end"))
         self.assertEqual(self.plan(te).reasons, ("not_weekly_goal",))
 
+    def test_strict_json_rejects_duplicate_fields_and_nonfinite_numbers(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            for content in ('{"version":1,"version":1}', '{"coins":NaN}', '{"coins":Infinity}'):
+                path.write_text(content, encoding="utf-8")
+                with self.subTest(content=content), self.assertRaises(ValueError):
+                    pc.load_json(path)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ from agent.core import stage283_policy as policy
 from agent.core import stage283_session as sessions
 from agent.core import stage283_support_skills as skills
 from agent.core.stage283_read import _charge_digit_crops
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 MENTAL = {"condition": "change", "threshold": 14, "timing": "発動時", "tag": "メンタル", "amount": 50}
@@ -226,6 +227,7 @@ FRAMES = next((p for p in (ROOT / "dev_assets/private/captures-20261202-105152Z"
 
 @unittest.skipUnless(FRAMES, "private recording not available")
 class RecordedFrameTests(unittest.TestCase):
+    @needs_frames("captures-20261202-105152Z/frame-000889.png")
     def test_dialog_and_counters_of_the_recording(self):
         from PIL import Image
 

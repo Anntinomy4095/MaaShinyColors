@@ -124,7 +124,8 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual([c["name"] for c in self.interface.options["Grade难度"]["cases"]], ["Easy", "Normal", "Hard", "Very Hard"])
         self.assertNotIn("SC.Grade.Config.Rehearsal", self.grade)
         base = entry_params(self.grade, "SC.Grade.Entry")
-        self.assertEqual(gt.GradeConfig.from_params(base), gt.GradeConfig())
+        # The daily pipeline explicitly enables timing. A bare runtime still defaults to off.
+        self.assertEqual(gt.GradeConfig.from_params(base), gt.GradeConfig(live_timed_click=True))
         # 2026-10-11: 自动演出 on by default (Maa plays the live) so a spent right does not end in an uncertain observe-only run
         self.assertEqual(self.interface.options["Grade自动演出"]["default_case"], "开启")
         self.assertTrue(gt.GradeConfig.from_params({**base, **attach_of(self.interface, "Grade自动演出", "开启")}).live_play)

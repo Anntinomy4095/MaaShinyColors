@@ -28,6 +28,7 @@ def mapped_codes():
 
 # W.I.N.G. navigation stop reasons (agent/core/wing_nav.py, wing_custom.py) shown with outcomeText.
 WING_STOPS = {"team_not_found_in_units", "team_fingerprint_mismatch", "team_fingerprint_unverified", "team_duplicate_idol",
+              "team_too_many_s_ur",
               "unit_search_budget", "unit_page_mismatch", "click_unavailable", "wait_stalled", "team_edit_not_automated",
               "picker_sort_not_automated"}
 # 推荐编队: the unit edit's stops (agent/core/wing_team_edit.py + wing_nav._decide_team_pick); "_partial" =
@@ -165,12 +166,13 @@ WING_STOP_WHITELIST = {
 
 
 def mapped_wing_codes() -> set:
-    """Codes outcomeText(code, "AutoProduce") finds: WING_OUTCOME_TEXT, WING_RUNTIME_TEXT, then the common OUTCOME_TEXT."""
+    """Include detail-specific stop codes handled before the common outcome maps."""
     text = OUTCOMES_JS.read_text(encoding="utf-8")
     codes = set()
-    for head in ("export const OUTCOME_TEXT = {", "export const WING_OUTCOME_TEXT = {", "const WING_RUNTIME_TEXT = {"):
+    for head in ("export const OUTCOME_TEXT = {", "export const WING_OUTCOME_TEXT = {",
+                 "const WING_RUNTIME_TEXT = {", "const WING_DETAIL_TEXT = {"):
         body = text.split(head, 1)[1].split("\n};", 1)[0]
-        codes |= set(re.findall(r"^\s*([a-z][a-z0-9_]*):", body, re.M))
+        codes |= set(re.findall(r'^\s*"?([a-z][a-z0-9_:]*)"?:\s', body, re.M))
     return codes
 
 

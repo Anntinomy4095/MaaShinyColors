@@ -13,16 +13,6 @@ internal static class Program
             AppealTimingSelfTest.RunStandalone().GetAwaiter().GetResult();
             return;
         }
-        if (args.SequenceEqual(new[] { "--self-test-selection-loop" }))
-        {
-            SelectionLoopSelfTest.Run();
-            return;
-        }
-        if (args.SequenceEqual(new[] { "--self-test-repeatable-navigation" }))
-        {
-            RepeatableNavigationSelfTest.RunStandalone();
-            return;
-        }
         if (args.SequenceEqual(new[] { "--self-test-pipeline-input" }))
         {
             PipelineInputSelfTest.RunStandalone().GetAwaiter().GetResult();
@@ -31,11 +21,6 @@ internal static class Program
         if (args.SequenceEqual(new[] { "--self-test-produce-explore" }))
         {
             ProduceExploreSelfTest.RunStandalone().GetAwaiter().GetResult();
-            return;
-        }
-        if (args.SequenceEqual(new[] { "--self-test-daily-settings" }))
-        {
-            DailySettingsSelfTest.Run();
             return;
         }
         if (args.SequenceEqual(new[] { "--self-test-navigation" }))
@@ -89,13 +74,7 @@ internal static class Program
 
         try
         {
-            var options = BrowserHostOptions.Parse(args);
-            Form form = options.CompositionDemo || options.CompositionGame
-                ? new CompositionDemoForm(options)
-                : options.OfflineDemo
-                ? new OfflineHarnessForm(options)
-                : new BrowserHostForm(options);
-            Application.Run(form);
+            Application.Run(new CompositionDemoForm(BrowserHostOptions.Parse(args)));
         }
         catch (Exception exception)
         {

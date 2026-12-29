@@ -15,6 +15,7 @@ from unittest import mock
 from agent.core import wing_nav as nav
 from agent.core import wing_options as wo
 from agent.core import wing_screen as wsc
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 REC = ROOT / "dev_assets/private/captures-20261011-164549Z"
@@ -256,10 +257,10 @@ class ReadPath(unittest.TestCase):
         rt = runtime()
         rt.decide("Hub", {})
         for i in range(wo.OPTIONS_MAX_SCROLLS):
-            tops = {"idol_touch": 157 - i}
+            tops = {"idol_touch": 157 - i * 10}
             self.assertEqual(rt.decide("Options", self.page(tops, {})).action, "wait")
             self.assertEqual(rt.decide("Options", self.page(tops, {})).intent, "options_scroll_down")
-        tops = {"idol_touch": 100}
+        tops = {"idol_touch": 30}
         rt.decide("Options", self.page(tops, {}))
         self.assertEqual(rt.decide("Options", self.page(tops, {})).reason, "options_scroll_budget")
 
@@ -419,6 +420,7 @@ class RecordingReplay(unittest.TestCase):
         screen = self.classifier.classify(frame).screen
         return screen, wsc.read_screen(screen, self.classifier.evaluator, frame)
 
+    @needs_frames("captures-20261011-164549Z/frame-000299.png")
     def test_recorded_settings(self):
         expected = {299: {"idol_touch": "ON", "unread_ff_release": "ON", "cutin_ff_release": "OFF",
                           "rest_confirm": "ON"},
@@ -437,6 +439,7 @@ class RecordingReplay(unittest.TestCase):
         self.assertEqual(rt.settings.record["values"], GOOD)
 
     @mock.patch.dict(nav.TARGETS, READ_PATH_VERIFIED)
+    @needs_frames("captures-20261011-164549Z/frame-000294.png")
     def test_read_path_replay(self):
         """#294 Hub → オプション → #299 (twice: settle) → wheel → #303 ×2 → wheel → #306 ×2 → ← → #310 Hub."""
         rt = runtime(input_enabled=True)
@@ -465,6 +468,7 @@ class RecordingReplay(unittest.TestCase):
         self.assertNotIn(d.intent, ("hub_options",))
         self.assertTrue(rt.settings.passed)
 
+    @needs_frames("captures-20261011-164549Z/frame-000306.png")
     def test_flipped_warning_toggle_is_read_and_accepted(self):
         import numpy as np
         image = np.array(self.load(306))
@@ -477,6 +481,7 @@ class RecordingReplay(unittest.TestCase):
         self.assertEqual(d.intent, "options_back")
         self.assertEqual(rt.settings.value("wing_warning_popup"), "ON")
 
+    @needs_frames("captures-20261011-164549Z/frame-000294.png")
     def test_other_pages_read_nothing(self):
         from agent.core.wing_screen import box_in_roi
         for n in (294, 239):                        # Hub / ユニット確認
@@ -492,9 +497,71 @@ class RecordingReplay(unittest.TestCase):
         bx, by, bw, bh = nav.TARGETS["options_back"][0]
         self.assertTrue(bx <= 64 < bx + bw and by <= 666 < by + bh)        # the user's ← before #310
 
+    @needs_frames("captures-20261011-164549Z/frame-000306.png")
     def test_seed_tool(self):
         from tools import wing_options_record as tool
         self.assertEqual(tool.read_frames(REC, OCR, {299, 303, 306}), GOOD)
+
+
+class LoopRecoveryTests(unittest.TestCase):
+    def test_ocr_y_jitter_settles_without_stopping(self):
+        state = wo.new_read()
+        step1 = wo.read_step(state, {"tops": {"rest_confirm": 500, "live_confirm": 540},
+                                     "values": {"rest_confirm": "ON", "live_confirm": "ON"}})
+        self.assertEqual(step1["action"], "wait")
+        # 2 px OCR jitter on label top should still settle instead of resetting settle counter.
+        step2 = wo.read_step(state, {"tops": {"rest_confirm": 502, "live_confirm": 539},
+                                     "values": {"rest_confirm": "ON", "live_confirm": "ON"}})
+        self.assertEqual(step2["action"], "scroll")
+
+    def test_begin_clears_stale_options_read_and_unfinished_fix(self):
+        rt = runtime(record({}))
+        rt.memory.options_read = {"phase": "reading", "scrolls": wo.OPTIONS_MAX_SCROLLS}
+        rt.memory.options_fix = {"phase": "fix"}
+        rt.begin()
+        self.assertIsNone(rt.memory.options_read)
+        self.assertIsNone(rt.memory.options_fix)
+        rt.memory.options_fix = {"phase": "verified"}
+        rt.begin()
+        self.assertEqual(rt.memory.options_fix, {"phase": "verified"})
+
+    def test_check_options_off_skips_detour_and_widens_expect(self):
+        rt = runtime(record({}))
+        rt.options = nav.RunOptions(check_options=False)
+        d = rt.decide("Hub", {"season": 1, "weeks_left": 5})
+        self.assertNotEqual(d.intent, "hub_options")
+        self.assertTrue(rt.settings.passed)
+        rt._last_intent = ("Hub", "hub_rest")
+        self.assertIn("HubBanner", rt.expect_screens(nav.RULES["Hub"].expect))
+        rt._last_intent = ("HubFinal", "hub_final_live")
+        self.assertIn("Live", rt.expect_screens(nav.RULES["HubFinal"].expect))
+
+    def test_recent_read_failure_breaks_reopen_loop_on_next_run(self):
+        rt1 = runtime(record({}))
+        self.assertEqual(rt1.decide("Hub", {}).intent, "hub_options")
+        for _ in range(wo.OPTIONS_SETTLE_WAITS):
+            self.assertEqual(rt1.decide("Options", {"produce_options_rows": {}, "produce_options": {}}).action, "wait")
+        d = rt1.decide("Options", {"produce_options_rows": {}, "produce_options": {}})
+        self.assertEqual((d.action, d.reason), ("stop", "options_rows_unread"))
+        self.assertEqual(rt1.settings.record["last_read_error"]["reason"], "options_rows_unread")
+
+        # Next run loading that record must NOT re-open Options on Hub, and uses adaptive expect screens.
+        rt2 = runtime(rt1.settings.record)
+        d2 = rt2.decide("Hub", {"season": 1, "weeks_left": 5})
+        self.assertNotEqual(d2.intent, "hub_options")
+        self.assertTrue(rt2.settings.passed)
+        rt2._last_intent = ("Hub", "hub_rest")
+        self.assertIn("HubBanner", rt2.expect_screens(nav.RULES["Hub"].expect))
+        # A subsequent complete observation clears the error marker.
+        rt2.settings.observe(GOOD, source="options_page")
+        self.assertNotIn("last_read_error", rt2.settings.record)
+
+    def test_produce_config_launch_options_check_options(self):
+        from agent.core import produce_config as pc
+        self.assertTrue(pc.launch_options({})["check_options"])
+        self.assertFalse(pc.launch_options({"check_options": False})["check_options"])
+        with self.assertRaises(ValueError):
+            pc.launch_options({"check_options": "no"})
 
 
 if __name__ == "__main__":

@@ -477,6 +477,8 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
         minigame, minigame_reason = minigame_choice(launch["minigame"], team, proposal, recommend)
     if minigame:
         option["minigame"] = "before_start"
+    if not launch["check_options"]:
+        option["check_options"] = False
     if launch["settings_fix"]:
         option["settings_fix"] = True             # 自动改游戏设置 (wing_nav; not attempted while its targets are unverified)
     end = pc.wing_params(pc.ProduceConfig.from_dict(data))["end"]
@@ -531,7 +533,7 @@ def wing_run_config(schema, profile, *, allow_produce_spend=False, interface=Non
             "overwrite_unit": data["unit_preset"] if option.get("team_edit") else None,
             "snapshot_check": snapshot_check, "verify_resume": True,
             "minigame": "before_start" if minigame else "off", "minigame_reason": minigame_reason,
-            "settings_fix": bool(option.get("settings_fix")), "learn_plan": len(learn_plan),
+            "settings_fix": bool(option.get("settings_fix")), "check_options": launch["check_options"], "learn_plan": len(learn_plan),
             "spend_uncertain": bool(new_run and pending), "ledger_pending": pending,
             # P1-3: the unverified home/tab targets (wing_nav home_produce / produce_tab_train) stop a new run from the
             # home screen; and an attach run never sees ユニット編成 unless the user leaves the game on it.
@@ -579,6 +581,5 @@ def check_memory(config_data, mode, memory_file=MEMORY_FILE):
                                                        "stat_caps", "lesson_probe", "cheer", "live_trend")):
         return wcu.archive_memory(path, "unbound")
     if saved.get("strategy", memory.strategy) != memory.strategy or saved.get("goal", memory.goal) != memory.goal:
-        raise ValueError("进行中的 W.I.N.G. 与当前主属性/目标不同：改回原设置；那一局已结束时，"
-                         "把 dev_assets/private/wing-ui/memory.json 移走后再开始")
+        raise ValueError("本局主属性或目标与上次不同，请恢复原设置。已手动接管时，在培育页点「已接管」。")
     return None

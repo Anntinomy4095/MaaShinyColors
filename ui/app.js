@@ -930,13 +930,42 @@ async function main() {
       const list = store.get().expanded;
       store.set({ expanded: list.includes(name) ? list.filter((n) => n !== name) : [...list, name] });
     },
-    ackStatus: (name) => {
+    takeOverWing: async (startedAt) => {
+      try {
+        await bridge.request("wing.memory.reset", { confirmed: true });
+        actions.ackStatus(WING_TASK, startedAt);
+      } catch (error) { toast(error.message, "bad"); }
+    },
+    dismissWingRun: (startedAt) => {
+      const s = store.get(), today = loadAcks();
+      const day = gameDay(s.now ? new Date(s.now) : new Date());
+      const closed = attentionItems(s, day).filter((item) => item.key === `task:${WING_TASK}` || item.key === `run:${WING_TASK}`).map(noteKey);
+      const notes = [...new Set([...(s.acks.day === today.day ? s.acks.notes || [] : []), ...closed])];
+      const acks = { ...today, wingRun: startedAt || today.wingRun, s283Run: s.acks.s283Run ?? today.s283Run,
+        tasks: s.acks.day === today.day ? s.acks.tasks : [], ledger: s.acks.ledger, notes };
+      saveAcks(acks);
+      store.set({ acks });
+    },
+    dismissS283Run: (startedAt) => {
+      const s = store.get(), today = loadAcks();
+      const day = gameDay(s.now ? new Date(s.now) : new Date());
+      const closed = attentionItems(s, day).filter((item) => item.key === "task:Stage283Auto" || item.key === "run:Stage283Auto").map(noteKey);
+      const notes = [...new Set([...(s.acks.day === today.day ? s.acks.notes || [] : []), ...closed])];
+      const acks = { ...today, wingRun: s.acks.wingRun ?? today.wingRun, s283Run: startedAt || today.s283Run,
+        tasks: s.acks.day === today.day ? s.acks.tasks : [], ledger: s.acks.ledger, notes };
+      saveAcks(acks);
+      store.set({ acks });
+    },
+    ackStatus: (name, wingRun) => {
       const s = store.get();
       const statuses = { ...s.taskStatus };
       delete statuses[name];
       // Also hide the same task's reminder from today's run history (主页 / 任务), kept after a restart.
       const today = loadAcks();
-      const acks = { ...today, tasks: [...new Set([...(s.acks.day === today.day ? s.acks.tasks : []), name])], ledger: s.acks.ledger,
+      if (name === WING_TASK && wingRun) today.wingRun = wingRun;
+      const acks = { ...today, wingRun: (name === WING_TASK && wingRun) ? wingRun : (s.acks.wingRun ?? today.wingRun),
+        s283Run: s.acks.s283Run ?? today.s283Run,
+        tasks: [...new Set([...(s.acks.day === today.day ? s.acks.tasks : []), name])], ledger: s.acks.ledger,
         notes: s.acks.day === today.day ? s.acks.notes || [] : [] };
       saveAcks(acks);
       store.set({ taskStatus: statuses, acks });
@@ -1157,7 +1186,7 @@ async function main() {
         const tp = store.get().host?.team_propose;
         if (!tp || (tp.generation ?? 0) <= before || tp.state === "running") continue;
         if (tp.state === "done") { toast("推荐已更新"); return true; }
-        toast(`重新推荐失败（${tp.error || "未知原因"}）`, "danger");
+        toast(tp.error === "lock_ur_conflict" ? "最多锁定 1 张 UR 支援卡" : `重新推荐失败（${tp.error || "未知原因"}）`, "danger");
         return false;
       }
       toast("重新推荐超时", "danger");
@@ -1707,7 +1736,7 @@ async function main() {
       return startBlockers(list)[0]?.errors[0] || null;
     };
     if (!stopped) {
-      // nothing left to run: say so, else a start that is due looks like it was forgotten (user 2026-12-25)
+      // nothing left to run: say so, else a start that is due looks like it was forgotten
       for (const { entry, at } of dueStarts(entries, s.scheduleLog, now)) {
         if (entryNames(s, entry, at).length) continue;
         const idle = idleResult(s, entry, at), label = entryLabel(s, entry);

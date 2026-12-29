@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -250,6 +251,8 @@ class T3PreviewAndPlumbingTests(unittest.TestCase):
         from tools import ui_engine
 
         owned = {"p": ["1040010010"], "s": ["2040020010", "2040030010", "2040040010", "2040050010"]}
+        cards = {cid: _card(cid) for cid in [*owned["p"], "1040060010", *owned["s"]]}
+        self.enterContext(patch.object(st, "_default_library", return_value=(cards, "test")))
         profile = {"stage283_auto": {"slot": 2, "stat": "Vo", "team": "auto", "runs": 2, "role_target": "straight"}, "owned_cards": owned}
         cfg = ui_engine.stage283_run_config(profile, allow_stage283_spend=True)
         opt = cfg["tasks"][0]["option"]
@@ -485,6 +488,7 @@ class T5T6RealFrameReplayTests(unittest.TestCase):
         from PIL import Image
         return np.asarray(Image.open(PRIVATE_CAP / f"frame-{n:06d}.png").convert("RGB"))
 
+    @needs_frames("captures-20261221-111312Z/frame-000139.png")
     def test_screen_detect_and_read_targets(self):
         # Dimmed sort/confirm overlays must NEVER classify as week_board.
         for n in (48, 100, 139):
@@ -538,6 +542,7 @@ class T5T6RealFrameReplayTests(unittest.TestCase):
         self.assertTrue(cards["S1"].get("blank"), cards["S1"])
         self.assertEqual([cards[s]["status"] for s in ("P", "S2", "S3", "S4")], ["accepted"] * 4)
 
+    @needs_frames("captures-20261221-111312Z/frame-000139.png")
     def test_native_guards_on_team_frames(self):
         from tests.maa_probe import NodeProbe
         probe = NodeProbe()
@@ -549,6 +554,7 @@ class T5T6RealFrameReplayTests(unittest.TestCase):
             for n in no:
                 self.assertFalse(hits(n, guard), (guard, n))
 
+    @needs_frames("captures-20261221-111312Z/frame-000156.png")
     def test_info_page_charge_follows_the_card_across_positions(self):
         from agent.core.stage283_team_skills import read_skills
         from agent.core.stage283_team_observations import snapshot
@@ -574,6 +580,7 @@ class T5T6RealFrameReplayTests(unittest.TestCase):
         other = {row["position"]: row["skill"] for row in observations(180, 3).values()}
         self.assertEqual((other["P"]["amount"], other["S"]["amount"], other["L"]["amount"]), (27, 15, 30))
 
+    @needs_frames("captures-20261221-111312Z/frame-000156.png")
     def test_selected_team_learns_without_editing_or_extra_actions(self):
         import numpy as np
         from agent.core.stage283_team_observations import observed_for
@@ -601,6 +608,7 @@ class T5T6RealFrameReplayTests(unittest.TestCase):
             self.assertEqual(bonuses[owned["s"][0]]["Vo"], 10)
             self.assertEqual(skills[owned["s"][3]]["amount"], 50)
 
+    @needs_frames("captures-20261221-111312Z/frame-000094.png")
     def test_executor_including_navigation_and_fresh_frames(self):
         # Use the actual watcher, page readers, planner and geometry. Only advance the in-memory
         # result, never call pick(), register a controller or dispatch a click.
@@ -658,6 +666,7 @@ class T5T6RealFrameReplayTests(unittest.TestCase):
         self.assertEqual(advance(x, [62, 62, 94, 94, 94]),
                          ["wait", "team_open_slot", "wait", "team_filter_open", "wait"])
 
+    @needs_frames("captures-20261221-111312Z/frame-000192.png")
     def test_real_swap_replays(self):
         from agent.core import card_inventory as ci
         from agent.core import wing_unit_check as wuc

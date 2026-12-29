@@ -28,7 +28,7 @@ from typing import Any, Iterable, Mapping
 
 from agent.core.card_stats import level_cap
 from agent.core.knowhow_auto_plan import HIRAMEKI
-from agent.core.team_slot_rules import guest_only
+from agent.core.team_slot_rules import guest_only, is_ur_support
 
 MASTERY = "ノウハウ発現マスタリー"
 RARITY_RANK = {"UR": 4, "SSR": 3, "SR": 2, "R": 1, "N": 0}
@@ -122,6 +122,7 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *, 
                 continue
             level = owned_level(card, details.get(str(card_id)))
             out.append({"id": str(card_id), "idol": card["idol"], "level": level, "rarity": rarity(card),
+                        "ur": is_ur_support(card) if card.get("rarity") else is_ur_support(str(card_id)),
                         "limit_break": _limit_break(details, str(card_id)) or 0,
                         "mastery": mastery(card, level) if kind == "S" else 0.0,
                         "skills": scenario_value(card, level, scenario) if kind == "S" else 0.0})
@@ -137,17 +138,20 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], *, 
     for p in ps:
         used, picked, quota = {p["idol"]}, [], dict(colors or {})
         # Support characters (team_slot_rules.guest_only) may only take the Guest slot: at most one per team.
-        support = lambda s: guest_only(s["id"]) and any(guest_only(x["id"]) for x in picked)  # noqa: E731
+        def available(s):
+            return (s["idol"] not in used and not (s["ur"] and any(x["ur"] for x in picked))
+                    and not (guest_only(s["id"]) and any(guest_only(x["id"]) for x in picked)))
+
         for s in ss if quota else ():
             color = HIRAMEKI.get(s["idol"])
-            if s["idol"] not in used and quota.get(color, 0) > 0 and len(picked) < 5 and not support(s):
+            if quota.get(color, 0) > 0 and len(picked) < 5 and available(s):
                 picked.append(s)
                 used.add(s["idol"])
                 quota[color] -= 1
         for s in ss:
             if len(picked) == 5:
                 break
-            if s["idol"] not in used and not support(s):
+            if available(s):
                 picked.append(s)
                 used.add(s["idol"])
         picked.sort(key=lambda s: (guest_only(s["id"]), ss.index(s)))   # usual order; a support character -> Guest

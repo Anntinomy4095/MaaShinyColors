@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import contextlib
-import io
 import json
 import socket
-import tempfile
 import threading
 import types
 import unittest
@@ -12,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent.core.browser_bridge import BrowserBridge, MAX_IMAGE_BYTES, create_screenshot_controller, validate_session
-from tools.run_browser_task import main, wait_for_bridge
 
 FIXTURE = Path(__file__).parent / "fixtures/replay/ready.png"
 STATUS = {"ready": True, "browser_demo": True, "input_enabled": False, "width": 1280, "height": 720}
@@ -115,22 +112,6 @@ class BrowserBridgeTests(unittest.TestCase):
                 with bridge_server({"ok": True, "image_length": 0, "status": {**STATUS, **update}}) as (bridge, _):
                     with self.assertRaises(ValueError):
                         bridge.status()
-
-    def test_wait_does_not_hide_invalid_configuration(self):
-        with patch("tools.run_browser_task.BrowserBridge.from_file", side_effect=ValueError("invalid")), patch("tools.run_browser_task.time.sleep") as sleep:
-            with self.assertRaises(ValueError):
-                wait_for_bridge(Path("unused"), 20)
-            sleep.assert_not_called()
-
-    def test_sample_requires_neither_maa_nor_session_connection(self):
-        with tempfile.TemporaryDirectory() as temp:
-            report = Path(temp) / "report.json"
-            with patch("tools.run_browser_task.BrowserBridge.from_file") as bridge, contextlib.redirect_stdout(io.StringIO()) as output:
-                code = main(["--session", "missing.json", "--task", "produce-sample", "--report", str(report)])
-            bridge.assert_not_called()
-            self.assertEqual(code, 0)
-            self.assertIn("样例", json.loads(output.getvalue())["summary"])
-            self.assertTrue(json.loads(report.read_text(encoding="utf-8"))["sample_only"])
 
 
 if __name__ == "__main__":

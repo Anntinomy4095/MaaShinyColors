@@ -81,6 +81,8 @@ HOME_NO_BADGE = P + "manual-capture-kept-20261002/home-20261003-nobadge.png"
 FRAMES = (HOME, IDOL, LIST, ZERO, ONE, CONFIRM, RESULT, AFTER, EXTRA_MATERIAL, FESMENU, FESMAIN, MODE, DIFF, UNIT,
           FESMAIN_6, MATCH_HELP, MATCH, SKIP, TENSION, TENSION_PRESS, DIFF_MONEY2X, DIFF_PULSE, REHEARSAL, FESMAIN_NOTHING,
           HOME_NO_BADGE, GREAT)
+# What the training replays use (MATCH and SKIP only feed build_synthetic_frames).
+TRAINING_FRAMES = (HOME, IDOL, LIST, ZERO, ONE, CONFIRM, RESULT, AFTER, EXTRA_MATERIAL, GREAT, MATCH, SKIP, HOME_NO_BADGE)
 TRAINING_CHAIN = [HOME, IDOL, LIST, ZERO, ONE, CONFIRM, RESULT, AFTER, LIST, IDOL, HOME]
 TRAINING_ACTIONS = ["home-idol", "idol-training", "training-select-card", "training-bronze-plus", "training-submit",
                     "training-start", "training-result-close", "nav-back", "nav-back", "nav-back"]

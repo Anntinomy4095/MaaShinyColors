@@ -335,6 +335,8 @@ def exact_search(p: CardVector, route: RouteBudget, active: Sequence[CardVector]
             continue
         g_idol = idols[gid]
         fixed = tuple(v for v in locked if cid(v) != gid)
+        if g.ur_support + sum(v.ur_support for v in fixed) > 1:
+            continue
         if len(fixed) > 4 or any(idols[cid(v)] == g_idol for v in fixed):
             continue
         fixed_ids = {cid(v) for v in fixed}
@@ -373,7 +375,7 @@ def _dfs(p, g, chosen, chosen_b, gb, cands, suffix, start, open_slots, used, rou
             return
         v = cands[i]
         idol = idols[v.feature.card.card_id]
-        if idol in used:
+        if idol in used or (v.ur_support and (g.ur_support or any(x.ur_support for x in chosen))):
             continue
         b = bound.bounds[v.feature.card.card_id]
         if open_slots > 1 and top.prunable(bound((*chosen_b, b), gb, suffix, i + 1, open_slots - 1, 0)):

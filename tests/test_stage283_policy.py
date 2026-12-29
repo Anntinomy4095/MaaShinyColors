@@ -282,11 +282,16 @@ class Stage283PolicyTests(unittest.TestCase):
                     hand_cards = tuple(score.Card(c["position"], c["rank"]) for c in small["battle"]["hand"])
                     self.assertIsNotNone(score.score_selection(hand_cards, chosen))
 
-    def test_role_lock_with_no_legal_play_returns_none(self):
+    def test_role_lock_with_short_hand_falls_back_to_legal_play(self):
         session = empty_session()
         session["stage_rules"].update(effect_text="1種類の役しか得点されない", confirm_exact=5)
         stage = state("battle_stage", "S2 L3 O4", turn=2, multiplier={"attr": "Vo", "value": 1})
-        self.assertIsNone(advise(stage, session))
+        out = advise(stage, session)
+        self.assertIsNotNone(out)
+        self.assertIn(out["kind"], ("change", "play"))
+        self.assertTrue(out["cards"])
+        self.assertTrue(set(out["cards"]).issubset({0, 1, 2}))
+        self.assertIn("fallback_play", out["unmodelled"])
 
     def test_known_locked_role_uses_zone_only_when_it_can_finish_a_verified_goal(self):
         session = empty_session()
@@ -574,6 +579,78 @@ class Stage283PolicyTests(unittest.TestCase):
         mid = {"turn": 2, "confirm_left": 4, "mental": 250}
         rh.observe("battle_stage", mid, {**sess, "week": 3})
         self.assertNotIn("segment_mental_damage", mid)
+
+    def test_debuff_fallback_preserves_input_constraints(self):
+        # 1. Mixed face-down hand under confirm_exact=5 with only 3 visible cards.
+        session = empty_session()
+        session["stage_rules"].update(effect_text="5枚のフォトカードを確定しなければ、パフォーマンスptには反映されません", confirm_exact=5)
+        mixed_hand = [
+            {"index": 0, "position": "S", "rank": 2, "selected": False, "selectable": True, "marks": [], "box": [100, 419, 85, 178]},
+            {"index": 1, "position": "L", "rank": 3, "selected": False, "selectable": True, "marks": [], "box": [185, 419, 85, 178]},
+            {"index": 2, "position": "O", "rank": 4, "selected": False, "selectable": True, "marks": [], "box": [270, 419, 85, 178]},
+            *[{"index": i, "position": None, "rank": None, "hidden": True, "selected": False, "selectable": True, "marks": [],
+               "box": [100 + 85 * i, 419, 85, 178]} for i in range(3, 8)],
+        ]
+        st_change = state("battle_stage", FIRST_LESSON, turn=1, change_left=2, multiplier={"attr": "Vo", "value": 2})
+        st_change["battle"]["hand"] = mixed_hand
+        out_change = advise(st_change, session)
+        self.assertIsNotNone(out_change)
+        self.assertEqual(out_change["kind"], "change")
+        st_play = state("battle_stage", FIRST_LESSON, turn=1, change_left=0, multiplier={"attr": "Vo", "value": 2})
+        st_play["battle"]["hand"] = mixed_hand
+        out_play = advise(st_play, session)
+        self.assertIsNotNone(out_play)
+        self.assertEqual(out_play["kind"], "play")
+        self.assertEqual(len(out_play["cards"]), 5)
+
+        # 2. All-face-down hand with 慎重な選択 (max 3) must play <= 3 cards, never 5.
+        cautious = empty_session()
+        cautious["insights"] = ["慎重な選択"]
+        all_back = [{"index": i, "position": None, "rank": None, "hidden": True, "selected": False, "selectable": True,
+                     "marks": [], "box": [100 + 85 * i, 419, 85, 178]} for i in range(8)]
+        st_back = state("battle_stage", FIRST_LESSON, turn=1, change_left=0, multiplier={"attr": "Vo", "value": 2})
+        st_back["battle"]["hand"] = all_back
+        out_back = advise(st_back, cautious)
+        self.assertIsNotNone(out_back)
+        self.assertEqual(out_back["kind"], "play")
+        self.assertLessEqual(len(out_back["cards"]), 3)
+
+        # 3. FORCED_RANDOM on a face-down card must always include the forced card.
+        forced_sess = empty_session()
+        forced_sess["stage_rules"]["effect_text"] = "手札からランダムにフォトカードが1枚、強制的に選ばれる"
+        st_forced = state("battle_stage", FIRST_LESSON, turn=1, change_left=0, multiplier={"attr": "Vo", "value": 2})
+        st_forced["battle"]["hand"] = [dict(c, selected=(c["index"] == 7)) for c in all_back]
+        st_forced["battle"]["forced_cards"] = [7]
+        out_forced = advise(st_forced, forced_sess)
+        self.assertIsNotNone(out_forced)
+        self.assertIn(7, out_forced["cards"])
+
+        # 4. Impossible confirm_max < confirm_min (慎重な選択 + 5枚のフォトカードを確定しなければ).
+        conflict = empty_session()
+        conflict["insights"] = ["慎重な選択"]
+        conflict["stage_rules"].update(effect_text="5枚のフォトカードを確定しなければ、パフォーマンスptには反映されません", confirm_exact=5)
+        st_conflict = state("battle_stage", FIRST_LESSON, turn=1, change_left=0, multiplier={"attr": "Vo", "value": 2})
+        out_conflict = advise(st_conflict, conflict)
+        self.assertIsNotNone(out_conflict)
+        self.assertEqual(out_conflict["kind"], "play")
+        self.assertLessEqual(len(out_conflict["cards"]), 3)
+        self.assertIn("confirm_min_impossible", out_conflict["unmodelled"])
+        self.assertEqual(out_conflict["expected"], 0)
+        self.assertFalse(out_conflict["zone"])
+        for i in out_conflict["cards"]:
+            st_conflict["battle"]["hand"][i]["selected"] = True
+        from agent.core.stage283_policy import selected_play
+        self.assertEqual(selected_play(st_conflict, conflict)["points"], 0)
+
+        # 5. The compulsory ranks already exceed the cap. Only a change could resolve this.
+        rank_sess = empty_session()
+        rank_sess["stage_rules"]["effect_text"] = "選んだフォトカードの合計ランクが30以下でないと確定できない；手札からランダムにフォトカードが1枚、強制的に選ばれる"
+        st_rank = state("battle_stage", "SK LQ OJ S9 L8 O8 N7 O6", turn=1, change_left=0, multiplier={"attr": "Vo", "value": 2})
+        st_rank["battle"]["forced_cards"] = [0, 1, 2]
+        out_rank = advise(st_rank, rank_sess)
+        self.assertIsNone(out_rank)
+        st_rank["battle"]["change_left"] = 1
+        self.assertEqual(advise(st_rank, rank_sess)["kind"], "change")
 
 
 if __name__ == "__main__":

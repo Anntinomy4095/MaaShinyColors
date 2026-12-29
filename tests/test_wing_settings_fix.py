@@ -12,6 +12,7 @@ from agent.core import wing_nav as nav
 from agent.core import wing_options as wo
 from agent.core import wing_screen as wsc
 from tests.test_wing_options import GOOD, OCR, REC, ROOT, overlaps, record, runtime, sent
+from tests.private_frames import needs_frames
 
 FIX_INTENTS = (*wo.FIX_INTENTS.values(), wo.SAVE_INTENT, wo.SAVED_CLOSE_INTENT)
 FIX_VERIFIED = {i: (nav.TARGETS[i][0], True) for i in (*wo.READ_INTENTS.values(), *FIX_INTENTS)}
@@ -349,6 +350,7 @@ class Plumbing(unittest.TestCase):
 
 @unittest.skipUnless(REC.is_dir() and OCR.is_file(), "private recording 2026-10-11 and its OCR")
 @mock.patch.dict(nav.TARGETS, FIX_VERIFIED)
+@needs_frames("captures-20261011-164549Z/frame-000294.png")
 class RecordingReplay(unittest.TestCase):
     """The recording's frames with a toggle redrawn (ON/OFF halves swapped in that row) stand in for the frames after
     a tap; every reading goes through the native classifier and the Options readers."""

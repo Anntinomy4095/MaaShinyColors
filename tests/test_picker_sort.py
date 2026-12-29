@@ -10,6 +10,7 @@ from pathlib import Path
 from agent.core import picker_sort as ps
 from agent.core import wing_nav as nav
 from agent.core import wing_team_edit as wte
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 REC = ROOT / "dev_assets/private/captures-20261011-164549Z"
@@ -293,6 +294,7 @@ class RecordingReplay(unittest.TestCase):
     def selected(self, n):
         return [cell for cell, v in self.share(n).items() if v >= ps.SELECTED_MIN]
 
+    @needs_frames("captures-20261011-164549Z/frame-000113.png")
     def test_clean_pairs(self):
         self.assertEqual(self.selected(113), [(1, 1)])      # opened on デフォルト
         self.assertEqual(self.selected(120), [(2, 1)])      # reopened on the saved Vocal順
@@ -327,6 +329,7 @@ class RecordingReplay(unittest.TestCase):
             h = self.header(n)
             self.assertEqual((h.key, h.direction, h.filter_off), (key, "desc", True), n)
 
+    @needs_frames("captures-20261011-164549Z/frame-000120.png")
     def test_recorded_popup_drives_the_key_then_apply(self):
         # #120: popup opened on the saved Vocal順; Maa wants Dance順 -> tap r2c2; #121 shows it selected -> 決定
         from agent.core import training_select as ts

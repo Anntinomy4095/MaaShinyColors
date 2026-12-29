@@ -277,6 +277,14 @@ class StopReplayTests(unittest.TestCase):
                 self.assertEqual([d.kind for d in decisions], ["hold", "hold", "stop"])
                 self.assertEqual((decisions[-1].reason, device.inputs), ("hold_budget_exhausted", []))
 
+    def test_last_grid_read_does_not_authorize_a_tab_click(self):
+        lists = {"support": F.VirtualList(F.S_TOP, F.S_ROWS), "produce": F.VirtualList(F.P_MID, F.P_ROWS)}
+        device = F.FakeList(lists, "support")
+        _, decisions = self.scan(device, tabs=("support", "produce"))
+        at = next(i for i, d in enumerate(decisions) if d.reason == "recheck_next_tab")
+        self.assertEqual(decisions[at].kind, "settle")
+        self.assertEqual((decisions[at + 1].kind, decisions[at + 1].tab), ("tap_tab", "produce"))
+
     def test_tab_tap_that_does_not_switch_stops(self):
         lists = {"support": F.VirtualList(F.S_TOP, F.S_ROWS), "produce": F.VirtualList(F.P_MID, F.P_ROWS)}
         device = F.FakeList(lists, "produce", tap_works=False)
@@ -647,11 +655,11 @@ class PipelineContractTests(unittest.TestCase):
                     self.assertFalse(overlap and not (table["version"] == 2 and set(nodes).isdisjoint(action["nodes"])))
 
     def test_default_launcher_cannot_enable_the_scan_or_plan_it(self):
-        from agent.core.webview_controller import PIPELINE_FAMILIES
+        from agent.core.webview_controller import FAMILIES
         from tools import run_tasks
 
         for mode in (run_tasks.OFFLINE_SIMULATED, run_tasks.LIVE_INPUT):
-            for families in (["card-scan", "nav", "training-bronze"], sorted(PIPELINE_FAMILIES)):
+            for families in (["card-scan", "nav", "training-bronze"], sorted(FAMILIES)):
                 overrides = run_tasks.mode_override(mode, families=families)
                 self.assertEqual([n for n in overrides if n.startswith("SC.CardScan.")], [])
         interface = run_tasks.load_interface()

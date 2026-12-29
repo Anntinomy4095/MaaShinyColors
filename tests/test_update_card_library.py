@@ -580,17 +580,6 @@ class CardLibraryUpdateTest(unittest.TestCase):
                                 mock.Mock(), max_cards=imp.HARD_MAX_IDS + 1)
         self.assertFalse(list(self.root.glob("pending-*")))
 
-    def test_icon_cache_writes_without_git_in_a_portable_install(self):
-        from tools import ui_game_assets_fetch as fetch
-        update.write_json(self.root / "PACKAGE_MANIFEST.json", {"name": "MaaShinyColors"})
-        update.write_json(self.root / "project_policy.json", {})
-        destination = self.root / "dev_assets/private/game-assets-src/icon.png"
-        with mock.patch.object(fetch, "ROOT", self.root), mock.patch.object(fetch, "is_gitignored", return_value=False):
-            fetch._write(destination, b"icon")
-            with self.assertRaises(ValueError):
-                fetch._write(self.root / "icon.png", b"outside cache")
-        self.assertEqual(destination.read_bytes(), b"icon")
-
     def test_icon_path_reuses_fetcher_without_rebuild_when_unchanged(self):
         from tools import ui_game_assets_fetch as fetch
         from tools import ui_game_assets as assets

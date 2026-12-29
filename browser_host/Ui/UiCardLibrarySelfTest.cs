@@ -378,8 +378,15 @@ internal static class UiCardLibrarySelfTest
             Check("throwing_listener_does_not_break_the_update", (string?)status["state"] == "done"
                 && (int?)status["last"]?["updated_cards"] == 240 && !service.Running, status.ToJsonString());
             Check("other_listeners_still_receive_progress", progressSeen && Until(() => Volatile.Read(ref heard) >= 3));
-            var logs = Directory.GetFiles(Path.Combine(root, "dev_assets", "private", "run_logs"), "host-errors-*.jsonl");
-            Check("listener_fault_is_logged", logs.Length > 0 && logs.Any(path => File.ReadAllText(path).Contains("listener-fault-fixture")));
+            // The final status notification can still be appending to the same log.
+            var logs = Path.Combine(root, "dev_assets", "private", "run_logs");
+            Check("listener_fault_is_logged", Until(() => Directory.Exists(logs) &&
+                Directory.EnumerateFiles(logs, "host-errors-*.jsonl").Any(path =>
+                {
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    using var reader = new StreamReader(stream);
+                    return reader.ReadToEnd().Contains("listener-fault-fixture");
+                })));
         }
         File.Delete(releasePath);
         // 2026-12-24 reports: half an hour at 「检查更新…」. A COM fault from the status listener ended the progress reader,

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from agent.core import card_inventory as ci
 from tools import card_inventory_scan as scan_tool
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "dev_assets" / "private" / "recordings" / "wing-demo-20261005-0058-01"
@@ -235,6 +236,7 @@ class PrivateCaptureTests(unittest.TestCase):
 
         return Image.open(DEMO / f"frame-{n:06d}.png")
 
+    @needs_frames("recordings/wing-demo-20261005-0058-01/frame-000163.png")
     def test_formation_frame(self):
         result = ci.recognise(self.open(163), self.index, "unit_formation")
         got = {t["slot"]: t["card_id"] for t in result["tiles"] if t["status"] == "accepted"}
@@ -245,6 +247,7 @@ class PrivateCaptureTests(unittest.TestCase):
         idols = [ci.idol_of(c) for c in got.values()]
         self.assertEqual(len(idols), len(set(idols)))  # the game's own unit never repeats an idol
 
+    @needs_frames("recordings/wing-demo-20261005-0058-01/frame-000143.png")
     def test_idol_list_frames_are_sorted_and_consistent(self):
         seen = {}
         for n in (130, 143, 157, 159):
@@ -314,6 +317,7 @@ class SecondDemoInventory(unittest.TestCase):
         self.assertEqual(got, {"P": "1040020080", "S1": "2040050080", "S2": "2040060080", "S3": "2040230040",
                                "S4": "2040040090", "guest": "2040070080"})
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000266.png")
     def test_support_picker_frames(self):
         for n in (266, 290, 306, 315, 320):
             ids = ci.recognise(self.open(n), self.index, "idol_list")["accepted"]

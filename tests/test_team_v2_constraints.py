@@ -43,6 +43,22 @@ def box():
 
 
 class LockTests(unittest.TestCase):
+    def test_ur_limit_applies_to_every_result_and_lock_in_both_searches(self):
+        from dataclasses import replace
+        cards, own, growth, cfg = box()
+        ur = {"s-6", "s-5", HAZUKI}
+        for k in (*ur, "p-a"):
+            cards[k] = replace(cards[k], rarity="UR")
+        for exhaustive in (False, True):
+            result = search(cards, own, ("p-a",), growth=growth, config=cfg, goal="fans",
+                            exact_limit=3, exhaustive=exhaustive, lock=(HAZUKI,))
+            for rec in (result["recommendation"], *result["alternatives"]):
+                self.assertEqual(self.members(rec) & ur, {HAZUKI})
+                self.assertEqual(rec["guest"], HAZUKI)
+        with self.assertRaises(TeamConstraintError) as caught:
+            search(cards, own, P, growth=growth, config=cfg, lock=("s-6", HAZUKI))
+        self.assertEqual(caught.exception.code, "lock_ur_conflict")
+
     @classmethod
     def setUpClass(cls):
         cls.cards, cls.owned, cls.growth, cls.cfg = box()
@@ -146,6 +162,14 @@ class ExhaustiveTests(unittest.TestCase):
 
 
 class ConstraintRequestTests(unittest.TestCase):
+    def test_ur_locks_and_manual_guest(self):
+        ur = ("2050070010", "2050170010")
+        self.assertEqual(tr.constraint_problem({"s": list(ur)}, ur, ())["code"], "lock_ur_conflict")
+        team = {**pc.DEFAULT_TEAM, "p_card": "1050010010", "s_cards": [ur[0], None, None, None]}
+        self.assertEqual(pc.validate_team(team), team)
+        with self.assertRaisesRegex(ValueError, "UR"):
+            pc.validate_team({**team, "guest": ur[1]})
+
     OWNED = {"p": ["1040010010"], "s": ["2040020010", "2040030010", HAZUKI, AKANE, "2040020020"]}
 
     def test_id_level_codes(self):
@@ -303,12 +327,16 @@ class SlotRuleTests(unittest.TestCase):
                   " pAkane: T.slotBlock('2048040010', 'p', {})?.lock,"
                   " sameIdol: T.slotBlock('2040020020', 'guest', used)?.lock,"
                   " same: T.slotBlock('2040020010', 'active', used)?.lock,"
+                  " urGuest: T.slotBlock('2050030010', 'guest', {'2050020010':'S1'})?.lock,"
+                  " urActive: T.slotBlock('2050030010', 'active', {'2050020010':'Guest'})?.lock,"
+                  " urWithP: T.slotBlock('2050030010', 'active', {'1050020010':'P'}),"
                   " free: T.slotBlock('2040030010', 'active', used) }));")
         out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=str(ROOT), capture_output=True,
                              text=True, encoding="utf-8", timeout=60)
         data = json.loads(out.stdout.strip().splitlines()[-1])
         self.assertEqual(data, {"activeHazuki": "仅 Guest", "guestHazuki": None, "pAkane": "仅 Guest",
-                                "sameIdol": "同一偶像", "same": "已在编队", "free": None})
+                                "sameIdol": "同一偶像", "same": "已在编队", "free": None,
+                                "urGuest": "UR 已满", "urActive": "UR 已满", "urWithP": None})
 
     def test_observed_team_rule_hint(self):
         from agent.core.wing_nav import observed_team_rule_problems

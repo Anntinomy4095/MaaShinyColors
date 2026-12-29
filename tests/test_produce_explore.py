@@ -446,8 +446,8 @@ class HostContractTests(unittest.TestCase):
         options = _read("BrowserHostOptions.cs")
         self.assertIn("bool EnableProduceExplore = false", options)
         self.assertIn('case "--enable-produce-explore":', options)
-        self.assertRegex(options, r"enableProduceExplore && \(!enablePipelineInput \|\| !compositionGame \|\| supervisedNavigation is not null \|\|\s*"
-                                  r"!DailyNavigationPolicy\.IsGameUri\(startUri\.AbsoluteUri\)\)")
+        self.assertRegex(options, r"enableProduceExplore && \(!enablePipelineInput \|\| !compositionGame \|\|\s*"
+                                  r"!BrowserNavigationPolicy\.IsGameUri\(startUri\.AbsoluteUri\)\)")
 
     def test_explore_ids_are_accepted_only_through_the_optional_grid(self):
         policy = _read("PipelineInput.cs")

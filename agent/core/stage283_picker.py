@@ -160,7 +160,22 @@ def picker_step(obs, edit_state, active, *, verified_intents=None, max_scrolls: 
     # The 編成中 badge can hide a unit member's art. The formation already names those cards; a target outside
     # the unit never wears the badge, so only a swap needs them read.
     swap = active.get("kind") == "s_swap"
-    if any(t.get("status") != "accepted" and not t.get("blank") and (swap or not t.get("in_unit")) for t in tiles):
+    gaps = [t.get("slot") for t in tiles if t.get("status") != "accepted" and not t.get("blank")
+            and (swap or not t.get("in_unit"))]
+    # A filtered list may already be at the bottom while one thumbnail is still settling.
+    # Keep the list still for one bounded reread. Never infer the card from a rejected match.
+    retry = visit.get("gap_retry")
+    if retry:
+        resolved = {t.get("slot") for t in tiles if t.get("status") == "accepted" and t.get("card_id")}
+        if (offset, thumb) != (retry["offset"], retry["thumb"]) or (not gaps and not resolved.issuperset(retry["slots"])):
+            visit["incomplete"] = True
+    if gaps and now is not None and not retry:
+        visit["gap_retry"] = {"offset": offset, "thumb": thumb, "at": now, "slots": gaps}
+        return {"action": "wait", "reason": "picker_recheck_tiles"}
+    if gaps and retry and now is not None and now - retry["at"] < WAIT_ROUND_S:
+        return {"action": "wait", "reason": "picker_recheck_tiles"}
+    visit.pop("gap_retry", None)
+    if gaps:
         visit["incomplete"] = True
     if at_bottom:
         if visit.get("incomplete"):

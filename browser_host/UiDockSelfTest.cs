@@ -157,7 +157,7 @@ internal static class UiDockSelfTest
         File.WriteAllText(uiProfile, $"{{\"schema_version\":1,\"preset\":\"daily\",\"prefs\":{{\"theme\":\"{theme}\"}}}}\n");
         Ui.UiGameDock.SelfTestPaths = (uiProfile, Path.Combine(output, "ui-webview2-" + theme));
         var options = new BrowserHostOptions(new Uri("https://sc-local.test/index.html"), profile,
-            OfflineDemo: false, BrowserDemo: true, BridgeSession: Path.Combine(profile, "bridge-selftest.json"),
+            BridgeSession: Path.Combine(profile, "bridge-selftest.json"),
             CompositionDemo: true, UiPanel: true);
         void Check(string name, bool pass, object? detail = null) => checks.Add(new { check = theme + ":" + name, pass, detail });
         var form = new CompositionDemoForm(options) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) };
@@ -323,8 +323,8 @@ internal static class UiDockSelfTest
             Path.Combine(output, "ui-webview2-background-switch"));
         // Construct the docked game window with its usual controls and route navigation to the local demo page.
         var options = new BrowserHostOptions(new Uri("https://sc-local.test/" + CompositionDemoForm.HeartbeatPage), profile,
-            OfflineDemo: false, BrowserDemo: true, BridgeSession: Path.Combine(profile, "bridge-selftest.json"),
-            CompositionDemo: true, CompositionGame: true, DemoPage: CompositionDemoForm.HeartbeatPage);
+            BridgeSession: Path.Combine(profile, "bridge-selftest.json"),
+            CompositionDemo: true, UiPanel: true, DemoPage: CompositionDemoForm.HeartbeatPage);
         using var form = new CompositionDemoForm(options);
         void Check(string name, bool pass, object? detail = null) => checks.Add(new { check = "background:" + name, pass, detail });
         form.Shown += async (_, _) =>
@@ -333,7 +333,7 @@ internal static class UiDockSelfTest
             {
                 var ready = await form.UiPanelReady.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 await form.HeartbeatSeen.WaitAsync(TimeSpan.FromSeconds(30));
-                Check("ready", ready);
+                Check("ready", ready && form.UiDock is not null && form.Keeper is not null);
                 if (!ready || form.UiDock is not { } dock || form.Keeper is not { } keeper) { return; }
                 var browser = form.BrowserProcessId;
                 var messageId = 0;

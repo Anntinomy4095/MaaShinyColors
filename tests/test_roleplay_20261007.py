@@ -108,7 +108,7 @@ class RoleplayStaticTests(unittest.TestCase):
     def test_ack_is_remembered_and_cleared_by_a_new_run(self):
         app = read("ui/app.js")
         self.assertIn("    acks: loadAcks(),", app)
-        ack = app[app.index("ackStatus: (name) => {"):app.index('toast("已核对");')]
+        ack = app[app.index("ackStatus: (name, wingRun) => {"):app.index('toast("已核对");')]
         self.assertIn("saveAcks(acks);", ack)
         self.assertIn("store.set({ taskStatus: statuses, acks });", ack)
         start = app[app.index("startRun: async (onlyTask = null"):]
@@ -145,16 +145,6 @@ class RoleplayStaticTests(unittest.TestCase):
         self.assertIn('".venv\\Scripts\\python.exe"', read("scripts/resolve_python.ps1"))
         self.assertEqual(script.count("if ($LASTEXITCODE -ne 0) { throw"), 3)
         self.assertNotIn("catch", script)
-
-    def test_readme_produce_dry_run_survives_a_non_utf8_pipe(self):
-        # Cause: README step 6 crashed with UnicodeEncodeError when its Chinese rationale went to a cp1252 pipe.
-        import os
-        import sys
-        env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
-        result = subprocess.run([sys.executable, "tools/simulate_produce.py", "tests/fixtures/produce/basic_turn.json"],
-                                cwd=ROOT, capture_output=True, env=env, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
-        self.assertIn("rationale", json.loads(result.stdout.decode("utf-8")))
 
     def test_readme_quick_start_reaches_the_new_ui(self):
         readme = read("README.md")

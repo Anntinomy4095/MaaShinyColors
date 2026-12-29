@@ -100,7 +100,7 @@ def _cid(v: CardVector) -> str:
 
 
 def _legal(team: Sequence[CardVector], idols: Mapping[str, str]) -> bool:
-    return len({idols[_cid(v)] for v in team}) == len(team)
+    return len({idols[_cid(v)] for v in team}) == len(team) and sum(v.ur_support for v in team) <= 1
 
 
 def best_in_slot(p: CardVector, active: list[CardVector], guest: CardVector, slot: int, pool: Sequence[CardVector],
@@ -244,6 +244,8 @@ def training_hints(team, route: RouteBudget, idols: Mapping[str, str], upgraded:
                 if not v.feature.ready_as_guest:
                     continue
                 g = v
+            if not _legal((team.p, *a, g), idols):
+                continue
             gain = score_team(team.p, tuple(a), g, route).score - base
             place = {"card_id": key, "target_level": v.feature.ownership.level,
                      "limit_break": v.feature.ownership.limit_break,

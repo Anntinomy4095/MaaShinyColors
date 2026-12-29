@@ -374,6 +374,9 @@ def _popup(frame, read, out: dict) -> None:
         close = _button(read, frame, BOX_POPUP_CLOSE_LOW, "閉じる")
         if close:
             buttons["close"] = close
+            out["work_report"] = (text(read, frame, (320, 8, 849, 90), 0.6) == "WORKREPORT"
+                                  and text(read, frame, (610, 458, 735, 510), 0.6) == "メンタル"
+                                  and text(read, frame, (610, 510, 735, 565), 0.6) == "経験")
         return
     top = band[0]
     if title == "使用確認":

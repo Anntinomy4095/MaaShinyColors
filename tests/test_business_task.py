@@ -245,6 +245,7 @@ class BusinessRuleTests(unittest.TestCase):
         self.assertEqual(main[0], "SC.Business.Halt")
         clicks = {n for n, v in nodes.items() if n.startswith("SC.Business.") and v.get("action") == "Click"}
         self.assertEqual(clicks, {"SC.Business.OpenBusiness", "SC.Business.Return", "SC.Business.Claim.Slot1",
+                                  "SC.Business.Points.Close",
                                   "SC.Business.Claim.Slot2", "SC.Business.Claim.Slot3", "SC.Business.Report.Next",
                                   "SC.Business.Open.Slot1", "SC.Business.Open.Slot2", "SC.Business.Open.Slot3",
                                   "SC.Business.DispatchBack", "SC.Business.Bulk.Complete", "SC.Business.Bulk.Dispatch",
@@ -255,6 +256,10 @@ class BusinessRuleTests(unittest.TestCase):
                                   "SC.Business.Change.Next", "SC.Business.Change.Decide"})
         # B6d: WORK REPORT next (inside the 「Touch to Next」 glyphs, far below the 詳細 buttons), empty-slot open (card
         # body of each slot) and one back key on the dispatch screen; all non-consuming, frame-bound, bounded hits.
+        self.assertEqual(nodes["SC.Business.Points.Close"]["max_hit"], 1)
+        self.assertEqual(nodes["SC.Business.Points.Close"]["all_of"],
+                         ["SC.Business.Points.Title", "SC.Business.Points.Button", "SC.Business.Points.Ready"])
+        self.assertFalse(TABLE.get("business-points-close").consuming)
         report_next = TABLE.get("business-report-next")
         x, y, w, h = report_next.rect
         self.assertTrue(455 <= x and x + w <= 820 and 640 <= y and y + h <= 682 and y > 560, report_next.rect)
@@ -285,7 +290,7 @@ class BusinessRuleTests(unittest.TestCase):
             self.assertEqual(nodes[f"SC.Business.{name}"]["target"], list(action.rect))
         self.assertEqual([a.id for a in TABLE.actions if a.family == "business"], [
             "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
-            "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
+            "business-points-close", "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
             "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page",
             "business-reward-redispatch", "business-dispatch-decide",
             "business-select-change-1", "business-select-change-2", "business-select-change-3",

@@ -34,7 +34,10 @@ INTENT_TEXT = {
     "rank_next": "排名", "result_list_tap": "结果", "resume_ok": "续接育成",
     "home_produce_resume": "续接育成", "home_produce": "打开育成", "mission_popup_ok": "关任务提示",
 }
-REASON_TEXT = {"spend_sp_auto": "SP 学习", "owned_return": "返回技能页", "live_unread_auto": "Live 读不出，转游戏自动",
+REASON_TEXT = {"spend_sp_auto": "SP 学习", "owned_return": "返回技能页", "live_unread_auto": "Live · 开启自动",
+               "live_lower_for_auto": "Live · 放下手牌", "live:lowering_card": "Live · 等待手牌放下",
+               "live:confirm_auto": "Live · 确认自动", "live:auto_state_unread": "Live · 确认自动",
+               "live:phase_unread": "Live · 等待画面", "live:step_reset": "Live · 核对选牌",
                "sp_info_settling": "等待技能画面", "sp_learn_settling": "等待学习结果"}
 QUIET_STOPS = ("no_decision", "noDecision", "halted", "stop")
 GROUP_SHORT = {"primary": "主", "other": "他", "sp": "SP", "support": "援", "fans": "粉",
@@ -141,7 +144,9 @@ def step_for(entry: Mapping[str, Any], wing: Mapping[str, Any]) -> str | None:
     if d.get("reason") in REASON_TEXT:
         return REASON_TEXT[d["reason"]]
     if action == "wait":
-        return "Live 自动" if screen in ("Live", "LiveSkillCutIn") else f"等待 · {where}"
+        if screen in ("Live", "LiveSkillCutIn"):
+            return "Live 自动" if (entry.get("readings") or {}).get("auto") == "ON" else "Live · 等待画面"
+        return f"等待 · {where}"
     if action in ("stop", "finish"):
         return stop_text(d.get("reason"))
     if action != "click":

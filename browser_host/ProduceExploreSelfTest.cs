@@ -24,11 +24,7 @@ internal static class ProduceExploreSelfTest
             new[] { "--enable-produce-explore" },
             new[] { "--composition-game", "--enable-produce-explore" },
             new[] { "--composition-demo", "--enable-produce-explore" },
-            new[] { "--browser-demo", "--enable-produce-explore" },
-            new[] { "--offline-demo", "--enable-produce-explore" },
-            new[] { "--composition-game", "--enable-supervised-daily", "--enable-produce-explore" },
-            new[] { "--composition-game", "--enable-pipeline-input", "--enable-produce-explore", "--url", "https://example.com/" },
-            new[] { "--composition-game", "--enable-pipeline-input", "--enable-produce-explore", "--enable-supervised-navigation", "announcement-back" } })
+            new[] { "--composition-game", "--enable-pipeline-input", "--enable-produce-explore", "--url", "https://example.com/" } })
         { Reject(() => BrowserHostOptions.Parse(args)); }
 
         // Grid: 18x32 cells of 40x40, unique ids, in bounds, pairwise disjoint, tiling the canvas exactly.
@@ -62,7 +58,7 @@ internal static class ProduceExploreSelfTest
         var table = PipelineActionTable.Default;
         ProduceExploreGrid.RequireDisjointIds(table);
         check(ids.All(id => !table.IsAction(id)) && table.Ids.All(id => !grid.IsCell(id)));
-        var source = System.IO.Path.Combine(SelectionLoopBudget.Root(), "assets", "input", "pipeline_actions.json");
+        var source = System.IO.Path.Combine(RepoPaths.Root(), "assets", "input", "pipeline_actions.json");
         check(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant() == table.Sha256);
         var clashing = PipelineActionTable.Parse(Encoding.UTF8.GetBytes("""
             {"version": 1, "canvas": [1280, 720], "margin_percent": 20, "min_inner_px": 4, "families": ["t"],
@@ -168,7 +164,7 @@ internal static class ProduceExploreSelfTest
 
     internal static async Task RunStandalone()
     {
-        var root = System.IO.Path.Combine(SelectionLoopBudget.Root(), "dev_assets", "private", "produce_explore_selftests", Guid.NewGuid().ToString("N"));
+        var root = System.IO.Path.Combine(RepoPaths.Root(), "dev_assets", "private", "produce_explore_selftests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root); var count = 0;
         await Run(root, valid => { if (!valid) { throw new InvalidOperationException($"监督探索离线自检失败（第 {count + 1} 项）。"); } count++; });
         Console.WriteLine(JsonSerializer.Serialize(new

@@ -279,6 +279,13 @@ class WingRunConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "推荐编队未生成"):
             self.build(profile(Produce编队方式="自动编队", ProduceS卡1="2010010020"))
 
+    def test_check_options_reaches_wing_launcher(self):
+        for switch, enabled in (("No", False), ("Yes", True)):
+            config, _ = self.build(profile(Produce检查游戏设置=switch))
+            params, options = run_tasks.wing_options(config["tasks"][0]["option"], allow_spend=config["allow_spend"])
+            self.assertIs(params["run"].get("check_options", True), enabled)
+            self.assertIs(options.check_options, enabled)
+
     def test_minigame_before_start_option(self):
         """「开局前大富豪」 关/自动/每次: 每次 -> RunOptions.minigame=before_start on a new Produce; 自动 only when
         the adopted 推荐编队 scores below MINIGAME_AUTO_MIN_RATING (and the home entry is verified); never on attach."""
@@ -482,6 +489,8 @@ class TeamRulesJsTests(unittest.TestCase):
             "  profile: { tasks: [{ name: 'AutoProduce', enabled: true, option }] } }, 'AutoProduce', { option }).errors;"
             "console.log(JSON.stringify({ auto: errors({ ProduceP卡: '1010010010' }), picked: errors({ ProduceP卡: '1010010010', Produce主属性: 'Da' }),"
             "  dance: errors({ ProduceP卡: '1010010020' }), rec: errors({ ProduceP卡: '1010010010', Produce编队方式: '自动编队' }),"
+            "  twoUr: errors({ ProduceP卡: '1010010020', ProduceS卡1: '2050020010', Produce客串: '2050030010' }),"
+            "  guestOnly: errors({ ProduceP卡: '1010010020', ProduceS卡1: '2040910020' }),"
             "  recHalo: errors({ ProduceP卡: '1010010010', Produce编队方式: '自动编队', Produce剧本: 'say \"Halo\"' }) }));")
         result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -489,6 +498,8 @@ class TeamRulesJsTests(unittest.TestCase):
         self.assertIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["auto"])
         self.assertNotIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["picked"])
         self.assertNotIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["dance"])
+        self.assertIn("每队最多 1 张 UR 支援卡（含 Guest）", out["twoUr"])
+        self.assertIn("支援角色只能放在 Guest", out["guestOnly"])
         self.assertNotIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["rec"])       # 推荐编队 compares the three
         self.assertIn("P 卡无单一特长：主属性需选 Vo / Da / Vi", out["recHalo"])
 

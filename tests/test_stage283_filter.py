@@ -7,6 +7,7 @@ from unittest.mock import patch
 from agent.core import stage283_exec as ex
 from agent.core import stage283_filter as fl
 from agent.core import stage283_team_edit as te
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURES = ROOT / "dev_assets/private/captures-20261221-111312Z"
@@ -142,6 +143,7 @@ class RecordedPopupTests(unittest.TestCase):
         with patch("agent.core.stage283_team._default_library", return_value=LIBRARY):
             return [te.plan_team_step(self.observe(n), {}, state) for n in numbers]
 
+    @needs_frames("captures-20261221-111312Z/frame-000117.png")
     def test_filter_to_the_card(self):
         steps = self.run_frames("2040070080", [117, 120, 123, 134, 136])
         self.assertEqual([s["action"] for s in steps[:4]], ["filter_open", "filter_scroll", "filter_tick", "filter_apply"])
@@ -149,6 +151,7 @@ class RecordedPopupTests(unittest.TestCase):
         self.assertEqual(ex.choose_slot(ex.DYNAMIC, steps[2]["box"]).name, "Team.FilterTick")
         self.assertEqual((steps[4]["row"], steps[4]["col"]), (1, 7))
 
+    @needs_frames("captures-20261221-111312Z/frame-000117.png")
     def test_missing_card_reports_what_the_filtered_list_held(self):
         last = self.run_frames("2040070099", [117, 120, 123, 134, 136])[-1]
         self.assertEqual(last["scope"], ["007"])

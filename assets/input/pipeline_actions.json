@@ -117,8 +117,8 @@
             "family": "popup",
             "consuming": false,
             "rect": [470, 436, 140, 60],
-            "source": "シナリオ再生確認 キャンセル [458,428,164,75], native 1280x720 supervised capture 2026-11-01 (scenario event page after the event reward OK); node-bound, never 再生する",
-            "nodes": ["SC.Popup.ScenarioPlay.Cancel"]
+            "source": "シナリオ再生確認 キャンセル [458,428,164,75] and アイテム有効期限のお知らせ キャンセル [457,434,165,76] (issue-20261228-214055, disjoint from 使う [657,434,165,76]); node-bound, never 再生する/使う",
+            "nodes": ["SC.Popup.ScenarioPlay.Cancel", "SC.Popup.ItemExpiry.Cancel"]
         },
         {
             "id": "nav-back",
@@ -1149,7 +1149,7 @@
             "family": "grade-live",
             "consuming": false,
             "rect": [1134, 12, 40, 58],
-            "source": "Grade Fes live: 倍速OFF/ON button (x ~1108..1175, y ~8..73); x>=1134 so it stays disjoint from popup-pickup-close; pressed at most once per live",
+            "source": "Grade Fes 倍速 button, verified OFF or 2x only; two steps plus one guarded re-tap",
             "nodes": ["SC.Grade.Live.Speed"]
         },
         {
@@ -1199,6 +1199,14 @@
             "rect": [1112, 512, 18, 33],
             "source": "B6b: 「営業完了」 button of business slot 3 (pink x ~991..1152, y ~512..568); the only free part of the button is the strip x 1112..1129 between fes-match-entry (x<1112) and match-skip-open (x>=1130), y 512..544 above fes-grade-entry (y>=546); inner rect x 1116..1125, y 519..537 (on 了); claims that one completed business (non-consuming)",
             "nodes": ["SC.Business.Claim.Slot3"]
+        },
+        {
+            "id": "business-points-close",
+            "family": "business",
+            "consuming": false,
+            "rect": [580, 572, 120, 48],
+            "source": "ユニット営業ポイント確認 over WORK REPORT, 閉じる inside [558,559,164,77]",
+            "nodes": ["SC.Business.Points.Close"]
         },
         {
             "id": "business-report-next",

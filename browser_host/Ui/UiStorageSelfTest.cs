@@ -261,6 +261,19 @@ internal static partial class UiSelfTest
             if (r.Error is null) { cardScanBefore.InvalidateResume(); cardSync.InvalidateCards(); }
             return r;
         };
+        var wingFolder = Directory.CreateDirectory(Path.Combine(cardResetData, "wing-ui")).FullName;
+        var wingMemory = Path.Combine(wingFolder, "memory.json");
+        var wingLedger = Path.Combine(cardResetData, "wing-spend-ledger.json");
+        File.WriteAllText(wingMemory, "memory");
+        File.WriteAllText(wingLedger, "ledger");
+        router.ResetWing = () => UiGameDock.ArchiveWingMemory(cardResetRepo, busy is not null);
+        checks.Add(P, "wing_reset_requires_confirmation", !Ok(router.Handle(Home, Req("wing.memory.reset", "{}"))) && File.Exists(wingMemory));
+        busy = "running";
+        checks.Add(P, "wing_reset_refuses_active_writer", !Ok(router.Handle(Home, Req("wing.memory.reset", """{"confirmed":true}"""))) && File.Exists(wingMemory));
+        busy = null;
+        checks.Add(P, "wing_reset_keeps_history_and_ledger", Ok(router.Handle(Home, Req("wing.memory.reset", """{"confirmed":true}""")))
+            && !File.Exists(wingMemory) && File.ReadAllText(wingLedger) == "ledger"
+            && Directory.GetFiles(wingFolder, "memory-*-manual.json").Any(path => File.ReadAllText(path) == "memory"));
         checks.Add(P, "card_reset_requires_confirmation", !Ok(router.Handle(Home, Req("cards.scan.reset", "{}"))) && File.Exists(cardLevelsSrc));
         busy = "card_scan_active";
         checks.Add(P, "card_reset_refuses_active_writer", !Ok(router.Handle(Home, Req("cards.scan.reset", """{"confirmed":true}"""))) && File.Exists(cardLevelsSrc));

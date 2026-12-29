@@ -149,7 +149,7 @@ class PickerRowsJsTests(unittest.TestCase):
         dev_tasks = {n for n, note in annotations["tasks"].items() if note.get("dev")}
         user = self.rows(False)["rows"]
         dev = self.rows(True, mode="read_only")["rows"]
-        # the engine has no live run of a developer task, so 开始 and 定时任务 never offer one
+        # 2026-12-25: the engine has no live run of a developer task, so 开始 and 定时任务 never offer one
         self.assertEqual({r["name"] for r in self.rows(True)["rows"]}, {r["name"] for r in user})
         self.assertTrue({r["name"] for r in dev} <= schema_names)
         # 2026-10-13: only daily-queue tasks: W.I.N.G. has its 「Produce」 tab, 每日任务进度 runs automatically;

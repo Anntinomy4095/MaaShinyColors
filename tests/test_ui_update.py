@@ -1,4 +1,4 @@
-"""设置 → 更新: 下载更新 / 重启并更新 (2026-11-27). Text and buttons from status.update.support (node, fake DOM)."""
+"""设置 → 更新: 下载更新 / 重启并更新. Text and buttons from status.update.support (node, fake DOM)."""
 import json
 import subprocess
 import unittest

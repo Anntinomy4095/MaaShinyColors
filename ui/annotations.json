@@ -138,6 +138,7 @@
     "Produce事件选项": {"label": "事件默认选项", "heading": "事件与道具", "control": "segmented", "cases": {"第 1 项": "第 1 项", "第 2 项": "第 2 项", "第 3 项": "第 3 项"}, "keep_cases": {"第 2 项": "事件没有第 2 项时停止", "第 3 项": "事件没有第 3 项时停止"}},
     "ProduceP道具": {"label": "P 道具"},
     "Produce大富豪": {"label": "开局前大富豪", "control": "segmented"},
+    "Produce检查游戏设置": {"label": "检查游戏设置"},
     "Produce改游戏设置": {"label": "同步游戏设置"},
     "Produce高级SP权重": {"label": "SP 权重", "heading": "高级", "dev": true, "control": "segmented"},
     "Produce高级紧迫度": {"label": "试镜紧迫度", "dev": true, "control": "segmented"},

@@ -13,7 +13,7 @@ from agent.core.wing_team_profile import build_team_profile
 from true_end_fixtures import card
 
 P = "1040010010"
-SUPPORTS = [f"20500{i}0010" for i in range(2, 7)]
+SUPPORTS = [f"20400{i}0010" for i in range(2, 7)]  # S-SSR fixture, not five S-UR IDs
 
 
 def fixture():

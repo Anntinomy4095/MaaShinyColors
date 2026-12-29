@@ -266,6 +266,34 @@
         "threshold": 0.5,
         "enabled": false
     },
+    "SC.Wing.Anchor.TrustLevelMax.Name": {
+        "recognition": "OCR",
+        "roi": [
+            300,
+            395,
+            304,
+            150
+        ],
+        "expected": [
+            "^信頼度$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.TrustLevelMax.Up": {
+        "recognition": "OCR",
+        "roi": [
+            580,
+            395,
+            405,
+            150
+        ],
+        "expected": [
+            "^Leve[lI1]\\s*U[pP]!{0,2}$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
     "SC.Wing.Anchor.TrustLevelMax.LevelLabel": {
         "recognition": "OCR",
         "roi": [
@@ -3843,12 +3871,30 @@
         ],
         "enabled": false
     },
-    "SC.Wing.Screen.TrustLevelMax": {
+    "SC.Wing.Variant.TrustLevelMax.1": {
         "recognition": "And",
         "all_of": [
             "SC.Wing.Anchor.TrustLevelMax.Title",
             "SC.Wing.Anchor.TrustLevelMax.LevelLabel",
             "SC.Wing.Anchor.TrustLevelMax.Advance"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Variant.TrustLevelMax.2": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.TrustLevelMax.Name",
+            "SC.Wing.Anchor.TrustLevelMax.Up",
+            "SC.Wing.Anchor.TrustLevelMax.LevelLabel",
+            "SC.Wing.Anchor.TrustLevelMax.Advance"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Screen.TrustLevelMax": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Wing.Variant.TrustLevelMax.1",
+            "SC.Wing.Variant.TrustLevelMax.2"
         ],
         "enabled": false
     },
@@ -17011,7 +17057,7 @@
         "pre_delay": 0,
         "post_delay": 200,
         "rate_limit": 250,
-        "max_hit": 1,
+        "max_hit": 11,
         "timeout": 20000,
         "next": [
             "SC.Wing.After.TrustLevelMax"
@@ -22731,6 +22777,7 @@
                 "HubBanner",
                 "Loading",
                 "ActiveSkills",
+                "RankPyramid",
                 "Commu",
                 "CommuSkip",
                 "CommuFastForwardOff",

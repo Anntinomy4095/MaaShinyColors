@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from agent.core.auto_team import SCENARIO_SKILLS, owned_level, rarity, scenario_value
-from agent.core.team_slot_rules import eligible, identity
+from agent.core.team_slot_rules import eligible, identity, is_ur_support
 
 SCENARIO = "WING"        # slot rules: an external collaboration idol is allowed as in W.I.N.G.
 BEST_ADVICE = "ベストアドバイスマスタリー"
@@ -61,6 +61,7 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], p_c
         if not card or card_id in banned or not eligible({**card, "card_id": card_id}, "guest", SCENARIO):
             continue
         row = _row(card_id, card, owned_level(card, details.get(card_id)))
+        row["ur"] = is_ur_support({**card, "card_id": card_id})
         row["active"] = eligible({**card, "card_id": card_id}, "active", SCENARIO)
         rows.append(row)
     if locked - {r["id"] for r in rows}:
@@ -68,16 +69,26 @@ def choose(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], p_c
 
     used, advice, picked, guest = {identity({**p, "card_id": str(p_card)})}, set(), [], None
 
+    locked_ur = [r["id"] for r in rows if r["ur"] and r["id"] in locked]
+    if len(locked_ur) > 1:
+        return None
+    ur = locked_ur[0] if locked_ur else None
+
     def order(row):
         return (row["id"] in locked, row["stamina"], len(row["advice"] - advice), row["other"], row["level"],
                 row["rarity"], -int(row["id"]))
 
     def take(row):
+        nonlocal ur
+        if row["ur"]:
+            ur = row["id"]
         used.add(row["idol"])
         advice.update(row["advice"])
         return row
 
-    free = lambda r: r["idol"] and r["idol"] not in used  # noqa: E731
+    def free(r):
+        return r["idol"] and r["idol"] not in used and (not r["ur"] or ur in (None, r["id"]))
+
     must = [r for r in rows if r["id"] in locked and not r["active"]]        # a locked support character: Guest
     locked_idols = {r["idol"] for r in rows if r["id"] in locked}
     first = must or [r for r in rows if r["best"] and free(r)

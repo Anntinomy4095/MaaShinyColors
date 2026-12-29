@@ -8,6 +8,7 @@ from pathlib import Path
 
 from agent.core import wing_nav as nav
 from agent.core import wing_screen as wsc
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 REC = ROOT / "dev_assets/private/captures-20261011-164549Z"
@@ -58,6 +59,7 @@ class RecordingReplay(unittest.TestCase):
     def classify(self, n):
         return self.classifier.classify(wsc.Frame(self.texts[n], lambda: self.load(n), key=str(n))).screen
 
+    @needs_frames("captures-20261011-164549Z/frame-000357.png")
     def test_popups(self):
         for n in (350, 353, 355):
             self.assertEqual(self.classify(n), "BookmarkDialog", n)       # was RewardDetail before 2026-10-12

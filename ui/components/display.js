@@ -37,7 +37,7 @@ export function isDevTask(state, name) {
 }
 
 /** Developer tasks (e.g. 周常检查) have no live run: the engine refuses a run that lists one, so they are shown only while
- *  a developer run mode is on. */
+ *  a developer run mode is on (2026-12-25: one in a 定时任务 stopped the whole run). */
 export function taskVisible(state, name) {
   return devRunMode(state) !== null || !isDevTask(state, name);
 }

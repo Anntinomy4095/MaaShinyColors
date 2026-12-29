@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace MaaShinyColors.BrowserHost;
 
 /// <summary>
-/// 设置 → 更新 → 「重启并更新」 (2026-11-27): starts the package's own launcher with the fixed argument --update; it waits
+/// 设置 → 更新 → 「重启并更新」: starts the package's own launcher with the fixed argument --update; it waits
 /// for this host to close and applies the update staged under dev_assets/private/update/staged. Nothing else is started.
 /// </summary>
 internal static class UpdateLauncher

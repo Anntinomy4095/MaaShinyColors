@@ -450,55 +450,158 @@ def _trim_glyph(mask: np.ndarray, gap: int = 4) -> np.ndarray:
 BACK_BLUE_MIN = 0.5   # share of light-blue gingham in a card's visible strip: backs 0.69-0.70, faces 0.02-0.09 (12-19)
 
 
-def _back_share(frame: np.ndarray, left: int, top: int) -> float:
-    patch = frame[top + 30:top + 150, left + 8:left + 78].astype(np.int16)
+def _back_share(frame: np.ndarray, left: int, top: int, width: int = CARD_W, level: float = 245.0) -> float:
+    patch = frame[top + 30:top + 150, left + 8:left + min(78, width - 3)].astype(np.float32)
+    if patch.size == 0:
+        return 0.0
+    if level < 220:
+        scale = min(2.2, 245.0 / max(float(level), 90.0))
+        patch = np.clip(patch * scale, 0, 255)
     red, green, blue = patch[..., 0], patch[..., 1], patch[..., 2]
     return float(((blue > 200) & (green > 170) & (blue - red > 20) & (red > 120)).mean())
 
 
-def _hidden_hand(frame: np.ndarray, read: TextReader, prefer: int | None = None):
-    """A hand with face-down cards (stage effect, live 2026-12-19 S1 W8: all eight dealt face down, later hands mixed).
-    Each slot of the usual layout holds a card back or a readable face; backs keep ``rank``/``position`` None and
-    ``hidden`` True. None unless every slot is one or the other and at least one is a back."""
-    for count in dict.fromkeys(n for n in (prefer, HAND_SLOTS) if n and 1 <= n <= HAND_SLOTS):
+def _slot_or_back(frame: np.ndarray, left: int, width: int = CARD_W, prev_raised: bool = False):
+    """Like ``_slot``, but accepts a face-down gingham back (including dimmed unselected backs)."""
+    if left < 0 or left + 81 > frame.shape[1]:
+        return None
+    candidates = []
+    for lo, is_raised in ((TOP_RAISED, True), (TOP_LOWERED, False)):
+        found = _border_top(frame, left, lo - 3, lo + 2, width)
+        if found is None:
+            continue
+        glyph = _glyph(frame, left, found[0], found[1], with_column=True)
+        if glyph is not None:
+            candidates.append((found, is_raised, glyph, False))
+        elif _back_share(frame, left, found[0], width, level=found[1]) >= BACK_BLUE_MIN:
+            candidates.append((found, is_raised, (None, None, None), True))
+    if len(candidates) == 2:
+        faces = [c for c in candidates if not c[3]]
+        if len(faces) == 1:
+            candidates = faces
+        elif len(faces) == 2:
+            whites = [_label_white(frame, left, *c[0]) for c in candidates]
+            if abs(whites[0] - whites[1]) >= 0.2:
+                candidates = [candidates[whites.index(max(whites))]]
+    if len(candidates) == 2 and prev_raised:
+        candidates = [c for c in candidates if not c[1]]
+    elif len(candidates) == 2:
+        candidates = [c for c in candidates if c[1]]
+    if len(candidates) != 1:
+        return None
+    (top, level), is_raised, (mask, colour, column), _ = candidates[0]
+    return top, level, is_raised, mask, colour, column
+
+
+def _layout_slots_with_backs(frame: np.ndarray, count: int, left0: float | None = None, step: float | None = None,
+                             align: int = GLYPH_ALIGN):
+    """Grid-based fallback accepting hands with at least one face-down card (dimmed or lit)."""
+    if left0 is None or step is None:
         left0, step = hand_layout(count)
-        cards, prev_raised = [], False
-        for index in range(count):
-            left = int(round(left0 + step * index))
-            width = CARD_W if index == count - 1 else int(step)
-            found = []
-            for lo, is_raised in ((TOP_RAISED, True), (TOP_LOWERED, False)):
-                edge = _border_top(frame, left, lo - 3, lo + 2, width)
-                if edge is not None and _back_share(frame, left, edge[0]) >= BACK_BLUE_MIN:
-                    found.append((edge[0], is_raised))
-            if len(found) == 2:
-                found = [f for f in found if f[1] != prev_raised]
-            if len(found) == 1:
-                top, is_raised = found[0]
-                card = {"position": None, "rank": None, "hidden": True}
-            elif not found:
-                slot = _slot(frame, left, width, prev_raised)
-                if slot is None:
-                    break
-                top, level, is_raised, mask, colour, _ = slot
-                position = position_from_hue(_hue(colour))
-                rank = _read_rank(read, mask)
-                if rank is None:
-                    trimmed = _trim_glyph(mask)
-                    rank = None if trimmed is mask else _read_rank(read, trimmed)
-                if position is None or rank is None:
-                    break
-                card = {"position": position, "rank": rank,
-                        "marks": ["x"] if _debuff_ring(frame, left, top, level, width) else []}
-            else:
-                break
-            prev_raised = is_raised
-            cards.append(dict({"index": index, "selectable": True, "selected": is_raised, "marks": [],
-                               "box": [left, top - 1, width, CARD_H]}, **card))
+    span = _hand_span(frame)
+    if span is None or abs(span[0] - left0) > 6 or abs(span[1] - (left0 + (count - 1) * step + CARD_W)) > 6:
+        return None
+    slots = []
+    for index in range(count):
+        left = int(round(left0 + step * index))
+        slot = _slot_or_back(frame, left, CARD_W if index == count - 1 else int(step), bool(slots) and slots[-1][1][2])
+        if slot is None:
+            return None
+        slots.append((left, slot))
+    if not any(slot[3] is None for _, slot in slots):
+        return None
+    columns = [slot[5] for _, slot in slots if slot[3] is not None]
+    if len(columns) >= 2 and max(columns) - min(columns) > align:
+        return None
+    if count < HAND_SLOTS:
+        for left in (int(round(left0 - HAND_STEP)), int(round(left0 + HAND_STEP * count))):
+            if 0 <= left and left + 81 <= frame.shape[1] and any(
+                    _border_top(frame, left, lo - 3, lo + 2) for lo in (TOP_RAISED, TOP_LOWERED)):
+                return None
+    return left0, step, slots
+
+
+def _hidden_layout(frame: np.ndarray):
+    """Measure the left outlines of both backs and faces. Blue alone cannot distinguish e.g. 10 from 19
+    overlapping backs. Each outline must meet a horizontal top edge on exactly one of the two rows."""
+    span = _hand_span(frame)
+    if span is None:
+        return None
+    corners = {}
+    for row in (TOP_RAISED, TOP_LOWERED):
+        label = frame[row + 6:row + 27].max(axis=2).mean(axis=0)
+        body = frame[row + 10:row + 125].max(axis=2).mean(axis=0)
+        light = np.mean([np.roll(label, -dx) for dx in range(3, 7)], axis=0)
+        # A vertical dark outline continues down the body. Ignore short edges inside the rank label.
+        # Dimmed backs lose contrast along the whole seam. Require the body to corroborate weaker edges.
+        contrast = np.where((light < 180) & (np.roll(body, -3) > body + 25), 25, 45)
+        seams = (light > label + contrast) & (label <= np.roll(label, 1)) & (label < np.roll(label, -1))
+        for x in np.flatnonzero(seams).tolist():
+            if not HAND_X[0] < x < HAND_X[1]:
+                continue
+            x = min(range(x - 2, x + 3), key=lambda i: (body[i], -i))
+            if body[x] >= 165 or body[x] + 15 >= body[x + 3]:
+                continue
+            left = x + 1
+            border = _border_top(frame, left, row - 3, row + 2, 34)  # narrowest strip in a 20-card fan
+            if border is not None:
+                corners[left, row] = border
+    if not 1 <= len(corners) <= HAND_MAX:
+        return None
+    # Deduplicate columns where both raised and lowered rows matched within 2 px.
+    groups: list[list[tuple[int, int]]] = []
+    for key in sorted(corners):
+        if groups and abs(key[0] - groups[-1][0][0]) <= 2:
+            groups[-1].append(key)
         else:
-            if any(card.get("hidden") for card in cards):
-                return cards
-    return None
+            groups.append([key])
+    edges: list[tuple[int, int]] = []
+    prev_raised = False
+    for group in groups:
+        if len(group) == 1:
+            chosen = group[0]
+        else:
+            # Prefer a candidate with a valid face glyph or back share; break ties by prev_raised.
+            valid = []
+            for left, row in group:
+                top, level = corners[left, row]
+                is_face = _glyph(frame, left, top, level, with_column=True) is not None
+                is_back = _back_share(frame, left, top, 34, level=level) >= BACK_BLUE_MIN
+                if is_face or is_back:
+                    valid.append(((left, row), is_face, row == TOP_RAISED))
+            faces = [v for v in valid if v[1]]
+            pool = faces or valid or [((l, r), False, r == TOP_RAISED) for l, r in group]
+            if len(pool) == 1:
+                chosen = pool[0][0]
+            else:
+                want_raised = not prev_raised
+                chosen = next((v[0] for v in pool if v[2] == want_raised), pool[0][0])
+        edges.append(chosen)
+        prev_raised = chosen[1] == TOP_RAISED
+    first, last = edges[0][0], edges[-1][0]
+    # Reject partial deals, gaps and moving cards even if every stationary card shows a back.
+    if abs(first - (span[0] - 3)) > 5 or abs(last - (span[1] + 4 - CARD_W)) > 5:
+        return None
+    start, step = hand_layout(len(edges))
+    if len(edges) > HAND_SLOTS:
+        # 9 cards measure ~76.5 px apart, 20 cards ~34.9. Use the observed fan, not the nominal spacing.
+        if abs(first - start) > 5 or not 600 <= last - first <= HAND_SPAN + 5:
+            return None
+        start, step = first, (last - first) / (len(edges) - 1)
+    slots = []
+    for i, (left, row) in enumerate(edges):
+        if abs(left - (start + i * step)) > 3:
+            return None
+        top, level = corners[left, row]
+        width = CARD_W if i == len(edges) - 1 else int(step)
+        if _back_share(frame, left, top, width, level=level) >= BACK_BLUE_MIN:
+            glyph = (None, None, None)
+        else:
+            glyph = _glyph(frame, left, top, level, with_column=True)
+            if glyph is None:
+                return None
+        slots.append((left, (top, level, row == TOP_RAISED, *glyph)))
+    return (start, step, slots) if any(slot[3] is None for _, slot in slots) else None
 
 
 def read_hand(frame: np.ndarray, read: TextReader, *, prefer: int | None = None):
@@ -514,10 +617,33 @@ def read_hand(frame: np.ndarray, read: TextReader, *, prefer: int | None = None)
     if layout is None:
         layout = _measured_layout(frame)
     if layout is None:
-        return _hidden_hand(frame, read, prefer)
+        layout = _hidden_layout(frame)
+    if layout is None:
+        for count in dict.fromkeys(n for n in (prefer, HAND_SLOTS, *range(HAND_SLOTS - 1, 0, -1)) if n and 1 <= n <= HAND_SLOTS):
+            layout = _layout_slots_with_backs(frame, count)
+            if layout is not None:
+                break
+    if layout is None:
+        span = _hand_span(frame)
+        if span is not None:
+            first, last = span[0] - 3, span[1] + 4 - CARD_W
+            for count in range(HAND_SLOTS + 1, HAND_MAX + 1):
+                if last <= first:
+                    break
+                step = (last - first) / (count - 1)
+                if step < 25:
+                    break
+                candidate = _layout_slots_with_backs(frame, count, first, step)
+                if candidate is not None:
+                    if layout is not None:
+                        return None  # Multiple counts fit the same span. No verified tap geometry.
+                    layout = candidate
+    if layout is None:
+        return None
     _, step, slots = layout
     lefts = [left for left, _ in slots]
-    span = _hand_span(frame) if step < TIGHT_STEP and len(slots) > 1 else None
+    measured_edges = any(slot[3] is None for _, slot in slots)
+    span = _hand_span(frame) if not measured_edges and step < TIGHT_STEP and len(slots) > 1 else None
     if span is not None:
         # The probes follow the rank glyphs, up to 5 px right of the card edges. A tap in a 35 px strip needs the edges: it
         # raised the neighbour (live 2026-12-25, 20 cards). The ends of the hand give them to 1 px.
@@ -525,6 +651,11 @@ def read_hand(frame: np.ndarray, read: TextReader, *, prefer: int | None = None)
         lefts = [int(round(first + (last - first) * i / (len(slots) - 1))) for i in range(len(slots))]
     cards = []
     for index, (left, (top, level, is_raised, mask, colour, _)) in enumerate(slots):
+        width = CARD_W if index == len(slots) - 1 else int(round(step))
+        if mask is None:
+            cards.append({"index": index, "position": None, "rank": None, "hidden": True, "selectable": True,
+                          "selected": is_raised, "marks": [], "box": [left, top - 1, width, CARD_H]})
+            continue
         position = position_from_hue(_hue(colour))
         if position is None:
             return None
@@ -534,7 +665,6 @@ def read_hand(frame: np.ndarray, read: TextReader, *, prefer: int | None = None)
             rank = None if trimmed is mask else _read_rank(read, trimmed)
         if rank is None:
             return None
-        width = CARD_W if index == len(slots) - 1 else int(round(step))
         debuffed = _debuff_ring(frame, left, top, level, width)
         marks = ["x"] if debuffed else []
         selectable = not _unselectable_overlay(frame, read, left, top, level, width)
@@ -771,7 +901,9 @@ def read_battle(frame: np.ndarray, read: TextReader, *, kind: str | None = None,
     if kind == "lesson":
         multiplier = None if icon is None else {"attr": icon, "value": 1}
     elif kind == "stage":
-        label = read_line(read, frame, BOX_ATTR_LABEL, r"(?i)(vo|da|vi)[.:：。]?", 0.6)
+        avg_label = read_line(read, frame, BOX_ATTR_LABEL, r".*平均.*", 0.6) is not None
+        average = average or avg_label
+        label = None if avg_label else read_line(read, frame, BOX_ATTR_LABEL, r"(?i)(vo|da|vi)[.:：。]?", 0.6)
         value = read_line(read, frame, BOX_MULTIPLIER, r"([0-9]{1,2}(?:\.[0-9])?)", numeric=True)
         attr = None if label is None else label[1].capitalize()
         if average or attr != icon:

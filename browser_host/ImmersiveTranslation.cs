@@ -576,7 +576,7 @@ internal sealed class ImmersiveTranslation(
     {
         if (_worker is { HasExited: false }) { return _worker; }
         StopWorker();
-        var root = SelectionLoopBudget.Root();
+        var root = RepoPaths.Root();
         var python = Path.Combine(root, ".venv", "Scripts", "python.exe");
         var info = Ui.UiEngineSupervisor.NewStartInfo(root, python);
         info.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

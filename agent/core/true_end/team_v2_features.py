@@ -8,6 +8,7 @@ from math import comb
 import re
 
 from ..support_effects import event_probability_scale, room_placements, support_skill_expectation
+from ..team_slot_rules import is_ur_support
 from .growth import BASE, UNIT_MEMBERS, GrowthConfig, _default_actions, _passive_supported, _traversable, idol_key, passive_turn_buff
 from .models import ATTRIBUTES, ROOMS, CardFeatures, LiveSkill, Panel
 from .skill_identity import panel_skill_identity, strict_live_identity
@@ -142,6 +143,7 @@ class CardVector:
     unknown: int
     primary_placement: float = 1 / 6
     event_boost: float = 0.0
+    ur_support: bool = False
 
     def priors(self, slot: str) -> tuple[float, ...]:
         """Ordering signals: attack, SP, growth, cap, passive, unit support, combined."""
@@ -447,7 +449,7 @@ def compile_card(feature: CardFeatures, primary: str, growth: GrowthConfig) -> C
     return CardVector(feature, primary, idol_key(feature.card.idol), feature.card.unit,
                       float(feature.stats.get(primary, 0)), own, draws, a, b, tuple(purchases),
                       float(starting.get(primary, 0)), float(starting.get("Me", 0)), prior, unknown,
-                      placements[primary], event_boost)
+                      placements[primary], event_boost, is_ur_support(feature))
 
 
 # Prepare all same-attribute cards against the same immutable-in-use config object.

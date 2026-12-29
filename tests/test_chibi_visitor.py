@@ -178,7 +178,7 @@ visitor.stop();
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_welcome_shows_the_visitor_at_once(self):
-        # user 2026-12-25: 「迎接访客」 in 设置 -> 外观, instead of the 25-55 minute wait
+        # 「迎接访客」 in 设置 -> 外观, instead of the 25-55 minute wait
         script = """
 import assert from "node:assert/strict";
 import "./tests/fixtures/ui/fake_dom.mjs";

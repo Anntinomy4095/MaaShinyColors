@@ -173,7 +173,7 @@ def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | N
     """Produce team rules: no idol twice across P / S / guest, all five S-side cards distinct,
     P is a P card and S / guest are S cards, the guest is owned (when an owned list is given)."""
     from agent.core.card_inventory import idol_of
-    from agent.core.team_slot_rules import guest_only
+    from agent.core.team_slot_rules import guest_only, is_ur_support
     problems = []
     if "P" not in expected:
         problems.append("team_p_missing")
@@ -192,6 +192,8 @@ def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | N
         if idol in idols:
             problems.append(f"team_duplicate_idol:{idol}:{idols[idol]}/{slot}")
         idols[idol] = slot
+    if sum(is_ur_support(c) for c in expected.values()) > 1:
+        problems.append("team_too_many_s_ur")
     if owned is not None and expected.get("guest"):
         owned_s = {str(c) for c in owned.get("s") or ()}
         if owned_s and expected["guest"] not in owned_s:

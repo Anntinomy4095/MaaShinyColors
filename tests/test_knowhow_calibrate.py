@@ -52,7 +52,7 @@ def switched(tmp: Path):
     (base / "pipeline" / "knowhow_scan.json").write_text(json.dumps(nodes, ensure_ascii=False, indent=4), encoding="utf-8")
     bundles = [base] + [p for p in resource_bundles.bundle_paths() if p.name != "base"]
     with mock.patch.object(pa, "_DEFAULT", table), \
-            mock.patch.object(wc, "PIPELINE_FAMILIES", frozenset(table.families)), \
+            mock.patch.object(wc, "FAMILIES", frozenset(table.families)), \
             mock.patch.object(wc, "FAMILIES", wc.FAMILIES | frozenset(table.families)), \
             mock.patch.object(launcher, "PIPELINE_DIR", base / "pipeline"), \
             mock.patch.object(launcher.click_node_actions, "__defaults__", (base / "pipeline", None)), \

@@ -10,13 +10,17 @@ export function cross(size = 10) {
   p.setAttribute("d", "M2 2l6 6M8 2l-6 6"); svg.append(p);
   return svg;
 }
-/** rows = [{ tone, kind, text, title, action: { label, title, focusKey, onclick, sym } }]；没有 sym 的行为「前往」，整行可点；有 sym 的行末尾是一个操作按钮；tone 为标签颜色 warn / violet / sky / danger。 */
+/** rows = [{ tone, kind, text, title, extra, action: { label, title, focusKey, onclick, sym } }]；没有 sym 的行为「前往」，整行可点；有 sym 的行末尾是一个操作按钮；extra 为附加控件数组（置于末尾操作之前）；tone 为标签颜色 warn / violet / sky / danger。 */
 export function noticeCard(rows, { onClose, label = "提醒", max = 3 } = {}) {
   if (!rows?.length) return null;
   const line = (r) => {
-    const a = r.action, body = [h("span", { class: `tag ${r.tone || "warn"}` }, r.kind), h("span", { class: "todo-text" }, typeof r.text === "string" ? jaText(r.text) : r.text)];
-    if (a && !a.sym) return h("button", { type: "button", class: "row todo-row todo-go num", title: a.title || r.title || a.label, dataset: a.focusKey ? { focusKey: a.focusKey } : null, onclick: a.onclick }, body, glyph("next", { size: 16, cls: "push" }));
-    return h("div", { class: "row todo-row num", title: r.title || null }, body, a ? symBtn(a.sym, "push", a.label, a.focusKey, a.onclick, { title: a.title }) : null);
+    const a = r.action, extra = Array.isArray(r.extra) ? r.extra.filter(Boolean) : [];
+    const body = [h("span", { class: `tag ${r.tone || "warn"}` }, r.kind), h("span", { class: "todo-text" }, typeof r.text === "string" ? jaText(r.text) : r.text)];
+    if (a && !a.sym && !extra.length) return h("button", { type: "button", class: "row todo-row todo-go num", title: a.title || r.title || a.label, dataset: a.focusKey ? { focusKey: a.focusKey } : null, onclick: a.onclick }, body, glyph("next", { size: 16, cls: "push" }));
+    const tail = extra.length || (a && !a.sym)
+      ? h("span", { class: "todo-actions push" }, extra, a ? (a.sym ? symBtn(a.sym, "", a.label, a.focusKey, a.onclick, { title: a.title }) : h("button", { type: "button", class: "link", title: a.title || a.label, dataset: a.focusKey ? { focusKey: a.focusKey } : null, onclick: a.onclick }, a.label)) : null)
+      : (a ? symBtn(a.sym, "push", a.label, a.focusKey, a.onclick, { title: a.title }) : null);
+    return h("div", { class: "row todo-row num", title: r.title || null }, body, tail);
   };
   const body = h("div", { class: "todo-rows" }, rows.slice(0, max).map(line));
   if (rows.length > max) {

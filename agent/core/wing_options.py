@@ -71,7 +71,7 @@ OPTIONS_SCROLL_WHEEL = -60                  # one read-only wheel step down (sam
 OPTIONS_MAX_SCROLLS = 12                    # recording: the list moved 140 + 188 px from top to bottom; 2026-11-28: room
                                             # for a smaller wheel step on other machines
 OPTIONS_STALL_RESENDS = 2                   # a wheel that did not move: sent again before the list counts as ended
-OPTIONS_SETTLE_WAITS = 4                    # frames until two consecutive readings agree
+OPTIONS_SETTLE_WAITS = 8                    # frames until two consecutive readings agree
 WARNING_POPUP_SCREEN = "WingWarningPopup"   # classifier placeholder until the popup is sampled
 
 # 2026-10-25 user (「游戏设置能否也由maa自己改」→「开关打开后改好并保留」): with the W.I.N.G. switch 「自动改游戏设置」
@@ -242,6 +242,16 @@ def _needed(state: Mapping[str, Any]) -> tuple:
     return REQUIRED + (tuple(k for k in FIX_VALUES if k not in REQUIRED) if state.get("kind", "read") != "read" else ())
 
 
+def _tops_close(a: Mapping[str, Any] | Sequence, b: Mapping[str, Any] | Sequence | None, tol: int) -> bool:
+    if b is None:
+        return False
+    da = dict(a)
+    db = dict(b)
+    if da.keys() != db.keys():
+        return False
+    return all(abs(da[k] - db[k]) <= tol for k in da)
+
+
 def read_step(state: dict, reading: Mapping[str, Any]) -> dict:
     """One オプション frame of Maa's own pass -> {"action": wait | scroll | toggle | save | close | back | stop, "observe":
     {key: value} | None, "reason"}. Every reading needs two consecutive frames that agree (rows and values); a wheel
@@ -266,7 +276,10 @@ def read_step(state: dict, reading: Mapping[str, Any]) -> dict:
     tops = dict(reading.get("tops") or {})
     values = {k: v for k, v in dict(reading.get("values") or {}).items() if v in ("ON", "OFF")}
     sig = [sorted(tops.items()), sorted(values.items())]
-    if sig != state["last"] or not tops:
+    last = state["last"]
+    settled = (bool(tops) and last is not None
+               and _tops_close(tops, last[0], tol=3) and sig[1] == last[1])
+    if not settled:
         state["last"] = sig
         state["settle"] += 1
         if state["settle"] > OPTIONS_SETTLE_WAITS:
@@ -276,7 +289,7 @@ def read_step(state: dict, reading: Mapping[str, Any]) -> dict:
     state["settle"] = 0
     at_end = False
     if state["pending"] == "down":
-        at_end = sig[0] == state["before"]
+        at_end = _tops_close(tops, state["before"], tol=2)
         state["pending"] = None
         if at_end and state.get("stalls", 0) < OPTIONS_STALL_RESENDS:
             state["stalls"] = state.get("stalls", 0) + 1     # 2026-11-28 fallback: the wheel may not have taken
@@ -377,8 +390,24 @@ class SettingsGate:
                 self.record["reread"] = reread
                 if all(k in reread for k in REQUIRED):
                     self.record["stale"], self.record["reread"] = None, []   # every dependent row re-read
+            if self.status()["ok"] and self.record.get("last_read_error"):
+                self.record.pop("last_read_error", None)
             self.dirty = True
         return read
+
+    def record_read_failure(self, reason: str, at: str | None = None) -> None:
+        """Record a failed automatic Options read so the next run does not loop re-opening Options."""
+        self.record["last_read_error"] = {"reason": str(reason), "at": at or _now()}
+        self.dirty = True
+
+    def recent_read_failure(self, max_minutes: float = 30, now: _dt.datetime | None = None) -> dict | None:
+        err = self.record.get("last_read_error")
+        if not isinstance(err, Mapping) or not err.get("at"):
+            return None
+        age_days = _age_days(err.get("at"), now or _dt.datetime.now().astimezone())
+        if age_days is None or age_days < -0.01:
+            return None
+        return dict(err) if age_days * 1440 <= max_minutes else None
 
     def mark_stale(self, why: str) -> None:
         """The game may differ from the record (e.g. 保存 sent, not re-read yet): the next pass or run re-reads it."""

@@ -139,6 +139,13 @@ class PrepareTests(unittest.TestCase):
         return [grade_timing.prepare(rt, self.live, bgr(bar_rgb(x)), f"d{i}-{x}", memory=memory)
                 for i, x in enumerate(xs)]
 
+    def test_measured_cursor_period_within_host_range(self):
+        auth = FakeAuthority()
+        rt = FakeRT(auth)
+        xs = [x_at(1_000_000.0 + 1000 * (i + 1), period_ms=915) for i in range(3)]
+        self.assertEqual(self.frames(rt, xs), [False, False, True])
+        self.assertAlmostEqual(auth.staged[0]["period_s"], .915, delta=.004)
+
     def test_three_frames_pooled_then_one_plan_for_the_grade_action(self):
         auth = FakeAuthority()
         rt = FakeRT(auth)
@@ -255,10 +262,10 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gt.GradeConfig.from_params({"live_timed_click": bad})
 
-    def test_pipeline_config_node_is_read_and_defaults_off(self):
+    def test_pipeline_config_node_enables_timing_for_daily_runs(self):
         from agent.core import grade_custom
         nodes = json.loads((ROOT / "assets/resource/base/pipeline/grade.json").read_text(encoding="utf-8"))
-        self.assertEqual(nodes["SC.Grade.Config.Timing"]["attach"], {"live_timed_click": False})
+        self.assertEqual(nodes["SC.Grade.Config.Timing"]["attach"], {"live_timed_click": True})
         self.assertIn("SC.Grade.Config.Timing", nodes["SC.Grade.Entry"]["custom_action_param"]["config_nodes"])
         self.assertIn("SC.Grade.Config.Timing", grade_custom.CONFIG_NODES)
 

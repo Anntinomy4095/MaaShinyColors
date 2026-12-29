@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from agent.core import halo_screen as hsc
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 FRAMES = ROOT / "dev_assets/private/wing_samples/2026-11-01"
@@ -65,6 +66,7 @@ class RoomAdviceTests(unittest.TestCase):
                                           ["limit", "hirameki", "vi"], ["vi"], ["hirameki"]],
     }
 
+    @needs_frames("wing_samples/2026-11-01/20261101T102308061767Z-r13c17-before.png")
     def test_rooms(self):
         from tools.wing_demo_replay import load_rgb
         for stem, want in self.TRUTH.items():

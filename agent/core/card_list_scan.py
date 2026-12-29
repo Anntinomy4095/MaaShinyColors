@@ -1060,10 +1060,10 @@ class ScanSession:
         return decision or self._continue_next_tab()
 
     def _continue_next_tab(self):
-        # The new tab is not selected on this frame (the scanned tab still is): tap it now.
-        tab = self.tab
-        tab.tapped = True
-        return self._decide(Decision("tap_tab", "next_tab", tab=tab.name))
+        # Finishing a grid can use the whole frame lifetime. Check the selected
+        # tab again after the checkpoint instead of clicking on the scan frame.
+        self.pending = None
+        return self._decide(Decision("settle", "recheck_next_tab"))
 
     def _scroll(self, tab, direction):
         if direction == "down" and tab.phase in ("scan", "fast_skip") and self._will_fast_scroll(tab):

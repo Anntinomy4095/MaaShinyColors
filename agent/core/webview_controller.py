@@ -2,11 +2,10 @@
 
 Screenshots come from the existing read-only ``BrowserBridge``. ``click`` is the single input gate:
 disabled by default; when a reviewed run config enables it, a Maa coordinate must resolve to exactly one
-fixed action id from the host's closed vocabulary (``DailyNavigationPolicy``), be bound to the latest
-fresh frame and go through the host's existing authenticated endpoints with their existing request
-formats. Spending actions additionally need a one-time grant from a Python-side ``SpendGate``.
+fixed action id of the shared action table, be bound to the latest
+fresh frame and go through the host's authenticated pipeline endpoint. Spending actions additionally need a one-time grant from a Python-side ``SpendGate``.
 
-Pipeline mode (B3.5): when the run config enables a family of the shared action table
+Pipeline input (B3.5): when the run config enables a family of the shared action table
 (``assets/input/pipeline_actions.json``, see ``agent.core.pipeline_actions``), Pipeline Click nodes target the
 action's rect, and the point Maa samples inside it is mapped back to the one action whose (disjoint) rect contains
 it. Ordinary actions send only their id; the six Match Plus nodes additionally send the observed button point,
@@ -16,11 +15,10 @@ per-action, per-run and session caps in memory. This controller adds per-run, pe
 run config. A consuming table action (B4: ``shop-exchange-confirm``) is sent only with a one-shot SpendGate grant that
 an SC. custom recognition obtained (``LiveSpendAuthority``) for the very frame the click is bound to; without a
 grant it is refused.
-Pipeline mode also requires a one-shot permit from the complete native parent recognition on its exact captured
+Every click also requires a one-shot permit from the complete native parent recognition on its exact captured
 frame. The development Maa adapter starts disabled; all Pipeline clicks are refused until it is explicitly enabled
 by a test caller. No CLI/config option enables it. Protocol v2 binds both original host sequences to the request and
 spend signature; the host rechecks them through the hover waits and immediately before Down/Wheel.
-The legacy fixed-point endpoints (daily/grade/repeatable) remain for the legacy families, with their host ledgers.
 This module keeps no ledger of its own. The JSONL audit log is evidence, never authorization.
 """
 from __future__ import annotations
@@ -44,12 +42,6 @@ from pathlib import Path
 from agent.core import pipeline_actions
 from agent.core.frame_permit import FrameCapture, FramePermitStore
 from agent.core.browser_bridge import validate_png, validate_status
-from tools import grade_protocol
-from tools import repeatable_navigation_protocol as repeatable_protocol
-from tools.navigation_protocol import (DAILY_ACTION_POINTS, DAILY_SCROLL_ACTION_POINTS, DAILY_SCROLL_DELTAS,
-                                       DAILY_SHOP_ACTION_POINTS, DAILY_TRAINING_ACTION_POINTS,
-                                       daily_navigation_request, validate_daily_session,
-                                       validate_navigation_response)
 
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = ROOT / "dev_assets/private"
@@ -59,29 +51,11 @@ CANVAS = (1280, 720)
 MAX_FRAME_AGE_S = 5.0
 UUID = "SC.WebView2.Controller"
 
-# Closed click families; each mirrors the C# DailyNavigationPolicy lists through the Python protocols.
-CLICK_FAMILIES = {
-    "daily": dict(DAILY_ACTION_POINTS),
-    "training": dict(DAILY_TRAINING_ACTION_POINTS),
-    "shop": dict(DAILY_SHOP_ACTION_POINTS),
-    "grade": dict(grade_protocol.GRADE_ACTION_POINTS),
-}
-# Scroll is a separate family reachable only through ``scroll(dx, dy)`` with the fixed wheel delta.
-SCROLL_FAMILY = "scroll"
-LEGACY_FAMILIES = frozenset(CLICK_FAMILIES) | {SCROLL_FAMILY}
-# Families of the shared pipeline action table (startup/popup/nav/mission); never mixed with legacy families.
-PIPELINE_FAMILIES = frozenset(pipeline_actions.default_table().families)
-FAMILIES = LEGACY_FAMILIES | PIPELINE_FAMILIES
-# Pipeline-table consuming actions (B4: shop-exchange-confirm) join the legacy spending set; each still needs a
-# SpendGate grant issued by an SC. custom recognition for the exact frame.
-PIPELINE_SPENDING_ACTIONS = frozenset(pipeline_actions.default_table().consuming_ids)
-LEGACY_SPENDING_ACTIONS = frozenset({"training-confirm-one-bronze", "shop-exchange-confirm-1", "shop-exchange-confirm-2",
-                                     "shop-exchange-confirm-3", *grade_protocol.CONSUMING})
-SPENDING_ACTIONS = LEGACY_SPENDING_ACTIONS | PIPELINE_SPENDING_ACTIONS
+# Families of the shared pipeline action table (startup/popup/nav/mission/...).
+FAMILIES = frozenset(pipeline_actions.default_table().families)
+# Consuming actions of the table; each needs a SpendGate grant issued by an SC. custom recognition for the exact frame.
+SPENDING_ACTIONS = frozenset(pipeline_actions.default_table().consuming_ids)
 MAX_GRANTS_PER_ACTION = 3
-ENDPOINT_DAILY, ENDPOINT_GRADE, ENDPOINT_REPEATABLE = "daily", "grade", "repeatable"
-SESSION_SUFFIXES = {ENDPOINT_DAILY: ".daily-input.json", ENDPOINT_GRADE: grade_protocol.SESSION_SUFFIX,
-                    ENDPOINT_REPEATABLE: repeatable_protocol.SESSION_SUFFIX}
 # The opt-in pipeline transport (C# PipelineInputPolicy / PipelineInputBridge).
 ENDPOINT_PIPELINE = "pipeline"
 PIPELINE_SUFFIX = ".pipeline-input.json"
@@ -118,35 +92,6 @@ DEFAULT_TASK_MAX_CLICKS = None
 DEFAULT_SESSION_MAX_S = 14400.0
 
 
-def action_family(action):
-    if action in DAILY_SCROLL_ACTION_POINTS:
-        return SCROLL_FAMILY
-    for family, points in CLICK_FAMILIES.items():
-        if action in points:
-            return family
-    raise ValueError("未知固定动作：" + str(action))
-
-
-def action_point(action):
-    family = action_family(action)
-    return DAILY_SCROLL_ACTION_POINTS[action] if family == SCROLL_FAMILY else CLICK_FAMILIES[family][action]
-
-
-def all_actions():
-    return frozenset(DAILY_SCROLL_ACTION_POINTS).union(*CLICK_FAMILIES.values())
-
-
-def endpoint_for(action, repeatable, pipeline=False):
-    """The pipeline transport takes every action when present; otherwise the legacy runner choice applies,
-    where spending actions never use the repeatable ledger."""
-    family = action_family(action)
-    if pipeline:
-        return ENDPOINT_PIPELINE
-    if action not in SPENDING_ACTIONS and repeatable and action in repeatable_protocol.ACTIONS:
-        return ENDPOINT_REPEATABLE
-    return ENDPOINT_GRADE if family == "grade" else ENDPOINT_DAILY
-
-
 def game_day(now):
     """JST game day (05:00 boundary); only names the audit file, never gates input."""
     return (now.astimezone(_dt.timezone.utc) + _dt.timedelta(hours=9 - 5)).strftime("%Y-%m-%d")
@@ -159,6 +104,14 @@ def _require(condition, message):
 
 def _hex(value, length):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{%d}" % length, value) is not None
+
+
+def validate_navigation_response(data):
+    _require(isinstance(data, dict) and set(data) == {"ok", "attempted", "reason"}, "宿主输入响应字段无效")
+    _require(type(data["ok"]) is bool and type(data["attempted"]) is bool and isinstance(data["reason"], str)
+             and len(data["reason"]) <= 2048, "宿主输入响应类型无效")
+    _require(data["attempted"] or not data["ok"], "宿主输入成功响应必须包含真实尝试")
+    return dict(data)
 
 
 def validate_pipeline_session(data, capture_pid, table=None):
@@ -221,7 +174,7 @@ def pipeline_click_request(session, status, frame_sha256, action, nonce=None, ta
              "Pipeline 必须绑定已就绪的Composition游戏截图")
     _require(status.get("minimized") is False and status.get("window_visible") is True
              and status.get("webview_visible") is True, "Pipeline 窗口必须可见且非最小化")
-    _require(status.get("pipeline_input") is True and status.get("supervised_navigation") is None,
+    _require(status.get("pipeline_input") is True,
              "宿主未独立启用 --enable-pipeline-input")
     _require(action in session["actions"], "未知 Pipeline 动作")
     _require(table.get(action).enabled, "Pipeline 动作未启用")
@@ -337,26 +290,23 @@ class RunConfig:
     """Explicit per-run configuration. The default instance is read-only (screencap only)."""
     input_enabled: bool = False
     families: frozenset = frozenset()
-    repeatable: bool = False
 
     def __post_init__(self):
-        _require(type(self.input_enabled) is bool and type(self.repeatable) is bool, "运行配置开关必须为布尔值")
+        _require(type(self.input_enabled) is bool, "运行配置开关必须为布尔值")
         _require(isinstance(self.families, frozenset) and self.families <= FAMILIES, "运行配置动作族无效")
-        _require(self.input_enabled or (not self.families and not self.repeatable), "输入关闭时不得声明动作族")
-        _require(not (self.families & PIPELINE_FAMILIES and self.families & LEGACY_FAMILIES), "Pipeline 动作族不能与旧动作族混用")
-        _require(not (self.pipeline and self.repeatable), "Pipeline 模式不使用可重复账本")
+        _require(self.input_enabled or not self.families, "输入关闭时不得声明动作族")
 
     @property
     def pipeline(self):
-        return bool(self.families & PIPELINE_FAMILIES)
+        return bool(self.families)
 
     @classmethod
     def from_dict(cls, data):
-        _require(type(data) is dict and set(data) <= {"input_enabled", "families", "repeatable"}, "运行配置字段无效")
+        _require(type(data) is dict and set(data) <= {"input_enabled", "families"}, "运行配置字段无效")
         families = data.get("families", [])
         _require(type(families) is list and all(isinstance(f, str) for f in families)
                  and len(set(families)) == len(families), "运行配置动作族必须为不重复列表")
-        return cls(data.get("input_enabled", False), frozenset(families), data.get("repeatable", False))
+        return cls(data.get("input_enabled", False), frozenset(families))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -376,8 +326,8 @@ class SpendGate:
     ``allowed`` names the spending actions this run may approve at all; ``max_per_action`` caps the
     grants per action over the gate's lifetime (default 1, at most 3: one per daily shop rank).
     Grade batches may supply an explicit per-action limit for their selected number of lives. A grant is
-    bound to one frame SHA (and original host sequences in Pipeline mode), expires after ``ttl_s`` and is consumed by the first click that resolves to its
-    point (legacy) or action (pipeline), whatever the outcome.
+    bound to one frame SHA and the original host sequences, expires after ``ttl_s`` and is consumed by the first click
+    that resolves to its action, whatever the outcome.
     """
 
     def __init__(self, allowed=(), max_per_action=1, ttl_s=MAX_FRAME_AGE_S, clock=time.monotonic, wall_clock=time.time,
@@ -402,11 +352,10 @@ class SpendGate:
 
     def authorize(self, action, frame_sha256, approver, *, capture_seq=None, frame_binding_seq=None):
         _require(action in self.allowed, "SpendGate 未放行该消费动作")
-        _require(repeatable_protocol.digest(frame_sha256), "授权必须绑定帧SHA")
+        _require(_hex(frame_sha256, 64), "授权必须绑定帧SHA")
         _require(isinstance(approver, str) and approver.startswith("SC."), "授权来源必须是 SC. 自定义识别")
         sequences = capture_seq, frame_binding_seq
-        _require((action not in PIPELINE_SPENDING_ACTIONS and sequences == (None, None))
-                 or all(type(value) is int and 0 < value < 2**63 for value in sequences),
+        _require(all(type(value) is int and 0 < value < 2**63 for value in sequences),
                  "Pipeline 消费授权必须绑定原始帧序号")
         _require(self._pending is None, "已有未使用的消费授权")
         _require(self._issued.get(action, 0) < self.action_limits.get(action, self.max_per_action),
@@ -418,16 +367,8 @@ class SpendGate:
     def revoke(self):
         self._pending = None
 
-    def take(self, point):
-        """Consume the pending grant if its action sits at ``point``; otherwise leave it untouched."""
-        grant = self._pending
-        if grant is None or grant.action in PIPELINE_SPENDING_ACTIONS or action_point(grant.action) != point:
-            return None
-        self._pending = None
-        return grant if 0 <= self.clock() - grant.issued_at <= self.ttl_s else dataclasses.replace(grant, token="")
-
     def take_action(self, action):
-        """Pipeline mode: consume the pending grant if it is for ``action``; otherwise leave it untouched."""
+        """Consume the pending grant if it is for ``action``; otherwise leave it untouched."""
         grant = self._pending
         if grant is None or grant.action != action:
             return None
@@ -491,34 +432,13 @@ def send_line(session, request):
 
 
 def load_endpoints(session_path, capture_pid, config):
-    """Read and validate the host's endpoint session files (read-only, no network).
-
-    A run config with pipeline families uses only ``<session>.pipeline-input.json`` (absent -> no endpoint, every
-    click is refused); legacy families read only the legacy daily/grade/repeatable session files.
-    """
-    names = set()
-    if config.input_enabled and config.pipeline:
-        path = Path(str(session_path) + PIPELINE_SUFFIX)
-        if not path.is_file():
-            return {}
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-        return {ENDPOINT_PIPELINE: Endpoint(ENDPOINT_PIPELINE, validate_pipeline_session(data, capture_pid))}
-    if config.input_enabled:
-        if config.families & {"daily", "training", "shop", SCROLL_FAMILY}:
-            names.add(ENDPOINT_DAILY)
-        if "grade" in config.families:
-            names.add(ENDPOINT_GRADE)
-        if config.repeatable:
-            names.add(ENDPOINT_REPEATABLE)
-    validators = {ENDPOINT_DAILY: validate_daily_session, ENDPOINT_GRADE: grade_protocol.validate_session,
-                  ENDPOINT_REPEATABLE: repeatable_protocol.validate_session}
-    endpoints = {}
-    for name in sorted(names):
-        path = Path(str(session_path) + SESSION_SUFFIXES[name])
-        if path.is_file():
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
-            endpoints[name] = Endpoint(name, validators[name](data, capture_pid))
-    return endpoints
+    """Read and validate ``<session>.pipeline-input.json`` (read-only, no network). Absent -> no endpoint, every click
+    is refused."""
+    path = Path(str(session_path) + PIPELINE_SUFFIX)
+    if not config.pipeline or not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    return {ENDPOINT_PIPELINE: Endpoint(ENDPOINT_PIPELINE, validate_pipeline_session(data, capture_pid))}
 
 
 def _default_decode(blob):
@@ -668,14 +588,8 @@ class WebViewInputGate:
 
     # ---- scope -----------------------------------------------------------------------------------------
     def enabled_actions(self):
-        if self.config.pipeline:
-            return [a.id for a in self.table.actions if a.enabled and a.family in self.config.families and not a.consuming
-                    and (self.action_allowlist is None or a.id in self.action_allowlist)]
-        actions = []
-        for family in sorted(self.config.families):
-            points = DAILY_SCROLL_ACTION_POINTS if family == SCROLL_FAMILY else CLICK_FAMILIES[family]
-            actions += [a for a in points if a not in SPENDING_ACTIONS]
-        return actions
+        return [a.id for a in self.table.actions if a.enabled and a.family in self.config.families and not a.consuming
+                and (self.action_allowlist is None or a.id in self.action_allowlist)]
 
     def set_scope(self, actions=None):
         """Narrow the non-spending candidates (e.g. the Agent's current page). ``None`` = all enabled."""
@@ -685,10 +599,6 @@ class WebViewInputGate:
         actions = frozenset(actions)
         _require(actions <= set(self.enabled_actions()), "作用域只能包含已启用的非消费动作")
         self._scope = actions
-
-    def _candidates(self, point, family_filter):
-        scope = self._scope if self._scope is not None else set(self.enabled_actions())
-        return sorted(a for a in scope if family_filter(a) and (point is None or action_point(a) == point))
 
     @property
     def latest_frame_sha256(self):
@@ -767,13 +677,11 @@ class WebViewInputGate:
         return False
 
     def click(self, x, y):
-        return self._attempt("click", (x, y), self._resolve_click)
+        return self._attempt("click", (x, y), self._resolve_pipeline_click)
 
     def swipe(self, x1, y1, x2, y2, duration):
         """Maa ``Swipe``: only a pipeline action with ``drag_rect`` whose rect holds the start and drag_rect the end."""
         def resolve(point, permit=None):
-            if not self.config.pipeline:
-                return None, None, "swipe_not_in_vocabulary"
             if not (DRAG_MIN_MS <= duration <= DRAG_MAX_MS):
                 return None, None, "swipe_duration_out_of_bounds"
             action, grant, refusal = self._resolve_pipeline_click((x1, y1), permit)
@@ -789,12 +697,7 @@ class WebViewInputGate:
 
     def scroll(self, dx, dy):
         def resolve(point, permit=None):
-            if self.config.pipeline:
-                return None, None, "scroll_not_in_pipeline_vocabulary"
-            if dx != 0 or dy not in (-240, 240):
-                return None, None, "scroll_delta_not_fixed"
-            hits = self._candidates(None, lambda a: action_family(a) == SCROLL_FAMILY and DAILY_SCROLL_DELTAS[a] == dy)
-            return (hits[0], None, None) if len(hits) == 1 else (None, None, "scroll_ambiguous_or_unknown")
+            return None, None, "scroll_not_in_pipeline_vocabulary"
         return self._attempt("scroll", (dx, dy), resolve)
 
     def _resolve_pipeline_click(self, point, permit):
@@ -824,25 +727,6 @@ class WebViewInputGate:
             return hits[0].id, grant, None
         return hits[0].id, None, None
 
-    def _resolve_click(self, point, permit=None):
-        if self.config.pipeline:
-            return self._resolve_pipeline_click(point, permit)
-        if any(action_point(a) == point for a in LEGACY_SPENDING_ACTIONS):
-            grant = self.spend_gate.take(point)
-            if grant is None:
-                return None, None, "spend_not_authorized"
-            if not grant.token:
-                return None, grant, "spend_grant_expired"
-            if action_family(grant.action) not in self.config.families:
-                return None, grant, "spend_family_not_enabled"
-            return grant.action, grant, None
-        hits = self._candidates(point, lambda a: action_family(a) != SCROLL_FAMILY)
-        if not hits:
-            return None, None, "unknown_point"
-        if len(hits) > 1:
-            return None, None, "ambiguous_point:" + ",".join(hits)
-        return hits[0], None, None
-
     def _attempt(self, kind, args, resolve):
         with self._input_lock:
             return self._attempt_locked(kind, args, resolve)
@@ -850,7 +734,7 @@ class WebViewInputGate:
     def _attempt_locked(self, kind, args, resolve):
         timing, self._appeal_timing = self._appeal_timing, None
         hold, self._hold = getattr(self, "_hold", None), None
-        permit = self.frame_permits.take() if self.config.pipeline else None
+        permit = self.frame_permits.take()
         attempt = uuid.uuid4().hex
         record = {"attempt": attempt, "kind": kind, "args": list(args), "frame_sha256": self.latest_frame_sha256,
                   "capture_seq": self.capture_seq, "thread_id": threading.get_ident(),
@@ -860,7 +744,7 @@ class WebViewInputGate:
                                            "reco_id": permit.reco_id, "capture_seq": permit.frame.capture_seq}
 
         def finish(result, reason, **extra):
-            if self.config.pipeline and result != "sent" and self.frame_binding is not None:
+            if result != "sent" and self.frame_binding is not None:
                 response = extra.get("response")
                 if result == "denied" or (result == "refused" and isinstance(response, dict)
                                           and (response.get("attempted") is False
@@ -918,50 +802,38 @@ class WebViewInputGate:
             return finish("denied", "frame_size_changed")
         if grant is not None and grant.frame_sha256 != frame.sha256:
             return finish("denied", "spend_grant_frame_mismatch")
-        if self.config.pipeline and (refusal := self.frame_permits.refusal(permit, action)):
+        if (refusal := self.frame_permits.refusal(permit, action)):
             return finish("denied", refusal)
-        if self.config.pipeline and self.frame_binding is not None and not self.frame_binding.allows_click(permit):
+        if self.frame_binding is not None and not self.frame_binding.allows_click(permit):
             return finish("denied", "pipeline_frame_guard_task_ended")
-        endpoint_name = ENDPOINT_PIPELINE if self.config.pipeline else endpoint_for(action, self.config.repeatable, False)
-        record["endpoint"] = endpoint_name
-        endpoint = self.endpoints.get(endpoint_name)
+        record["endpoint"] = ENDPOINT_PIPELINE
+        endpoint = self.endpoints.get(ENDPOINT_PIPELINE)
         if endpoint is None:
             return finish("denied", "endpoint_unavailable")
         try:
             status = self.bridge.status()
             record["host_at_click"] = frame_diagnostics(status)
             record["frame_binding_match"] = status.get("frame_sha256") == frame.sha256
-            if endpoint_name == ENDPOINT_PIPELINE:
-                diagnostics = record["host_at_click"]
-                _require(diagnostics["capture_seq"] == frame.host_capture_seq
-                         and diagnostics["frame_binding_seq"] == frame.host_binding_seq,
-                         "Pipeline 宿主帧序号已变化或未知")
-                request = pipeline_click_request(endpoint.session, status, frame.sha256, action, table=self.table,
-                                                 capture_seq=permit.frame.host_capture_seq,
-                                                 frame_binding_seq=permit.frame.host_binding_seq,
-                                                 node_name=permit.node_name,
-                                                 target=(list(args[:2]) if kind == "swipe" else
-                                                         point if pipeline_actions.is_dynamic_target_action(action) else None),
-                                                 appeal_timing=appeal_timing,
-                                                 hold_ms=hold[1] if hold is not None and hold[0] == action else None,
-                                                 drag_to=list(args[2:4]) if kind == "swipe" else None,
-                                                 drag_ms=args[4] if kind == "swipe" else None)
-                if "drag_to" in request:
-                    record.update(drag_to=request["drag_to"], drag_ms=request["drag_ms"])
-                if "hold_ms" in request:
-                    record["hold_ms"] = request["hold_ms"]
-                if grant is not None:
-                    request["spend_grant"] = self.spend_gate.pipeline_grant(grant, endpoint.session, request)
-                validate = validate_navigation_response
-            elif endpoint_name == ENDPOINT_DAILY:
-                request = daily_navigation_request(endpoint.session, status, frame.sha256, action)
-                validate = validate_navigation_response
-            elif endpoint_name == ENDPOINT_GRADE:
-                request = grade_protocol.navigate_request(endpoint.session, status, frame.sha256, action)
-                validate = validate_navigation_response
-            else:
-                request = repeatable_protocol.navigate_request(endpoint.session, status, frame.sha256, action)
-                validate = repeatable_protocol.validate_response
+            diagnostics = record["host_at_click"]
+            _require(diagnostics["capture_seq"] == frame.host_capture_seq
+                     and diagnostics["frame_binding_seq"] == frame.host_binding_seq,
+                     "Pipeline 宿主帧序号已变化或未知")
+            request = pipeline_click_request(endpoint.session, status, frame.sha256, action, table=self.table,
+                                             capture_seq=permit.frame.host_capture_seq,
+                                             frame_binding_seq=permit.frame.host_binding_seq,
+                                             node_name=permit.node_name,
+                                             target=(list(args[:2]) if kind == "swipe" else
+                                                     point if pipeline_actions.is_dynamic_target_action(action) else None),
+                                             appeal_timing=appeal_timing,
+                                             hold_ms=hold[1] if hold is not None and hold[0] == action else None,
+                                             drag_to=list(args[2:4]) if kind == "swipe" else None,
+                                             drag_ms=args[4] if kind == "swipe" else None)
+            if "drag_to" in request:
+                record.update(drag_to=request["drag_to"], drag_ms=request["drag_ms"])
+            if "hold_ms" in request:
+                record["hold_ms"] = request["hold_ms"]
+            if grant is not None:
+                request["spend_grant"] = self.spend_gate.pipeline_grant(grant, endpoint.session, request)
         except Exception as exc:
             return finish("denied", "frame_or_host_binding_failed: " + str(exc))
         record["nonce"] = request["nonce"]
@@ -981,9 +853,9 @@ class WebViewInputGate:
         if self.run_stopped():
             self.stop_input()
             return finish("denied", "run_stopped")
-        if self.config.pipeline and (refusal := self.frame_permits.refusal(permit, action)):
+        if (refusal := self.frame_permits.refusal(permit, action)):
             return finish("denied", refusal)
-        if self.config.pipeline and self.frame_binding is not None and not self.frame_binding.allows_click(permit):
+        if self.frame_binding is not None and not self.frame_binding.allows_click(permit):
             return finish("denied", "pipeline_frame_guard_task_ended")
         if self.run_stopped():
             self.stop_input()
@@ -993,7 +865,7 @@ class WebViewInputGate:
         self._frame = None  # The host also drops its frame binding; a new screencap is required.
         self._image_digest = None
         try:
-            response = validate(self.send(endpoint.session, request))
+            response = validate_navigation_response(self.send(endpoint.session, request))
         except Exception as exc:
             return finish("unknown", "send_failed_no_retry: " + str(exc))
         if not response["ok"] and response["reason"] == HOST_EMERGENCY_STOP and self.run_control is not None:
@@ -1014,7 +886,7 @@ class LiveSpendAuthority:
         self.gate = gate
 
     def can_spend(self, action):
-        return (not self.gate.run_stopped() and action in PIPELINE_SPENDING_ACTIONS and action in self.gate.spend_gate.allowed
+        return (not self.gate.run_stopped() and action in SPENDING_ACTIONS and action in self.gate.spend_gate.allowed
                 and self.gate.config.input_enabled and self.gate.config.pipeline and self.gate.frame_guard_enabled)
 
     def configure_appeal_timing(self, enabled):

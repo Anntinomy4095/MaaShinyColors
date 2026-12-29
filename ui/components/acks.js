@@ -19,12 +19,12 @@ export function loadAcks(now = new Date()) {
   const saved = remembered(KEY, {}) || {};
   const day = gameDay(now);
   const today = saved.day === day;
-  return { day, tasks: today && Array.isArray(saved.tasks) ? saved.tasks : [], ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
+  return { day, wingRun: saved.wingRun, s283Run: saved.s283Run, tasks: today && Array.isArray(saved.tasks) ? saved.tasks : [], ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
     notes: today && Array.isArray(saved.notes) ? saved.notes : [] };
 }
 
 export function saveAcks(acks) {
-  remember(KEY, { day: acks.day, tasks: acks.tasks, ledger: acks.ledger, notes: acks.notes || [] });
+  remember(KEY, { day: acks.day, wingRun: acks.wingRun, s283Run: acks.s283Run, tasks: acks.tasks, ledger: acks.ledger, notes: acks.notes || [] });
 }
 
 // 关闭 (「通知需要换成可以清除关闭的」): a closed 待处理 line stays hidden for the game day while its

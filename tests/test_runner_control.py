@@ -13,7 +13,7 @@ from agent.core.run_control import PRIVATE, RunControl
 from agent.core import webview_controller as wc
 from agent.core.task_actions import ReportSink
 from tools import run_tasks as launcher
-from tests.test_webview_controller import FakeBridge, FakeImage, POLICY_ON, TABLE, pipeline_session, daily_session
+from tests.test_webview_controller import FakeBridge, FakeImage, POLICY_ON, TABLE, pipeline_session
 
 
 class FakeClock:
@@ -189,17 +189,21 @@ class GateTests(unittest.TestCase):
         self.sent, self.audit = [], []
         self.clock = FakeClock()
 
-    def gate(self, pipeline=False):
-        config = wc.RunConfig(True, frozenset(TABLE.families if pipeline else {"daily"}))
-        endpoints = {"pipeline": wc.Endpoint("pipeline", pipeline_session())} if pipeline else \
-                    {"daily": wc.Endpoint("daily", daily_session())}
-        gate = wc.WebViewInputGate(FakeBridge(), config, endpoints=endpoints,
+    def gate(self):
+        gate = wc.WebViewInputGate(FakeBridge(), wc.RunConfig(True, frozenset(TABLE.families)),
+            endpoints={"pipeline": wc.Endpoint("pipeline", pipeline_session())},
             audit=SimpleNamespace(append=self.audit.append), send=self.send, policy=POLICY_ON,
-            clock=self.clock, decode=lambda blob: FakeImage(), frame_guard_enabled=pipeline,
+            clock=self.clock, decode=lambda blob: FakeImage(), frame_guard_enabled=True,
             run_control=self.control)
         gate.begin_task("Startup")
         gate.screencap()
         return gate
+
+    def permit(self, gate, point=(62, 429)):
+        """Synthetic completed parent recognition of the action at ``point``."""
+        action = TABLE.at(point, gate.config.families)[0]
+        token = gate.frame_permits.issue(action.nodes[0], action.id, 1, 2, FakeImage(), gate._frame)
+        self.assertTrue(gate.frame_permits.arm(token, 1, 2, action.nodes[0]))
 
     def send(self, session, request):
         self.sent.append(request)
@@ -214,6 +218,7 @@ class GateTests(unittest.TestCase):
                 def append(row):
                     old(row)
                     if row.get("result") == "intent": self.control.request_stop()
+                self.permit(gate)
                 if moment == "intent": gate.audit.append = append
                 else: self.control.request_stop()
                 self.assertFalse(gate.click(62, 429))
@@ -222,10 +227,8 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(gate.history[-1]["reason"], "run_stopped")
 
     def test_stop_in_final_binding_check_is_caught_before_send(self):
-        gate = self.gate(pipeline=True)
-        action = TABLE.at((62, 429), gate.config.families)[0]
-        token = gate.frame_permits.issue(action.nodes[0], action.id, 1, 2, FakeImage(), gate._frame)
-        self.assertTrue(gate.frame_permits.arm(token, 1, 2, action.nodes[0]))
+        gate = self.gate()
+        self.permit(gate)
         checks = []
         class Binding:
             def allows_click(binding, permit):
@@ -249,6 +252,7 @@ class GateTests(unittest.TestCase):
                     if fails: raise TimeoutError("unknown effect")
                     return {"ok": True, "attempted": True, "reason": "native_gesture_sent_postcondition_required"}
                 gate.send = send
+                self.permit(gate)
                 self.assertEqual(gate.click(62, 429), not fails)
                 self.assertEqual((gate.run_clicks, gate.history[-1]["result"]), (1, "unknown" if fails else "sent"))
                 self.assertFalse(gate.click(62, 429))
@@ -266,14 +270,15 @@ class GateTests(unittest.TestCase):
                     return True
                 self.control.input_event = event
                 gate = self.gate()
+                self.permit(gate)
                 self.assertEqual(gate.click(62, 429), phase == "sent")
                 self.assertEqual(gate.run_clicks, 0 if phase == "intent" else 1)
                 if phase == "sent": self.assertEqual(gate.history[-1]["result"], "sent")
         self.assertEqual(len(self.sent), 1)
 
     def test_stop_revokes_pending_but_never_refunds_issued_grant(self):
-        gate = self.gate(pipeline=True)
-        action = next(iter(wc.PIPELINE_SPENDING_ACTIONS))
+        gate = self.gate()
+        action = next(iter(wc.SPENDING_ACTIONS))
         gate.spend_gate = wc.SpendGate([action], clock=self.clock)
         gate.spend_gate.authorize(action, gate.latest_frame_sha256, "SC.Test.Authorize", capture_seq=1, frame_binding_seq=2)
         self.control.request_stop()
@@ -283,8 +288,8 @@ class GateTests(unittest.TestCase):
         self.assertFalse(wc.LiveSpendAuthority(gate).can_spend(action))
 
     def test_stop_during_authorize_revokes_new_grant_without_refunding(self):
-        gate = self.gate(pipeline=True)
-        action = next(iter(wc.PIPELINE_SPENDING_ACTIONS))
+        gate = self.gate()
+        action = next(iter(wc.SPENDING_ACTIONS))
         gate.spend_gate = wc.SpendGate([action], clock=self.clock)
         original = gate.spend_gate.authorize
         def authorize(*args, **kwargs):

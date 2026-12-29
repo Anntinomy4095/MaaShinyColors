@@ -30,6 +30,67 @@ def run_node(script):
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class TaskPageJsTests(unittest.TestCase):
+    def test_wing_takeover_ack_is_bound_to_one_run(self):
+        result = run_node(STUBS +
+            "const { lastRunLine } = await import('./ui/components/wing-panel.js');"
+            "const { saveAcks, loadAcks } = await import('./ui/components/acks.js');"
+            "let stored; globalThis.localStorage = {setItem: (k,v)=>{stored=v}, getItem: ()=>stored};"
+            "saveAcks({...loadAcks(), wingRun:'first'}); const acks = loadAcks();"
+            "const run = {mode:'supervised_wing',started_at:'first',tasks:[{name:'AutoProduce',status:'failed'}]};"
+            "console.log(JSON.stringify([acks.wingRun,lastRunLine({runs:[run],acks}, {})]));")
+        self.assertEqual(result, ["first", None])
+
+    def test_last_run_lines_render_orange_notice_and_route_stage283_home(self):
+        out = run_node(STUBS +
+            "class FakeNode {}; globalThis.Node = FakeNode;"
+            "class FakeEl extends FakeNode {"
+            "  constructor(tag) { super(); this.tagName = tag.toUpperCase(); this.dataset = {}; this.style = {}; this.children = []; this._attrs = {}; this._cls = new Set();"
+            "    this.classList = { contains: (c) => this._cls.has(c), add: (...a) => a.forEach((c) => this._cls.add(c)), remove: (...a) => a.forEach((c) => this._cls.delete(c)) }; }"
+            "  get className() { return [...this._cls].join(' '); }"
+            "  set className(v) { this._cls.clear(); String(v || '').split(/\\s+/).filter(Boolean).forEach((c) => this._cls.add(c)); }"
+            "  setAttribute(k, v) { this._attrs[k] = String(v); if (k === 'class') this.className = v; }"
+            "  getAttribute(k) { return this._attrs[k] ?? null; }"
+            "  append(...nodes) { this.children.push(...nodes.filter((n) => n != null && n !== false)); }"
+            "  addEventListener() {} querySelector() { return null; }"
+            "}"
+            "const { h } = await import('./ui/components/dom.js');"
+            "const makeEl = (tag) => new FakeEl(tag);"
+            "globalThis.document = { createElement: makeEl, createElementNS: (_, t) => makeEl(t), createDocumentFragment: () => makeEl('#frag'), createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }) };"
+            "const { lastRunLine } = await import('./ui/components/wing-panel.js');"
+            "const { lastStage283RunLine } = await import('./ui/components/stage283-auto.js');"
+            "const { attentionItems } = await import('./ui/components/daily-panel.js');"
+            "const { saveAcks, loadAcks } = await import('./ui/components/acks.js');"
+            "let stored; globalThis.localStorage = { setItem: (k, v) => { stored = v; }, getItem: () => stored };"
+            "saveAcks({ ...loadAcks(), s283Run: 'old' }); const acks = loadAcks();"
+            "const wFail = { mode: 'supervised_wing', started_at: '2026-12-28T10:00:00Z', tasks: [{ name: 'AutoProduce', status: 'failed', reason: 'options_unsettled' }] };"
+            "const wOk = { mode: 'supervised_wing', started_at: '2026-12-28T11:00:00Z', tasks: [{ name: 'AutoProduce', status: 'succeeded' }] };"
+            "const sFail = { mode: 'supervised_stage283', started_at: 'new', tasks: [{ name: 'Stage283Auto', status: 'stopped', reason: 'user_stop' }] };"
+            "const sAcked = { mode: 'supervised_stage283', started_at: 'old', tasks: [{ name: 'Stage283Auto', status: 'failed' }] };"
+            "const sOk = { mode: 'supervised_stage283', started_at: 'ok', tasks: [{ name: 'Stage283Auto', status: 'succeeded' }] };"
+            "const failEl = lastRunLine({ runs: [wFail], acks, run: { active: false } }, { dismissWingRun() {}, openLogs() {} });"
+            "const okEl = lastRunLine({ runs: [wOk], acks, run: { active: false } }, {});"
+            "const sFailEl = lastStage283RunLine({ runs: [sFail], acks }, { dismissS283Run() {}, openLogs() {} });"
+            "const sAckedEl = lastStage283RunLine({ runs: [sAcked], acks }, {});"
+            "const sOkEl = lastStage283RunLine({ runs: [sOk], acks }, {});"
+            "const notes = attentionItems({ taskStatus: { Stage283Auto: { status: 'failed', reason: 'boom' } }, runs: [], acks, ledger: [], profile: { tasks: [] }, schema: { tasks: [] }, host: { connected: true } }, '2026-12-28');"
+            "const sNote = notes.find((n) => n.key === 'task:Stage283Auto');"
+            "console.log(JSON.stringify({"
+            "  wFailNotice: failEl.classList.contains('wing-last-notice'),"
+            "  wFailTodo: failEl.children[0].classList.contains('todo'),"
+            "  wOkClass: okEl.className,"
+            "  sFailNotice: sFailEl.classList.contains('s283a-last-notice'),"
+            "  sFailTodo: sFailEl.children[0].classList.contains('todo'),"
+            "  sAckedNull: sAckedEl === null,"
+            "  sOkNull: sOkEl === null,"
+            "  sTab: sNote?.tab || null,"
+            "}));")
+        self.assertEqual(out, {
+            "wFailNotice": True, "wFailTodo": True, "wOkClass": "wing-last",
+            "sFailNotice": True, "sFailTodo": True, "sAckedNull": True, "sOkNull": True,
+            "sTab": "produce",
+        })
+
+
     PRELUDE = (STUBS +
                "const m = await import('./ui/components/task-panel.js');"
                "const { readFileSync } = await import('node:fs');"

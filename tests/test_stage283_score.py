@@ -72,7 +72,6 @@ class HandTests(unittest.TestCase):
             self.assertEqual(stage283_advisor.main(["--hand", "S2 S3 S4", "--require-five", "--max-cards", "4"]), 0)
         self.assertIn("小于舞台所需的 5 张", output.getvalue())
 
-    @unittest.skipUnless(stage283_advisor.INSIGHT_CATALOG.is_file(), "需要 283 Stage 心得目录")
     def test_catalog_insights_stack_photo_and_insight_retriggers(self):
         with patch("sys.stdout", new_callable=StringIO) as output:
             stage283_advisor.main([
@@ -83,7 +82,6 @@ class HandTests(unittest.TestCase):
         # Each non-retrigger photo scores twice from Double Appeal. S4r scores four times.
         self.assertIn("664 × 72 × 5 = 239,040 pt", output.getvalue())
 
-    @unittest.skipUnless(stage283_advisor.INSIGHT_CATALOG.is_file(), "需要 283 Stage 心得目录")
     def test_wiki_historical_flush_example(self):
         with patch("sys.stdout", new_callable=StringIO) as output:
             stage283_advisor.main([
@@ -109,7 +107,6 @@ class HandTests(unittest.TestCase):
         first = self.best("S10x1.4 S2+s4 S4 S6 S8")
         self.assertEqual((last.points, first.points), (1232, 1056))
 
-    @unittest.skipUnless(stage283_advisor.INSIGHT_CATALOG.is_file(), "需要 283 Stage 心得目录")
     def test_turn_insight_multiplication_uses_input_order(self):
         add = "天性のセンス"
         multiply = "完璧な統一感"
@@ -118,13 +115,11 @@ class HandTests(unittest.TestCase):
                 stage283_advisor.main(["--hand", "S2 S4 S6 S8 S10", "--insight", left, "--insight", right])
                 self.assertIn(f"= {expected} pt", output.getvalue())
 
-    @unittest.skipUnless(stage283_advisor.INSIGHT_CATALOG.is_file(), "需要 283 Stage 心得目录")
     def test_insight_can_score_all_submitted_cards_without_changing_role(self):
         with patch("sys.stdout", new_callable=StringIO) as output:
             stage283_advisor.main(["--hand", "S5 L5 O7+t20", "--insight", "フィルムに焼き付く一瞬"])
         self.assertIn("一对  57 × 2 × 1 = 114 pt", output.getvalue())
 
-    @unittest.skipUnless(stage283_advisor.INSIGHT_CATALOG.is_file(), "需要 283 Stage 心得目录")
     def test_insight_can_change_role_size_and_match_roles_contained_in_a_flush(self):
         with patch("sys.stdout", new_callable=StringIO) as output:
             stage283_advisor.main([
@@ -132,7 +127,6 @@ class HandTests(unittest.TestCase):
             ])
         self.assertIn("同花  154 × 4 × 1 = 616 pt", output.getvalue())
 
-    @unittest.skipUnless(stage283_advisor.INSIGHT_CATALOG.is_file(), "需要 283 Stage 心得目录")
     def test_insight_requires_current_turn_state_and_rejects_unsupported_scoring(self):
         for insight, expected in (("背水の陣", "--changes-left"), ("アンコール", "暂无法估算")):
             with self.subTest(insight=insight), patch("sys.stderr", new_callable=StringIO) as error:

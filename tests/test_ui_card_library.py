@@ -47,7 +47,7 @@ class CardLibraryUiTests(unittest.TestCase):
             "const done=m.cardDetailsStatus({card_library:{supported:true,state:'done',last:{cards_complete:true,local_cards:1522}}});"
             "console.log(JSON.stringify({fresh,busy,done}));")
         self.assertEqual((out["fresh"]["ready"], out["fresh"]["minutes"]), (False, 30))
-        self.assertEqual((out["busy"]["ready"], out["busy"]["minutes"]), (False, 22))      # 1122 left x 1.15 s (2026-12-15)
+        self.assertEqual((out["busy"]["ready"], out["busy"]["minutes"]), (False, 22))      # 1122 left x 1.15 s
         self.assertTrue(out["done"]["ready"])
 
     def test_wing_banner_shows_until_details_are_complete(self):

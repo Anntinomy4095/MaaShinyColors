@@ -12,6 +12,7 @@ from agent.core import wing_nav as nav
 from agent.core import wing_skill_panel as wsp
 from agent.core import wing_sp
 from agent.core import wing_unit_check as wuc
+from tests.private_frames import needs_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 REC2 = ROOT / "dev_assets/private/recordings/wing-demo2-20261006-0106-02"
@@ -464,6 +465,9 @@ class NativeFrameTests(unittest.TestCase):
         screen = self.classifier.classify(frame).screen
         return screen, wsc.read_screen(screen, self.classifier.evaluator, frame)
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000011.png",
+                 "recordings/wing-demo2-20261006-0106-02/frame-000077.png",
+                 "recordings/wing-demo2-20261006-0106-02/frame-000161.png")
     def test_minigame_pages(self):
         cases = {6: "MinigameTop", 43: "MinigameCourse", 11: "MinigameRules", 75: "MinigameGame", 77: "MinigameGame",
                  161: "MinigameResult", 172: "MinigameResult", 131: "MinigameResult", 54: "MinigameMenu",
@@ -500,6 +504,7 @@ class NativeFrameTests(unittest.TestCase):
             x, y, w, h = nav.TARGETS[intent][0]
             self.assertTrue(x <= point[0] <= x + w and y <= point[1] <= y + h, (intent, point))
 
+    @needs_frames("recordings/wing-demo3-20261006-1643-03/frame-000190.png")
     def test_home_and_produce_select(self):
         screen, r = self.read(REC3, OCR3, 190)
         self.assertEqual(screen, "Home")
@@ -510,6 +515,7 @@ class NativeFrameTests(unittest.TestCase):
         screen, r = self.read(REC3, OCR3, 218)
         self.assertEqual((screen, r["difficulty"]), ("ProduceSelect", "beginner"))
 
+    @needs_frames("recordings/wing-demo2-20261006-0106-02/frame-000744.png")
     def test_replace_dialog_buttons(self):
         from agent.core import wing_screen as wsc
         frame = self.frame(REC2, OCR2, 744)

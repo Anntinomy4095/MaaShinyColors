@@ -54,6 +54,7 @@ class ActionTableTests(unittest.TestCase):
                "match-play-skip", "match-play-next-stage", "match-play-area-select", "match-play-retry", "match-play-lose-close", "fes-ticket-skip-open", "fes-ticket-dialog-open", "fes-ticket-plus", "fes-ticket-dialog-cancel", "fes-ticket-review", "fes-ticket-use", "fes-ticket-confirm-cancel", "fes-ticket-result-close", "fes-ticket-skip-cancel", "fes-ticket-empty-close", "live-card-1", "live-card-2", "live-card-3", "live-memory-appeal", "live-memory-film", "live-memory-skip", "live-judge-vo",
                "live-judge-da", "live-judge-vi", "live-appeal-timing", "live-speed-toggle", "live-report-ok", "live-record-dismiss",
                "home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
+               "business-points-close",
                "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
                "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page",
                "business-reward-redispatch", "business-dispatch-decide", "business-select-change-1",
@@ -239,7 +240,7 @@ class ActionTableTests(unittest.TestCase):
                  "grade-mode-rehearsal", "grade-rehearsal-easy", "grade-rehearsal-normal", "grade-rehearsal-hard",
                  # 2026-10-11 live: the edge strips missed (an off-button tap closed 獲得報酬 like OK), so the business
                  # bottom-right buttons now sit on the button body; node-bound (SC.Business.*), overlap rule above.
-                 "business-reward-redispatch", "business-dispatch-decide"}
+                 "business-points-close", "business-reward-redispatch", "business-dispatch-decide"}
         daily = [a for a in enabled if not a.family.startswith("wing-") and a.family not in {"present", "mission-claim", "knowhow-scan"}
                  and a.id not in popup]
         for index, first in enumerate(daily):
@@ -309,6 +310,7 @@ class ActionTableTests(unittest.TestCase):
         # 差し入れ作成 / stamina / soda are never actions.
         self.assertEqual([a.id for a in self.table.actions if a.family == "business"],
                          ["home-business", "business-slot-complete-1", "business-slot-complete-2", "business-slot-complete-3",
+                          "business-points-close",
                           "business-report-next", "business-slot-open-1", "business-slot-open-2", "business-slot-open-3",
                           "business-bulk-complete", "business-bulk-dispatch", "business-report-next-page",
                           "business-reward-redispatch", "business-dispatch-decide", "business-select-change-1",

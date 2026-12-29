@@ -107,7 +107,7 @@ export function scheduleStep(memory, { entries, log = {}, now, busy = () => null
 
 // ---------------------------------------------------------------- what an entry runs
 /** Daily tasks that finished after the start time `at`: a start that had to wait, or a program opened later, does not run
- *  them a second time. A task done before `at` runs again (user 2026-12-25). */
+ *  them a second time. A task done before `at` runs again. */
 const doneSince = (state, at, day) => { const today = liveTodayStatuses(dayRuns(state).filter((r) => Date.parse(r.finished_at || r.started_at) >= at), day);
   return (name) => !isOwnRun(name) && today[name] === "succeeded"; };
 /** The tasks the start at `at` runs, in list order. A daily task whose result today is still uncertain is left out; a
@@ -192,7 +192,7 @@ function pickTasks(state, title, names, tasks, onOk, { okText, needed = false } 
 }
 /** Tick the tasks of one entry; 确定 saves. */
 export const openScheduleTasks = (state, entry, onSave) => pickTasks(state, `${entry.time} 的任务`, scheduleTasks(state), entry.tasks, onSave);
-/** 「再次运行」 (user 2026-12-25): tasks for one more run today; the ticks of the 任务 list stay as they are. */
+/** 「再次运行」: tasks for one more run today; the ticks of the 任务 list stay as they are. */
 export const openRerun = (state, onRun) => pickTasks(state, "再次运行", scheduleTasks(state).filter((n) => taskShown(state, n)), [], onRun, { okText: "开始", needed: true });
 
 function entryRow(state, actions, entries, entry, now) {

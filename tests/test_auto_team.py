@@ -30,6 +30,12 @@ def owned(**lb):
 
 
 class AutoTeamTests(unittest.TestCase):
+    def test_ur_supports_compete_for_one_slot(self):
+        lib = {**CARDS, "2001": s("A", "S_UR", [MASTERY]), "2003": s("B", "S_UR", [MASTERY])}
+        team = at.choose(owned(**{"2001": 4, "2003": 4}), lib)
+        self.assertEqual(len(team["s_cards"]), 4)
+        self.assertEqual({"2001", "2003"} & {*team["s_cards"], team["guest"]}, {"2001"})
+
     def test_mastery_by_level(self):
         self.assertEqual(at.mastery(CARDS["2001"], 80), 3.0)
         self.assertEqual(at.mastery(CARDS["2001"], 70), 1.0)

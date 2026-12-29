@@ -70,7 +70,7 @@ internal sealed class UiCardReset(
         catch (JsonException) { return false; }
     }
 
-    private static void CheckPath(string anchor, string path)
+    internal static void CheckPath(string anchor, string path)
     {
         var full = Path.GetFullPath(path);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(anchor));

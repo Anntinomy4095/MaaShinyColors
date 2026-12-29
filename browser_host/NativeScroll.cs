@@ -29,10 +29,6 @@ internal static class NativeScroll
         return scaled == 0 ? Math.Sign(delta) : scaled;
     }
 
-    internal static void Send(string action, Point point, Action<CoreWebView2MouseEventKind, CoreWebView2MouseEventVirtualKeys, uint, Point> send,
-        uint? lines = null) =>
-        SendDelta(DailyNavigationPolicy.FixedWheelDelta(action), point, send, lines);
-
     /// <summary>Pipeline wheel actions: fixed delta from the embedded table (±60/±120/±240), scaled to the
     /// system wheel setting so one action scrolls the same distance on every PC.</summary>
     internal static void SendDelta(int delta, Point point, Action<CoreWebView2MouseEventKind, CoreWebView2MouseEventVirtualKeys, uint, Point> send,

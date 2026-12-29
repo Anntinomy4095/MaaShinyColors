@@ -6,6 +6,7 @@ import unittest
 from agent.core import wing_nav as nav, wing_skill_panel as wsp, wing_sp_view as view
 from tests.test_wing_sp_catalog import catalog, KNOWN
 from tests import test_wing_sp_learning as learning
+from tests.private_frames import needs_frames
 
 runtime, DEMO3, OCR3 = learning.runtime, learning.DEMO3, learning.OCR3
 
@@ -384,6 +385,7 @@ class RuntimeRoutesTests(unittest.TestCase):
 
 @unittest.skipUnless(DEMO3.is_file() and OCR3.is_file(), "private native sample absent")
 class SmallViewNativeTests(unittest.TestCase):
+    @needs_frames("recordings/wing-demo3-20261006-1643-03/frame-000624.png")
     def test_recorded_zoom_pair_and_moved_view(self):
         reader = learning.NativeFrameTests()
         normal = reader.read(DEMO3, OCR3, 624, "Review")["panel"]
