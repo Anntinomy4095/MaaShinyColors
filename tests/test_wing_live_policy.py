@@ -37,6 +37,39 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(wlp.target_judge(judges(left=("Vo", "Da", "Vi")), primary="Vo", estimate=None)["reason"],
                          "no_judge_present")
 
+    def test_balanced_target_weighs_the_hand_against_the_judges_stars(self):
+        """「按属性」: worth = best card on the judge (own attribute x2) x the judge's stars 40 / 30 / 20 (Da 1, Vi 2, Vo 3)."""
+        def target(*cards, js=None, stats=None):
+            hand = [{"slot": i, "attribute": a, "multiplier": m} for i, (a, m) in enumerate(cards, 1)]
+            return wlp.balanced_target(js or judges(), hand, stats)
+        self.assertEqual(target(("Vi", 2), ("Vi", 2), ("Vo", 2)), {"attribute": "Vi", "reason": "balanced_trend2"})
+        self.assertEqual(target(("Da", 2), ("Vi", 2), ("Vo", 2))["attribute"], "Da")
+        self.assertEqual(target(("Vo", 2), ("Vo", 2), ("Vo", 2))["attribute"], "Da")      # 80 : 80 -> the better trend
+        self.assertEqual(target(("Vo", 4), ("Vi", 2), ("Da", 2), stats={"Vo": 900, "Da": 300, "Vi": 300})["attribute"], "Da")
+        self.assertEqual(target(("Vi", None), ("Vo", 3), ("Vo", 3))["attribute"], "Vi")   # unread = the hand's average
+        self.assertEqual(target(("Vi", 2), js=judges(left=("Vi",)))["attribute"], "Da")
+        self.assertIsNone(target(("Vi", 2), js=judges((None, 1, 2))))
+        self.assertIsNone(target(("Vi", 2), js=judges(left=("Vo", "Da", "Vi"))))
+
+    def test_balanced_plan_keeps_the_limited_auditions_rule_and_a_stable_target(self):
+        live = {"judges": judges(), "options": [{"id": f"card{i}", "attribute": "Vi"} for i in (1, 2, 3)]}
+        cards = {"k": {"sig": [9] * 72, "attribute": "Vi", "multiplier": 2.0}}
+        sigs = [[9] * 72, [90] * 72, [200] * 72]
+        memory = SimpleNamespace(live_step=None, live_cards=cards)
+        step = lambda phase, **kw: wlp.plan_turn(  # noqa: E731
+            {"live_phase": phase, "live_state": live, "hand_sigs": sigs, **kw}, memory, primary="Vi", estimate=None,
+            stats=None, balanced=True, special_rule=kw.pop("rule", None))
+        self.assertEqual(step("select_card")["target"]["reason"], "balanced_trend2")
+        memory.live_step = {"step": "card", "slot": 1, "sigs": sigs, "switches": 3, "inspected": [1, 2, 3]}
+        tip = {"name": "x", "multiplier": 2.0, "attribute": "Vi", "appeal": 1300, "buff": 20}
+        judge = step("select_judge", selected_card=1, tooltip=tip)
+        self.assertEqual((judge["action"], judge["index"], judge["reason"]), ("judge", 3, "balanced_trend2"))
+        # S3 limited audition: the guide's judge first (Vi is trend 2; the primary Vo is not trend 1)
+        memory.live_step = None
+        rule = wlp.plan_turn({"live_phase": "select_card", "live_state": live, "hand_sigs": sigs}, memory, primary="Vo",
+                             estimate=None, stats=None, balanced=True, special_rule="trend2")
+        self.assertEqual(rule["target"]["reason"], "special_spear_trend2")
+
     def test_card_choice(self):
         hand = [{"slot": 1, "attribute": "Vo", "multiplier": 3.5, "appeal": 1315, "buff": 80},
                 {"slot": 2, "attribute": "Vo"}, {"slot": 3, "attribute": "Vo"}]
@@ -118,6 +151,102 @@ class ExcellentCardTests(unittest.TestCase):
         self.assertEqual(wsc.live_phase(shown + tip, hand), "select_judge")
         self.assertIsNone(wsc.live_phase(shown + tip + [("Perfect!", (420, 300, 200, 60))], hand))
         self.assertIsNone(wsc.live_phase(shown + tip, wsc.live_hand([shown[0], ("Da.", shown[1][1])])))
+
+    def test_raised_card_without_its_label_is_read_from_the_icon_and_the_tooltip(self):
+        """Issues 2026-12-28/30: four Lives waited ~80 polls and stopped, the raised card's 「Vi.」 was never read."""
+        import numpy as np
+        from agent.core import wing_screen as wsc
+        shown = [("Vo.", (452, 643, 32, 22)), ("Vo.", (906, 637, 39, 34))]
+        tip = [("ビジュアルアピール", (492, 491, 172, 22)), ("Visual1倍アピール", (496, 517, 144, 23))]
+        dx, w, y, h = wsc.LIVE_ATTRIBUTE_BOX
+        x = wsc.LIVE_HAND_SLOTS[1][0] + dx
+
+        def frame(top):
+            image = np.full((720, 1280, 3), (250, 200, 230), dtype=np.uint8)
+            image[top:top + h, x:x + w] = (250, 160, 40)
+            return image
+        raised, lowered = frame(y - wsc.LIVE_ATTRIBUTE_LIFT), frame(y)
+        hand = wsc.live_hand(shown + tip, raised)
+        self.assertEqual(hand[1], {"slot": 2, "attribute": "Vi", "raised": True})
+        self.assertEqual(wsc.live_phase(shown + tip, hand), "select_judge")
+        # No tooltip, another attribute in it, or a lowered icon (also shown under turn banners): stays unread.
+        other = [("ダンスアピール", (492, 491, 172, 22)), ("Dance1倍アピール", (496, 517, 144, 23))]
+        for texts, image in ((shown, raised), (shown + other, raised), (shown + tip, lowered)):
+            hand = wsc.live_hand(texts, image)
+            self.assertIsNone(hand[1]["attribute"])
+            self.assertIsNone(wsc.live_phase(texts, hand))
+        # The label line recognised at the icon's own place answers for either position when it agrees with the colour.
+        asked = []
+
+        def line(text):
+            return lambda roi: asked.append(roi) or ([(text, roi)] if text else [])
+        for image, is_raised, phase in ((lowered, False, "select_card"), (raised, True, None)):
+            for text in ("Vi.", "vi.", "via"):
+                hand = wsc.live_hand(shown, image, line(text))
+                self.assertEqual((hand[1]["attribute"], hand[1]["raised"]), ("Vi", is_raised))
+            self.assertEqual(wsc.live_phase(shown, hand), "select_judge" if is_raised else phase)
+            for text in ("Da.", "d", "C", ""):
+                self.assertIsNone(wsc.live_hand(shown, image, line(text))[1]["attribute"])
+        self.assertEqual({roi[1] for roi in asked}, {y, y - wsc.LIVE_ATTRIBUTE_LIFT})
+
+    def test_a_turn_number_the_detector_skips_needs_two_equal_lines(self):
+        import numpy as np
+        from agent.core import wing_screen as wsc
+        image, label = np.full((720, 1280, 3), 200, dtype=np.uint8), ("TURN", (8, 2, 106, 43))
+
+        def turn(texts, *lines):
+            answers = dict(zip(wsc.LIVE_TURN_BOXES, lines))
+            return wsc.read_live(texts, image, lambda roi: [(answers[roi], roi)] if answers.get(roi) else [])["turn"]
+        self.assertEqual(turn([label], "TURN 4", "4"), 4)
+        self.assertEqual(turn([label, ("2", (136, 6, 26, 35))], "TURN 4", "4"), 2)      # a detected number stays
+        for texts, lines in (([label], ("TURN 4", "1")), ([label], ("TURN", "4")), ([label], ("TURN 4", "")), ([], ("TURN 4", "4"))):
+            self.assertIsNone(turn(texts, *lines))
+
+    def test_a_hand_read_from_icons_is_played_after_two_equal_frames(self):
+        from agent.core import produce_config as pc
+        from agent.core import wing_nav as nav
+        config = pc.ProduceConfig.from_dict(pc.default_config("true_end"))
+        rt = nav.WingNavRuntime(nav.RunMemory.from_produce_config(config))
+        rt.begin()
+
+        def frame(attributes, by_icon=True, phase="select_card"):
+            return {"auto": "OFF", "speed": 3, "turn": 1, "live_phase": phase, "selected_card": None,
+                    "hand_by_icon": by_icon, "hand_sigs": [None] * 3, "tooltip": None, "live_state": {
+                        "turn": 1, "options": [{"id": f"card{i}", "attribute": a} for i, a in enumerate(attributes, 1)],
+                        "judges": [{"attribute": a, "trend_rank": n, "left": False, "our_dealt": 0}
+                                   for n, a in enumerate(("Vo", "Da", "Vi"), 1)]}}
+        vo, vi = frame(("Vo", "Da", "Vi")), frame(("Vi", "Da", "Vi"))
+        for shown in (vo, vi, frame((), phase=None), vi):          # changing hands and animations are never played
+            self.assertEqual(rt.decide("Live", shown).reason, "live:phase_unread")
+        self.assertEqual(rt.decide("Live", vi).action, "click")
+        rt.begin()
+        self.assertEqual(rt.decide("Live", frame(("Vo", "Da", "Vi"), by_icon=False)).action, "click")
+
+    def test_a_hand_nobody_recognises_is_played_from_the_tapped_card_and_its_tooltip(self):
+        from agent.core import produce_config as pc
+        from agent.core import wing_nav as nav
+        config = pc.ProduceConfig.from_dict(pc.default_config("true_end"))
+        rt = nav.WingNavRuntime(nav.RunMemory.from_produce_config(config))
+        rt.begin()
+
+        def frame(phase, options, tip=None, turn=1):
+            return {"auto": "OFF", "speed": 3, "turn": turn, "live_phase": phase, "selected_card": None, "hand_by_icon": True,
+                    "hand_sigs": [None] * 3, "tooltip": None, "open_tooltip": tip, "live_state": {
+                        "turn": turn, "options": [{"id": f"card{i}", "attribute": "Unread"} for i in range(1, options + 1)],
+                        "judges": [{"attribute": a, "trend_rank": n, "left": False, "our_dealt": 0}
+                                   for n, a in enumerate(("Vo", "Da", "Vi"), 1)]}}
+        tip = {"name": "x", "multiplier": 4.0, "attribute": "Da", "appeal": 200, "buff": 0}
+        self.assertEqual(rt.decide("Live", frame(None, 0, tip)).action, "wait")          # nothing tapped yet
+        rt.decide("Live", frame("select_card", 3))
+        tapped = []
+        for _ in range(12):
+            d = rt.decide("Live", frame("select_card", 3) if not tapped else frame(None, 0, tip))
+            if d.action == "click":
+                tapped.append(d.intent)
+            if d.intent and d.intent.startswith("live_judge_"):
+                break
+        self.assertEqual((tapped[0], tapped[-1]), ("live_card_1", "live_judge_1"))
+        self.assertLessEqual(len(tapped), 4)                                             # at most two more cards inspected
 
 
 class StarterCardTests(unittest.TestCase):
@@ -207,7 +336,8 @@ class ReaderTests(unittest.TestCase):
                  ("％UP[3ターン]/自身のメンタルを10%", (494, 532, 291, 26)), ("Vo.", (580, 424, 42, 22)),
                  ("1315+80%", (636, 426, 110, 18))]
         self.assertEqual(wlp.parse_tooltip(texts), {"name": "にゃんにゃんにゃ~ん♡+", "multiplier": 5.0,  # NFKC (～→~)
-                                                    "attribute": "Vo", "appeal": 1315, "buff": 80})
+                                                    "attribute": "Vo", "appeal": 1315, "buff": 80,
+                                                    "appeals": [["Vo", 5.0, False, None]], "buffs": [["Vo", 60, 3]]})
         cut = [("DIVEIN!+", (492, 541, 93, 24)), ("Voca|5倍アピール/4ターンの間回邇時", (493, 566, 288, 24)),
                ("Vo.", (576, 476, 41, 20)), ("1315+80%", (638, 475, 108, 22))]
         self.assertEqual(wlp.parse_tooltip(cut)["multiplier"], 5.0)
@@ -230,7 +360,7 @@ class ReaderTests(unittest.TestCase):
                 return box if tuple(node.get("roi", ())) == wsc.LIVE_TOOLTIP_ROI else whole
 
         def live(phase, tip):
-            return lambda texts, image: {"live_phase": phase, "tooltip": tip}
+            return lambda texts, image, read_line: {"live_phase": phase, "tooltip": tip}
         evaluator = wsc.Evaluator(wsc.load_nodes(), Backend())
         frame = wsc.Frame(whole)
         with mock.patch.object(wsc, "read_live", live("select_judge", wlp.parse_tooltip(whole))):

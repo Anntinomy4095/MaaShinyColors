@@ -508,7 +508,7 @@ def build_cards(out_dir, manifest, kind="S", prefer=DEFAULT_PREFER, *, reuse_ids
                     temp = target.with_suffix(".png.tmp")
                     image.save(temp, format="PNG")
                     rendered = sha256(temp)
-                    temp.replace(target)
+                    publish(temp, target)
                 used = name
                 break
             except OSError as error:

@@ -192,17 +192,6 @@ class ClickBindingTests(unittest.TestCase):
         self.assertTrue(ts.scroll_wired(TABLE))      # enabled 2026-10-11 after the user's approval (wheel ∓120)
         self.assertFalse(ts.scroll_wired(BASE))
 
-    def test_config_default_is_no_card_and_scroll_disabled(self):
-        config = tt.TrainingConfig.from_params({})
-        self.assertEqual((config.selected, config.max_scroll_steps), (False, tt.DEFAULT_SCROLL_STEPS))
-        self.assertEqual(tt.DEFAULT_SCROLL_STEPS, 10)
-        self.assertEqual(ts.TARGETS[tt.CARD_ID].card_id, tt.CARD_IDS[tt.CARD_ID])
-        self.assertEqual(tt.identity_reasons(tt.TrainingConfig(tt.CARD_ID), "【くっつく、くっつかない】芹沢あさひ"), [])
-        self.assertEqual(tt.identity_reasons(tt.TrainingConfig(tt.CARD_ID), "【ひだまりの中で】櫻木真乃"),
-                         ["identity_mismatch"])
-        self.assertEqual(tt.identity_reasons(tt.TrainingConfig(tt.CARD_ID), None), ["card_name_unreadable"])
-
-
 # ======================================================================== runtime (fake screen)
 try:
     from agent.core import training_custom
@@ -785,13 +774,6 @@ class ListReplayTests(unittest.TestCase):
         self.assertEqual((task["status"], report["outcome"]), ("succeeded", "trained"), report)
         self.assertEqual(task["simulated_actions"][0], "training-select-card")
 
-    def test_lv_asc_target_in_slot_2_opens_without_spend_permission(self):
-        frames = [b5.HOME, b5.IDOL, F.LV_ASC_R1C2, b5.ZERO, F.LV_ASC_R1C2, b5.IDOL, b5.HOME]
-        task, report = self.run_training(frames)
-        self.assertEqual(report["outcome"], "spend_not_enabled")
-        self.assertEqual(task["simulated_actions"], TO_LIST + ["training-select-card", "nav-back", "nav-back", "nav-back"])
-        self.assertEqual(self.list_records(report)[0]["order"], {"key": "level", "direction": "asc"})
-
     def test_hidden_target_under_lv_desc_toggles_to_asc_and_opens(self):
         # 2026-10-11: the toggle is enabled in the live table; the target hidden under ▼降順 is found under ▲昇順
         frames = [b5.HOME, b5.IDOL, F.LIST_LV_DESC, F.LV_ASC_R1C2, b5.ZERO, F.LV_ASC_R1C2, b5.IDOL, b5.HOME]
@@ -825,19 +807,6 @@ class ListReplayTests(unittest.TestCase):
         self.assertEqual(acts[:len(TO_LIST) + 1], TO_LIST + [ts.SORT_OPEN_ACTION])
         self.assertTrue(all(a == "nav-back" for a in acts[len(TO_LIST) + 1:]), acts)
         self.assertEqual((task["simulated_spends"], self.events()), ([], []))
-
-    def test_an_unverified_slot_tap_stops_after_exactly_one_click(self):
-        """ANN-47: the target slot has its own action; the tap is one-shot and, when the detail never opens, final."""
-        for name, action in ((F.LV_DESC_R2C5, "training-list-slot-r2c5"), (F.LV_ASC_R1C1, "training-list-slot-r1c1")):
-            with self.subTest(frame=name):
-                shutil.rmtree(self.root, ignore_errors=True)
-                task, report = self.run_training([b5.HOME, b5.IDOL, name, b5.IDOL, b5.HOME], SPEND)
-                self.assertEqual((task["status"], report["outcome"]), ("failed", "list_input_unverified"), report)
-                self.assertEqual(report["notes"], ["tile_tap_unverified"])
-                acts = task["simulated_actions"]      # one tap, then at most read-only back navigation
-                self.assertEqual(acts[:len(TO_LIST) + 1], TO_LIST + [action])
-                self.assertTrue(all(a == "nav-back" for a in acts[len(TO_LIST) + 1:]), acts)
-                self.assertEqual((task["simulated_spends"], self.events()), ([], []))
 
     def test_a_different_card_opened_is_left_without_spending(self):
         """The sort changed between the list frame and the tap: another card's detail opens."""

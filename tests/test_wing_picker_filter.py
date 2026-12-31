@@ -209,6 +209,16 @@ class RecordedPopupTests(unittest.TestCase):
         self.assertEqual(got, [("IdolPicker", F["open"]), ("TeamFilter", F["down"]), ("TeamFilter", F["tick"]),
                                ("TeamFilter", F["apply"]), ("IdolPicker", "wait"), ("IdolPicker", "picker_tile_r1c7")])
 
+    @needs_frames("wing_samples/2026-12-31/picker-lv-ascending-last-row.png")
+    def test_last_row_of_an_ascending_list(self):
+        frame = ROOT / "dev_assets/private/wing_samples/2026-12-31/picker-lv-ascending-last-row.png"
+        screen, reading = self.observe(frame)
+        header = reading["picker_header"]
+        self.assertEqual((screen, header["key"], header["direction"], header["filter_off"]),
+                         ("IdolPicker", "Lv順", "asc", False))
+        found = wte.find_tile(reading["picker_tiles"], reading["picker_offset"], None, "2040050080")
+        self.assertEqual((found.get("intent"), found.get("verified")), ("picker_tile_b_r3c2", True))
+
     @unittest.skipUnless(LONG_POPUP.is_dir(), "training popup captures not available")
     def test_long_support_popup_is_read(self):
         screen, reading = self.observe(LONG_POPUP / "list-filter-popup.png")      # title top left, no idol in view

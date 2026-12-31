@@ -440,12 +440,12 @@ export function stage283LoopText(loop) {
   return [`连跑 ${loop.finished ?? 0}/${loop.planned} 局`, STAGE283_LOOP_END[loop.ended]].filter(Boolean).join(" · ");
 }
 
-/** The run's post-Produce new-book reads (one per W.I.N.G. run) added up: {read, new, hits, locked, lockUncertain}, or null. */
+/** The run's post-Produce new-book reads (one per W.I.N.G. run) added up: {read, new, hits, locked, sold, money, lockUncertain}, or null. */
 export function knowhowAfterReading(readings, runId = null) {
   const rows = (readings || []).filter((r) => r?.kind === "knowhow_after" && r.readings && (!runId || r.run_id === runId)).map((r) => r.readings);
   if (!rows.length) return null;
   const sum = (key) => rows.reduce((n, r) => n + (Number.isInteger(r[key]) && r[key] > 0 ? r[key] : 0), 0);
-  return { read: rows.every((r) => r.read === true), new: sum("new"), hits: sum("hits"), locked: sum("locked"),
+  return { read: rows.every((r) => r.read === true), new: sum("new"), hits: sum("hits"), locked: sum("locked"), sold: sum("sold"), money: sum("money"),
     lockUncertain: rows.some((r) => r.lock_uncertain === true) };
 }
 
@@ -454,6 +454,7 @@ export function knowhowAfterText(k) {
   if (!k) return "";
   if (!k.read) return "新书未读完";
   return [`新书 ${k.new} 本`, k.hits ? `补上目标 ${k.hits} 本` : "未补上目标", k.locked ? `锁定 ${k.locked} 本` : "",
+    k.sold ? `卖出 ${k.sold} 本${k.money ? ` +${k.money} マニー` : ""}` : "",
     k.lockUncertain ? "锁书结果不确定" : ""].filter(Boolean).join(" · ");
 }
 

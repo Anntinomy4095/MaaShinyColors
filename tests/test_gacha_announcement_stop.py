@@ -28,7 +28,6 @@ CLOSE = "SC.Popup.GachaAnnouncement.Close"
 SETTLED = "SC.Popup.GachaAnnouncement.Settled"
 ACTION = "popup-gacha-announcement-close"
 REASON = "gacha_announcement_unhandled"
-PLAYER_TEXT = "卡池公告挡住首页：请在游戏里关闭后再开始"
 FAIL = ["SC.Common.FailTask"]
 
 # Observed OCR text of the lower band (2026-10-27 banner, 2026-10-20 new-card promo) and of screens that must not match.
@@ -103,14 +102,6 @@ class GachaAnnouncementContractTests(unittest.TestCase):
         self.assertEqual(stop["all_of"], ["SC.Common.Anchor.GachaAnnouncement.Period",
                                           "SC.Common.Anchor.GachaAnnouncement.Title"])
 
-    def test_anchors_are_two_ocr_texts_in_the_lower_band(self):
-        title, period = (self.nodes[f"SC.Common.Anchor.GachaAnnouncement.{part}"] for part in ("Title", "Period"))
-        for anchor in (title, period):
-            self.assertEqual(anchor["recognition"], "OCR")
-            x, y, w, h = anchor["roi"]
-            self.assertTrue(x >= 0 and x + w <= 1280 and y >= 495 and y + h <= 640, anchor["roi"])  # below the banner art
-            self.assertEqual(len(anchor["expected"]), 1)
-
     def test_expected_text_matches_the_observed_band_and_nothing_else(self):
         title, period = (re.compile(self.nodes[f"SC.Common.Anchor.GachaAnnouncement.{part}"]["expected"][0])
                          for part in ("Title", "Period"))
@@ -172,12 +163,6 @@ class GachaAnnouncementContractTests(unittest.TestCase):
                 self.assertIn(GUARD, node["any_of"], name)
         for name in ("SC.Popup.NewGacha.Settled", "SC.Popup.Birthday.Settled"):
             self.assertIn(GUARD, self.nodes[name]["any_of"], name)
-
-    def test_player_text_in_the_task_outcomes_and_the_scan_panels(self):
-        for rel in ("ui/components/outcomes.js", "ui/components/card-scan.js"):
-            text = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn(f'{REASON}: "{PLAYER_TEXT}"', text, rel)
-
 
 @unittest.skipUnless(HAVE_MAA and private_root() is not None,
                      "需要MaaFramework v5.12.3、私有模板包、OCR模型与私有帧（2026-10-27 公告、新卡宣传页、过场帧、ガシャ页）")

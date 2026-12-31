@@ -67,13 +67,6 @@ class OptionTests(unittest.TestCase):
                 nav.RunOptions(**bad)
         self.assertIn("halo_route", nav.RunOptions.PARAM_KEYS)
 
-    def test_without_route_every_page_stops(self):
-        rt = nav.WingNavRuntime(options=nav.RunOptions(input_enabled=True))
-        for screen in ("HaloHub", "HaloLesson", "HaloPractice", "HaloAudition", "HaloReport", "HaloRecruit",
-                       "HaloLiveSelect", "HaloGrowth"):
-            self.assertEqual(rt.decide(screen, hub()).reason, "halo_not_automated", screen)
-        self.assertEqual(rt.decide("FesBirthSkillDialog", {}).reason, "fes_birth_skill_dialog")
-
     def test_halo_taps_are_their_own_family_admitted_only_with_a_route(self):
         from agent.core.pipeline_actions import default_table
         halo = [i for i in nav.TARGETS if i.startswith("halo_")]
@@ -216,6 +209,18 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(rt.decide("BookPicker", self.picker(evals)).intent, "halo_picker_tile_1_1")
         right = {**self.picker(evals, selected=[(1, 1)]), "picker_detail": self.detail("夜明けのノウハウ")}
         self.assertEqual(rt.decide("BookPicker", right).intent, "halo_picker_decide")
+
+    def test_an_ascending_picker_is_switched_to_descending(self):
+        page = self.picker()
+        page["picker"]["order"] = "▲昇順"
+        rt = self.target()
+        self.assertEqual(rt.decide("BookPicker", page).intent, "halo_picker_desc")
+        self.assertEqual(rt.decide("BookPicker", page).reason, "picker_order_pending")
+        self.assertEqual(rt.decide("BookPicker", self.picker()).intent, "halo_picker_tile_1_0")
+        rt = self.target()
+        seen = [rt.decide("BookPicker", page) for _ in range(20)]
+        self.assertEqual(sum(d.intent == "halo_picker_desc" for d in seen), rt.HALO_PICKER_DESC)
+        self.assertEqual(seen[-1].reason, "picker_sort")
 
     def test_picker_stops(self):
         rt = self.target()

@@ -28,7 +28,7 @@ from agent.core import wing_team_edit as wte  # noqa: E402
 
 RECORDED = {wte.tile_intent(r, c) for r, c in wte.VERIFIED_TILES} | set(wte.SORT_RECORDED)
 # 2026-10-14 picker sort targets (agent/core/picker_sort.py): sort button, 並び替え key cells, 決定.
-SORT_TARGETS = (wte.SORT_OPEN_INTENT,) + wte.SORT_POPUP_INTENTS
+SORT_TARGETS = (wte.SORT_OPEN_INTENT, wte.DIRECTION_INTENT) + wte.SORT_POPUP_INTENTS
 
 
 def status(path: Path = wte.VERIFIED_FILE) -> list[dict]:
@@ -49,6 +49,8 @@ def status(path: Path = wte.VERIFIED_FILE) -> list[dict]:
     for intent in SORT_TARGETS:
         if intent == wte.SORT_OPEN_INTENT:
             rect, phase = ps.SORT_OPEN_RECT, "sort"
+        elif intent == wte.DIRECTION_INTENT:
+            rect, phase = wte.DIRECTION_RECT, "sort"
         elif intent == wte.SORT_APPLY_INTENT:
             rect, phase = ps.SORT_APPLY_RECT, "sort"
         else:

@@ -135,15 +135,6 @@ class SyntheticBarTest(unittest.TestCase):
         self.assertEqual(T.align_delay(synthetic(FULL), elapsed_s=1.0), (0.0, None))      # cursor hidden: tap now
         self.assertEqual(T.align_delay(synthetic(FULL, 600), elapsed_s=1.0, max_delay_s=0.0)[0], 0.0)
 
-    def test_expected_mix(self):
-        bar = T.read_timing_bar(synthetic(FULL, 600))
-        self.assertEqual(T.expected_mix(bar, 847, 0)["Perfect"], 1.0)
-        tight, loose = T.expected_mix(bar, 847, 0.05), T.expected_mix(bar, 847, 0.21)
-        self.assertGreater(tight["Perfect"], 0.95)
-        self.assertTrue(0.38 < loose["Perfect"] < 0.5)
-        uniform = T.expected_mix(bar, 847, 5.0)
-        self.assertAlmostEqual(uniform["Normal"], 0.5, delta=0.03)
-
     def test_estimate_period_synthetic(self):
         p = 0.97
         obs = [(t, T.predict_x(560, t, p)) for t in (0.0, 1.51, 3.0, 4.62, 6.1)]

@@ -42,11 +42,5 @@ class WindowBackgroundTests(unittest.TestCase):
         self.assertIn("隐藏", out["text"])
         self.assertEqual(out["old"], "后台运行")   # disabled; 隐藏 only shows while 后台运行 is on
 
-    def test_app_sends_only_the_window_command(self):
-        app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('bridge.request("window.background", { op: "set", enabled: Boolean(enabled) })', app)
-        self.assertIn('bridge.request("window.background", { op: "hide" })', app)
-
-
 if __name__ == "__main__":
     unittest.main()

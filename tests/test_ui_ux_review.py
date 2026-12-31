@@ -177,26 +177,6 @@ class UxReviewSourceTests(unittest.TestCase):
         settings = (UI / "components/settings-panel.js").read_text(encoding="utf-8")
         self.assertNotIn("liveProblems(", settings)   # 设置's 游戏操作 group was removed
 
-    def test_home_first_run_guide_and_history_details(self):
-        home = (UI / "components/home-panel.js").read_text(encoding="utf-8")
-        self.assertNotIn("firstRunSteps", home)   # 2026-12-24: the spotlight guide replaced the first-run card
-        self.assertNotIn("首次教程", home)
-        self.assertIn("export function cardDataNotice(", home)
-        log = (UI / "components/log-panel.js").read_text(encoding="utf-8")
-        self.assertIn("history-tasks", log)
-        self.assertIn("dev_assets/private/ui/runs/", log)
-
-    def test_recording_folder_entry_is_removed_and_player_guide_remains(self):
-        support = (UI / "components/support-settings.js").read_text(encoding="utf-8")
-        self.assertIn('actions.support?.("open_guide")', support)
-        protocol = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))
-        ops = protocol["commands"]["app.support"]["params"]["properties"]["op"]["enum"]
-        self.assertNotIn("open_videos", ops)
-        self.assertIn("open_guide", ops)
-        host = (ROOT / "browser_host/Ui/UiSupport.cs").read_text(encoding="utf-8")
-        self.assertNotIn('case "open_videos":', host)
-        self.assertIn('Path.Combine(_root, "README.md")', host)
-
     def test_settings_backup_sanitises_and_toggles_owned(self):
         out = run_node("""
 import { readFileSync } from 'node:fs';

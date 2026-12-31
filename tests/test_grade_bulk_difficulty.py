@@ -181,7 +181,7 @@ class FrameReplayTests(unittest.TestCase):
         image = bgr(REH_THREE_ON)
         self.assertTrue(NodeProbe().hits(REH_THREE_ON, "SC.Grade.Rehearsal.Difficulty.Guard"))
         runtime = self.spend_runtime(REH_THREE_ON, (20, 20), mode="rehearsal", difficulty="Hard", bulk=True)
-        runtime.vision = lambda context: Mock(text=text)
+        runtime.vision = lambda context: Mock(other_texts=None, text=text)
         self.assertTrue(runtime.check_rehearsal(None, image, {"difficulty": "Hard", "layout": 3}))
         runtime.authority.authorize.assert_called_once_with("grade-rehearsal-hard", image, "SC.Grade.Check.RehearsalHard")
         self.assertEqual(runtime.run.intent["cost"], 5)
@@ -216,7 +216,7 @@ class FrameReplayTests(unittest.TestCase):
             return {tuple(gt.TEXT_BOXES["difficulty_title"]): texts["title"], tuple(gt.TEXT_BOXES["difficulty_prompt"]): texts["prompt"],
                     tuple(boxes3["Hard"]): "Hard"}.get(tuple(box))
 
-        runtime.vision = lambda context: Mock(text=text)
+        runtime.vision = lambda context: Mock(other_texts=None, text=text)
         image = bgr(GRADE_OFF)    # box state off
         self.assertFalse(runtime.check_rehearsal(None, image, {"difficulty": "Hard", "layout": 4}))
         self.assertTrue(runtime.check_rehearsal(None, image, {"difficulty": "Hard", "layout": 3}))

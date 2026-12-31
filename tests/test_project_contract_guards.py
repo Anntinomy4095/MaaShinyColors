@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from tools.check_project import inspect_project
+from agent.core.runtime_state import RuntimeMode
+from tools.check_project import POLICY_PATH, load_jsonc
 
 
 class ProjectContractGuardTests(unittest.TestCase):
@@ -220,5 +222,76 @@ class ProjectContractGuardTests(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
+class RuntimeModeTests(unittest.TestCase):
+    def test_observe_mode_cannot_enable_input(self) -> None:
+        with self.assertRaisesRegex(ValueError, "observe"):
+            RuntimeMode(mode="observe", allow_input=True).validate()
+
+    def test_input_requires_confirmation(self) -> None:
+        with self.assertRaisesRegex(ValueError, "confirmation"):
+            RuntimeMode(
+                mode="confirm_each_action",
+                allow_input=True,
+                require_confirmation=False,
+            ).validate()
+
+    def test_confirm_each_action_is_valid(self) -> None:
+        mode = RuntimeMode(
+            mode="confirm_each_action",
+            allow_input=True,
+            require_confirmation=True,
+        ).validate()
+        self.assertTrue(mode.allow_input)
+
+
+class PolicyGateTests(unittest.TestCase):
+    def test_live_input_rests_only_on_recorded_user_risk_decision(self) -> None:
+        # ADR-011 (user enabled 2026-10-02): user risk decision, never claimed as provider permission.
+        policy = load_jsonc(POLICY_PATH)
+        self.assertTrue(policy["live_input_requires_service_authorization"])
+        self.assertIsNone(policy["service_authorization_reference"])
+        if policy["live_input_enabled"]:
+            self.assertTrue(str(policy["risk_acceptance_reference"]).startswith("docs/SAFETY.md#adr-011"))
+        usage = policy["resource_usage"]
+        self.assertFalse(usage["premium_currency_allowed"] or usage["paid_items_allowed"])
+
+    def test_offline_click_is_exactly_allowlisted_and_disabled(self) -> None:
+        policy = load_jsonc(POLICY_PATH)
+        root = POLICY_PATH.parent
+        pipeline = json.loads(
+            (
+                root
+                / "assets"
+                / "resource"
+                / "offline"
+                / "pipeline"
+                / "offline_click.json"
+            ).read_text(encoding="utf-8")
+        )
+        node_name = "SC.Offline.Click.ReadyGuard"
+
+        self.assertEqual(
+            policy["offline_harness"]["allowed_input_nodes"],
+            [node_name],
+        )
+        self.assertFalse(pipeline[node_name]["enabled"])
+        self.assertEqual(pipeline[node_name]["action"], "Click")
+
+    def test_jsonc_loader_preserves_urls_inside_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.jsonc"
+            path.write_text(
+                '{"url":"https://enza.fun/menu/terms"} // comment',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                load_jsonc(path),
+                {"url": "https://enza.fun/menu/terms"},
+            )
+
+
+class ProjectContractTests(unittest.TestCase):
+    def test_project_contract(self) -> None:
+        result = inspect_project()
+        self.assertEqual(result.errors, [], "\n".join(result.errors))
+        self.assertGreaterEqual(result.node_count, 10)

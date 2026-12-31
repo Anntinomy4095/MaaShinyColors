@@ -1039,10 +1039,10 @@
     "SC.Common.Anchor.Home.MissionOCR": {
         "recognition": "OCR",
         "roi": [
-            22,
-            412,
-            82,
-            46
+            31,
+            418,
+            62,
+            36
         ],
         "expected": [
             "ミッション"

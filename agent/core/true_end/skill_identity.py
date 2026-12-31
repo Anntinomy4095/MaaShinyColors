@@ -15,7 +15,7 @@ def strict_live_identity(name, effects, *, unsupported=()) -> str | None:
     if not isinstance(name, str) or not name.strip() or re.fullmatch(r"scdb-\d+(?:-mb)?(?:-dup)*", name):
         return None
     allowed = {"id", "name", "skill_name", "unlock_level", "unsupported", "components",
-               "buff_attribute", "buff_amount", "buff_turns", "heal_fraction", "excellent"}
+               "buff_attribute", "buff_amount", "buff_turns", "heal_fraction", "excellent", "reach"}   # reach: rating only
     if set(effects) - allowed:
         return None
     parts = effects.get("components") or {}

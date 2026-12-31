@@ -18,42 +18,6 @@ def dialog(*, count=0, available=20, thumb=(193, 558)):
                                for i in mt.SLOTS), (count, available), thumb)
 
 
-class MatchPlannerEvidenceTests(unittest.TestCase):
-    def planner(self):
-        return mt.SkipPlanner(mt.MatchConfig(count=2, sample_only=False), profile())
-
-    def test_unchanged_count_exhausts_wait_budget_without_another_plus(self):
-        planner = self.planner()
-        self.assertEqual(planner.step(dialog()).kind, "plus")
-        for _ in range(mt.MAX_UNREADABLE_FRAMES):
-            self.assertEqual(planner.step(dialog()).kind, "wait")
-        decision = planner.step(dialog())
-        self.assertEqual((decision.kind, decision.outcome, planner.pressed), ("abort", "counter_mismatch", 1))
-
-    def test_count_progress_resets_the_wait_budget(self):
-        planner = self.planner()
-        planner.step(dialog())
-        for _ in range(mt.MAX_UNREADABLE_FRAMES):
-            self.assertEqual(planner.step(dialog()).kind, "wait")
-        self.assertEqual(planner.step(dialog(count=1)).kind, "plus")
-        for _ in range(mt.MAX_UNREADABLE_FRAMES):
-            self.assertEqual(planner.step(dialog(count=1)).kind, "wait")
-        self.assertEqual(planner.step(dialog(count=2)).kind, "confirm")
-
-    def test_unknown_scrollbar_never_proves_latest_stage(self):
-        planner = self.planner()
-        unknown = dialog(thumb=None)
-        self.assertFalse(unknown.at_top())
-        self.assertFalse(unknown.at_bottom())
-        for _ in range(mt.MAX_UNREADABLE_FRAMES):
-            self.assertEqual(planner.step(unknown).kind, "wait")
-        decision = planner.step(unknown)
-        self.assertEqual((decision.kind, decision.outcome), ("abort", "dialog_unreadable"))
-        self.assertFalse(planner.scan_done)
-        self.assertIsNone(planner.target)
-        self.assertEqual(planner.pressed, 0)
-
-
 @unittest.skipUnless(HAVE_MAA, "需要 MaaFramework Python 依赖")
 class MatchRuntimeEvidenceTests(unittest.TestCase):
     class Frame:

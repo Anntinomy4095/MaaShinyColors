@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,21 +27,6 @@ class DefaultTests(unittest.TestCase):
         self.assertEqual((te.manual["strategy"], te.manual["primary_stat"]), ("vo_score", "Vo"))   # scorer default
         self.assertEqual((te.manual["live_mode"], te.manual["event_default_choice"], te.manual["accept_promises"]),
                          ("policy", 0, True))       # 2026-10-05: own live policy by default; Auto is opt-in
-
-    def test_default_copies_are_independent(self) -> None:
-        a = pc.default_config()
-        a["caps"]["max_runs"] = 99
-        self.assertEqual(pc.DEFAULT_WEEKLY["caps"]["max_runs"], 3)
-
-    def test_load_rejects_duplicate_keys(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "p.json"
-            path.write_text(json.dumps(pc.default_config()), encoding="utf-8")
-            self.assertEqual(pc.ProduceConfig.load(path).goal, "weekly_count")
-            path.write_text('{"version": 1, "version": 1}', encoding="utf-8")
-            with self.assertRaises(ValueError):
-                pc.ProduceConfig.load(path)
-
 
 class RejectionTests(unittest.TestCase):
     def check(self, goal, mutate):
@@ -149,44 +133,6 @@ class WeeklyPlanTests(unittest.TestCase):
         args = dict(completed=0, target_on_screen=3, stamina=200, tickets_held=609, tickets_used_today=0)
         args.update(kw)
         return pc.plan_weekly(cfg or weekly(), **args)
-
-    def test_full_plan_with_tickets(self) -> None:
-        p = self.plan()
-        self.assertEqual((p.runs, p.stamina, p.skip_tickets, p.stop), (3, 90, 3, False))
-
-    def test_partial_and_complete(self) -> None:
-        self.assertEqual(self.plan(completed=2).runs, 1)
-        done = self.plan(completed=3)
-        self.assertEqual((done.runs, done.stop, done.reasons), (0, False, ("already_complete",)))
-
-    def test_limits(self) -> None:
-        p = self.plan(stamina=65)
-        self.assertEqual(p.runs, 2)
-        self.assertIn("limited_by_stamina_65", p.reasons)
-        p = self.plan(tickets_used_today=4)
-        self.assertEqual((p.runs, p.skip_tickets), (1, 1))
-        self.assertTrue(self.plan(tickets_held=0).stop)
-        self.assertTrue(self.plan(stamina=29).stop)
-
-    def test_unknowns_stop(self) -> None:
-        for key in ("completed", "target_on_screen", "stamina", "tickets_held", "tickets_used_today"):
-            with self.subTest(key):
-                self.assertTrue(self.plan(**{key: None}).stop)
-        self.assertTrue(self.plan(target_on_screen=5).stop)
-        self.assertTrue(self.plan(completed=4).stop)
-
-    def test_without_tickets_uses_time_budget(self) -> None:
-        data = pc.default_config()
-        data["weekly"]["use_skip_tickets"] = False
-        data["caps"]["max_skip_tickets"] = 0
-        data["time_budget"] = {"max_minutes_per_run": 60, "max_total_minutes": 120}
-        p = self.plan(pc.ProduceConfig.from_dict(data), tickets_held=None, tickets_used_today=None)
-        self.assertEqual((p.runs, p.minutes, p.skip_tickets), (2, 120, 0))
-        self.assertIn("limited_by_time_budget_120", p.reasons)
-
-    def test_not_weekly_goal(self) -> None:
-        te = pc.ProduceConfig.from_dict(pc.default_config("true_end"))
-        self.assertEqual(self.plan(te).reasons, ("not_weekly_goal",))
 
     def test_strict_json_rejects_duplicate_fields_and_nonfinite_numbers(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

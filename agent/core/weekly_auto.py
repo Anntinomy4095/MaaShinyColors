@@ -110,6 +110,8 @@ HISTORY_CALL_FRAMES = 6    # 「呼び出し」 that leaves 設定履歴 open th
 BOOK_FILL_FRAMES = 6       # frames for the book slots to fill after a source; then おまかせ編成 fills them
 MAX_LEAVE_FRAMES = 40      # frames a page-advancing tap may take (the 「Now Loading」 strip held a page ~20 s, 10-30)
 MAX_PICKER_TAPS = 12       # book picker tile taps per run (3 books, a few 評価値 ties)
+MAX_PICKER_DESC = 2        # taps on 昇順 per run (the picker is read from high to low)
+PICKER_DESC_FRAMES = 5     # frames the re-ordered list may take before the next tap
 MAX_PICKER_FILTERS = 6     # times the picker's 絞り込み is opened for an idol per run (3 books, reserves of 「按目标自动」)
 PROFILE_PATH = Path(__file__).resolve().parents[2] / "dev_assets" / "private" / "ui" / "profile.json"
 STATS = ("vo", "da", "vi", "me")
@@ -171,6 +173,7 @@ ITEM_SLOTS = ((400, 140, 180, 60), (400, 232, 180, 60))      # 「アイテム�
 UNIT_TAB1 = (28, 85, 95, 32)               # first unit tab: 「ユニット1」 (page 1) / 「ユニット11」 (page 2)
 UNIT_NAME = (150, 155, 300, 40)            # unit name right of 「1/20」
 PRESET_TITLE = (355, 25, 340, 45)          # 「ノウハウブックプリセット」 dialog over the book page
+PRESET_WORD = "ノウハウブックプリセット"
 PRESET_LABEL = ((332, 98, 150, 30), (332, 283, 150, 30))     # 「プリセット1」/「プリセット2」
 PRESET_NAME = ((490, 98, 380, 30), (490, 283, 380, 30))      # the user's preset names
 PRESET_SET = ((765, 152, 105, 36), (765, 337, 105, 36))      # 「セット」
@@ -246,6 +249,7 @@ CLICK_NODES = {"home_open": "SC.WeeklyProduce.Home.OpenProduce", "open_auto": "S
                "recovery_cancel": "SC.WeeklyProduce.Recovery.Cancel",
                "recovery_start": "SC.WeeklyProduce.Recovery.Start",
                "book_slot1": "SC.WeeklyProduce.Setup.BookSlot1", "picker_decide": "SC.WeeklyProduce.Picker.Decide",
+               "picker_desc": "SC.WeeklyProduce.Picker.Descending",
                **{"picker_filter_" + key: "SC.WeeklyProduce.PickerFilter." + name for key, name in (
                    ("open", "Open"), ("reset", "Reset"), ("tick", "Tick"), ("apply", "Apply"), ("cancel", "Cancel"),
                    ("scroll_down", "ScrollDown"), ("scroll_up", "ScrollUp"))},
@@ -631,7 +635,7 @@ def presence(image, boxes):
     return count
 
 
-class Reader:
+class Reader(tc.FixedReads):
     """Fixed-box reads over a ``task_custom.Vision``-like object (``text(image, roi, threshold)``, ``hit(node, image)``)."""
 
     def __init__(self, vision):
@@ -674,9 +678,9 @@ class Reader:
             return "w_filter"
         # Dialogs dim the page: 育成方針選択 over the schedule, ノウハウブックプリセット over the book page (whose title then
         # reads e.g. 「)シウハウブック選択」).
-        if title in (None, "オートスケジュール") and self.text(image, POLICY_TITLE) == "育成方針選択":
+        if title in (None, "オートスケジュール") and self.label(image, POLICY_TITLE, "育成方針選択") == "育成方針選択":
             return "policy"
-        if (title is None or "ウハウブック" in title) and self.text(image, PRESET_TITLE) == "ノウハウブックプリセット":
+        if (title is None or "ウハウブック" in title) and self.label(image, PRESET_TITLE, PRESET_WORD) == PRESET_WORD:
             return "w_preset"
         if title in WIZARD_PAGES:
             if WIZARD_PAGES[title] == "w_books" and self.text(image, PICKER_COUNT_LABEL) == "選択数":
@@ -699,13 +703,13 @@ class Reader:
 
     def home(self, image):
         label = self.text(image, HOME_LABEL)
-        stamina = parse_ratio(self.text(image, HOME_STAMINA))
+        stamina = self.read(image, HOME_STAMINA, parse_ratio)
         # The running label 「プロデュース中」 reads e.g. 「プロデュー-ス中」 (frame 175): ignore ASCII/fullwidth hyphens.
         plain = re.sub(r"[-‐－]", "", label) if label else None
         return {"label": label, "running": plain == "プロデュース中", "ready": label == "プロデュース", "stamina": stamina}
 
     def schedule(self, image):
-        edit, clear = self.text(image, ROW1_EDIT), self.text(image, ROW1_CLEAR)
+        edit, clear = self.label(image, ROW1_EDIT, "編集"), self.label(image, ROW1_CLEAR, "クリア")
         banner_std = tile_std(image, ROW1_BANNER)
         units = presence(image, ROW1_UNITS)
         if edit == "編集" and clear == "クリア" and banner_std >= PRESENT_STD and units == 6:
@@ -725,10 +729,10 @@ class Reader:
             layout="step" if step else "train", items=presence(image, ROW1_ITEMS if step else ROW1_TRAIN_ITEMS),
             books=presence(image, ROW1_BOOKS) if step else None,
             loop=loop_state(pink_pixels(image, LOOP_BUTTON)), scenario=letters,
-            unit_name=self.text(image, ROW1_UNIT_NAME), policy=self.text(image, ROW1_POLICY),
-            count=parse_int(self.text(image, ROW1_COUNT)),
-            total_runs=parse_ratio(self.text(image, TOTAL_RUNS)),
-            total_stamina=parse_int(self.text(image, TOTAL_STAMINA)))
+            unit_name=self.text(image, ROW1_UNIT_NAME), policy=self.label(image, ROW1_POLICY, "Vocal", "Dance", "Visual"),
+            count=self.read(image, ROW1_COUNT, parse_int),
+            total_runs=self.read(image, TOTAL_RUNS, parse_ratio),
+            total_stamina=self.read(image, TOTAL_STAMINA, parse_int))
         return state
 
     # -- setup wizard
@@ -737,13 +741,12 @@ class Reader:
         return re.sub(r"\s+", "", text) if text else None
 
     def unit(self, image):
-        shown = parse_ratio(self.text(image, UNIT_COUNTER))
+        shown = self.read(image, UNIT_COUNTER, parse_ratio)
         return shown[0] if shown and shown[1] == 20 else None
 
     def unit_tab_page(self, image):
         """0 when the tabs show ユニット1–10, 1 for ユニット11–20 (read from the first tab)."""
-        match = re.fullmatch(r"ユニット([0-9]{1,2})", self.text(image, UNIT_TAB1) or "")
-        return {1: 0, 11: 1}.get(int(match.group(1))) if match else None
+        return self.read(image, UNIT_TAB1, {"ユニット1": 0, "ユニット11": 1}.get)
 
     def unit_name(self, image):
         return self.text(image, UNIT_NAME)
@@ -763,7 +766,7 @@ class Reader:
 
     def policy_choice(self, image):
         """The highlighted choice of 育成方針選択, from its description 「Vocalに関する…」."""
-        match = re.match(r"(Vocal|Dance|Visual)に関する", self.text(image, POLICY_TEXT) or "")
+        match = self.read(image, POLICY_TEXT, lambda text: re.match(r"(Vocal|Dance|Visual)に関する", text or ""))
         return match.group(1) if match else None
 
     def books(self, image):
@@ -795,46 +798,46 @@ class Reader:
                 tiles.append({"r": r, "c": c, "eval": parse_int(self.text(image, (x + ex, y + ey, ew, eh))),
                               "grey": float(_patch(image, (x + bx, y + by, bw, bh)).mean()) < PICKER_BG_MIN,
                               "selected": check_pixels(image, (x + cx, y + cy, cw, ch)) >= PICKER_CHECK_PINK})
-        chosen = re.search(r"([0-9])[/／]([0-9])", self.text(image, PICKER_CHOSEN) or "")
-        return {"sort": self.text(image, PICKER_SORT), "order": self.text(image, PICKER_ORDER), "tiles": tiles,
+        chosen = self.read(image, PICKER_CHOSEN, lambda text: re.search(r"([0-9])[/／]([0-9])", text or ""))
+        return {"sort": self.text(image, PICKER_SORT), "order": self.label(image, PICKER_ORDER, "降順", "昇順"), "tiles": tiles,
                 "filter": self.text(image, PICKER_FILTER), "chosen": chosen and [int(v) for v in chosen.groups()]}
 
     def picker_filter(self, image):
         """The picker's 絞り込み popup: 該当するノウハウブック N and the content's OCR rows."""
-        return {"count": tf.parse_count(self.text(image, FILTER_COUNT)),
+        return {"count": self.read(image, FILTER_COUNT, tf.parse_count),
                 "items": [{"text": text, "box": box} for text, box in self.vision.rows(image, tf.CONTENT)]}
 
     def picker_detail(self, image):
         """Title and Vo/Da/Vi/Me of the book last tapped in the picker."""
         return {"title": self.text(image, DETAIL_TITLE),
-                "stats": {k: parse_int(self.text(image, box)) for k, box in DETAIL_STATS.items()}}
+                "stats": {k: self.read(image, box, parse_int) for k, box in DETAIL_STATS.items()}}
 
     def history(self, image):
         date = self.text(image, HISTORY_DATE)
         return {"date": date if date and re.fullmatch(r"[0-9]{4}/[0-9]{1,2}/[0-9]{1,2}[0-9: ]*", date) else None,
-                "call": self.text(image, HISTORY_CALL) == "呼び出し"}
+                "call": self.label(image, HISTORY_CALL, "呼び出し") == "呼び出し"}
 
     def items(self, image):
         return sum("選択していません" in (self.text(image, box) or "") for box in ITEM_SLOTS)
 
     def dialog(self, image, use_skip):
-        before = parse_int(self.text(image, DIALOG_BEFORE))
-        after = parse_int(self.text(image, DIALOG_AFTER))
+        before = self.read(image, DIALOG_BEFORE, parse_int)
+        after = self.read(image, DIALOG_AFTER, parse_int)
         skip_left = None
         if use_skip and self.hit(NODE_DIALOG_SKIP, image):
-            skip_left = parse_skip_left(self.text(image, DIALOG_SKIP_LEFT))
+            skip_left = self.read(image, DIALOG_SKIP_LEFT, parse_skip_left)
         return {"before": before, "after": after, "skip_left": skip_left}
 
     def recovery(self, image):
         """Recovery dialog: セットするスタミナ before/after, 必要スタミナ (have, need), owned and set count per soda."""
         owned = []
         for box in SODA_OWNED:
-            match = re.fullmatch(r"[xX×]([0-9]{1,4})", self.text(image, box, 0.5) or "")
+            match = self.read(image, box, lambda text: re.fullmatch(r"[xX×]([0-9]{1,4})", text or ""), 0.5)
             owned.append(int(match.group(1)) if match else None)
-        return {"before": parse_int(self.text(image, RECOVERY_SET[0])),
-                "after": parse_int(self.text(image, RECOVERY_SET[1])),
-                "required": parse_ratio(self.text(image, RECOVERY_REQUIRED)),
-                "owned": owned, "counts": [parse_int(self.text(image, box, 0.5)) for box in SODA_COUNT]}
+        return {"before": self.read(image, RECOVERY_SET[0], parse_int),
+                "after": self.read(image, RECOVERY_SET[1], parse_int),
+                "required": self.read(image, RECOVERY_REQUIRED, parse_ratio),
+                "owned": owned, "counts": [self.read(image, box, parse_int, 0.5) for box in SODA_COUNT]}
 
 
 # ---------------------------------------------------------------- runtime
@@ -884,6 +887,7 @@ class WeeklyAutoRun(tc.TaskRun):
         self.picker_not = set()     # (row, col, plan index): a tapped tile that showed another book
         self.picker_pending = None  # ((row, col), plan index, select?) of the last tile tap
         self.picker_taps = 0
+        self.picker_desc = self.picker_desc_frames = 0    # 昇順 taps, frames since the last one
         self.picker_decided = False
         self.collect = None         # result collection: None → "tapped" → "end_ok" → "result_ok" → "collected"
         self.collect_frames = 0     # (mid-run: "tapped" → "running" after キャンセル)
@@ -1513,6 +1517,15 @@ class WeeklyAutoRuntime:
                 cells = cells[:count]
         if view["sort"] is None or view["order"] is None or any(t["eval"] is None for t in cells):
             return self._wait("picker_unread")
+        if view["sort"] == "ノウハウ評価値順" and "昇順" in view["order"] and run.picker_pending is None:
+            if run.picker_desc and run.picker_desc_frames < PICKER_DESC_FRAMES:
+                run.picker_desc_frames += 1
+                return Decision("wait", "picker_order_pending")
+            if run.picker_desc < MAX_PICKER_DESC:
+                decision = self._go("picker_desc")
+                if decision.kind == "picker_desc":
+                    run.picker_desc, run.picker_desc_frames = run.picker_desc + 1, 0
+                return decision
         if view["sort"] != "ノウハウ評価値順" or "降順" not in view["order"]:
             return self.stop(f"picker_sort:{view['sort']}/{view['order']}")
         tiles = {(t["r"], t["c"]): t for t in cells}

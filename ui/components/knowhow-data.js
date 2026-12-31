@@ -259,7 +259,8 @@ export function cleanBooks(payload) {
     books.push({
       fingerprint: raw.fingerprint.slice(0, 40), title: snapTitle(raw.title),
       idol: snapIdol(raw.idol), stats, rows,
-      eval_value: intIn(raw.eval_value, 0, 99999), marked: typeof raw.marked === "boolean" ? raw.marked : null,
+      eval_value: intIn(raw.eval_value, 0, 99999), eval_computed: raw.eval_computed === true,
+      marked: typeof raw.marked === "boolean" ? raw.marked : null,
       protected: typeof raw.protected === "boolean" ? raw.protected : null, complete, knowhow_count: knowhowCount, unknowns,
       count: intIn(raw.count, 1, 999) || 1, source: typeof raw.source === "string" ? raw.source : "scan",
       seen: typeof raw.first_seen === "string" && raw.first_seen.length <= 40 && !Number.isNaN(Date.parse(raw.first_seen)) ? raw.first_seen : null,

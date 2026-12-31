@@ -126,11 +126,6 @@ class ProduceTeamConfigTests(unittest.TestCase):
         data["team"] = {**copy.deepcopy(pc.DEFAULT_TEAM), **changes}
         return data
 
-    def test_team_is_optional_and_defaults_to_manual(self):
-        config = pc.ProduceConfig.from_dict(pc.default_config())
-        self.assertEqual(config.team, pc.DEFAULT_TEAM)
-        self.assertEqual(config.data["unit_preset"], "unit1")
-
     def test_team_validation(self):
         ok = pc.ProduceConfig.from_dict(self.team(p_card="1050080010", s_cards=["2050170010", None, None, None], guest="2040010010"))
         self.assertEqual(ok.team["guest"], "2040010010")

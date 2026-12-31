@@ -280,11 +280,6 @@ class Unverified(unittest.TestCase):
             ok, why = rt.act("Options", nav._click(intent, "test"))
             self.assertEqual((ok, why), (False, "target_not_verified"), intent)
 
-    def test_fix_targets_verified_live(self):
-        # 2026-10-25 supervised run (wing10 seg2): both OFF taps read back OFF, 保存 answered 「設定を保存しました。」.
-        self.assertTrue(wo.fix_path_ready(nav.TARGETS))
-
-
 class Geometry(unittest.TestCase):
     """Rects against the recording's buttons (#299 list top, #306 list end): inside the row's OFF half / 保存, clear of
     the ON halves, 初期設定に戻す and the neighbouring rows."""

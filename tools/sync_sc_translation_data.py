@@ -29,6 +29,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from agent.core.file_replace import replace_file  # noqa: E402
 from agent.core.immersive_dictionary import (  # noqa: E402
     SYNC_TABLES,
     _DIGITS,
@@ -136,7 +137,7 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_bytes(data)
-    tmp.replace(target)
+    replace_file(tmp, target)
 
 
 def _extract_story_pairs(raw: bytes) -> list[tuple[str, str]]:
@@ -191,7 +192,7 @@ def _write_story_sqlite(dest: Path, index: dict[str, str | None]) -> tuple[int, 
     finally:
         conn.close()
     close_story_connections()
-    tmp_path.replace(db_path)
+    replace_file(tmp_path, db_path)
     return len(clean), conflicts
 
 
@@ -264,7 +265,7 @@ def write_report(dest: Path, stats: dict[str, int], *, with_story: bool) -> dict
     target = dest / REPORT_NAME
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(json.dumps(report, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(target)
+    replace_file(tmp, target)
     return report
 
 

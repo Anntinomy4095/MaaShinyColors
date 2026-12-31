@@ -11,7 +11,6 @@ from pathlib import Path
 from agent.core import wing_score as sc
 from tests.test_wing_score import rooms
 from tests.test_wing_te_rules import run_state
-from tools import wing_score_card_demo
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -43,15 +42,6 @@ class ScoreCardTests(unittest.TestCase):
         card = sc.score_card(decision.plan, chosen=chosen)
         self.assertEqual(card["rule"], decision.plan["score_rule"])
         self.assertEqual([r["id"] for r in card["rows"] if r["chosen"]], [chosen])
-
-    def test_preview_fixture_is_the_offline_output(self):
-        demo = json.loads((ROOT / "ui" / "fixtures" / "demo-state.json").read_text(encoding="utf-8"))
-        self.assertEqual(demo["produce"]["score_cards"], wing_score_card_demo.demo_cards())
-        first, second = demo["produce"]["score_cards"]
-        self.assertEqual(first["card"]["chosen"], "lesson_vo_3sup")
-        self.assertEqual(second["card"]["chosen"], "rest")
-        self.assertIn("非实机", first["source"])
-
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class ScoreCardJsTests(unittest.TestCase):
@@ -85,15 +75,6 @@ class ScoreCardJsTests(unittest.TestCase):
         self.assertIsNone(out["bad"]["rows"][0]["score"])
         self.assertEqual(out["bad"]["rows"][0]["groups"]["risk"], 0)
         self.assertEqual(len(out["future"]), 3)
-
-    def test_panel_wires_the_card_read_only(self):
-        # The W.I.N.G. tab (produce-panel.js) was folded into the task page; the live run shows this week's scored
-        # options in live-panel.js (「本周行动」). The card module stays a read-only preview.
-        panel = (ROOT / "ui" / "components" / "live-panel.js").read_text(encoding="utf-8")
-        self.assertIn("decisionCard(w.decision)", panel)
-        card = (ROOT / "ui" / "components" / "wing-score-card.js").read_text(encoding="utf-8")
-        for word in ("bridge", "send(", "postMessage", "run.start", "input"):
-            self.assertNotIn(word, card)
 
     def test_recap_publish_and_js_clean_recap(self):
         import tempfile

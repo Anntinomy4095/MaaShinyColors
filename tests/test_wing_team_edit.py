@@ -62,9 +62,20 @@ class PlanTest(unittest.TestCase):
         cards = full(S3=acc("2040180020"), S4=acc("2040060210"))
         step = wte.next_slot(cards, wte.expected_slots(TEAM), {})
         self.assertEqual((step["action"], step["slot"]), ("edit", "S4"))
-        # every wrong slot clashes (S3/S4 hold each other's idols on other cards): the game would move them -> stop
+        # every wrong slot clashes (S3/S4 hold each other's idols on other cards): the first one, the game empties the other
         cards = full(S3=acc("2040050210"), S4=acc("2040060210"))
-        self.assertEqual(wte.next_slot(cards, wte.expected_slots(TEAM), {})["reason"], "team_edit_idol_in_other_slot")
+        step = wte.next_slot(cards, wte.expected_slots(TEAM), {})
+        self.assertEqual((step["action"], step["slot"]), ("edit", "S3"))
+        # live 2026-12-31: S2 and the guest hold each other's card; swapped by the game -> done, emptied -> filled
+        s2, guest = TEAM["S"][1], TEAM["guest"]
+        cards, want = full(S2=acc(guest), guest=acc(s2)), wte.expected_slots(TEAM)
+        step = wte.next_slot(cards, want, {})
+        self.assertEqual((step["action"], step["slot"], step["card"]), ("edit", "S2", s2))
+        self.assertEqual(wte.next_slot(full(), want, {"S2": s2})["action"], "done")
+        gone = full(guest={"status": "rejected", "card_id": None, "candidates": [], "blank": True})
+        self.assertEqual(wte.next_slot(gone, want, {"S2": s2}, fill_blank=True)["slot"], "guest")
+        # a slot already placed is never given up again
+        self.assertEqual(wte.next_slot(cards, want, {"guest": guest})["reason"], "team_edit_idol_in_other_slot")
         # a new S card of the old P's idol: the P is replaced first
         cards = full(P=acc("1040040010"), S1=acc("2040180020"))
         self.assertEqual(wte.next_slot(cards, wte.expected_slots(TEAM), {})["slot"], "P")
@@ -124,7 +135,8 @@ class PlanTest(unittest.TestCase):
                                              "options_scroll_down": -60,    # + オプション read pass
                                              "halo_book_filter_scroll_down": -120,   # 選書 絞り込み
                                              "halo_book_filter_scroll_up": 120,
-                                             **wte.FILTER_WHEEL})                    # 编队 絞り込み
+                                             "reward_detail_scroll": -60,   # 獲得報酬 ノウハウ detail
+                                         **wte.FILTER_WHEEL})                    # 编队 絞り込み
         self.assertTrue(nav.TARGETS["unit_page_next"][1])
         with self.assertRaises(ValueError):
             nav.RunOptions(mode="attach", team_edit=True)

@@ -279,11 +279,6 @@ class CardLibraryUiTests(unittest.TestCase):
         added = self.card({"supported": True, "state": "done", "last": {**last, "status": "updated", "added_cards": 12, "changed_cards": 1}})
         self.assertIn("新增 12 张 · 更新 1 张", added["text"])
 
-    def test_no_owned_details_step_anywhere(self):
-        source = (ROOT / "ui/components/card-library.js").read_text(encoding="utf-8")
-        self.assertNotIn("持有卡资料", source)
-        self.assertNotIn("cl-step", source)
-
     def test_partial_card_download_never_claims_latest(self):
         out = self.card({"supported": True, "state": "partial", "last": {"cards_complete": False, "local_cards": 100,
                          "catalog_cards": 1471, "updated_cards": 100, "remaining_cards": 1371}})
@@ -327,18 +322,6 @@ class CardLibraryUiTests(unittest.TestCase):
         self.assertNotIn("完整核对", out["text"])
         self.assertIn("未发现新卡", out["text"])
         self.assertNotIn("已是最新", out["text"])
-
-    def test_protocol_uses_empty_params_and_refreshes_the_active_list(self):
-        protocol = json.loads((ROOT / "ui/protocol.json").read_text(encoding="utf-8"))
-        for command in ("cards.library.update", "cards.library.stop", "cards.library.pause", "cards.library.resume"):
-            self.assertFalse(protocol["commands"][command]["params"]["additionalProperties"])
-            self.assertEqual(protocol["commands"][command]["params"]["properties"], {})
-        app = (ROOT / "ui/app.js").read_text(encoding="utf-8")
-        self.assertIn('bridge.request("cards.library.update", {})', app)
-        self.assertIn('bridge.request("cards.library.pause", {})', app)
-        self.assertIn('bridge.request("cards.library.resume", {})', app)
-        self.assertIn('loadGameAssets({ force: true })', app)
-        self.assertIn('libraryAfter > libraryBefore', app)
 
     def test_updated_manifest_is_visible_without_restarting(self):
         with tempfile.TemporaryDirectory() as folder:

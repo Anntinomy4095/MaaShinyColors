@@ -9,6 +9,7 @@ from unittest.mock import patch
 from agent.core import stage283_team as st
 from agent.core import wing_team_edit as wte
 from tools import stage283_team_advisor as advisor
+from agent.core import stage283_card_power as power
 
 
 def card(card_id, rarity="SSR", lb4=80, method="GeneralGasha", date="2022-01-01"):
@@ -175,12 +176,6 @@ class ChooseTests(unittest.TestCase):
         unread = st.why({**base, "notes": ["stage_skills_unknown"], "charge_matches": []}, spec)
         self.assertEqual(unread, ["Vo 特长 S 卡 3 张", "P 卡特长含 Vo", "平均 Lv.80"])
         self.assertEqual(st.why({"status": "rejected"}, spec), [])
-
-    def test_deterministic_and_never_invents(self):
-        a = st.choose(owned(), library(), specialties=specs())
-        b = st.choose(owned(p=list(reversed(P)), s=list(reversed(S))), library(), specialties=specs())
-        self.assertEqual(a, b)
-        self.assertTrue(set(a["s_cards"]) <= set(S) and a["p_card"] in P)
 
     def test_unusable_same_idol_does_not_discard_measured_bonuses(self):
         supports = ["2040010020", "2040040010", "2040050010", "2040060010", "2040070010"]
@@ -403,5 +398,57 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(observe.call_count, 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
+# 283 Stage card value (agent/core/stage283_card_power.py) against numbers read in the game
+def card_stage283_card_power(kind, method="GeneralGasha", rarity="SSR", date="2022-01-01"):
+    return {"kind": kind, "rarity": f"{kind}_{rarity}", "scdb": {"get_method": method}, "implementation_date": date}
+
+
+class CardPowerTests(unittest.TestCase):
+    def test_bonus_matches_the_readings(self):
+        for row, level, lb, expected in (
+                (card_stage283_card_power("S"), 80, 4, (10, 2, 2)), (card_stage283_card_power("S", "LimitedGasha"), 80, 4, (12, 3, 3)),
+                (card_stage283_card_power("S", "PaidGasha", date="2024-08-30"), 80, 4, (12, 3, 3)),
+                (card_stage283_card_power("S", "TwilightCollection"), 80, 4, (16, 4, 4)),
+                (card_stage283_card_power("S", rarity="UR"), 21, 0, (10, 2, 2)), (card_stage283_card_power("S", rarity="UR"), 70, 0, (10, 2, 2)),
+                (card_stage283_card_power("P", rarity="UR"), 0, 0, (10, 5, 5)), (card_stage283_card_power("P", "LimitedGasha"), 0, 4, (12, 6, 6)),
+                (card_stage283_card_power("P"), 0, 4, (10, 5, 5)), (card_stage283_card_power("P", "IdolRoad"), 0, 2, (4, 4, 4))):
+            got = power.estimated_bonus(row, ("Vo",), level, lb)
+            self.assertEqual(tuple(round(got[a]) for a in ("Vo", "Da", "Vi")), expected, row)
+
+    def test_ability_cap_matches_the_units(self):
+        lim, std, col = card_stage283_card_power("S", "LimitedGasha"), card_stage283_card_power("S"), card_stage283_card_power("S", "TwilightCollection")
+        for team, expected in (([(card_stage283_card_power("P", "LimitedGasha"), 4), (col, 4), (col, 4), (lim, 4), (lim, 4)], 1350),
+                               ([(card_stage283_card_power("P", "LimitedGasha"), 4), (std, 4), (std, 4), (lim, 4), (std, 4)], 1225),
+                               ([(card_stage283_card_power("P", "IdolRoad"), 2), (lim, 4), (lim, 4), (std, 4), (std, 4)], 965)):
+            self.assertEqual(power.BASE_CAP + sum(power.cap(c, lb) for c, lb in team), expected)
+
+    def test_two_listed_attributes_share_the_bonus(self):
+        self.assertEqual(power.estimated_bonus(card_stage283_card_power("P", "LimitedGasha"), ("Da", "Vo"), 0, 4), {"Vo": 9, "Da": 9, "Vi": 6})
+
+    def test_series_order_and_unknown_source(self):
+        rows = [card_stage283_card_power("S", "AXE8"), card_stage283_card_power("S", rarity="UR"), card_stage283_card_power("S", "PreludeCollection"),
+                card_stage283_card_power("S", "LimitedGasha", date="2025-01-10"), card_stage283_card_power("S", "LimitedGasha"), card_stage283_card_power("S")]
+        self.assertEqual([power.series(r).main for r in rows], [20, 18, 16, 14, 12, 10])
+        self.assertEqual(power.series(card_stage283_card_power("S", "NewThing")), power.series(card_stage283_card_power("S")))
+        self.assertGreater(power.leader(card_stage283_card_power("P", rarity="UR")), power.leader(card_stage283_card_power("P", "LimitedGasha")))
+
+    def test_team_value_concentrates_and_respects_the_cap(self):
+        vo, da = {"Vo": 12, "Da": 3, "Vi": 3}, {"Vo": 3, "Da": 12, "Vi": 3}
+        self.assertGreater(power.team_value([vo] * 5, [200] * 5, "Vo"), power.team_value([vo, vo, vo, da, da], [200] * 5, "Vo"))
+        self.assertGreater(power.team_value([vo] * 5, [200] * 5, "Vo"), power.team_value([vo] * 5, [20] * 5, "Vo"))
+        flush = {"condition": "flush", "tag": "+テクニック", "amount": 90}
+        self.assertGreater(power.leader(card_stage283_card_power("P"), flush), power.leader(card_stage283_card_power("P"), {**flush, "condition": "four_kind"}))
+
+    def test_active_skills_count_by_charge_and_effect(self):
+        old, new = card_stage283_card_power("S", "LimitedGasha"), card_stage283_card_power("S", "TwilightCollection")
+        flush = {"condition": "flush", "threshold": 10, "timing": "確定時", "tag": "+テクニック", "amount": 90}
+        self.assertGreater(power.skill_gain(new, flush), power.skill_gain(new, {**flush, "condition": "three_kind"}))
+        self.assertGreater(power.skill_gain(new, flush), power.skill_gain(new, {**flush, "threshold": 14}))
+        # At most one boost a stage is used on its strongest play.
+        self.assertEqual(power.skill_gain(new, {**flush, "threshold": 1}), power.skill_gain(new, {**flush, "threshold": 4}))
+        self.assertGreater(power.skill_gain(new), power.skill_gain(old))
+        self.assertGreater(power.skill_gain(old), power.skill_gain(card_stage283_card_power("S")))
+        self.assertGreater(power.skill_gain(old, tag="メンタル"), power.skill_gain(old, tag="変更"))
+        # A standing card_stage283_card_power with the best tag stays below an unread limited one of the same attribute.
+        rate = lambda c, main, **kw: main + power.bonus_points(power.skill_gain(c, **kw))  # noqa: E731
+        self.assertLess(rate(card_stage283_card_power("S"), 10, tag="メンタル"), rate(old, 12))

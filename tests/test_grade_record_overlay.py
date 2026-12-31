@@ -17,10 +17,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent.core import fes_live_policy as pol
 from agent.core import grade_task as gt
 from tests import test_grade_live as tgl
-from tests.test_grade_live import FakeContext, FakeVision, LiveRuntimeTests, NOW, PRIVATE, ROOT
+from tests.test_grade_live import FakeVision, LiveRuntimeCase, NOW, PRIVATE
 from tests.test_task_launcher import HAVE_MAA, private_ready
 
 PENDING = PRIVATE / "pending-20261012-grade"
@@ -94,18 +93,8 @@ class StagedFilesTests(unittest.TestCase):
             self.assertEqual([a.id for a in table.at(point, families=("grade-fes", "grade-live", "fes-menu", "nav", "popup"))],
                              ["live-record-dismiss"])
 
-    def test_record_nodes_in_grade_json(self):
-        nodes = tgl.pipeline_nodes()
-        self.assertEqual(nodes["SC.Grade.Live.Record.Guard"]["all_of"],
-                         ["SC.Grade.Live.Anchor.ReportTitle", "SC.Grade.Live.Anchor.RecordAny"])
-        self.assertEqual(nodes["SC.Grade.Live.Anchor.RecordAny"]["any_of"],
-                         ["SC.Grade.Live.Anchor.RecordBanner", "SC.Grade.Live.Anchor.RankingBanner"])
-        self.assertEqual(nodes["SC.Grade.Live.Step.Record"]["custom_recognition_param"], {"step": "record"})
-
-
 # ======================================================================== runtime (fake screen)
-class RecordRuntimeTests(LiveRuntimeTests):
-    """Inherits the fake-screen setup; the inherited tests run again (cheap) — only the new ones matter here."""
+class RecordRuntimeTests(LiveRuntimeCase):
     RECORD = {"SC.Grade.Live.Record.Guard"}
 
     def show_record(self):

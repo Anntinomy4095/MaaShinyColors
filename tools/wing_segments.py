@@ -134,6 +134,18 @@ def run_count(config: dict) -> int:
     return min(max(runs, 1), RUNS_MAX) if isinstance(runs, int) and not isinstance(runs, bool) else 1
 
 
+def knowhow_from_reward(task: dict) -> dict | None:
+    """The same result from the 獲得報酬 page itself (agent.core.wing_reward_books): every new book was
+    read, planned and stored there, so the library visit is skipped. None = something is left for the library read."""
+    from agent.core.knowhow_scan_actions import keep_summary
+
+    reward = wing_report(task).get("knowhow_reward")
+    if not isinstance(reward, dict) or reward.get("stored") is not True or not isinstance(reward.get("keep"), dict):
+        return None
+    return {"status": "succeeded", "outcome": "reward_read", "books": reward.get("books"), "added": reward.get("books"),
+            "owned_now": None, "new": reward.get("books"), "state": None, "keep": keep_summary(reward["keep"])}
+
+
 def run_finished(summary: dict | None) -> bool:
     """The run's Wing task ended a Produce at home (the outcome 连跑 continues from)."""
     task = ((summary or {}).get("tasks") or [{}])[0]
@@ -167,6 +179,7 @@ def knowhow_after_report(knowhow_after: dict | None) -> dict:
     return {"status": after.get("status"), "outcome": after.get("outcome"), "read": books_read(after),
             "new": count(after.get("new")) if count(after.get("new")) is not None else count(after.get("added")),
             "hits": len(target_hits(after)), "locked": len(keep.get("locked") or []),
+            "sold": len(keep.get("sold") or []), "money": count(keep.get("money")),
             "lock_uncertain": keep.get("uncertain") is not None}
 
 
@@ -339,7 +352,10 @@ def main(argv=None) -> int:
                 "reasons": list(task.get("fail_reasons") or []), "verdict": verdict, "why": why}
         print(json.dumps(line, ensure_ascii=False), flush=True)
         if verdict == "done":
-            if args.knowhow_after and knowhow_after_wanted(task):
+            reward = knowhow_from_reward(task)
+            if reward is not None and knowhow_after_wanted(task):
+                print(json.dumps({"knowhow_after": reward}, ensure_ascii=False), flush=True)
+            elif args.knowhow_after and knowhow_after_wanted(task):
                 return knowhow_after_cli(out, args.session, stop, args.pause, keep=knowhow_keep_settings(config))
             return 0
         if verdict == "stop":

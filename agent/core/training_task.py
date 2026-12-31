@@ -67,7 +67,8 @@ CONFIRM_QUANTITY_BOX = [640, 405, 70, 30]
 CONFIRM_QUANTITY_THRESHOLD = 0.8
 SPEND_ACTION = "training-start"
 APPROVER = "SC.Training.Check.Confirm"
-MAX_UNREADABLE_FRAMES = 3
+MAX_UNREADABLE_FRAMES = 10   # A covered or animated page gets several seconds; the node timeouts still end it
+PROOF_FRAMES = 3   # frames for a missing proof (dialog material, result title, inventory after): then cancel or report it
 # 2026-10-12 live: the list was read while it was still loading/scrolling (first tile art 0.0; offsets 296 -> 312 after a
 # scroll-up). A list reading must repeat on the next frame before it may scroll or tap; after this many holds it proceeds.
 MAX_SETTLE_HOLDS = 6
@@ -306,6 +307,21 @@ def identity_reasons(config, name_text, expected=None, others=None):
     if name_key(name_text) != name_key(expected) and not (others and symbol_fit(name_text, expected, others)):
         return ["identity_mismatch"]
     return []
+
+
+def is_card_name(text):
+    """「【title】name」, the only form of the card name line."""
+    return re.fullmatch(r"【[^【】]+】[^【】]+", text or "") is not None
+
+
+def is_ticket_label(text):
+    return any(text == row["label"] for row in TICKETS.values())
+
+
+def confirm_quantity(text):
+    """「xN」 of the confirm dialog as "xN", or None."""
+    text = (text or "").lower().replace("×", "x").replace("*", "x").translate(str.maketrans("lI|Oo", "11100"))
+    return text if re.fullmatch(r"x[0-9]{1,3}", text) else None
 
 
 def result_kind(title):

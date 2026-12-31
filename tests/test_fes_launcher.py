@@ -31,15 +31,6 @@ class FesLauncherTests(unittest.TestCase):
         plans = launcher.plan_tasks(self.interface, config)
         return launcher.fes_preflight(plans, config["allow_spend"], observed, fa.TicketPolicy())
 
-    def test_grade_first_leaves_the_observed_remainder_for_match(self):
-        result = self.preflight(self.config(grade={"Grade每日次数": "3"}), (20, 20))
-        self.assertEqual((result.status, result.grade, result.match, result.total), ("ok", 3, 17, 20))
-
-    def test_unknown_rights_remain_unknown(self):
-        result = self.preflight(self.config())
-        self.assertEqual((result.status, result.available, result.match, result.total),
-                         ("rights_unknown", None, None, None))
-
     def test_fixed_counts_use_merged_options_and_presets(self):
         config = self.config(match={"Match次数": "7"}, grade={"Grade每日次数": "2"})
         config["preset"] = "daily"

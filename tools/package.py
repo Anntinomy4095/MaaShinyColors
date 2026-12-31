@@ -50,6 +50,9 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from agent.core.file_replace import replace_file  # noqa: E402
+
 PACKAGING = ROOT / "tools" / "packaging"
 PRIVATE = ROOT / "dev_assets" / "private"
 DEFAULT_OUT = ROOT / "dist" / "MaaShinyColors"
@@ -203,7 +206,7 @@ def fetch(url: str, target: Path, sha256: str) -> Path:
     if actual != sha256:
         partial.unlink()
         raise RuntimeError(f"sha256 mismatch for {url}: {actual}")
-    partial.replace(target)
+    replace_file(partial, target)
     return target
 
 
@@ -278,7 +281,7 @@ def build_python(out: Path, cache: Path) -> dict:
         f"python{PYTHON_TAG}.zip\n.\nLib\\site-packages\n..\\..\nimport site\n", encoding="ascii")
     site_packages = scripts / "Lib" / "site-packages"
     wheelhouse = cache / "wheels"
-    pins = {line.split("--hash=sha256:", 1)[1].strip() for line in RUNTIME_LOCK.read_text().splitlines()
+    pins = {line.split("--hash=sha256:", 1)[1].strip() for line in RUNTIME_LOCK.read_text(encoding="utf-8").splitlines()
             if "--hash=sha256:" in line}
     cached = {sha256_file(path) for path in wheelhouse.glob("*.whl")}
     sources = ["--no-index", "--find-links", str(wheelhouse)] if pins <= cached else []
@@ -436,7 +439,7 @@ def export_recognition(args) -> int:
 
 def git_version() -> dict:
     def git(*args):
-        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8").stdout.strip()
     return {"commit": git("rev-parse", "--short", "HEAD"), "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
             "dirty": bool(git("status", "--porcelain"))}
 

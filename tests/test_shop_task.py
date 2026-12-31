@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 import shutil
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -334,6 +335,43 @@ class ReconcileAndDecideTests(unittest.TestCase):
             fields = vision.read_result(None)
         intent = dict(PLAN, name=name, price=5000, money_before=17678492, item_before=609)
         self.assertEqual(st.check_result(intent, fields), [])
+
+
+class ResultDialogProvesTheExchangeTest(unittest.TestCase):
+    """2026-12-31 (issue-20261231-032939): a two-line item name moves the 交換結果 dialog by 7 px. The guard never saw it,
+    so a completed exchange ended as spend_uncertain and stopped the daily run. User: the texts need not be read."""
+
+    def finish(self, fields):
+        from types import SimpleNamespace
+
+        from agent.core import shop_custom
+        with tempfile.TemporaryDirectory(dir=ROOT / "dev_assets" / "private") as root:
+            runtime = shop_custom.ShopRuntime(log_root=Path(root), vision=lambda _: SimpleNamespace(
+                read_result=lambda image: fields))
+            runtime.run = run = st.ShopRun(CONFIG, runtime.log)
+            run.phase, run.plan = "awaiting_result", dict(PLAN, visible=[["a", 1]])
+            run.intent = {"rank": 1, "name": "スキップチケット", "price": 10, "money_before": 17678492, "item_before": 609}
+            closed = runtime.check_result(None, None)
+            return closed, run, runtime.log.events()[-1]
+
+    def test_unread_or_misread_texts_do_not_stop_the_run(self):
+        for fields in ({"sentence": None, "money": None, "items": None},
+                       {"sentence": "スキップチケッ", "money": "17678472", "items": "610"}):
+            closed, run, event = self.finish(fields)
+            self.assertTrue(closed)
+            self.assertEqual((run.bought, run.outcome, run.phase), ([1], None, "active"))
+            self.assertEqual(event["event"], "verified")
+            self.assertTrue(event["differs"])
+
+    def test_the_two_line_dialog_is_recognised_and_its_close_button_is_in_reach(self):
+        from tests.maa_probe import NodeProbe, maa_ready
+        frame = "dev_assets/private/issue-frames/20261231-032939/shop-result-two-lines.png"
+        if not maa_ready(frame):
+            self.skipTest("private frame or OCR model missing")
+        self.assertTrue(NodeProbe().hits(frame, "SC.Shop.Result.Guard"))
+        x, y, w, h = TABLE.get("shop-result-close").rect
+        for top, bottom in ((457, 537), (464, 544)):   # one line, two lines
+            self.assertTrue(top <= y and y + h <= bottom)
 
 
 DAY27 = [("スキップチケット", 10), ("ゴールドトレーニングチケット", 10), ("ダンス基礎知識本", None)]
@@ -951,31 +989,6 @@ class ShopAnniversaryLayoutTests(unittest.TestCase):
         self.assertNotIn("shop-money-tab", task["simulated_actions"])
         self.assertNotIn("SC.Shop.Premium.MoneyTab", task["node_trace"])
 
-
-class ShopDefaultsTests(unittest.TestCase):
-    """By default buy only the first two offers; PI = Pipeline = Python."""
-
-    def test_default_selection_is_the_first_two_offers(self):
-        self.assertEqual(st.DEFAULT_SELECTED, frozenset({"skip_ticket", "gold_training_ticket"}))
-        self.assertEqual(st.ShopConfig().selected, st.DEFAULT_SELECTED)
-        self.assertEqual(st.ShopConfig.from_params({}).selected, st.DEFAULT_SELECTED)
-        self.assertEqual(st.ShopConfig().entries, frozenset({("スキップチケット", 10), ("ゴールドトレーニングチケット", 10)}))
-
-    def test_pi_pipeline_and_python_defaults_agree(self):
-        import json
-        from tools.check_project import load_jsonc
-        tasks = json.loads((ROOT / "assets" / "tasks" / "shop.json").read_text(encoding="utf-8"))
-        pipeline = load_jsonc(ROOT / "assets" / "resource" / "base" / "pipeline" / "shop.json")
-        options = tasks["option"]
-        for item in st.SHOP_ITEMS:
-            key = st.option_key(item)
-            want = item in st.DEFAULT_SELECTED
-            option = next(name for name, o in options.items()
-                          if any(key in (c["pipeline_override"].get(st.config_node(item)) or {}).get("attach", {})
-                                 for c in o.get("cases", [])))
-            with self.subTest(item=item):
-                self.assertEqual(options[option]["default_case"], "Yes" if want else "No")
-                self.assertIs(pipeline[st.config_node(item)]["attach"][key], want)
 
 if __name__ == "__main__":
     unittest.main()

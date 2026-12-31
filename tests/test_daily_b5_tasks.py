@@ -491,9 +491,6 @@ def view(stages, counts=None, cost=(0, 20), thumb=(195, 326), enabled=None):
 
 
 TOP = [(1, 1), (1, 2), (1, 3), (2, 4), (2, 5), (2, 6)]
-NEXT = [(2, 5), (2, 6), (3, 7), (3, 8), (3, 9)]
-BOTTOM_THUMB = (430, 558)
-FULL_THUMB = (193, 558)
 
 
 def match_progress_fixture(stages=TOP):
@@ -502,56 +499,6 @@ def match_progress_fixture(stages=TOP):
     return mp.MatchProgress("offline-fixture-20261002", "ready", True,
                             tuple(mp.StageProgress(f"A{a}-S{s}", order, True)
                                   for order, (a, s) in enumerate(unique, 1)))
-
-
-class SkipPlannerTests(unittest.TestCase):
-    def planner(self, stages=TOP + NEXT, **params):
-        return mt.SkipPlanner(mt.MatchConfig.from_params({"sample_only": False, "count": 2, **params}),
-                              match_progress_fixture(stages))
-
-    def test_scans_to_the_bottom_then_presses_the_latest_stage_count_times(self):
-        planner = self.planner()
-        self.assertEqual(planner.step(view(TOP)).kind, "scroll_down")
-        self.assertEqual(planner.step(view(NEXT, thumb=BOTTOM_THUMB)), mt.Decision("plus", 5, notes=("press_1_of_2",)))
-        self.assertEqual(planner.target, (3, 9))
-        self.assertEqual(planner.step(view(NEXT, {5: 1}, (1, 20), BOTTOM_THUMB)).kind, "plus")
-        self.assertEqual(planner.step(view(NEXT, {5: 2}, (2, 20), BOTTOM_THUMB)).kind, "confirm")
-
-    def test_never_falls_back_when_the_latest_stage_is_not_skippable(self):
-        planner = self.planner()
-        planner.step(view(TOP))
-        decision = planner.step(view(NEXT, thumb=BOTTOM_THUMB, enabled={5: False}))
-        self.assertEqual((decision.kind, decision.outcome), ("abort", "latest_not_skippable"))
-
-    def test_explicit_stage_scrolls_back_up_and_missing_stage_stops(self):
-        planner = self.planner(stage="A1-S2")
-        planner.step(view(TOP))
-        self.assertEqual(planner.step(view(NEXT, thumb=BOTTOM_THUMB)).kind, "scroll_up")
-        self.assertEqual(planner.step(view(TOP)).slot, 2)
-        missing = self.planner(stage="A9-S99")
-        missing.step(view(TOP))
-        self.assertEqual(missing.step(view(NEXT, thumb=BOTTOM_THUMB)).outcome, "stage_unavailable")
-
-    def test_incomplete_evidence_insufficient_rights_and_dead_scroll_stop(self):
-        gap = self.planner()
-        gap.step(view(TOP))
-        self.assertEqual(gap.step(view([(4, 10), (4, 11)], thumb=BOTTOM_THUMB)).outcome, "progress_changed")
-        poor = self.planner(stages=TOP, count=20, rights_reserve=1)
-        self.assertEqual(poor.step(view(TOP, thumb=FULL_THUMB)).outcome, "rights_insufficient")
-        stuck = self.planner()
-        stuck.step(view(TOP))
-        # 2026-11-28 scroll fallback: one settle frame, then the same wheel again (mt.SCROLL_RESENDS), then stop
-        for kind in ("wait", "scroll_down") * mt.SCROLL_RESENDS + ("wait",):
-            self.assertEqual(stuck.step(view(TOP)).kind, kind)
-        self.assertEqual(stuck.step(view(TOP)).outcome, "scroll_no_effect")
-        dirty = self.planner()
-        self.assertEqual(dirty.step(view(TOP, {1: 1}, (1, 20))).outcome, "counts_not_zero")
-
-    def test_counter_mismatch_aborts(self):
-        planner = self.planner(stages=TOP)
-        planner.step(view(TOP, thumb=FULL_THUMB))
-        decision = planner.step(view(TOP, {6: 1}, (2, 20), BOTTOM_THUMB))
-        self.assertEqual((decision.kind, decision.outcome), ("abort", "counter_mismatch"))
 
 
 class TaskFilesTests(unittest.TestCase):
@@ -632,7 +579,7 @@ class TaskFilesTests(unittest.TestCase):
         self.assertFalse(TABLE.get("training-result-close").consuming)
         known = nodes["SC.Popup.CloseKnown"]
         self.assertIn("SC.Training.ResultAny.Guard", known["any_of"])
-        self.assertEqual(known["next"][-2:], ["SC.Training.Result.Close", "SC.Popup.NotHandled"])
+        self.assertEqual(known["next"][-3:], ["SC.Training.Result.Close", "SC.Popup.Unsettled", "SC.Popup.NotHandled"])
         main = nodes["SC.Training.Main"]["next"]
         self.assertEqual(main[:4], ["SC.Training.Halt", "[JumpBack]SC.Training.Result.Close",
                                     "[JumpBack]SC.Training.Result.Wait", "[JumpBack]SC.Training.Resolve.Elsewhere"])
@@ -877,15 +824,6 @@ class B5ReplayTests(unittest.TestCase):
         notes = [n for r in task["reports"] if r["kind"] == "training" for n in r.get("notes", [])]
         self.assertNotIn("trained_earlier_today", notes)
 
-    def test_training_without_spend_permission_reads_and_leaves(self):
-        summary = self.run_task(["Training"], [HOME, IDOL, LIST, ZERO, LIST, IDOL, HOME])
-        task, = summary["tasks"]
-        self.assertEqual(task["status"], "failed")
-        self.assertEqual(task["simulated_actions"], ["home-idol", "idol-training", "training-select-card",
-                                                     "nav-back", "nav-back", "nav-back"])
-        self.assertEqual(self.report(task, "training")["outcome"], "spend_not_enabled")
-        self.assertEqual(self.events("training"), [])
-
     def test_training_extra_material_dialog_is_cancelled_without_spending(self):
         summary = self.run_task(["Training"], [ZERO, ONE, EXTRA_MATERIAL, ONE, LIST, IDOL, HOME],
                                 spend=["training-start"])
@@ -992,15 +930,6 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_actions"][:1], TRAINING_ACTIONS[:1])
         notes = [n for r in task["reports"] if r["kind"] == "training" for n in r.get("notes", [])]
         self.assertNotIn("trained_earlier_today", notes)
-
-    def test_training_open_intent_without_the_dialog_trains_from_the_screen(self):
-        self.seed_training_log(TODAY_LOG)
-        summary = self.run_task(["Training"], [HOME], spend=["training-start"])
-        task, = summary["tasks"]
-        self.assertEqual(task["simulated_actions"][:1], TRAINING_ACTIONS[:1])
-        notes = [n for r in task["reports"] if r["kind"] == "training" for n in r.get("notes", [])]
-        self.assertIn("uncertain_spend_earlier_today", notes)
-        self.assertEqual([e["event"] for e in self.events("training")][:2], ["intent", "uncertain"])
 
     def test_training_result_with_an_unaccepted_title_is_uncertain(self):
         summary = self.run_task(["Training"], [ZERO, ONE, CONFIRM, RESULT_STEM_ONLY], spend=["training-start"])
@@ -1240,23 +1169,6 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual((task["status"], task["simulated_actions"]), ("failed", ["home-fes", "fes-grade-entry", "nav-back"]))
         self.assertEqual(self.report(task, "grade")["outcome"], "spend_not_enabled")
 
-    # ---- MatchSkip
-    def test_match_samples_the_skip_dialog_and_cancels(self):
-        # The legacy fixed-frame sampler (scan_sample=False); the default full survey is in tests/test_match_scan.py.
-        # 2026-10-11: 只采样 defaults to No; the sampler is chosen explicitly
-        summary = self.run_task(["MatchSkip"], [HOME, FESMENU, MATCH_HELP, MATCH, SKIP, MATCH, HOME],
-                                match_options={"scan_sample": False}, interface=sampling_match_interface())
-        task, = summary["tasks"]
-        self.assertEqual(task["status"], "succeeded", task)
-        self.assertEqual(task["simulated_actions"], ["home-fes", "fes-match-entry", "popup-help-close", "match-skip-open",
-                                                     "match-skip-cancel", "nav-back"])
-        self.assert_points_inside(task)
-        report = self.report(task, "match")
-        self.assertEqual(report["outcome"], "sampled")
-        self.assertIn("rights 1/20", report["notes"])
-        self.assertEqual([e["event"] for e in self.events("match")], ["rights_observed", "sampled"])
-        self.assertEqual(len(self.events("match")[1]["frames"]), mt.SAMPLE_FRAMES)
-
     def test_task_started_on_another_task_page_navigates_home_first(self):
         # 2026-10-11 user: the game was left on トレーニングアイドル選択 before a daily run. Every daily Main ends with
         # the guarded SC.Nav.BackOne (known pages only, stop guards first), so MatchSkip backs out to home itself.
@@ -1410,15 +1322,6 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_spends"], [])
         self.assertEqual((task["status"], self.report(task, "match")["outcome"]), ("failed", "counter_mismatch"))
 
-    def test_match_unchanged_scroll_never_repeats_wheel_or_spends(self):
-        summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP] + [SKIP] * 3 + [MATCH, HOME],
-                                spend=["match-skip-confirm"])
-        task, = summary["tasks"]
-        self.assertEqual(task["simulated_actions"], ["match-skip-open"] + ["match-skip-scroll-down"] * 3
-                         + ["match-skip-cancel", "nav-back"])   # the wheel is resent twice (match_task.SCROLL_RESENDS)
-        self.assertEqual(task["simulated_spends"], [])
-        self.assertEqual((task["status"], self.report(task, "match")["outcome"]), ("failed", "scroll_no_effect"))
-
     def test_match_latest_not_skippable_stops_without_falling_back(self):
         summary = self.run_task([self.skip_option()], [MATCH_FULL, SKIP, SKIP_GREY6, MATCH, HOME], spend=["match-skip-confirm"])
         task, = summary["tasks"]
@@ -1491,8 +1394,8 @@ class B5ReplayTests(unittest.TestCase):
         self.assertEqual({g: found.get(g, set()) for g in guards}, guards)
 
     def test_read_only_mode_never_clicks(self):
-        summary = self.run_task(["Training", "GradeFes", "MatchSkip"], [HOME], simulate=False)
-        self.assertEqual([t["simulated_clicks"] for t in summary["tasks"]], [[], [], []])
+        summary = self.run_task(["Training"], [HOME], simulate=False)
+        self.assertEqual([t["simulated_clicks"] for t in summary["tasks"]], [[]])
         self.assertEqual(summary["input_mode"], launcher.READ_ONLY)
 
 

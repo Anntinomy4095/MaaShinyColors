@@ -1095,7 +1095,11 @@ def _wing_run(args, config, control, run, sleep, clock, deadline, ws, *, keep=No
         segments.append({"segment": index + 1, "status": task.get("status"), "sent_clicks": sent,
                          "reasons": list(task.get("fail_reasons") or []), "verdict": verdict, "why": why})
         if verdict == "done" and ws.KNOWHOW_AFTER and ws.knowhow_after_wanted(task):
-            knowhow_after = knowhow_after_run(args, control, run, sleep, deadline - clock(), ws, keep=keep, plan=plan)
+            knowhow_after = ws.knowhow_from_reward(task)
+            if knowhow_after is not None:
+                control.note_knowhow_after(knowhow_after)
+            else:
+                knowhow_after = knowhow_after_run(args, control, run, sleep, deadline - clock(), ws, keep=keep, plan=plan)
         if verdict != "continue":
             break
         idle = idle + 1 if sent == 0 else 0

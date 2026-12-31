@@ -2215,6 +2215,127 @@
         "connected": false,
         "enabled": false
     },
+    "SC.Wing.Anchor.RewardSell.Title": {
+        "recognition": "OCR",
+        "roi": [
+            295,
+            20,
+            135,
+            55
+        ],
+        "expected": [
+            "^売却確認$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSell.Body": {
+        "recognition": "OCR",
+        "roi": [
+            440,
+            85,
+            390,
+            42
+        ],
+        "expected": [
+            "^以下のノウハウブックを売却します$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSell.Money": {
+        "recognition": "OCR",
+        "roi": [
+            410,
+            422,
+            150,
+            42
+        ],
+        "expected": [
+            "^売却後マニー$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSell.OK": {
+        "recognition": "OCR",
+        "roi": [
+            660,
+            600,
+            160,
+            72
+        ],
+        "expected": [
+            "^OK$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSell.BrightOK": {
+        "recognition": "ColorMatch",
+        "roi": [
+            665,
+            602,
+            150,
+            70
+        ],
+        "lower": [
+            230,
+            20,
+            110
+        ],
+        "upper": [
+            255,
+            155,
+            240
+        ],
+        "count": 3500,
+        "method": 4,
+        "connected": false,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSold.Title": {
+        "recognition": "OCR",
+        "roi": [
+            395,
+            210,
+            135,
+            57
+        ],
+        "expected": [
+            "^売却結果$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSold.Body": {
+        "recognition": "OCR",
+        "roi": [
+            495,
+            290,
+            290,
+            42
+        ],
+        "expected": [
+            "ノウハウブック売却により"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
+    "SC.Wing.Anchor.RewardSold.Close": {
+        "recognition": "OCR",
+        "roi": [
+            585,
+            414,
+            112,
+            58
+        ],
+        "expected": [
+            "^閉じる$"
+        ],
+        "threshold": 0.5,
+        "enabled": false
+    },
     "SC.Wing.Anchor.HomePopup.Minigame": {
         "recognition": "OCR",
         "roi": [
@@ -2836,9 +2957,9 @@
         "recognition": "OCR",
         "roi": [
             360,
-            130,
+            80,
             570,
-            330
+            550
         ],
         "threshold": 0.3,
         "enabled": false
@@ -2905,6 +3026,28 @@
             317,
             142,
             52
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.RewardSell.Money": {
+        "recognition": "OCR",
+        "roi": [
+            560,
+            422,
+            290,
+            40
+        ],
+        "threshold": 0.3,
+        "enabled": false
+    },
+    "SC.Wing.Read.RewardSell.Gained": {
+        "recognition": "OCR",
+        "roi": [
+            495,
+            326,
+            300,
+            42
         ],
         "threshold": 0.3,
         "enabled": false
@@ -3980,6 +4123,26 @@
         ],
         "enabled": false
     },
+    "SC.Wing.Screen.RewardSellConfirm": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.RewardSell.Title",
+            "SC.Wing.Anchor.RewardSell.Body",
+            "SC.Wing.Anchor.RewardSell.Money",
+            "SC.Wing.Anchor.RewardSell.OK",
+            "SC.Wing.Anchor.RewardSell.BrightOK"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Screen.RewardSellResult": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Anchor.RewardSold.Title",
+            "SC.Wing.Anchor.RewardSold.Body",
+            "SC.Wing.Anchor.RewardSold.Close"
+        ],
+        "enabled": false
+    },
     "SC.Wing.Variant.RewardDetail.1": {
         "recognition": "And",
         "all_of": [
@@ -4111,6 +4274,8 @@
             "SC.Wing.On.Trend",
             "SC.Wing.On.MissionPopup",
             "SC.Wing.On.RewardRerollConfirm",
+            "SC.Wing.On.RewardSellConfirm",
+            "SC.Wing.On.RewardSellResult",
             "SC.Wing.On.EndDestructiveDialog",
             "SC.Wing.On.Evaluation",
             "SC.Wing.On.FesBirth",
@@ -4274,6 +4439,8 @@
             "SC.Wing.On.Trend",
             "SC.Wing.On.MissionPopup",
             "SC.Wing.On.RewardRerollConfirm",
+            "SC.Wing.On.RewardSellConfirm",
+            "SC.Wing.On.RewardSellResult",
             "SC.Wing.On.EndDestructiveDialog",
             "SC.Wing.On.Evaluation",
             "SC.Wing.On.FesBirth",
@@ -4451,6 +4618,8 @@
             "SC.Wing.On.Trend",
             "SC.Wing.On.MissionPopup",
             "SC.Wing.On.RewardRerollConfirm",
+            "SC.Wing.On.RewardSellConfirm",
+            "SC.Wing.On.RewardSellResult",
             "SC.Wing.On.EndDestructiveDialog",
             "SC.Wing.On.Evaluation",
             "SC.Wing.On.FesBirth",
@@ -4518,9 +4687,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -4611,6 +4780,8 @@
             "SC.Wing.On.Trend",
             "SC.Wing.On.MissionPopup",
             "SC.Wing.On.RewardRerollConfirm",
+            "SC.Wing.On.RewardSellConfirm",
+            "SC.Wing.On.RewardSellResult",
             "SC.Wing.On.EndDestructiveDialog",
             "SC.Wing.On.Evaluation",
             "SC.Wing.On.FesBirth",
@@ -4766,6 +4937,8 @@
             "SC.Wing.On.Trend",
             "SC.Wing.On.MissionPopup",
             "SC.Wing.On.RewardRerollConfirm",
+            "SC.Wing.On.RewardSellConfirm",
+            "SC.Wing.On.RewardSellResult",
             "SC.Wing.On.EndDestructiveDialog",
             "SC.Wing.On.Evaluation",
             "SC.Wing.On.FesBirth",
@@ -4891,6 +5064,19 @@
         ],
         "enabled": false
     },
+    "SC.Wing.Unsent": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "unsent"
+        },
+        "action": "DoNothing",
+        "post_delay": 500,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "enabled": false
+    },
     "SC.Wing.Halted": {
         "recognition": "Custom",
         "custom_recognition": "SC.Wing.State",
@@ -4974,6 +5160,7 @@
             "SC.Wing.After.MinigameMenu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5098,6 +5285,7 @@
             "SC.Wing.After.MinigameGameEnd"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5226,6 +5414,7 @@
             "SC.Wing.After.MinigameResult"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5262,6 +5451,7 @@
             "SC.Wing.After.MinigameResult"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5298,6 +5488,7 @@
             "SC.Wing.After.MinigameResult"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5430,6 +5621,7 @@
             "SC.Wing.After.MinigameRules"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5466,6 +5658,7 @@
             "SC.Wing.After.MinigameRules"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5594,6 +5787,7 @@
             "SC.Wing.After.MinigameGame"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5723,6 +5917,7 @@
             "SC.Wing.After.MinigameTop"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5851,6 +6046,7 @@
             "SC.Wing.After.MinigameCourse"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -5979,6 +6175,7 @@
             "SC.Wing.After.HomeMinigamePopup"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6106,6 +6303,7 @@
             "SC.Wing.After.AbandonDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6138,6 +6336,7 @@
             "SC.Wing.After.AbandonDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6262,6 +6461,7 @@
             "SC.Wing.After.UnitEditDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6382,6 +6582,7 @@
             "SC.Wing.After.FesDetailPopup"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6530,6 +6731,7 @@
             "SC.Wing.After.BookmarkDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6658,6 +6860,7 @@
             "SC.Wing.After.TeamFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6690,6 +6893,7 @@
             "SC.Wing.After.TeamFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6726,6 +6930,7 @@
             "SC.Wing.After.TeamFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6762,6 +6967,7 @@
             "SC.Wing.After.TeamFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6798,6 +7004,7 @@
             "SC.Wing.After.TeamFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6834,6 +7041,7 @@
             "SC.Wing.After.TeamFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -6967,6 +7175,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7003,6 +7212,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7039,6 +7249,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7075,6 +7286,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7111,6 +7323,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7147,6 +7360,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7183,6 +7397,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7219,6 +7434,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7255,6 +7471,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7291,6 +7508,7 @@
             "SC.Wing.After.PickerSort"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7428,6 +7646,7 @@
             "SC.Wing.After.HaloRecruitConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7579,6 +7798,7 @@
             "SC.Wing.After.HaloTeamFull"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7711,6 +7931,7 @@
             "SC.Wing.After.HaloGrowthConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7838,6 +8059,7 @@
             "SC.Wing.After.HaloLiveConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -7986,6 +8208,7 @@
             "SC.Wing.After.HaloLiveSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8022,6 +8245,7 @@
             "SC.Wing.After.HaloLiveSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8058,6 +8282,7 @@
             "SC.Wing.After.HaloLiveSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8094,6 +8319,7 @@
             "SC.Wing.After.HaloLiveSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8224,6 +8450,7 @@
             "SC.Wing.After.HaloGoals"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8354,6 +8581,7 @@
             "SC.Wing.After.HaloAudition"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8390,6 +8618,7 @@
             "SC.Wing.After.HaloAudition"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8426,6 +8655,7 @@
             "SC.Wing.After.HaloAudition"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8462,6 +8692,7 @@
             "SC.Wing.After.HaloAudition"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8498,6 +8729,7 @@
             "SC.Wing.After.HaloAudition"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8661,6 +8893,7 @@
             "SC.Wing.After.HaloPractice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8697,6 +8930,7 @@
             "SC.Wing.After.HaloPractice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8733,6 +8967,7 @@
             "SC.Wing.After.HaloPractice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8769,6 +9004,7 @@
             "SC.Wing.After.HaloPractice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8805,6 +9041,7 @@
             "SC.Wing.After.HaloPractice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -8968,6 +9205,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9004,6 +9242,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9040,6 +9279,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9076,6 +9316,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9112,6 +9353,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9148,6 +9390,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9184,6 +9427,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9220,6 +9464,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9256,6 +9501,7 @@
             "SC.Wing.After.HaloLesson"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9423,6 +9669,7 @@
             "SC.Wing.After.HaloRecruit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9459,6 +9706,7 @@
             "SC.Wing.After.HaloRecruit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9495,6 +9743,7 @@
             "SC.Wing.After.HaloRecruit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9531,6 +9780,7 @@
             "SC.Wing.After.HaloRecruit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9567,6 +9817,7 @@
             "SC.Wing.After.HaloRecruit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9603,6 +9854,7 @@
             "SC.Wing.After.HaloRecruit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9734,6 +9986,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9770,6 +10023,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9806,6 +10060,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9842,6 +10097,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9878,6 +10134,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9914,6 +10171,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9950,6 +10208,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -9986,6 +10245,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10022,6 +10282,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10058,6 +10319,7 @@
             "SC.Wing.After.HaloGrowth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10197,6 +10459,7 @@
             "SC.Wing.After.HaloReport"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10350,6 +10613,7 @@
             "SC.Wing.After.HaloSeasonEnd"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10500,6 +10764,7 @@
             "SC.Wing.After.HaloLeaveConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10627,6 +10892,7 @@
             "SC.Wing.After.HaloTeamEdit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10663,6 +10929,7 @@
             "SC.Wing.After.HaloTeamEdit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10699,6 +10966,7 @@
             "SC.Wing.After.HaloTeamEdit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10735,6 +11003,7 @@
             "SC.Wing.After.HaloTeamEdit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10771,6 +11040,7 @@
             "SC.Wing.After.HaloTeamEdit"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10904,6 +11174,7 @@
             "SC.Wing.After.HaloTeamInfo"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -10940,6 +11211,7 @@
             "SC.Wing.After.HaloTeamInfo"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11069,6 +11341,7 @@
             "SC.Wing.After.HaloInheritance"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11219,6 +11492,7 @@
             "SC.Wing.After.SkillBulkChange"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11345,6 +11619,7 @@
             "SC.Wing.After.StartConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11495,6 +11770,7 @@
             "SC.Wing.After.IdolPickerConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11527,6 +11803,7 @@
             "SC.Wing.After.IdolPickerConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11659,6 +11936,7 @@
             "SC.Wing.SkipAgain.RestConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11695,6 +11973,7 @@
             "SC.Wing.After.RestConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -11735,9 +12014,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -11923,6 +12202,7 @@
             "SC.Wing.After.LiveConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12058,10 +12338,10 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            670,
-            498,
-            140,
-            55
+            680,
+            546,
+            120,
+            14
         ],
         "action": "Click",
         "pre_delay": 0,
@@ -12073,6 +12353,7 @@
             "SC.Wing.After.LearnConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12094,10 +12375,10 @@
             "SC.Wing.State.Settled"
         ],
         "target": [
-            468,
-            505,
-            138,
-            45
+            475,
+            546,
+            130,
+            14
         ],
         "action": "Click",
         "pre_delay": 0,
@@ -12109,6 +12390,7 @@
             "SC.Wing.After.LearnConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12242,6 +12524,7 @@
             "SC.Wing.After.ReplaceConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12278,6 +12561,7 @@
             "SC.Wing.After.ReplaceConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12411,6 +12695,7 @@
             "SC.Wing.After.ReplaceDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12447,6 +12732,7 @@
             "SC.Wing.After.ReplaceDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12580,6 +12866,7 @@
             "SC.Wing.After.ForgetSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12616,6 +12903,7 @@
             "SC.Wing.After.ForgetSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12652,6 +12940,7 @@
             "SC.Wing.After.ForgetSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12688,6 +12977,7 @@
             "SC.Wing.After.ForgetSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12724,6 +13014,7 @@
             "SC.Wing.After.ForgetSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -12860,6 +13151,7 @@
             "SC.Wing.After.FesBirthConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13001,6 +13293,7 @@
             "SC.Wing.After.FesBirthSkillDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13129,6 +13422,7 @@
             "SC.Wing.After.ItemUseConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13283,6 +13577,7 @@
             "SC.Wing.After.ItemPopup"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13412,6 +13707,7 @@
             "SC.Wing.After.Options"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13448,6 +13744,7 @@
             "SC.Wing.After.Options"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13484,6 +13781,7 @@
             "SC.Wing.After.Options"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13520,6 +13818,7 @@
             "SC.Wing.After.Options"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13556,6 +13855,7 @@
             "SC.Wing.After.Options"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13592,6 +13892,7 @@
             "SC.Wing.After.Options"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13726,6 +14027,7 @@
             "SC.Wing.After.WingReviewWarning"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13853,6 +14155,7 @@
             "SC.Wing.After.WingWarningPopup"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -13983,6 +14286,7 @@
             "SC.Wing.After.CheerHelp"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14112,6 +14416,7 @@
             "SC.Wing.After.ActiveSkills"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14239,6 +14544,7 @@
             "SC.Wing.After.Tutorial"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14275,6 +14581,7 @@
             "SC.Wing.After.Tutorial"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14411,6 +14718,7 @@
             "SC.Wing.After.ModeHelp"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14540,6 +14848,7 @@
             "SC.Wing.After.ItemHelp"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14667,6 +14976,7 @@
             "SC.Wing.After.AuditionHelp"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14795,6 +15105,7 @@
             "SC.Wing.After.BonusList"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -14923,6 +15234,7 @@
             "SC.Wing.After.HelpList"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15057,6 +15369,7 @@
             "SC.Wing.After.Trend"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15187,6 +15500,7 @@
             "SC.Wing.After.MissionPopup"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15313,6 +15627,7 @@
             "SC.Wing.After.RewardRerollConfirm"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15413,6 +15728,301 @@
         ],
         "enabled": false
     },
+    "SC.Wing.State.Round.RewardSellConfirm": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "RewardSellConfirm"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.RewardSellConfirm.reward_sell_ok": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "RewardSellConfirm",
+            "intent": "reward_sell_ok"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.RewardSellConfirm.reward_sell_ok": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.RewardSellConfirm.reward_sell_ok",
+            "SC.Wing.Screen.RewardSellConfirm",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            675,
+            612,
+            130,
+            48
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.RewardSellConfirm"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.RewardSellConfirm.reward_sell_cancel": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "RewardSellConfirm",
+            "intent": "reward_sell_cancel"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.RewardSellConfirm.reward_sell_cancel": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.RewardSellConfirm.reward_sell_cancel",
+            "SC.Wing.Screen.RewardSellConfirm",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            475,
+            612,
+            130,
+            48
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.RewardSellConfirm"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.RewardSellConfirm": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "RewardSellResult",
+                "Reward",
+                "RewardDetail"
+            ]
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.RewardSellConfirm": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.State.Progress",
+            "SC.Wing.Expect.RewardSellConfirm"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Wait.RewardSellConfirm": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "active",
+            "screen": "RewardSellConfirm",
+            "wait": true
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.RewardSellConfirm": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.RewardSellConfirm",
+            "SC.Wing.State.Wait.RewardSellConfirm"
+        ],
+        "action": "DoNothing",
+        "post_delay": 500,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Is.RewardSellConfirm": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "RewardSellConfirm"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.RewardSellConfirm": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.RewardSellConfirm",
+            "SC.Wing.State.Round.RewardSellConfirm"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.RewardSellConfirm.reward_sell_ok",
+            "SC.Wing.Click.RewardSellConfirm.reward_sell_cancel",
+            "SC.Wing.Hold.RewardSellConfirm",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Round.RewardSellResult": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "round",
+            "screen": "RewardSellResult"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Pick.RewardSellResult.reward_sell_close": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "RewardSellResult",
+            "intent": "reward_sell_close"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.RewardSellResult.reward_sell_close": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.RewardSellResult.reward_sell_close",
+            "SC.Wing.Screen.RewardSellResult",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            585,
+            418,
+            110,
+            45
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.RewardSellResult"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Expect.RewardSellResult": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "expect",
+            "screens": [
+                "Reward",
+                "RewardDetail"
+            ]
+        },
+        "enabled": false
+    },
+    "SC.Wing.After.RewardSellResult": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.State.Progress",
+            "SC.Wing.Expect.RewardSellResult"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.Nav.Loop"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.Uncertain"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.State.Held.RewardSellResult": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "held",
+            "screen": "RewardSellResult"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Hold.RewardSellResult": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.State.Held.RewardSellResult",
+            "SC.Wing.Screen.RewardSellResult"
+        ],
+        "action": "Custom",
+        "custom_action": "SC.Wing.Stop",
+        "custom_action_param": {
+            "screen": "RewardSellResult",
+            "reason": "no_decision"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Is.RewardSellResult": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.State",
+        "custom_recognition_param": {
+            "want": "is",
+            "screen": "RewardSellResult"
+        },
+        "enabled": false
+    },
+    "SC.Wing.On.RewardSellResult": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Is.RewardSellResult",
+            "SC.Wing.State.Round.RewardSellResult"
+        ],
+        "action": "DoNothing",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": [
+            "SC.Wing.Click.RewardSellResult.reward_sell_close",
+            "SC.Wing.Hold.RewardSellResult",
+            "SC.Wing.Requeue",
+            "SC.Wing.Halted"
+        ],
+        "on_error": [
+            "SC.Wing.Stop.NoDecision"
+        ],
+        "enabled": false
+    },
     "SC.Wing.Is.EndDestructiveDialog": {
         "recognition": "Custom",
         "custom_recognition": "SC.Wing.State",
@@ -15478,6 +16088,7 @@
             "SC.Wing.After.Evaluation"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15620,6 +16231,7 @@
             "SC.Wing.After.FesBirth"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15761,6 +16373,7 @@
             "SC.Wing.After.TotalEval"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -15903,6 +16516,7 @@
             "SC.Wing.After.ClearReward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16045,6 +16659,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16081,6 +16696,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16117,6 +16733,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16153,6 +16770,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16189,6 +16807,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16225,6 +16844,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16261,6 +16881,44 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.Reward.reward_detail_scroll": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "Reward",
+            "intent": "reward_detail_scroll"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.Reward.reward_detail_scroll": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.Reward.reward_detail_scroll",
+            "SC.Wing.Screen.Reward",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            300,
+            340,
+            200,
+            30
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.Reward"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16297,6 +16955,44 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.Reward.reward_book_sell": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "Reward",
+            "intent": "reward_book_sell"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.Reward.reward_book_sell": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.Reward.reward_book_sell",
+            "SC.Wing.Screen.Reward",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            465,
+            650,
+            135,
+            36
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.Reward"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16333,6 +17029,7 @@
             "SC.Wing.After.Reward"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16359,7 +17056,8 @@
                 "Home",
                 "Loading",
                 "EndDestructiveDialog",
-                "RewardRerollConfirm"
+                "RewardRerollConfirm",
+                "RewardSellConfirm"
             ]
         },
         "enabled": false
@@ -16431,7 +17129,9 @@
             "SC.Wing.Click.Reward.reward_item_2",
             "SC.Wing.Click.Reward.reward_item_3",
             "SC.Wing.Click.Reward.reward_item_4",
+            "SC.Wing.Click.Reward.reward_detail_scroll",
             "SC.Wing.Click.Reward.reward_book_protect",
+            "SC.Wing.Click.Reward.reward_book_sell",
             "SC.Wing.Click.Reward.reward_reroll",
             "SC.Wing.Hold.Reward",
             "SC.Wing.Requeue",
@@ -16483,6 +17183,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16519,6 +17220,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16555,6 +17257,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16591,6 +17294,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16627,6 +17331,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16663,6 +17368,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16699,6 +17405,44 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.RewardDetail.reward_detail_scroll": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "RewardDetail",
+            "intent": "reward_detail_scroll"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.RewardDetail.reward_detail_scroll": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.RewardDetail.reward_detail_scroll",
+            "SC.Wing.Screen.RewardDetail",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            300,
+            340,
+            200,
+            30
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.RewardDetail"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16735,6 +17479,44 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.RewardDetail.reward_book_sell": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "RewardDetail",
+            "intent": "reward_book_sell"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.RewardDetail.reward_book_sell": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.RewardDetail.reward_book_sell",
+            "SC.Wing.Screen.RewardDetail",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            465,
+            650,
+            135,
+            36
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.RewardDetail"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16771,6 +17553,7 @@
             "SC.Wing.After.RewardDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -16797,7 +17580,8 @@
                 "Home",
                 "Loading",
                 "EndDestructiveDialog",
-                "RewardRerollConfirm"
+                "RewardRerollConfirm",
+                "RewardSellConfirm"
             ]
         },
         "enabled": false
@@ -16869,7 +17653,9 @@
             "SC.Wing.Click.RewardDetail.reward_item_2",
             "SC.Wing.Click.RewardDetail.reward_item_3",
             "SC.Wing.Click.RewardDetail.reward_item_4",
+            "SC.Wing.Click.RewardDetail.reward_detail_scroll",
             "SC.Wing.Click.RewardDetail.reward_book_protect",
+            "SC.Wing.Click.RewardDetail.reward_book_sell",
             "SC.Wing.Click.RewardDetail.reward_reroll",
             "SC.Wing.Hold.RewardDetail",
             "SC.Wing.Requeue",
@@ -16921,6 +17707,7 @@
             "SC.Wing.After.FesDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17063,6 +17850,7 @@
             "SC.Wing.After.TrustLevelMax"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17195,6 +17983,7 @@
             "SC.Wing.After.ProduceEndCommu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17337,6 +18126,7 @@
             "SC.Wing.After.AuditionLocked"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17373,6 +18163,7 @@
             "SC.Wing.After.AuditionLocked"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17604,6 +18395,7 @@
             "SC.Wing.SkipAgain.Choice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17643,6 +18435,7 @@
             "SC.Wing.SkipAgain.Choice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17682,6 +18475,7 @@
             "SC.Wing.SkipAgain.Choice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -17722,9 +18516,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -17981,6 +18775,7 @@
             "SC.Wing.SkipAgain.RankUpCommu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -18021,9 +18816,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -18221,6 +19016,7 @@
             "SC.Wing.SkipAgain.SeasonEndCommu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -18261,9 +19057,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -18461,6 +19257,7 @@
             "SC.Wing.SkipAgain.CommuSkip"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -18501,9 +19298,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -18721,6 +19518,7 @@
             "SC.Wing.SkipAgain.CommuFastForwardOff"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -18761,9 +19559,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -18947,6 +19745,7 @@
             "SC.Wing.SkipAgain.AffectionSurge"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -18987,9 +19786,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -19185,6 +19984,7 @@
             "SC.Wing.SkipAgain.MemoryLevelUp"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -19225,9 +20025,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -19454,6 +20254,7 @@
             "SC.Wing.SkipAgain.ReporterChoice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -19494,9 +20295,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -19748,6 +20549,7 @@
             "SC.Wing.After.ResultList"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -19902,6 +20704,7 @@
             "SC.Wing.SkipAgain.PassCommu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -19942,9 +20745,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -20155,6 +20958,7 @@
             "SC.Wing.After.ResultJudge"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -20309,6 +21113,7 @@
             "SC.Wing.SkipAgain.WingQualified"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -20349,9 +21154,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -20613,6 +21418,7 @@
             "SC.Wing.SkipAgain.RankPyramid"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -20653,9 +21459,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -20866,6 +21672,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -20902,6 +21709,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -20938,6 +21746,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -20974,6 +21783,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21010,6 +21820,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21046,6 +21857,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21082,6 +21894,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21118,6 +21931,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21153,6 +21967,7 @@
             "SC.Wing.After.Live"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21290,6 +22105,7 @@
             "SC.Wing.After.HubSemiFinal"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21326,6 +22142,7 @@
             "SC.Wing.After.HubSemiFinal"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21455,6 +22272,7 @@
             "SC.Wing.After.HubFinal"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21491,6 +22309,7 @@
             "SC.Wing.After.HubFinal"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21653,6 +22472,7 @@
             "SC.Wing.After.HaloHub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21689,6 +22509,7 @@
             "SC.Wing.After.HaloHub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21725,6 +22546,7 @@
             "SC.Wing.After.HaloHub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21761,6 +22583,7 @@
             "SC.Wing.After.HaloHub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21797,6 +22620,7 @@
             "SC.Wing.After.HaloHub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21833,6 +22657,7 @@
             "SC.Wing.After.HaloHub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -21993,6 +22818,7 @@
             "SC.Wing.After.Hub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22032,6 +22858,7 @@
             "SC.Wing.SkipAgain.Hub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22068,6 +22895,7 @@
             "SC.Wing.After.Hub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22104,6 +22932,7 @@
             "SC.Wing.After.Hub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22140,6 +22969,7 @@
             "SC.Wing.After.Hub"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22180,9 +23010,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -22354,6 +23184,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22390,6 +23221,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22426,6 +23258,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22462,6 +23295,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22498,6 +23332,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22534,6 +23369,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22573,6 +23409,7 @@
             "SC.Wing.SkipAgain.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22609,6 +23446,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22645,6 +23483,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22681,6 +23520,7 @@
             "SC.Wing.After.Schedule"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22721,9 +23561,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -22924,6 +23764,7 @@
             "SC.Wing.SkipAgain.AuditionTab"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22960,6 +23801,7 @@
             "SC.Wing.After.AuditionTab"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -22996,6 +23838,7 @@
             "SC.Wing.After.AuditionTab"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23032,6 +23875,7 @@
             "SC.Wing.After.AuditionTab"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23072,9 +23916,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -23297,6 +24141,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23333,6 +24178,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23369,6 +24215,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23405,6 +24252,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23441,6 +24289,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23477,6 +24326,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23513,6 +24363,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23549,6 +24400,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23585,6 +24437,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23621,6 +24474,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23657,6 +24511,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23693,6 +24548,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23729,6 +24585,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23765,6 +24622,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23801,6 +24659,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23837,6 +24696,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23873,6 +24733,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23909,6 +24770,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23945,6 +24807,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -23981,6 +24844,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24017,6 +24881,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24053,6 +24918,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24089,6 +24955,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24125,6 +24992,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24161,6 +25029,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24197,6 +25066,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24233,6 +25103,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24269,6 +25140,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24305,6 +25177,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24341,6 +25214,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24377,6 +25251,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24413,6 +25288,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24449,6 +25325,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24485,6 +25362,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24521,6 +25399,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24557,6 +25436,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24593,6 +25473,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24629,6 +25510,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24665,6 +25547,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24701,6 +25584,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24737,6 +25621,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24773,6 +25658,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24809,6 +25695,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24845,6 +25732,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24881,6 +25769,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24917,6 +25806,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24953,6 +25843,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -24989,6 +25880,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25025,6 +25917,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25061,6 +25954,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25097,6 +25991,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25133,6 +26028,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25169,6 +26065,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25205,6 +26102,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25241,6 +26139,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25277,6 +26176,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25313,6 +26213,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25349,6 +26250,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25385,6 +26287,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25421,6 +26324,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25457,6 +26361,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25493,6 +26398,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25529,6 +26435,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25565,6 +26472,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25601,6 +26509,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25637,6 +26546,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25673,6 +26583,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25709,6 +26620,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25745,6 +26657,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25781,6 +26694,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25817,6 +26731,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25853,6 +26768,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25889,6 +26805,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25925,6 +26842,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25961,6 +26879,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -25997,6 +26916,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26033,6 +26953,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26069,6 +26990,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26105,6 +27027,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26141,6 +27064,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26177,6 +27101,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26213,6 +27138,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26249,6 +27175,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26285,6 +27212,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26321,6 +27249,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26357,6 +27286,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26393,6 +27323,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26429,6 +27360,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26465,6 +27397,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26501,6 +27434,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26537,6 +27471,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26573,6 +27508,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26609,6 +27545,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26645,6 +27582,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26681,6 +27619,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26717,6 +27656,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26753,6 +27693,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26789,6 +27730,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26825,6 +27767,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26861,6 +27804,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26897,6 +27841,7 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -26933,6 +27878,81 @@
             "SC.Wing.After.Review"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.Review.skill_node_small_c10_r00": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "Review",
+            "intent": "skill_node_small_c10_r00"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.Review.skill_node_small_c10_r00": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.Review.skill_node_small_c10_r00",
+            "SC.Wing.Screen.Review",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            798,
+            43,
+            32,
+            22
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.Review"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.Review.skill_node_small_c11_r01": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "Review",
+            "intent": "skill_node_small_c11_r01"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.Review.skill_node_small_c11_r01": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.Review.skill_node_small_c11_r01",
+            "SC.Wing.Screen.Review",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            857,
+            76,
+            32,
+            22
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.Review"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27124,6 +28144,8 @@
             "SC.Wing.Click.Review.skill_node_small_c12_r08",
             "SC.Wing.Click.Review.skill_node_small_c12_r10",
             "SC.Wing.Click.Review.skill_node_small_c12_r12",
+            "SC.Wing.Click.Review.skill_node_small_c10_r00",
+            "SC.Wing.Click.Review.skill_node_small_c11_r01",
             "SC.Wing.Hold.Review",
             "SC.Wing.Requeue",
             "SC.Wing.Halted"
@@ -27174,6 +28196,7 @@
             "SC.Wing.After.Owned"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27309,6 +28332,7 @@
             "SC.Wing.After.SkillPanelReadOnly"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27435,6 +28459,7 @@
             "SC.Wing.After.UnitCheck"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27569,6 +28594,7 @@
             "SC.Wing.After.IdolDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27696,6 +28722,7 @@
             "SC.Wing.After.SupportDetail"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27824,6 +28851,7 @@
             "SC.Wing.After.ProduceSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27860,6 +28888,7 @@
             "SC.Wing.After.ProduceSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27896,6 +28925,7 @@
             "SC.Wing.After.ProduceSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27932,6 +28962,7 @@
             "SC.Wing.After.ProduceSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -27968,6 +28999,7 @@
             "SC.Wing.After.ProduceSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28101,6 +29133,7 @@
             "SC.Wing.After.ProduceSelectOther"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28137,6 +29170,7 @@
             "SC.Wing.After.ProduceSelectOther"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28173,6 +29207,7 @@
             "SC.Wing.After.ProduceSelectOther"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28209,6 +29244,7 @@
             "SC.Wing.After.ProduceSelectOther"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28341,6 +29377,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28377,6 +29414,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28413,6 +29451,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28449,6 +29488,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28485,6 +29525,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28521,6 +29562,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28557,6 +29599,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28593,6 +29636,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28629,6 +29673,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28665,6 +29710,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28701,6 +29747,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28737,6 +29784,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28773,6 +29821,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28809,6 +29858,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28845,6 +29895,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28881,6 +29932,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28917,6 +29969,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28953,6 +30006,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -28989,6 +30043,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29025,6 +30080,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29061,6 +30117,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29097,6 +30154,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29133,6 +30191,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29169,6 +30228,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29205,6 +30265,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29241,6 +30302,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29277,6 +30339,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29313,6 +30376,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29349,6 +30413,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29385,6 +30450,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29421,6 +30487,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29457,6 +30524,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29493,6 +30561,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29529,6 +30598,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29565,6 +30635,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29601,6 +30672,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29637,6 +30709,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29673,6 +30746,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29709,6 +30783,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29745,6 +30820,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29781,6 +30857,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29817,6 +30894,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29853,6 +30931,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29889,6 +30968,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29925,6 +31005,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29961,6 +31042,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -29997,6 +31079,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30033,6 +31116,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30069,6 +31153,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30105,6 +31190,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30141,6 +31227,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30177,6 +31264,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30213,6 +31301,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30249,6 +31338,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30285,6 +31375,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30321,6 +31412,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30357,6 +31449,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30393,6 +31486,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30429,6 +31523,44 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.IdolPicker.picker_direction_desc": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "IdolPicker",
+            "intent": "picker_direction_desc"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.IdolPicker.picker_direction_desc": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.IdolPicker.picker_direction_desc",
+            "SC.Wing.Screen.IdolPicker",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            1152,
+            114,
+            84,
+            32
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.IdolPicker"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30465,6 +31597,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30501,6 +31634,7 @@
             "SC.Wing.After.IdolPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30639,6 +31773,7 @@
             "SC.Wing.Click.IdolPicker.picker_scroll_down",
             "SC.Wing.Click.IdolPicker.picker_scroll_up",
             "SC.Wing.Click.IdolPicker.picker_sort_open",
+            "SC.Wing.Click.IdolPicker.picker_direction_desc",
             "SC.Wing.Click.IdolPicker.picker_filter_open",
             "SC.Wing.Click.IdolPicker.unit_back",
             "SC.Wing.Hold.IdolPicker",
@@ -30691,6 +31826,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30727,6 +31863,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30763,6 +31900,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30799,6 +31937,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30835,6 +31974,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30871,6 +32011,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30907,6 +32048,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30943,6 +32085,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -30979,6 +32122,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31015,6 +32159,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31051,6 +32196,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31087,6 +32233,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31123,6 +32270,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31159,6 +32307,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31195,6 +32344,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31231,6 +32381,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31267,6 +32418,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31303,6 +32455,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31339,6 +32492,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31375,6 +32529,7 @@
             "SC.Wing.After.UnitSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31527,6 +32682,7 @@
             "SC.Wing.After.BookPreset"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31563,6 +32719,7 @@
             "SC.Wing.After.BookPreset"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31692,6 +32849,7 @@
             "SC.Wing.After.BookHistory"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31820,6 +32978,7 @@
             "SC.Wing.After.BookFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31852,6 +33011,7 @@
             "SC.Wing.After.BookFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31888,6 +33048,7 @@
             "SC.Wing.After.BookFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31924,6 +33085,7 @@
             "SC.Wing.After.BookFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31960,6 +33122,7 @@
             "SC.Wing.After.BookFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -31996,6 +33159,7 @@
             "SC.Wing.After.BookFilter"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32129,6 +33293,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32165,6 +33330,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32201,6 +33367,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32237,6 +33404,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32273,6 +33441,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32309,6 +33478,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32345,6 +33515,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32381,6 +33552,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32417,6 +33589,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32453,6 +33626,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32489,6 +33663,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32525,6 +33700,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32561,6 +33737,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32597,6 +33774,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32633,6 +33811,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32669,6 +33848,44 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
+            "SC.Wing.Stop.ClickUnconfirmed"
+        ],
+        "enabled": false
+    },
+    "SC.Wing.Pick.BookPicker.halo_picker_desc": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.Wing.Decide",
+        "custom_recognition_param": {
+            "screen": "BookPicker",
+            "intent": "halo_picker_desc"
+        },
+        "enabled": false
+    },
+    "SC.Wing.Click.BookPicker.halo_picker_desc": {
+        "recognition": "And",
+        "all_of": [
+            "SC.Wing.Pick.BookPicker.halo_picker_desc",
+            "SC.Wing.Screen.BookPicker",
+            "SC.Wing.State.Settled"
+        ],
+        "target": [
+            1152,
+            114,
+            84,
+            32
+        ],
+        "action": "Click",
+        "pre_delay": 0,
+        "post_delay": 200,
+        "rate_limit": 250,
+        "max_hit": 999,
+        "timeout": 20000,
+        "next": [
+            "SC.Wing.After.BookPicker"
+        ],
+        "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32705,6 +33922,7 @@
             "SC.Wing.After.BookPicker"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32800,6 +34018,7 @@
             "SC.Wing.Click.BookPicker.halo_picker_tile_2_3",
             "SC.Wing.Click.BookPicker.halo_picker_tile_2_4",
             "SC.Wing.Click.BookPicker.halo_picker_decide",
+            "SC.Wing.Click.BookPicker.halo_picker_desc",
             "SC.Wing.Click.BookPicker.halo_book_filter_open",
             "SC.Wing.Hold.BookPicker",
             "SC.Wing.Requeue",
@@ -32851,6 +34070,7 @@
             "SC.Wing.After.BookSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32887,6 +34107,7 @@
             "SC.Wing.After.BookSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32923,6 +34144,7 @@
             "SC.Wing.After.BookSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32959,6 +34181,7 @@
             "SC.Wing.After.BookSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -32995,6 +34218,7 @@
             "SC.Wing.After.BookSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33131,6 +34355,7 @@
             "SC.Wing.After.ItemSelect"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33258,6 +34483,7 @@
             "SC.Wing.After.ResumeDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33294,6 +34520,7 @@
             "SC.Wing.After.ResumeDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33467,6 +34694,7 @@
             "SC.Wing.After.IdolList"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33595,6 +34823,7 @@
             "SC.Wing.After.EventPage"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33747,6 +34976,7 @@
             "SC.Wing.After.Notice"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33875,6 +35105,7 @@
             "SC.Wing.After.Home"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33911,6 +35142,7 @@
             "SC.Wing.After.Home"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -33947,6 +35179,7 @@
             "SC.Wing.After.Home"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -34115,6 +35348,7 @@
             "SC.Wing.SkipAgain.NoticeNext"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -34155,9 +35389,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -34355,6 +35589,7 @@
             "SC.Wing.SkipAgain.ReporterCommu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -34395,9 +35630,9 @@
         ],
         "action": "Click",
         "target": [
-            580,
+            620,
             648,
-            40,
+            18,
             24
         ],
         "pre_delay": 0,
@@ -34592,6 +35827,7 @@
             "SC.Wing.After.HazukiCommu"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -34763,6 +35999,7 @@
             "SC.Wing.After.UnknownDialog"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false
@@ -34887,6 +36124,7 @@
             "SC.Wing.After.UnknownPage"
         ],
         "on_error": [
+            "SC.Wing.Unsent",
             "SC.Wing.Stop.ClickUnconfirmed"
         ],
         "enabled": false

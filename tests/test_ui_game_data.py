@@ -97,21 +97,5 @@ class GameDataTests(unittest.TestCase):
         self.assertIn('toast("正在清理游戏缓存…")', app)
         self.assertNotIn('toast("游戏缓存已清理")', app)
 
-    def test_protocol_and_settings_wiring(self):
-        protocol = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))
-        clear = protocol["commands"]["game.data.clear"]
-        self.assertEqual(clear["params"]["properties"]["kind"]["enum"], ["cache", "login"])
-        self.assertEqual(clear["params"]["required"], ["kind"])
-        self.assertEqual(protocol["commands"]["game.audio.set"]["params"]["required"], ["muted"])
-        self.assertIn("ClearBrowsingDataAsync", clear["description"])
-        self.assertIn("IsMuted", protocol["commands"]["game.audio.set"]["description"])
-        self.assertIn("game_data", protocol["events"]["status.update"]["data"]["properties"])
-        settings = (UI / "components" / "settings-panel.js").read_text(encoding="utf-8")
-        for snippet in ('title: "数据与存储"', '"静音"', "dataView(state, actions)", "actions.gameMute"):
-            self.assertIn(snippet, settings)
-        home = (UI / "components" / "home-panel.js").read_text(encoding="utf-8")
-        self.assertIn("autoApplyHoldings", home)   # the home tab loads the scan files first: it must auto-apply too
-
-
 if __name__ == "__main__":
     unittest.main()

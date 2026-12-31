@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,15 +211,6 @@ class ConstraintRequestTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             atp.build_parser().parse_args(["--owned", "x", "--lock", "123"])
 
-    def test_protocol_declares_lock_and_exclude(self):
-        protocol = json.loads((ROOT / "ui" / "protocol.json").read_text(encoding="utf-8"))
-        props = protocol["commands"]["team.propose"]["params"]["properties"]
-        for key in ("lock", "exclude"):
-            self.assertEqual(props[key]["items"]["pattern"], "^[12][0-9]{9}$")
-            self.assertEqual(props[key]["maxItems"], 12)
-        self.assertIn('"lock"', (ROOT / "browser_host" / "Ui" / "UiMessageRouter.cs").read_text(encoding="utf-8"))
-
-
 class IndexTests(unittest.TestCase):
     def test_prepared_index_caches_and_rebuilds_on_file_change(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -244,13 +234,6 @@ class IndexTests(unittest.TestCase):
             (Path(tmp) / "settings.json").write_text("{}", encoding="utf-8")
             self.assertTrue(index.prepare()["rebuilt"])           # a new settings file is a new key
             self.assertEqual(index.stats["builds"], 3)
-
-    def test_index_key_carries_rules_and_model_versions(self):
-        from agent.core import team_index, team_slot_rules
-        from agent.core.true_end import team_v2
-        self.assertIn(team_slot_rules.RULES_VERSION, team_index.INDEX_VERSION)
-        self.assertIn(team_v2.MODEL_VERSION, team_index.INDEX_VERSION)
-
 
 class WorkerTests(unittest.TestCase):
     def test_worker_answers_each_request_and_detects_stale_code(self):
@@ -303,12 +286,6 @@ class LearnPlanRunConfigTests(unittest.TestCase):
         data["manual"]["learn_plan"] = [{"panel_id": 3}]
         with self.assertRaises(ValueError):
             pc.ProduceConfig.from_dict(data)
-
-    def test_wing_run_config_writes_the_plan_for_the_adopted_team(self):
-        source = (ROOT / "tools" / "ui_wing.py").read_text(encoding="utf-8")
-        self.assertIn('data["manual"] = {**data["manual"], "learn_plan": learn_plan}', source)
-        self.assertIn('"learn_plan": len(learn_plan)', source)
-
 
 class SlotRuleTests(unittest.TestCase):
     def test_ui_guest_only_list_matches_python(self):

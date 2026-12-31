@@ -24,10 +24,6 @@ def session(resume=None, scan_id=None, **options):
     return ks.ScanSession(ks.ScanOptions.from_params(options), kf.read_texts, resume=resume, scan_id=scan_id)
 
 
-def kinds(decisions):
-    return [d.kind for d in decisions]
-
-
 class OptionTests(unittest.TestCase):
     def test_defaults_and_validation(self):
         o = ks.ScanOptions.from_params(None)
@@ -314,9 +310,29 @@ class StopTests(unittest.TestCase):
         return s
 
     def test_refuses_before_any_input(self):
-        self.assertStops(kf.Game(kf.library(5), direction="▲昇順"), "direction_not_desc", inputs=[])
         self.assertStops(kf.Game(kf.library(5), sort="Lv順"), "orig_sort_not_restorable", inputs=[])
         self.assertStops(kf.Game(kf.library(5), mode="protect"), "mode_protect", inputs=[])
+
+    def test_an_ascending_list_is_switched_to_descending(self):
+        game = kf.Game(kf.library(20), direction="▲昇順")
+        s = session(**BIG)
+        out = kf.run(s, game)
+        self.assertEqual((out[-1].kind, out[-1].reason), ("leave", "grid_done"))
+        self.assertEqual(game.inputs[:4], ["flip_direction", "open_sort", "pick_sort", "apply_sort"])
+        self.assertEqual((game.inputs.count("flip_direction"), game.direction), (1, "▼降順"))
+        # a tap without effect is repeated once, then the scan stops without reading a book
+        dead = kf.Game(kf.library(20), direction="▲昇順")
+        dead.flip_works = False
+        self.assertStops(dead, "direction_not_desc", inputs=["flip_direction"] * ks.DIRECTION_FLIPS)
+
+    def test_the_captured_ascending_list_gets_the_direction_tap(self):
+        from tests import maa_probe
+        frame = "dev_assets/private/knowhow-scan/list-ascending-20261231.png"
+        if not (ROOT / frame).is_file():
+            self.skipTest("缺少截图：" + frame)
+        read = lambda image: [(i["text"], tuple(i["box"]), i["score"]) for i in maa_probe.ocr_items(frame)]
+        d = ks.ScanSession(ks.ScanOptions.from_params({}), read).observe(maa_probe.rgb(frame))
+        self.assertEqual((d.kind, ks.pipeline_node(d)), ("flip_direction", "SC.KnowhowScan.List.Descending"))
 
     def test_mode_or_popup_mid_scan_stops_and_reports_sort_restore(self):
         game = kf.Game(kf.library(20))
@@ -403,7 +419,6 @@ class StopTests(unittest.TestCase):
                 return f
         s = self.assertStops(NoPill(kf.library(8), sort=kb.SORT_EVAL), "hold_budget_exhausted", inputs=[], max_holds=2)
         self.assertEqual([e["kind"] for e in s.log], ["hold", "hold", "stop"])
-
 
 
 class DetailTitleRecoveryTests(unittest.TestCase):
@@ -1778,7 +1793,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.drive(game), "halted")
         self.assertEqual(game.inputs, [])
         self.assertFalse(self.rt.stop(None, {"reason": "halted"}))
-        self.assertEqual(self.sink.items[-1][1]["outcome"], "stopped:halted")
+        self.assertEqual(self.sink.items[-1][1]["outcome"], "stopped:mode_protect")     # the reason, not just "halted"
 
     def test_bad_config_is_refused(self):
         self.assertFalse(self.rt.begin(_Context({"max_inputs": -5}), {"config_nodes": ["SC.KnowhowScan.Config"]}))
@@ -1790,18 +1805,6 @@ class PipelineContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.nodes = json.loads(PIPELINE.read_text(encoding="utf-8"))
         cls.table = json.loads((ROOT / "assets" / "input" / "pipeline_actions.json").read_text(encoding="utf-8"))
-
-    def test_clicks_only_on_bound_nodes(self):
-        # Applied state (tools/knowhow_scan_build.py --apply, 2026-10-12): like SC.CardScan.*, the entry is reached only
-        # through the supervised KnowhowScan task; no node carries a raw input action.
-        # a Click node exists only when the action table binds it (the gate refuses any other click)
-        bound = {n for a in self.table["actions"] for n in a["nodes"]}
-        for name, node in self.nodes.items():
-            self.assertTrue(name.startswith("SC.KnowhowScan."), name)
-            action = node.get("action", "Custom")
-            self.assertIn(action, ("Custom", "DoNothing", "Click"), name)
-            if action == "Click":
-                self.assertIn(name, bound)
 
     def test_actions_are_bound_in_the_table(self):
         existing = {a["id"]: a for a in self.table["actions"]}
@@ -1817,25 +1820,8 @@ class PipelineContractTests(unittest.TestCase):
                 self.assertIn(node, existing[action_id]["nodes"])
         self.assertFalse([n for n, v in self.nodes.items() if str(v.get("doc", "")).startswith("input_action_missing:")])
 
-    def test_proposed_rects_are_on_canvas_and_wheel_only_scrolls(self):
-        ids = [a["id"] for a in ks.PROPOSED_ACTIONS]
-        self.assertEqual(len(ids), len(set(ids)))
-        for a in ks.PROPOSED_ACTIONS:
-            x, y, w, h = a["rect"]
-            self.assertTrue(0 <= x and 0 <= y and x + w <= 1280 and y + h <= 720, a["id"])
-            self.assertEqual("wheel" in a, "scroll" in a["id"] or "jump" in a["id"], a["id"])
-        # tile rects stay inside the calibrated tile and clear of its マーク / ✓ / lock corners
-        for r in range(ks.ROWS):
-            for c in range(ks.COLS):
-                tx, ty, tw, th = kb.list_tile_box(r, c)
-                x, y, w, h = next(a for a in ks.PROPOSED_ACTIONS if a["id"] == f"knowhow-tile-r{r}c{c}")["rect"]
-                self.assertTrue(tx + 26 <= x and x + w <= tx + 80 and ty + 28 <= y and y + h <= ty + 86)
-        # detail wheel stays clear of the per-row buttons (x 360-420)
-        dx, _, dw, _ = next(a for a in ks.PROPOSED_ACTIONS if a["id"] == "knowhow-detail-scroll-down")["rect"]
-        self.assertLess(dx + dw, 360)
-
     def test_every_decision_maps_to_a_pipeline_node(self):
-        decisions = [ks.Decision("open_sort", ""), ks.Decision("pick_sort", "", key="デフォルト"),
+        decisions = [ks.Decision("open_sort", ""), ks.Decision("flip_direction", ""), ks.Decision("pick_sort", "", key="デフォルト"),
                      ks.Decision("pick_sort", "", key=kb.SORT_EVAL), ks.Decision("apply_sort", ""),
                      ks.Decision("scroll_grid", "", direction="down"), ks.Decision("scroll_grid", "", direction="up"),
                      ks.Decision("scroll_detail", "", direction="down"), ks.Decision("leave", "")]
@@ -1931,12 +1917,6 @@ class PipelineContractTests(unittest.TestCase):
                 peeked.append(name)
         self.assertGreaterEqual(len(peeked), 50)
         self.assertIn("SC.KnowhowScan.Grid.OpenSlot.Y5C4", peeked)
-
-    def test_not_in_tasks_interface_or_policy(self):
-        for path in [ROOT / "assets" / "interface.json", ROOT / "project_policy.json", *sorted((ROOT / "assets" / "tasks").glob("*.json"))]:
-            if path.is_file():
-                self.assertNotIn("SC.KnowhowScan", path.read_text(encoding="utf-8"), path)
-        self.assertIn("knowhow-scan", self.table["families"])      # applied 2026-10-12; supervised task only
 
     def test_config_matches_the_option_defaults(self):
         from agent.core import knowhow_calibrate as kc

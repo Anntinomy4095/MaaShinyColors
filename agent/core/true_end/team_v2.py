@@ -21,7 +21,7 @@ from .team_v2_features import (APPROXIMATIONS, CardVector, RouteBudget, TeamScor
                                compile_card, compile_route, order_key, score_team)
 
 # Bumped when the v2 search or its fast score changes (team_index.INDEX_VERSION).
-MODEL_VERSION = "v2-two-pass-20261228"
+MODEL_VERSION = "v2-two-pass-20261231"
 COLORS = {"VO": "Vo", "DA": "Da", "VI": "Vi"}
 P_PER_COLOR = 4
 GUEST_SEEDS = 10
@@ -534,13 +534,13 @@ def search(cards: Mapping[str, CardData], inventory: Mapping[str, Ownership], p_
     def exact(team: tuple[CardVector, ...]) -> float:
         return evaluate(ranked_team(team))[0]
 
-    # final pick: route feasible first, then the strict order with the slow rating as the primary value
-    final_order = lambda row: (not row[1]["candidate"].projection.route_feasible,  # noqa: E731
-                               *order_key(row[0], row[2].proxy, row[2].key))
+    # final pick: route feasible first, then the slow rating, the audition strength of equal ratings, the strict order
+    final_order = lambda row: (not row[1]["candidate"].projection.route_feasible, -round(row[0], 6),  # noqa: E731
+                               -round(row[1]["deck"], 4), *order_key(row[0], row[2].proxy, row[2].key))
 
-    def rate(team: tuple[CardVector, ...]) -> tuple[bool, float]:
+    def rate(team: tuple[CardVector, ...]) -> tuple[bool, float, float]:
         score, result, _ = evaluate(ranked_team(team))
-        return result["candidate"].projection.route_feasible, round(score, 6)
+        return result["candidate"].projection.route_feasible, round(score, 6), round(result["deck"], 4)
 
     if not finalists:
         return blocked

@@ -394,7 +394,7 @@ class BindingTests(unittest.TestCase):
         repo = pa.default_table()
         self.assertIn(ks.FAMILY, table.families)
         knowhow = [a for a in table.actions if a.family == ks.FAMILY]
-        self.assertEqual(len(knowhow), 66)            # + 4 絞り込み popup actions + 30 drifting-grid tap slots
+        self.assertEqual(len(knowhow), 67)            # + 4 絞り込み popup actions + 30 drifting-grid tap slots
                                                       # + detail wheel -70/-80/-90
         #                                               + 1 獲得順 sort key (2026-10-25, newest-books scan)
         #                                               + 4 jump-probe actions (2026-10-25, calibration only)
@@ -421,7 +421,7 @@ class BindingTests(unittest.TestCase):
             clickable = launcher.click_node_actions(d, table)
         self.assertEqual({n for n in clickable if n.startswith("SC.KnowhowScan.")},
                          {n for n, node in nodes.items() if node.get("action") == "Click"})
-        self.assertEqual(len([n for n in nodes.values() if n.get("action") == "Click"]), 71)   # + 30 OpenSlot, + Keep.Protect, + detail -70/-80/-90
+        self.assertEqual(len([n for n in nodes.values() if n.get("action") == "Click"]), 72)   # + 30 OpenSlot, + Keep.Protect, + detail -70/-80/-90
         #                                                                            + 4 jump probe
         #                                                                            + 1 獲得順 key
         self.assertFalse(any(str(n.get("doc", "")).startswith(builder.PLACEHOLDER) for n in nodes.values()))

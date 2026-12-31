@@ -243,9 +243,8 @@ class LivePlayIntentTests(unittest.TestCase):
                 if readings:
                     readings = {**readings, "auto": None}     # Auto toggle unread: no handover, the reason stops
                 if reason == "live_selected_card_unread":   # bounded re-reads first
-                    want = "live:selected_card_settling" if reason == "live_selected_card_unread" else "live:turn_reread"
-                    for _ in range(nav.LIVE_SELECTED_WAITS):
-                        self.assertEqual(rt.decide("Live", readings).reason, want)
+                    for _ in range(nav.LIVE_TOOLTIP_WAITS):       # the skill box is on screen: two more frames
+                        self.assertEqual(rt.decide("Live", readings).reason, "live:selected_card_settling")
                 d = rt.decide("Live", readings)
                 self.assertEqual((d.action, d.reason), ("stop", reason))
         resumed = runtime(live=play_hook()).decide("Live", focus("select_judge", selected=1, tooltip=tip(3.5)))

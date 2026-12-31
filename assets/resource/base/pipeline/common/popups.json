@@ -1093,11 +1093,21 @@
             "SC.Popup.Story.Close",
             "SC.Popup.FesResume.Stop",
             "SC.Training.Result.Close",
+            "SC.Popup.Unsettled",
             "SC.Popup.NotHandled"
         ],
         "on_error": [
             "SC.Common.FailTask"
         ]
+    },
+    "SC.Popup.Unsettled": {
+        "recognition": "DirectHit",
+        "pre_delay": 0,
+        "post_delay": 400,
+        "max_hit": 4,
+        "focus": {
+            "Node.Recognition.Succeeded": "弹窗在变化（动画或已消失），重新读取画面"
+        }
     },
     "SC.Popup.NotHandled": {
         "recognition": "DirectHit",
@@ -1215,6 +1225,7 @@
         "post_delay": 0,
         "next": [
             "SC.Popup.AnyHelp.Close",
+            "SC.Popup.Unsettled",
             "SC.Popup.NotHandled"
         ],
         "on_error": [

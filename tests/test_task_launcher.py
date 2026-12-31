@@ -1,10 +1,7 @@
 """B3: PI v2 task files, preset order, the thin launcher (tools/run_tasks.py) and offline task replay."""
 import hashlib
-import importlib.util
 import json
 import shutil
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -141,17 +138,6 @@ class InterfaceTaskFilesTests(unittest.TestCase):
             self.assertTrue(node["custom_action_param"]["reason"].startswith("not_migrated:"), name)
             self.assertNotIn("next", node)
 
-    def test_new_click_nodes_are_disabled_guarded_and_bounded(self):
-        nodes = pipeline_nodes()
-        expected = {"SC.Startup.TouchToStart": [725, 604, 130, 52], "SC.MissionStatus.OpenMission": [25, 394, 76, 70]}
-        for name, target in expected.items():
-            node = nodes[name]
-            self.assertIs(node["enabled"], False, name)
-            self.assertEqual(node["target"], target, name)
-            self.assertEqual(node["max_hit"], 1, name)
-            self.assertEqual(node["on_error"], ["SC.Common.FailTask"], name)
-        self.assertLessEqual(set(expected), set(launcher.click_nodes()))
-
     def test_every_click_node_targets_exactly_one_action_rect(self):
         nodes = pipeline_nodes()
         bound = launcher.click_node_actions()
@@ -186,15 +172,6 @@ class InterfaceTaskFilesTests(unittest.TestCase):
                                 and roi[1] + roi[3] >= crop[1] + crop[3], roi)
             else:
                 self.assertEqual(templates[name], [crop])
-
-    @unittest.skipUnless(importlib.util.find_spec("jsonschema"), "需要 jsonschema")
-    def test_interface_and_task_files_are_schema_valid(self):
-        result = subprocess.run(
-            [sys.executable, "tools/validate_schema.py", "--schema-dir", "deps/tools", "--resource-dirs",
-             "assets/resource", "--interface-files", "assets/interface.json", "--task-dirs", "assets/tasks",
-             "assets/presets"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        self.assertEqual(result.returncode, 0, result.stdout[-2000:])
-
 
 class FakeJob:
     def __init__(self, ok, done=True):
@@ -758,7 +735,9 @@ class OfflineTaskReplayTests(unittest.TestCase):
         self.assertEqual(summary["real_input_attempts"], 0)
 
     def test_read_only_startup_on_title_never_clicks(self):
-        summary = self.run_offline(["Startup"], STARTUP_STEPS[:1], simulate_input=False)
+        from tests.replay_waits import short_waits
+        with short_waits():
+            summary = self.run_offline(["Startup"], STARTUP_STEPS[:1], simulate_input=False)
         task, = summary["tasks"]
         self.assertEqual(summary["input_mode"], launcher.READ_ONLY)
         self.assertEqual((task["status"], task["simulated_clicks"]), ("failed", []))

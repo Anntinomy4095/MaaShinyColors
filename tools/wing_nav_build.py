@@ -36,6 +36,7 @@ S = "SC.Wing.Screen."
 PICK = "SC.Wing.Pick."
 CLICK = "SC.Wing.Click."
 REQUEUE = "SC.Wing.Requeue"
+UNSENT = "SC.Wing.Unsent"
 IS = "SC.Wing.Is."
 HALTED = "SC.Wing.Halted"
 LOOP = "SC.Wing.Nav.Loop"
@@ -287,6 +288,18 @@ ANCHORS = {
         "recognition": "ColorMatch", "roi": [665, 490, 150, 60], "lower": [230, 20, 110],
         "upper": [255, 155, 240], "count": 3500, "method": 4, "connected": False, "enabled": False,
     },
+    # 売却確認 / 売却結果 of one book (live 2026-12-31, reward-sell-confirm.png / reward-sell-result.png)
+    "RewardSell.Title": ocr([295, 20, 135, 55], [r"^売却確認$"]),
+    "RewardSell.Body": ocr([440, 85, 390, 42], [r"^以下のノウハウブックを売却します$"]),
+    "RewardSell.Money": ocr([410, 422, 150, 42], [r"^売却後マニー$"]),
+    "RewardSell.OK": ocr([660, 600, 160, 72], [r"^OK$"]),
+    "RewardSell.BrightOK": {
+        "recognition": "ColorMatch", "roi": [665, 602, 150, 70], "lower": [230, 20, 110],
+        "upper": [255, 155, 240], "count": 3500, "method": 4, "connected": False, "enabled": False,
+    },
+    "RewardSold.Title": ocr([395, 210, 135, 57], [r"^売却結果$"]),
+    "RewardSold.Body": ocr([495, 290, 290, 42], [r"ノウハウブック売却により"]),
+    "RewardSold.Close": ocr([585, 414, 112, 58], [r"^閉じる$"]),
     # Batch c (2026-10-09c): the home Pデスク/ミニゲーム popup (second demo #1: Pデスク
     # x 545–680 / ミニゲーム x 690–828, y 528–600).
     "HomePopup.Minigame": ocr([680, 525, 160, 70], [r"^ミニゲーム$"]),
@@ -360,7 +373,7 @@ READS = {
     # SP learning (2026-10-09b): info-bar name/description of the selected node, the
     # スキル習得確認 body (cost, SP before ▶ after), the four 忘れるスキル rows and the スキル入れ替え確認 names.
     "Review.InfoText": reader([575, 555, 500, 145]),
-    "LearnConfirm.Body": reader([360, 130, 570, 330]),
+    "LearnConfirm.Body": reader([360, 80, 570, 550]),
     "ForgetSelect.Rows": reader([300, 60, 680, 560]),
     # 2026-10-09c: taller (to y 640) so the dialog's OK / キャンセル boxes are read (their height follows the text).
     "ReplaceDialog.Body": reader([440, 170, 400, 470]),
@@ -369,6 +382,8 @@ READS = {
     "Reward.Reroll": reader([915, 625, 165, 75]),
     "RewardReroll.Before": reader([500, 317, 135, 52]),
     "RewardReroll.After": reader([708, 317, 142, 52]),
+    "RewardSell.Money": reader([560, 422, 290, 40]),
+    "RewardSell.Gained": reader([495, 326, 300, 42]),
     "FesBirth.SP": reader([330, 85, 80, 40]),
     "Tutorial.Page": reader([1110, 65, 120, 65]),
     "UnitSelect.Counter": reader([55, 145, 85, 45]),
@@ -501,6 +516,8 @@ SCREENS = {
     "RewardSellMode": ["Reward.Title", "Reward.SellButton", "Reward.SellCount"],
     "RewardRerollConfirm": ["RewardReroll.Title", "RewardReroll.Body", "RewardReroll.Stamina",
                             "RewardReroll.OK", "RewardReroll.BrightOK"],
+    "RewardSellConfirm": ["RewardSell.Title", "RewardSell.Body", "RewardSell.Money", "RewardSell.OK", "RewardSell.BrightOK"],
+    "RewardSellResult": ["RewardSold.Title", "RewardSold.Body", "RewardSold.Close"],
     "RewardDetail": {"any": [["Reward.Title", "Reward.StaminaLabel", "Reward.BookSelected", "Reward.OK", "Reward.BrightOK"],
                              ["Reward.Title", "Reward.ExTab", "Reward.OK", "Reward.BrightOK"]]},
 }
@@ -585,6 +602,11 @@ def build() -> dict:
     out[REQUEUE] = {"recognition": "Custom", "custom_recognition": "SC.Wing.State",
                     "custom_recognition_param": {"want": "requeue"}, "action": "DoNothing", "post_delay": 300,
                     "next": ["SC.Wing.Nav.Loop"], "enabled": False}
+    # A Click the controller refused before any gesture (the host answered too late, issue 2026-12-30): the Agent rolls
+    # the decision back and decides again on a new frame, once per screen + intent, never for a consuming intent.
+    out[UNSENT] = {"recognition": "Custom", "custom_recognition": "SC.Wing.State",
+                   "custom_recognition_param": {"want": "unsent"}, "action": "DoNothing", "post_delay": 500,
+                   "next": ["SC.Wing.Nav.Loop"], "enabled": False}
     out[HALTED] = {"recognition": "Custom", "custom_recognition": "SC.Wing.State",
                    "custom_recognition_param": {"want": "halted"}, "action": "Custom",
                    "custom_action": "SC.Wing.Stop", "custom_action_param": {"reason": "halted"}, "enabled": False}
@@ -628,10 +650,10 @@ def build() -> dict:
 
                     "max_hit": 11 if intent == "trust_level_max_next" else 1 if intent in ("fes_birth", "fes_birth_ok",
                                                *nav.CONSUMING_INTENTS) else 999,
-                    # on_error: the click was refused (gate/host) or no expected screen followed within the timeout;
-                    # either way the result is not proven -> stop, never retry.
+                    # on_error: refused before any gesture -> decide again (UNSENT); a sent click without an expected
+                    # screen within the timeout is not proven -> stop, never retry.
                     "timeout": 20000, "next": ["SC.Wing.After." + screen],
-                    "on_error": ["SC.Wing.Stop.ClickUnconfirmed"],
+                    "on_error": [UNSENT, "SC.Wing.Stop.ClickUnconfirmed"],
                     "enabled": False,
                 }
                 clicks.append(click)
@@ -773,6 +795,10 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
             source = ("wing_nav.TARGETS[dialog_dismiss] (キャンセル / 閉じる of a dialog the run did not ask for, ; "
                       "dynamic box = the OCR'd label; 諦める dialog frames 20261224T062929318010Z / 063111893795Z: キャンセル "
                       "[381,440,164,77], 諦める starts at x 737); supervised live check pending")
+        elif intent == wte.DIRECTION_INTENT:
+            source = (f"wing_nav.TARGETS[{intent}] (direction button ▼降順/▲昇順 of the サポートアイドル編成 list, button x 1144-1243 "
+                      "y 108-150 on the native 1280x720 frame of 2026-12-31; the same button as "
+                      "training-list-direction-toggle); only while it reads 昇順, once per run")
         elif intent == wte.SORT_OPEN_INTENT or intent in wte.SORT_POPUP_INTENTS:
             evidence = PICKER_EVIDENCE.get(intent)
             source = (f"wing_nav.TARGETS[{intent}] (picker 並び替え, agent/core/picker_sort.py; RunOptions.picker_sort "
@@ -790,9 +816,17 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
                       "lattice, a node tap under the info-bar area opened that node's info)")
         elif intent in OPTIONS_READ_SOURCES:
             source = f"wing_nav.TARGETS[{intent}] ({OPTIONS_READ_SOURCES[intent]})"
+        elif intent == "reward_detail_scroll":
+            source = (f"wing_nav.TARGETS[{intent}] (native 1280x720 frame 20261231 of the 獲得報酬 page: name / effect column of "
+                      "the detail list, no button in it, 保護 / 売却 lie below y 645; same list and wheel size as "
+                      "knowhow-detail-scroll-down)")
         elif intent in ("reward_item_2", "reward_item_3"):
             source = (f"wing_nav.TARGETS[{intent}] (captures-20261223-063826Z #156/#166: 3 books at 138 px pitch; "
                       "offline geometry, read-only detail)")
+        elif intent in ("reward_book_sell", "reward_sell_ok", "reward_sell_cancel", "reward_sell_close"):
+            source = (f"wing_nav.TARGETS[{intent}] (native 1280x720 frames 20261231 reward-sell-confirm / reward-sell-result: 売却 "
+                      "-> 売却確認 -> 売却結果, one book sold live for 31 マニー; 自动卖书 only, one planned book at a time"
+                      + ("; キャンセル from the frame, not pressed live)" if intent == "reward_sell_cancel" else ")"))
         elif intent in ("reward_reroll", "reward_reroll_ok"):
             source = (f"wing_nav.TARGETS[{intent}] (captures-20261223-063826Z #156 -> #161 -> #166: "
                       "1/1 -> 0/1, stamina 210 -> 120; offline replay; "
@@ -803,11 +837,12 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
                       "icon); RunOptions.skip_taps only")
         elif intent == wing_skip.SINGLE:
             source = ("wing_nav.TARGETS[skip_one] (demo 2: the player taps through the morning conversation on the text box; "
-                      "empty desk on the Hub); one tap per frame, never on the way into a Live; RunOptions.skip_taps only "
-                      ", supervised live check pending")
+                      "empty desk on the Hub); one tap per frame, never on the way into a Live; RunOptions.skip_taps only; "
+                      "right of 売却 on 獲得報酬 since 2026-12-31, new position not run live yet")
         elif intent == "trust_level_max_next":
             source = (f"wing_nav.TARGETS[{intent}] (full-screen trust Lv.10, advance arrow visible in all three "
-                      "2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)")
+                      "2026-11-30 reward follow-up frames; offline replay; one non-consuming advance per level, "
+                      "repeated once when the same level page is still there after 4 s, issue 2026-12-28)")
         elif intent == "event_cutin_next":
             source = ("Public samples: https://gameo.jp/imassc/20730 and https://note.com/evanskyoryu/n/nb22bd929cce7; "
                       "offline screen replay passed; user approved the guarded, non-consuming tap on 2026-12-03; "
@@ -822,6 +857,8 @@ def action_catalog(nodes: dict | None = None, enabled: bool = False) -> list[dic
         elif intent in HALO_GROWTH_SOURCES:
             source = (f"wing_nav.TARGETS[{intent}] ({HALO_GROWTH_SOURCES[intent]}); 成長 visit Maa opened "
                       "(RunOptions.halo_route, H2c batch 3)")
+        elif intent == "halo_picker_desc":
+            source = ("wing_nav.TARGETS[halo_picker_desc] (direction button ▼降順/▲昇順 (native 1280x720: button x 1138-1237 y 104-146; the same button as training-list-direction-toggle); book picker, only while it reads 昇順)")
         elif intent.startswith("halo_book_filter_"):
             source = (f"wing_nav.TARGETS[{intent}] (带书 picker 絞り込み, 「第一屏外」: live picker frames "
                       "20261128T114933 / 115002 (r03c22 tap opened the popup) / 115007; the popup rects are the "

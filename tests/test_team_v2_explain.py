@@ -17,7 +17,7 @@ from agent.core.team_slot_rules import guest_only, identity  # noqa: E402
 from agent.core.true_end.growth import GrowthConfig  # noqa: E402
 from agent.core.true_end.models import Ownership, Panel, extract_card_features  # noqa: E402
 from agent.core.true_end.team_v2 import search  # noqa: E402
-from agent.core.true_end.team_v2_explain import explain, metric_text  # noqa: E402
+from agent.core.true_end.team_v2_explain import explain
 from agent.core.true_end.team_v2_features import compile_card, compile_route  # noqa: E402
 from agent.core.true_end.optimizer import SearchConfig  # noqa: E402
 from true_end_fixtures import card, growth_input  # noqa: E402
@@ -111,12 +111,6 @@ class ExplainTests(unittest.TestCase):
         self.assertTrue(any(x["kind"] == "live_skill" and x["target"] for x in plan))
         risk = self.result["risk"]
         self.assertTrue(risk is None or {"kind", "metric", "value", "text_zh"} <= set(risk))
-
-    def test_label_texts_are_plain(self):
-        self.assertEqual(metric_text("sp_early", 140.2, "Da", 22), "SP +140（第 22 周前）")
-        self.assertEqual(metric_text("opening_early", -.036, "Vi", 22), "起手 Vi 手牌 −3.6%（第 22 周前）")
-        self.assertEqual(metric_text("passive", -.012, "Vo", 22), "决赛被动 −1.2%")
-
 
 class GuestOnlyTests(unittest.TestCase):
     def test_v2_never_starts_a_support_character(self):

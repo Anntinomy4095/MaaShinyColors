@@ -361,6 +361,9 @@ class EndCollector:
         self._put("ex_skills", skills)
         self.values["reward_review"] = {k: review.get(k) for k in ("protected", "rerolls", "reroll_cost", "ex_partial", "notes",
                                                                    "items", "complete", "missing")}
+        plan = review.get("plan") or {}
+        if plan.get("sold"):
+            self.values["reward_review"].update(sold=list(plan["sold"]), money=plan.get("money"))
 
     def observe(self, screen: str, readings: Mapping[str, Any] | None = None) -> None:
         r = dict(readings or {})
@@ -538,7 +541,7 @@ def notifications(summary: ProduceEndSummary, prefs: Mapping[str, Any] | None = 
         count = sum(b.count for b in summary.knowhow_books)
         levels = [b.level for b in summary.knowhow_books if b.level is not None]
         lv = f"（Lv.{max(levels)}）" if levels else ""
-        out.append({"key": "knowhow_book", "tone": "info", "message": f"获得ノウハウブック {count} 冊{lv}；売却/保護 请在游戏内自行决定"})
+        out.append({"key": "knowhow_book", "tone": "info", "message": f"获得ノウハウブック {count} 冊{lv}"})
     if summary.true_end is True:
         out.append({"key": "true_end", "tone": "success", "message": "达成 True End"})
     elif summary.scenario == "wing" and summary.wing_won is not False:
@@ -551,6 +554,9 @@ def notifications(summary: ProduceEndSummary, prefs: Mapping[str, Any] | None = 
         if book.protected and book.level is not None and book.level >= 5:
             out.append({"key": "knowhow_lv5_protected", "tone": "success",
                         "message": f"Lv{book.level} ノウハウブック 已保護：{book.name or '名称未读'}"})
+    if review.get("sold"):
+        out.append({"key": "knowhow_sold", "tone": "info",
+                    "message": f"已卖出 {len(review['sold'])} 冊，获得 {review.get('money') or 0} マニー"})
     if review.get("reroll_cost") in (30, 90):
         out.append({"key": "reward_rerolled", "tone": "info", "message": f"已重新抽选全部书，消耗体力 {review['reroll_cost']}"})
     if review.get("ex_partial"):

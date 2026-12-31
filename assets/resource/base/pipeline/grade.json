@@ -232,10 +232,10 @@
     "SC.Grade.Anchor.Mode.Grade.Label": {
         "recognition": "OCR",
         "roi": [
-            1092,
-            435,
-            150,
-            60
+            1100,
+            445,
+            135,
+            40
         ],
         "expected": [
             "グレード"

@@ -55,6 +55,12 @@ def _lock(image, x, y):
     return int(white.sum()) >= 55 and int(yellow.sum()) >= 110 and int(dark.sum()) >= 450
 
 
+AREA_NAME = re.compile(r"エリア([1-9][0-9]?)")
+AREA_HEADER = re.compile(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)")
+AREA_LOCK = re.compile(r"エリア([1-9][0-9]?).*クリア")
+STAGE_NAME = re.compile(r"ステージ([1-9][0-9]?)")
+
+
 def read_area_page(vision, image, stamp):
     if getattr(image, "shape", None) != (720, 1280, 3) or not vision.hit(AREA_GUARD, image):
         return None
@@ -62,14 +68,14 @@ def read_area_page(vision, image, stamp):
     terminal = None
     for row in range(3):
         y = 218 + 136 * row
-        header = vision.text(image, (28, y, 188, 42), 0.75)
-        match = re.fullmatch(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)", header or "")
+        header = tc.text_as(vision, image, (28, y, 188, 42), AREA_HEADER.fullmatch, 0.75)
+        match = AREA_HEADER.fullmatch(header or "")
         if match:
             areas.append(int(match[1]))
             continue
         if row == 1 and _lock(image, 53, y + 28):
-            requirement = vision.text(image, (108, y + 25, 280, 39), 0.75)
-            lock = re.fullmatch(r"エリア([1-9][0-9]?).*クリア", requirement or "")
+            requirement = tc.text_as(vision, image, (108, y + 25, 280, 39), AREA_LOCK.fullmatch, 0.75)
+            lock = AREA_LOCK.fullmatch(requirement or "")
             # Native terminal EX card is followed by empty map, not another card.
             column = image[488:603, 30].astype(int)
             if lock and not ((column[:, 2] > 200) & (column[:, 1] < 140)).any():
@@ -77,17 +83,17 @@ def read_area_page(vision, image, stamp):
                 break
         # A cut/animated row is not proof; complete preceding rows remain readable.
         break
-    rights = tc.ratio(vision.number(image, mt.RIGHTS_FIELD, "light", mt.RIGHTS_PATTERN))
+    rights = tc.ratio(tc.rights_text(vision, image, mt.RIGHTS_FIELD, mt.RIGHTS_PATTERN))
     return AreaPage(tc.image_digest(image), stamp, tuple(areas), terminal, rights) if areas else None
 
 
 def read_stage_boundary(vision, image, stamp, expected_area):
     if getattr(image, "shape", None) != (720, 1280, 3) or not vision.hit(STAGE_GUARD, image):
         return None
-    area = vision.text(image, (32, 92, 110, 38), 0.75)
+    area = tc.text_as(vision, image, (32, 92, 110, 38), AREA_NAME.fullmatch, 0.75)
     if area != f"エリア{expected_area}":
         return None
-    rights = tc.ratio(vision.number(image, (1120, 665, 115, 24), "light", mt.RIGHTS_PATTERN))
+    rights = tc.ratio(tc.rights_text(vision, image, (1120, 665, 115, 24), mt.RIGHTS_PATTERN))
     if rights is None or rights[1] != mt.RIGHTS_MAXIMUM:
         return None
     # The measured final card is fully visible in the native stage viewport.
@@ -107,8 +113,9 @@ def read_stage_boundary(vision, image, stamp, expected_area):
     for top, bottom in spans:
         if bottom - top < 23:
             continue
-        stage = vision.text(image, (590, top, 153, min(38, bottom - top + 1)), 0.75)
-        match = re.fullmatch(r"ステージ([1-9][0-9]?)", stage or "")
+        box = (590, top, 153, min(38, bottom - top + 1))
+        stage = tc.text_as(vision, image, box, STAGE_NAME.fullmatch, 0.75)
+        match = STAGE_NAME.fullmatch(stage or "")
         if match:
             headers.append((int(match[1]), top, bottom))
     if not headers or any(a[0] >= b[0] for a, b in zip(headers, headers[1:])):

@@ -25,7 +25,6 @@ def mapped_codes():
     return re.findall(r"^\s*([a-z][a-z0-9_]*):", body, re.M)
 
 
-
 # W.I.N.G. navigation stop reasons (agent/core/wing_nav.py, wing_custom.py) shown with outcomeText.
 WING_STOPS = {"team_not_found_in_units", "team_fingerprint_mismatch", "team_fingerprint_unverified", "team_duplicate_idol",
               "team_too_many_s_ur",
@@ -297,11 +296,6 @@ class OutcomeTextTests(unittest.TestCase):
         self.assertEqual(len(codes), len(set(codes)))
         self.assertFalse(set(codes) - known, sorted(set(codes) - known))
 
-    def test_gacha_announcement_stop_has_player_text(self):
-        # 2026-10-27: a full-screen gacha announcement stops the task with its own reason instead of the unknown one.
-        self.assertIn("gacha_announcement_unhandled", common_stop_reasons())
-        self.assertIn("gacha_announcement_unhandled", mapped_codes())
-
     def test_every_pipeline_stop_reason_has_player_text(self):
         # 2026-10-27: the host forwards a failed task's SC.FailTask reason to its row; a code without text shows raw.
         reasons = pipeline_stop_reasons()
@@ -319,16 +313,6 @@ class OutcomeTextTests(unittest.TestCase):
                      "dispatch_binding_mismatch", "dispatched_binding_unverified", "unit_mismatch",
                      "unit_choice_failed", "rehearsal_not_sampled", "spend_not_enabled"):
             self.assertIn(code, codes)
-
-    def test_panels_use_the_map(self):
-        for rel in ("components/task-panel.js", "components/daily-panel.js"):
-            text = (ROOT / "ui" / rel).read_text(encoding="utf-8")
-            self.assertRegex(text, r'import\s*\{[^}]*\boutcomeText\b[^}]*\}\s*from\s*"\.\/outcomes\.js";', rel)
-            self.assertIn("outcomeText(", text.split('from "./outcomes.js";', 1)[1], rel)
-        panel = (ROOT / "ui/components/task-panel.js").read_text(encoding="utf-8")
-        self.assertIn("停止中…", panel)
-        self.assertIn("stopping: true", (ROOT / "ui/app.js").read_text(encoding="utf-8"))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,8 @@ import re
 import unicodedata
 from typing import Iterable, Mapping, Sequence
 
+from agent.core import live_skill_value
+
 Texts = Sequence[tuple]
 
 # ---- canonical lattice ------------------------------------------------------------------------------------------
@@ -91,6 +93,10 @@ def slot_rect(slot: tuple[int, int]) -> tuple[int, int, int, int]:
 
 
 SLOT_INTENTS = {slot_intent(s): s for s in SLOTS}
+# The fifth row of a Twilight / UR P card (SP 60: gold passive, 「++」 Live skill): on screen in the small view only
+# (2026-12-31 live). The Me cap beside them sits under the top edge.
+OUTER_SLOTS = ((3, -8), (4, -7))
+OUTER_INTENTS = {slot_intent(s): s for s in OUTER_SLOTS}
 
 
 def petal_of(slot_or_point) -> str | None:
@@ -153,7 +159,7 @@ def slot_position(slot: Sequence[int]) -> tuple[int, int] | None:
         groups: dict = {}
         for cell in cells:
             distance, petal = hex_distance(cell), petal_of(cell)
-            if 2 <= distance <= 5 and petal:
+            if (2 <= distance <= 5 and petal) or (distance == 6 and petal == P_PETAL):
                 groups.setdefault((petal, distance), []).append(cell)
 
         def offset(cell, petal):
@@ -164,6 +170,14 @@ def slot_position(slot: Sequence[int]) -> tuple[int, int] | None:
         _SLOT_POSITIONS = {cell: (distance - 1, index + 1) for (petal, distance), group in groups.items()
                            for index, cell in enumerate(sorted(group, key=lambda c: offset(c, petal)))}
     return _SLOT_POSITIONS.get(tuple(slot))
+
+
+def cell_of(intent: str) -> tuple[int, int] | None:
+    """The slot of a node intent, for every cell of the six petals: ``SLOT_INTENTS`` holds the 37 the standard view can
+    tap, the small view shows 62."""
+    found = re.fullmatch(r"skill_node_c(\d\d)_r(-?\d+)", str(intent))
+    slot = (int(found[1]) - 7, int(found[2]) - 8) if found else None
+    return slot if slot and slot_position(slot) else None
 
 
 def ring_cost(slot: Sequence[int]) -> int:
@@ -257,6 +271,27 @@ def valid_inner_ring(slots, minimum):
     return len(ring) >= minimum and all(cost in INNER_RING_COSTS for cost in ring)
 
 
+def centred_by_costs(slots: Mapping) -> bool:
+    """Whether the costs of the whole board fit the avatars at the centre and at no lattice step beside it: a node costs
+    10 SP per ring, 10 less on cards that cut costs. The ring's own 「SP: 0」 labels are read poorly under the glow of
+    learned nodes (2026-12-31 live: two of six, 177 SP left unspent before the final), the other 25 labels are not."""
+    if any(slot in slots for slot in CENTRE_SLOTS):
+        return False
+
+    def fits(di: int, dk: int) -> int:
+        count = 0
+        for (i, k), node in slots.items():
+            cell, cost = (i - di, k - dk), node.get("cost")
+            if slot_position(cell) is not None and cost in (0, ring_cost(cell), ring_cost(cell) - RING_COST):
+                count += 1
+        return count
+
+    total, here = len(slots), fits(0, 0)
+    paid = sum(bool(node.get("cost")) for node in slots.values())
+    steps = [(a, b) for a in range(-3, 4) for b in range(-4, 5) if (a + b) % 2 == 0 and (a, b) != (0, 0)]
+    return paid >= 8 and here >= 0.9 * total and here - max(fits(a, b) for a, b in steps) >= 4
+
+
 def read_panel(nodes: Iterable[Mapping]) -> dict:
     """Map ``wing_screen.skill_nodes`` labels onto the canonical slots.
 
@@ -295,7 +330,7 @@ def read_panel(nodes: Iterable[Mapping]) -> dict:
     # 2026-10-29 live (wing5b/wing6, S4 every SP session skipped): OCR missed three 「SP: 0」 ring labels on a learned
     # panel, so three are enough when no label sits on the avatars (a panned view has labels there).
     need = 3 if not any(slot in at for slot in CENTRE_SLOTS) else 4
-    if not valid_inner_ring(at, need):
+    if not valid_inner_ring(at, need) and not (valid_inner_ring(at, 0) and centred_by_costs(at)):
         out["reason"] = "inner_ring_mismatch"
         return out
     slots = {}
@@ -319,10 +354,11 @@ def normalise(text: str) -> str:
     # NFKC: full-width Latin / Roman numerals (「ボーカルアピールⅤ」 vs 「…V」, live a13 replace confirm), ＋, ＆, ～.
     t = unicodedata.normalize("NFKC", _clean(text))
     t = t.translate(str.maketrans("０１２３４５６７８９％＋．＆", "0123456789%+.&"))  # ＆: ShinyColorsDB names vs OCR
+    t = re.sub(r"[·•‧∙⋅]", "・", t)      # the middle dot of names is read as a look-alike (2026-12-31 live)
     t = re.sub(r"Voca[l|I1]", "Vocal", t)
     t = re.sub(r"Visua[l|I1]", "Visual", t)
     t = re.sub(r"(Vocal|Dance|Visual)[lI|](?=倍)", r"\g<1>1", t)
-    t = re.sub(r"アピ[-ー一ｰ]?ル", "アピール", t)
+    t = re.sub(r"ア[ピビ][-ー一ｰ]?ル", "アピール", t)
     return t
 
 
@@ -348,11 +384,20 @@ def classify_skill(name: str | None, description: str | None) -> dict:
     if m:
         out.update(kind="cap_up", attributes=_attributes(m.group(1)), value=float(m.group(2)))
         return out
-    m = re.search(r"(Vocal|Dance|Visual|Vo|Da|Vi|Excellent)(\d+(?:\.\d+)?)倍アピ", desc)   # tail may be cut off
-    if m:
-        attrs = () if m.group(1) == "Excellent" else _attributes(m.group(1))
-        mult = float(m.group(2))
-        out.update(kind="live_skill", attributes=attrs, value=mult, multiplier=mult)
+    # The text's tail may be cut off. The strongest attribute gives the multiplier; the rest of the skill (all judges,
+    # other attributes, buffs) is in the text and valued by ``live_skill_value``.
+    parts = live_skill_value.parse(desc)
+    main = live_skill_value.main_appeal(parts["appeals"])
+    if main is not None:
+        out.update(kind="live_skill", attributes=main[0], value=main[1], multiplier=main[1])
+        if any(everyone for _, _, everyone, _ in parts["appeals"]):
+            out["all_judges"] = True
+        return out
+    # A Live skill without an appeal (「MUGEN BEAT」 Vocal&Dance&Visual50%UP[3ターン], recovery, 興味 changes): worth 0 now.
+    # A passive always says 確率 and carries its effect in the name.
+    if (not re.search(r"\d%?UP|DOWN|上限", name) and "確率" not in desc and "アピ" not in desc
+            and "倍" not in re.sub(r"興味[\d.]+倍", "", desc) and re.search(r"\[\d+ターン\]", desc)):
+        out.update(kind="live_skill", attributes=(), value=0.0, multiplier=0.0)
         return out
     if re.search(r"メンタル\d{1,3}%回復", desc):
         out.update(kind="live_skill", attributes=(), value=0.0, multiplier=0.0)   # メンタルキュア: no appeal
@@ -382,8 +427,14 @@ def condition_met(condition: str | None, p_idol: str | None = None, members=()) 
     m = re.search(r"最大メンタル(\d{3,5})以上", c)
     if m and int(m.group(1)) >= 1000:
         return False
-    if "ポジション" in c or "全員" in c:
+    if "ポジション" in c:
         return False
+    if "全員" in c:
+        # 2026-12-31: the P idol and the four Active S idols perform, so a unit of three to five can be complete.
+        from agent.core.true_end.growth import condition_fields, idol_key
+        fields = condition_fields(condition if "全員" in condition else c)
+        on_stage = {idol_key(n) for n in (p_idol, *members) if n}
+        return bool(fields and any(on_stage.issuperset(r) for r in fields.get("rosters") or ()))
     m = re.search(r"(.+?)がライブに参加", c)
     if m:
         # 育成の指針: in a Produce the P idol and the four Active S idols (not the guest)
@@ -429,18 +480,28 @@ def parse_info_text(texts: Texts) -> dict | None:
     return {"name": name, "description": desc, **{k: v for k, v in classify_skill(name, desc).items() if k != "name"}}
 
 
+# OK button centres the learn_ok band fits (2026-12-31: y 525 in the plain dialog, 580 with the two shared-panel lines)
+LEARN_OK_AREA = (657, 515, 165, 74)
+
+
 def parse_learn_confirm(texts: Texts, *, sp: int | None = None) -> dict:
-    """スキル習得確認: ``cost`` (SPをN消費), ``sp_before``/``sp_after`` (「86 ▶ 66」, glued 「8666」 split by cost) and
-    the skill ``name``. Unread values are None."""
+    """スキル習得確認: ``cost`` (SPをN消費), ``sp_before``/``sp_after`` (「86 ▶ 66」, glued 「8666」 split by cost), the
+    skill ``name`` and, when read, the ``ok_box``. The dialog is centred and grows with its warning lines, so the name is found
+    below the cost line and the points beside 「所持スキルポイント」. Unread values are None."""
     out = {"cost": None, "sp_before": None, "sp_after": None, "name": None}
+    top = next((b[1] for t, b in texts if re.search(r"SPを\d{1,3}消費", normalise(t))), 223)
+    points = next((b[1] for t, b in texts if "スキルポイント" in normalise(t)), top + 197)
     for text, box in texts:
         t = normalise(text)
         m = re.search(r"SPを(\d{1,3})消費", t)
         if m:
             out["cost"] = int(m.group(1))
-        if 405 <= box[0] <= 470 and 275 <= box[1] <= 305 and _is_skill_name_token(t):
+        if 405 <= box[0] <= 470 and top + 52 <= box[1] <= top + 90 and _is_skill_name_token(t):
             out["name"] = t
-    numbers = [(box[0], normalise(text)) for text, box in texts if 400 <= box[1] <= 440 and 600 <= box[0] <= 860]
+        if _clean(text) in ("OK", "0K", "ОК") and box[0] >= 640:
+            out["ok_box"] = tuple(box)
+    numbers = [(box[0], normalise(text)) for text, box in texts
+               if points - 20 <= box[1] <= points + 20 and 600 <= box[0] <= 860]
     digits = "".join(re.sub(r"[^\d▶>»]", "", t) for _, t in sorted(numbers))
     parts = [p for p in re.split(r"[▶>»]+", digits) if p]
     if len(parts) == 2:
@@ -479,14 +540,21 @@ def parse_forget_rows(texts: Texts) -> list[dict] | None:
 _KANA_FOLD = str.maketrans("ポホペヘプフピヒパハ", "ボボベベブブビビババ")
 
 
+def _plain_name(text: str) -> str:
+    """The name without marks: letters, digits and 「+ & / %」 stay, and a decimal point between digits. The marks of
+    names are read as look-alikes (2026-12-31 live: 「縷·縷·屡·来+」 for 「縷・縷・屡・来+」 kept a learned node "open")."""
+    return "".join(c for i, c in enumerate(text) if c in "+&/%" or unicodedata.category(c)[0] in "LN"
+                   or (c == "." and text[i - 1:i].isdigit() and text[i + 1:i + 2].isdigit()))
+
+
 def same_skill(a: str | None, b: str | None) -> bool:
     """Skill-name equality tolerant to OCR's dakuten/handakuten swaps (ボ/ポ/ホ) and a dropped trailing 「I」."""
     if not a or not b:
         return False
     # 2026-10-14 live a8: 「にゃんにゃんにゃ～ん♡」 in the 習得確認 dialog failed the name check 20 times; OCR reads the
     # decorative marks and the wave dash unreliably. Compare without them (and with ー/～/〜/~ as one long mark).
-    fold = lambda s: re.sub(r"[IⅠl|]+$", "", re.sub(r"[♡♥❤♪♫☆★○●◇◆・!！?？「」『』\s]", "",  # noqa: E731
-                                                    re.sub(r"[～〜~ｰ一-]", "ー", normalise(s))).translate(_KANA_FOLD))
+    fold = lambda s: re.sub(r"[IⅠl|]+$", "", _plain_name(re.sub(  # noqa: E731
+        r"[～〜~ｰ一-]", "ー", normalise(s).replace("[MB]", ""))).translate(_KANA_FOLD))
     return fold(a) == fold(b)
 
 
@@ -545,7 +613,23 @@ def skill_strength(skill: Mapping, primary: str, stats=None, offattr_weight: flo
         return None
     if skill.get("kind") == "live_skill" and float(mult) == 0.0:
         return 0.0                                       # メンタルキュア & co.: no appeal
-    return round(float(mult) * attribute_weight(skill.get("attributes"), primary, stats, offattr_weight), 4)
+    return round(float(mult) * skill_reach(skill, primary, stats) * attribute_weight(skill.get("attributes"), primary, stats, offattr_weight), 4)
+
+
+def skill_reach(skill: Mapping | None, primary: str, stats=None) -> float:
+    """What the whole skill is worth against its main multiplier: all judges, other attributes, buffs (>= 1)."""
+    skill = skill or {}
+    if isinstance(skill.get("reach"), (int, float)):
+        return float(skill["reach"])
+    text = normalise(str(skill.get("skill_text") or skill.get("description") or ""))   # skill_text: from the card data
+    if text:
+        return live_skill_value.reach(text, primary, stats)
+    return live_skill_value.ALL_JUDGES_WEIGHT if skill.get("all_judges") else 1.0
+
+
+def hits_all_judges(skill: Mapping | None) -> bool:
+    skill = skill or {}
+    return bool(skill.get("all_judges") or re.search(r"全観客に[^/]*倍アピ", normalise(str(skill.get("description") or ""))))
 
 
 def is_recovery(skill: Mapping) -> bool:
@@ -554,19 +638,20 @@ def is_recovery(skill: Mapping) -> bool:
 
 def choose_forget(rows: Sequence[Mapping], new_multiplier: float | None, primary: str, *,
                   new_attributes=(), stats=None, margin: float = FORGET_MARGIN,
-                  offattr_weight: float = OFFATTR_WEIGHT) -> dict:
+                  offattr_weight: float = OFFATTR_WEIGHT, trade: bool = False, new_reach: float | None = None) -> dict:
     """Which current Live skill to forget for a new one: recovery skills first, then the weakest appeal skill (strength
-    = multiplier × attribute weight); only when the new skill beats it by ``margin``. Any unread row -> no choice."""
+    = multiplier × attribute weight); only when the new skill beats it by ``margin``. Any unread row -> no choice.
+    ``trade``: the plan learns a weaker skill to reach the cap behind it, so the weakest held one goes either way."""
     if new_multiplier is None:
         return {"row": None, "reason": "new_skill_unread"}
     if any(r.get("multiplier") is None for r in rows):
         return {"row": None, "reason": "current_skill_unread"}
-    new = skill_strength({"kind": "live_skill", "multiplier": new_multiplier, "attributes": new_attributes},
-                         primary, stats, offattr_weight)
+    new = skill_strength({"kind": "live_skill", "multiplier": new_multiplier, "attributes": new_attributes,
+                          "reach": new_reach}, primary, stats, offattr_weight)
     scored = [(0 if is_recovery(r) else 1, skill_strength(r, primary, stats, offattr_weight) or 0.0, r["row"], r)
               for r in rows]
     rank, strength, _, victim = min(scored, key=lambda t: t[:3])
-    if new <= 0 or new <= strength * (1 + margin) or (rank == 1 and new - strength < 1e-9):
+    if not trade and (new <= 0 or new <= strength * (1 + margin) or (rank == 1 and new - strength < 1e-9)):
         return {"row": None, "reason": "no_weaker_skill", "new_strength": new, "weakest": strength,
                 "weakest_name": victim.get("name")}
     return {"row": victim["row"], "name": victim.get("name"), "multiplier": victim["multiplier"],

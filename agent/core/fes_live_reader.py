@@ -90,7 +90,7 @@ def parse_percent(text):
     return int(match.group(1)) if match.group(2) is None else float(f"{match.group(1)}.{match.group(2)}")
 
 
-def turn_pixels(image, variant):
+def turn_pixels(image, variant, scale=3):
     """Black-on-white pixels of the TURN digits for only_rec OCR (None on a blank crop)."""
     import numpy as np
     from agent.core import task_common as tc
@@ -111,7 +111,7 @@ def turn_pixels(image, variant):
     if ink.sum() < 30:
         return None
     binary = np.where(ink, 0, 255).astype(np.uint8)
-    padded = np.pad(tc.resize_numeric(binary), ((tc.OCR_PADDING,) * 2,) * 2, constant_values=255)
+    padded = np.pad(tc.resize_numeric(binary, scale), ((tc.OCR_PADDING,) * 2,) * 2, constant_values=255)
     return np.ascontiguousarray(np.repeat(padded[:, :, None], 3, axis=2).astype(np.uint8))
 
 
@@ -122,7 +122,27 @@ def _text_read(vision, image, box, threshold=0.75):
         return vision.text(image, box)
 
 
-def read_turn_number(vision, image, max_turns=7):
+def _retry_turn(vision, image, totals, readings):
+    """After a complete miss only, require two independent enlarged reads of the same turn and total."""
+    rec = getattr(vision, "rec", None)
+    if rec is None or not totals or not all(turn_pattern(n) for n in totals):
+        return None
+    pattern = "|".join(turn_pattern(n, capture=False) for n in totals)
+    agreed = None
+    for variant, scale in (("outline", 4), ("otsu", 5)):
+        pixels = turn_pixels(image, variant, scale)
+        if pixels is None:
+            return None
+        text = rec(pixels, pattern)
+        readings[f"{variant}_{scale}x"] = text
+        hits = [(turn, n) for n in totals if (turn := parse_turn(text, n)) is not None]
+        if len(hits) != 1 or (agreed is not None and agreed != hits[0]):
+            return None
+        agreed = hits[0]
+    return agreed
+
+
+def read_turn_number(vision, image, max_turns=7, *, retry=True):
     """TURN from det+rec on the box and only_rec on the binarised digits: every reading that parses must agree
     (one reading suffices). Returns (turn | None, readings)."""
     readings = {"det": _text_read(vision, image, TURN_BOX)}
@@ -131,18 +151,30 @@ def read_turn_number(vision, image, max_turns=7):
         pixels = turn_pixels(image, variant)
         readings[variant] = None if pixels is None else rec(pixels, TURN_PATTERN if max_turns == 7 else turn_pattern(max_turns, capture=False))
     values = {parse_turn(t, max_turns) for t in readings.values()} - {None}
+    if retry and not values:
+        result = _retry_turn(vision, image, (max_turns,), readings)
+        return (result[0] if result else None), readings
     return (values.pop() if len(values) == 1 else None), readings
 
 
 def read_turn_total(vision, image, totals):
     """TURN when the total is one of several candidates: (turn | None, total | None, readings). Exactly one candidate
     total must give a consistent turn; none or more than one -> unreadable."""
+    totals = tuple(totals)
     found, readings = [], {}
+    missed_all = True
     for total in totals:
-        turn, raw = read_turn_number(vision, image, total)
+        turn, raw = read_turn_number(vision, image, total, retry=False)
         readings[str(total)] = raw
+        if any(parse_turn(t, total) is not None for t in raw.values()):
+            missed_all = False
         if turn is not None:
             found.append((turn, total))
+    if missed_all and totals:
+        readings["retry"] = {}
+        result = _retry_turn(vision, image, totals, readings["retry"])
+        if result:
+            found.append(result)
     return (found[0] + (readings,)) if len(found) == 1 else (None, None, readings)
 
 
@@ -276,6 +308,16 @@ def read_film(image):
     return {name: film_tile(image, x) for name, x in FILM_TILES.items()}
 
 
+def _judge_read(vision, image, box):
+    """「14.7%」 / 「審査終了」 of one judge; read again at the fixed place when the first text is neither."""
+    text = _text_read(vision, image, box)
+    fixed = getattr(vision, "fixed_line", None)
+    if fixed is None or is_finished(text) or parse_percent(text) is not None:
+        return text
+    again = fixed(image, box)
+    return again if is_finished(again) or parse_percent(again) is not None else text
+
+
 def read_judges(texts, multipliers):
     """Judges from the OCR texts; (judges, reasons)."""
     ranks = ranks_from_multipliers({a: parse_multiplier(multipliers.get(a)) for a in policy.ATTRIBUTES})
@@ -303,7 +345,7 @@ def read_turn(vision, image, max_turns=7):
     else:
         turn, raw = read_turn_number(vision, image, max_turns)
     raw = {"turn": raw}
-    raw["judges"] = {a: _text_read(vision, image, box) for a, box in JUDGE_TEXT.items()}
+    raw["judges"] = {a: _judge_read(vision, image, box) for a, box in JUDGE_TEXT.items()}
     raw["multipliers"] = {a: _text_read(vision, image, box) for a, box in MULTIPLIER_TEXT.items()}
     raw["memory"] = _text_read(vision, image, MEMORY_BOX)
     cards, raw["cards"] = [], []

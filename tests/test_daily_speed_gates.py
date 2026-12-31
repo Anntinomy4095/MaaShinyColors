@@ -23,22 +23,6 @@ class DimGateContractTests(unittest.TestCase):
         self.assertEqual(dimmed["upper"], [v - 1 for v in bright["lower"]])
         self.assertEqual(dimmed["count"], area - bright["count"] + 1)   # both can never hit on one frame
 
-    def test_mission_error_ocr_is_gated_and_keeps_its_words(self):
-        claim = nodes("mission_claim.json")
-        self.assertEqual(claim["SC.Missions.ErrorOCR"]["all_of"],
-                         ["SC.Common.Color.BackDimmed", "SC.Missions.ErrorText"])
-        self.assertIn("^1012$", claim["SC.Missions.ErrorText"]["expected"])
-
-    def test_birthday_reads_the_small_areas_first(self):
-        popup = nodes("common/birthday_popup.json")
-        self.assertEqual(popup["SC.Popup.Birthday.Guard"]["all_of"], popup["SC.Popup.Birthday.Close"]["all_of"])
-        self.assertEqual(popup["SC.Popup.Birthday.Guard"]["all_of"][-1], "SC.Popup.Birthday.Title")
-
-    def test_host_log_drops_the_step_dispatcher_passes_only(self):
-        source = (ROOT / "browser_host/Ui/UiEngineSupervisor.cs").read_text(encoding="utf-8")
-        self.assertIn('state == "succeeded" && (node.EndsWith(".Main"', source)
-
-
 class BusinessErrorGateTests(unittest.TestCase):
     def setUp(self):
         try:

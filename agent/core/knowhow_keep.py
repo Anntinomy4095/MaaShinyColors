@@ -2,23 +2,27 @@
 
 User decision: after any Produce (W.I.N.G., official Auto, later S.T.E.P. / say "Halo") Maa decides for each new book
 whether to sell it, lock it (保護) or leave it. Selling happens only after the user turns 「自动卖书」 on; the strategy
-(default 「只卖没用的书」) is chosen under it. Locking has its own switch. Both start off and click nothing until the
-library-side executor has passed offline replay and a supervised run.
+(default 「只卖没用的书」) is chosen under it. Locking has its own switch. Both start off. W.I.N.G. locks and sells
+on the 獲得報酬 page (wing_nav._reward_review); the library scan locks and only
+reports what it would sell;
 
 Row classes of a new book:
 - *need*: the name matches a wanted item (prefs.knowhow_wanted) at or above its min Lv, or a 头ノウハウ of ++ or better.
   ``have`` = physical books elsewhere with the same row name at the same or a higher Lv (head: same type, tier >=).
 - *low*: low-value or non-transferable entries (NON_TRANSFERABLE of ui/components/knowhow-rules.js)
   and heads below ++; they never keep a book.
-- *other*: everything else. Such a row keeps the book unless the library already holds the same name at >= its Lv
-  (judged against the inventory: a Lv5 Leader適正◯ the library lacks is not "useless" even if no Target wants it).
+- *other*: everything else. At Lv1 such a row is of no use and keeps the book only when the library
+  has never held the name (an entry not seen before, or one the OCR garbled). From Lv2 it keeps the book unless the
+  library already holds the same name at >= its Lv (a Lv5 Leader適正◯ the library lacks is not "useless" even if no
+  Target wants it).
 Counts come from complete readings only, so they can only undercount (fewer sales, more locks); OCR-garbled names never
 match, which also keeps the book.
 
 Order per book: already 保護 / incomplete reading / no wanted list -> keep; a need with fewer than ``LOCK_BELOW``
 copies -> lock (when locking is on); then the sell strategy (when selling is on). A マーク-ed book is never sold.
-Anything judged against the library (other rows, copy counts) needs ``counts_ok``: the library's physical count equals
-the 所持数 read now (no unrecorded sale or addition). Without it only books made of low rows are sellable.
+``counts_ok``: the library's physical count equals the 所持数 read now. Without it some recorded copies may have been sold
+unrecorded, so an other row needs ``UNSURE_COPIES`` recorded copies instead of one, and the count strategies fall back to
+the default one.
 New books are planned in order and every kept or locked one joins the library for the next.
 """
 from __future__ import annotations
@@ -31,6 +35,7 @@ from agent.core.knowhow_books import KnowhowBookRecord, KnowhowInventory, Knowho
 
 STRATEGIES = ("useless_only", "keep3", "keep1")
 STRATEGY_COPIES = {"useless_only": None, "keep3": 3, "keep1": 1}   # sell when every need has this many copies
+UNSURE_COPIES = 3                                    # copies that vouch for an other row when the counts do not match
 LOCK_BELOW = 3                                       # lock when a need has fewer copies elsewhere
 HEAD_KEEP_TIER = 2                                   # VocalUP++ and better heads are needs
 SELL_MAX = 20                                        # 売却 takes at most 20 books at once (sample #118)
@@ -49,8 +54,8 @@ STRATEGY_TEXT = {"useless_only": "只卖没用的书", "keep3": "库存够 3 本
 REASON_TEXT = {
     "protected": "已锁定", "incomplete": "详情未读完", "no_wanted": "未设置想要的条目", "marked": "有マーク",
     "scarce": "库存少", "useless": "没有有用的条目", "enough": "库存已够", "needed": "有想要的条目",
-    "near": "想要的条目 Lv 未达标", "below_min": "想要的条目 Lv 未达标", "unique": "库存没有", "sell_cap": "本次卖出已达上限",
-    "unsynced": "书库与所持数不一致",
+    "near": "想要的条目 Lv 未达标", "below_min": "想要的条目 Lv 未达标", "unique": "库存没有",
+    "few": f"库存不足 {UNSURE_COPIES} 本", "sell_cap": "本次卖出已达上限",
 }
 
 
@@ -81,7 +86,7 @@ class Verdict:
     action: str               # sell | lock | keep
     reason: str               # REASON_TEXT key
     needs: tuple[Need, ...] = ()
-    unique: tuple[str, ...] = ()   # other rows the library lacks (「Leader適正◯ Lv5」)
+    unique: tuple[str, ...] = ()   # other rows the library lacks or holds too few of (「Leader適正◯ Lv5」)
 
     @property
     def text(self) -> str:
@@ -89,8 +94,8 @@ class Verdict:
             pick = self.needs[0]
             lv = f"+{pick.level}" if head_tier(pick.name) else f"Lv{pick.level}"
             return f"{REASON_TEXT[self.reason]}：{pick.name} {lv} 另有 {pick.have} 本"
-        if self.reason == "unique" and self.unique:
-            return f"{REASON_TEXT['unique']}：{'、'.join(self.unique[:2])}{' 等' if len(self.unique) > 2 else ''}"
+        if self.reason in ("unique", "few") and self.unique:
+            return f"{REASON_TEXT[self.reason]}：{'、'.join(self.unique[:2])}{' 等' if len(self.unique) > 2 else ''}"
         return REASON_TEXT[self.reason]
 
     def to_dict(self) -> dict:
@@ -193,7 +198,9 @@ def decide(book: KnowhowBookRecord, wanted: Sequence[WantedItem], pool: _Pool, s
     if settings.lock and scarce:
         return Verdict(fp, title, "lock", "scarce", tuple(needs))
     # The reason is the same whether or not selling is on, so a summary can show it as advice.
-    unique = tuple(f"{r.name} Lv{r.level}" for r in others if not counts_ok or pool.copies(r.name, r.level or 0) < 1)
+    held = [(r, pool.copies(r.name, r.level or 0)) for r in others]
+    blocking = [(r, n) for r, n in held if n < (1 if counts_ok or r.level == 1 else UNSURE_COPIES)]
+    unique = tuple(f"{r.name} Lv{r.level}" for r, _ in blocking)
     copies = STRATEGY_COPIES[settings.strategy] if counts_ok else None
     if not needs and not near and not unique:
         sellable, reason = True, "useless"
@@ -201,10 +208,11 @@ def decide(book: KnowhowBookRecord, wanted: Sequence[WantedItem], pool: _Pool, s
         sellable, reason = True, "enough" if needs else "below_min"
     else:
         sellable = False
-        reason = "scarce" if scarce else "needed" if needs else "near" if near else "unique"
+        reason = "scarce" if scarce else "needed" if needs else "near" if near else (
+            "unique" if any(n < 1 for _, n in blocking) else "few")
     if sellable and settings.sell:
         return Verdict(fp, title, "keep" if book.marked else "sell", "marked" if book.marked else reason, tuple(needs))
-    return Verdict(fp, title, "keep", reason, tuple(needs), unique if reason == "unique" else ())
+    return Verdict(fp, title, "keep", reason, tuple(needs), unique if reason in ("unique", "few") else ())
 
 
 def physical_count(inventory: KnowhowInventory) -> int:
@@ -218,9 +226,8 @@ def plan_new_books(new_books: Sequence[KnowhowBookRecord], inventory: KnowhowInv
 
     ``in_inventory``: the newest-books scan already upserted them (one physical copy each is then taken out of the
     library before comparing). ``owned_now``: 所持数 read on the 一覧 page now; rules judged against the library apply
-    only when it equals the library's physical count (``counts_ok``). ``sync``: ``knowhow_scan.library_sync`` after the
-    Produce-end top-up; it supplies ``owned_now``, and nothing is sold unless its state is ``up_to_date`` (locking
-    still applies).
+    only when it equals the library's physical count (``counts_ok``). ``sync``: ``knowhow_scan.library_sync``; it supplies
+    ``owned_now``, and any state but ``up_to_date`` means the counts do not match.
     """
     synced = True
     if sync is not None:
@@ -237,8 +244,6 @@ def plan_new_books(new_books: Sequence[KnowhowBookRecord], inventory: KnowhowInv
     sold = 0
     for book in new_books:
         verdict = decide(book, wanted, pool, settings, counts_ok=counts_ok)
-        if verdict.action == "sell" and not synced:
-            verdict = dataclasses.replace(verdict, action="keep", reason="unsynced")
         if verdict.action == "sell" and sold >= SELL_MAX:
             verdict = dataclasses.replace(verdict, action="keep", reason="sell_cap")
         if verdict.action == "sell":
@@ -264,4 +269,5 @@ def target_hits(plan: Mapping | None) -> list[dict]:
 
 
 __all__ = ["STRATEGIES", "STRATEGY_TEXT", "REASON_TEXT", "KeepSettings", "Need", "Verdict", "head_tier", "is_low_value",
+           "UNSURE_COPIES",
            "decide", "plan_new_books", "physical_count", "target_hits", "lesser_names", "LOCK_BELOW", "SELL_MAX"]

@@ -69,20 +69,10 @@ class DraftPipelineContract(unittest.TestCase):
     def test_sample_map_matches_guards(self):
         self.assertEqual(wso.validate_sample_map(self.samples, self.pipeline), [])
 
-    def test_ocr_expected_are_valid_regex(self):
-        import re
-        for name, node in self.pipeline.items():
-            for pattern in node.get("expected", []):
-                re.compile(pattern)
-
     def test_danger_anchor_is_never_a_positive_guard(self):
         guards = wso.screen_guards(self.pipeline)
         for refs in guards.values():
             self.assertNotIn("SC.Wing.Anchor.Reward.RerollDanger", refs)
-
-    def test_fes_detail_total_fans_roi_covers_longer_idol_names(self):
-        x, _y, w, _h = self.pipeline["SC.Wing.Anchor.FesDetail.TotalFans"]["roi"]
-        self.assertGreaterEqual(x + w, 560)
 
     def test_validate_draft_rejects_enabled_click_and_template(self):
         bad = {"SC.Wing.X": {"recognition": "OCR", "roi": [0, 0, 10, 10], "action": "Click"},

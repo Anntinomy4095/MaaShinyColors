@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from agent.core.immersive_desk_text import IDOL_PROFILE_VALUES, PROFILE_QA_HEADERS
 from agent.core.immersive_stage_effects import ACHIEVEMENTS, achievement_name, stage_effect_text
 from agent.core.immersive_translation import CANVAS
 from agent.core.immersive_ui_text import labelled_scene
@@ -149,10 +148,6 @@ class TestBatch3DeskAndProfile(unittest.TestCase):
     def _run(self, readings):
         with patch("agent.core.immersive_fallback.local_terms", return_value={}):
             return labelled_scene(readings, _WHITE)
-
-    def test_28_idols_and_40_qa_headers_present(self):
-        self.assertGreaterEqual(len(IDOL_PROFILE_VALUES), 56)
-        self.assertGreaterEqual(len(PROFILE_QA_HEADERS), 40)
 
     def test_idol_profile_tabs_and_calligraphy_guard(self):
         scene, out = self._run([

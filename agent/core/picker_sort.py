@@ -125,8 +125,11 @@ def parse_header(sort_texts, direction_texts, filter_texts) -> Header:
     """Header OCR (lists of text or (text, box)) -> Header; uses training_select.parse_order's vocabulary."""
     order, reasons = ts.parse_order(_join(sort_texts), _join(direction_texts), _join(filter_texts))
     if order is None:
-        flt = ts._clean(_join(filter_texts))
-        return Header(None, None, None if flt is None else flt == ts.FILTER_OFF, tuple(reasons))
+        # An active filter (or one unread label) keeps the header not ok, but what was read is still reported: the
+        # direction button works the same on a filtered list.
+        flt, key, way = (ts._clean(_join(t)) for t in (filter_texts, sort_texts, direction_texts))
+        return Header(LABEL_OF_CODE.get(ts.SORT_KEYS.get(key)), ts.DIRECTIONS.get(way),
+                      None if flt is None else flt == ts.FILTER_OFF, tuple(reasons))
     return Header(LABEL_OF_CODE[order.key], order.direction, True)
 
 

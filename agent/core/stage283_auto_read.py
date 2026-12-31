@@ -29,14 +29,17 @@ BOX_REROLL_TEXT = (540, 526, 712, 556)     # 「ステージ効果変更」 line
 BOX_REROLL_COST = (592, 554, 700, 584)
 BOX_BOARD_CENTRE = (430, 525, 610, 585)    # レッスン開始 / 予定を開始
 LESSON_TABS = {"Vo": (270, 405, 445, 505), "Da": (445, 405, 610, 505), "Vi": (615, 405, 785, 505)}
+LESSON_TICKS = {attr: (box[2] - 45, 410, box[2], 450) for attr, box in LESSON_TABS.items()}   # ✓ on the top right corner
 PLAN_CARDS = {"add": (222, 160, 372, 390), "delete": (378, 160, 528, 390), "eigyo": (534, 160, 686, 390),
               "rest": (690, 160, 842, 390)}
+PLAN_TICKS = {key: (box[2] - 30, 172, box[2] + 8, 210) for key, box in PLAN_CARDS.items()}
 PLAN_LABELS = {"add": (230, 330, 365, 370), "delete": (385, 330, 520, 370), "eigyo": (540, 330, 680, 370),
                "rest": (697, 330, 835, 370)}
 PLAN_TEXT = {"add": "フォトカード追加", "delete": "フォトカード削除", "eigyo": "営業", "rest": "休憩"}
 # 営業 selection page
 BOX_EIGYO_TITLE = (60, 40, 800, 95)
 EIGYO_CARDS = ((50, 95, 420, 610), (435, 95, 800, 610), (815, 95, 1180, 610))
+EIGYO_FRAMES = tuple((x, 260, x + 8, 570) for x in (48, 430, 812))   # left line of the pink frame, outside the artwork
 EIGYO_NAMES = ((60, 140, 410, 180), (440, 140, 790, 180), (830, 140, 1170, 180))
 EIGYO_COST_X = ((270, 335), (655, 720), (1035, 1100))   # 消費メンタル / 獲得経験 values
 EIGYO_COST_Y, EIGYO_EXP_Y = (500, 535), (540, 575)
@@ -150,6 +153,13 @@ def pink(frame, box) -> float:
     return float(((px[:, 0] > 200) & (px[:, 1] < 120) & (px[:, 2] > 110)).mean()) if len(px) else 0.0
 
 
+def chosen_one(frame, marks: dict, least: float = 0.2):
+    """The key whose mark box (tick or frame line, never the label or the artwork) is pink; None unless exactly one is.
+    Pink share there: 0.31-1.0 chosen, 0-0.01 otherwise. The label 「Vo.」 itself is pink (issue 20261231-173438)."""
+    found = [key for key, box in marks.items() if pink(frame, box) >= least]
+    return found[0] if len(found) == 1 else None
+
+
 def blue(frame, box) -> float:
     px = _crop(frame, box).reshape(-1, 3).astype(np.int16)
     return float(((px[:, 2] > 150) & (px[:, 0] < 140) & (px[:, 2] - px[:, 0] > 50)).mean()) if len(px) else 0.0
@@ -180,24 +190,23 @@ def _week_board(frame, read, out: dict) -> None:
     buttons = out["buttons"]
     if title.startswith("レッスン"):
         out["page"] = "board_lesson"
-        tabs = {attr: box for attr, box in LESSON_TABS.items()
-                if text(read, frame, (box[0] + 5, box[1] + 25, box[2] - 5, box[3] - 5), 0.6).lower().startswith(attr.lower())}
-        if len(tabs) == 3:
-            for attr, box in tabs.items():
+        # The positions are fixed: the title and one tick are enough, an unread label does not hold the page.
+        selected = chosen_one(frame, LESSON_TICKS)
+        if selected or all(text(read, frame, (box[0] + 5, box[1] + 25, box[2] - 5, box[3] - 5), 0.6).lower()
+                           .startswith(attr.lower()) for attr, box in LESSON_TABS.items()):
+            for attr, box in LESSON_TABS.items():
                 buttons["tab_" + attr] = xywh((box[0] + 10, box[1] + 20, box[2] - 10, box[3] - 10))
-            chosen = [attr for attr, box in tabs.items() if pink(frame, box) >= 0.03]
-            out["selected"] = chosen[0] if len(chosen) == 1 else None
+            out["selected"] = selected
         start = _button(read, frame, BOX_BOARD_CENTRE, "レッスン開始")
         if start:
             buttons["start"] = start
     elif title.startswith("予定を選択"):
         out["page"] = "board_plan"
-        labels = {key: box for key, box in PLAN_CARDS.items() if PLAN_TEXT[key] in text(read, frame, PLAN_LABELS[key], 0.6)}
-        if len(labels) == 4:
-            for key, box in labels.items():
+        selected = chosen_one(frame, PLAN_TICKS)
+        if selected or all(PLAN_TEXT[key] in text(read, frame, PLAN_LABELS[key], 0.6) for key in PLAN_CARDS):
+            for key, box in PLAN_CARDS.items():
                 buttons["plan_" + key] = xywh((box[0] + 15, box[1] + 30, box[2] - 15, box[3] - 20))
-            chosen = [key for key, box in labels.items() if pink(frame, box) >= 0.03]
-            out["selected"] = chosen[0] if len(chosen) == 1 else None
+            out["selected"] = selected
         start = _button(read, frame, BOX_BOARD_CENTRE, "予定を開始")
         if start:
             buttons["start"] = start
@@ -511,10 +520,9 @@ def _unknown(frame, read, out: dict) -> None:
             exp = number(read, frame, (cx0, EIGYO_EXP_Y[0], cx1, EIGYO_EXP_Y[1]))
             cards.append({"index": index, "name": name or None, "cost": cost, "exp": exp,
                           "box": xywh((card[0] + 20, card[1] + 120, card[2] - 20, card[3] - 140)),
-                          "selected": pink(frame, card) >= 0.02})
+                          "selected": pink(frame, EIGYO_FRAMES[index]) >= 0.2})
         out["eigyo"] = cards
-        chosen = [card["index"] for card in cards if card["selected"]]
-        out["selected"] = chosen[0] if len(chosen) == 1 else None
+        out["selected"] = chosen_one(frame, dict(enumerate(EIGYO_FRAMES)))
         out["exp"], out["mental"] = _top_bar(read, frame)
         found = _button(read, frame, BOX_EIGYO_GO, "営業へ")
         if found:
@@ -606,15 +614,7 @@ def _card_pick(frame: np.ndarray, read, out: dict) -> None:
     for row, y0 in enumerate(CARD_PICK_Y):
         for col, x0 in enumerate(CARD_PICK_X):
             index = row * 5 + col
-            position = rank = None
-            glyph = sr._glyph(frame, x0, y0, 250.0, with_column=True)
-            if glyph is not None:
-                mask, colour, _ = glyph
-                position = sr.position_from_hue(sr._hue(colour))
-                rank = sr._read_rank(read, mask)
-                if rank is None:
-                    trimmed = sr._trim_glyph(mask)
-                    rank = None if trimmed is mask else sr._read_rank(read, trimmed)
+            position, rank = sr.read_pick_face(frame, read, x0, y0)
             pill = text(read, frame, (x0 + 4, y0 + 136, x0 + 84, y0 + 172), 0.55)
             bonus = _card_pick_bonus(pill)
             cards.append({"index": index, "position": position, "rank": rank, "bonus": bonus,

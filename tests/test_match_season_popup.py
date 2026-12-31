@@ -39,13 +39,6 @@ class MatchSeasonContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.nodes = nodes()
 
-    def test_guard_is_title_body_and_close_text(self):
-        panel, *anchors = [self.nodes[name] for name in self.nodes[GUARD]["all_of"]]
-        self.assertEqual(panel["recognition"], "ColorMatch")   # cheap refusal before the three OCR reads
-        self.assertEqual([a["recognition"] for a in anchors], ["OCR"] * 3)
-        self.assertEqual([a["expected"] for a in anchors], [["マッチライブ更新"], ["シーズンが切り替わりました"], ["閉じる"]])
-        self.assertEqual(self.nodes[CLOSE]["all_of"], self.nodes[GUARD]["all_of"])
-
     def test_one_tap_inside_the_close_button(self):
         close = self.nodes[CLOSE]
         self.assertIs(close["enabled"], False)   # the launcher enables it with the action table

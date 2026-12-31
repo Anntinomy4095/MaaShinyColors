@@ -143,8 +143,12 @@ class LookaheadPlannerTests(unittest.TestCase):
         legacy = wing_sp.plan_sp([n for n in line_panel() if n.id != "live25"], sp=60, primary="Vo", stat=400,
                                  cap=600, skills=INITIAL)
         self.assertEqual([s.node_id for s in legacy.steps], ["pas"])
-        # 2026-11-28: a 0.1 passive is below passive_min_value, so the surplus is kept instead
-        rich = self.plan(110, 40, nodes=[n for n in line_panel() if n.id != "live25"])
+        # 2026-12-31: everything planned is learned, so the small passive is bought now; not while a card is unknown
+        nodes = [n for n in line_panel() if n.id != "live25"]
+        rich = self.plan(110, 40, nodes=nodes)
+        self.assertEqual([s.node_id for s in rich.steps], ["bridge", "live5", "pas"])
+        self.assertIn("spare_passives", rich.reasons)
+        rich = self.plan(110, 40, nodes=nodes, params={"spare_passives": False})
         self.assertEqual([s.node_id for s in rich.steps], ["bridge", "live5"])
 
     def test_last_chance_spends_everything_useful(self):
@@ -154,9 +158,6 @@ class LookaheadPlannerTests(unittest.TestCase):
 
     def test_unreachable_target_does_not_block_spending(self):
         plan = self.plan(60, 5, nodes=[n for n in line_panel() if n.id != "live25"])   # 60 + 3 < 80
-        # 2026-11-28: the 0.1 passive waits for the last chance (passive_min_value); a worthwhile one is still bought
-        self.assertEqual([s.node_id for s in plan.steps], [])
-        plan = self.plan(60, 5, nodes=[n for n in line_panel() if n.id != "live25"], params={"passive_min_value": 0})
         self.assertEqual([s.node_id for s in plan.steps], ["pas"])
 
     def test_cap_line_near_the_cap_uses_the_reserve(self):

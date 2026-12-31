@@ -46,12 +46,12 @@ BULK_TOGGLE_MAX_TAPS = 1      # one tap of the checkbox per run and page; a seco
 REHEARSAL_STAGE = "RehearsalDifficulty"
 APPROVER = "SC.Grade.Check.Unit"
 LIVE_APPROVER = "SC.Grade.Check.LiveStart"
-MAX_UNREADABLE_FRAMES = 3
+MAX_UNREADABLE_FRAMES = 10   # A covered or animated page gets several seconds; the node timeouts still end it
 # 2026-10-12 (grade-auto2): after 「フェスに参加する」 and before テンション決定 the run is inside Grade's own dialogs. A frame
 # no Grade node accepts there (pop-in, an OCR retry) must wait here, not reach the shared SC.Nav.BackOne, whose Grade
 # difficulty / 参加ユニット back keys would otherwise leave the flow. Bounded; then the run stops (no click).
 FLOW_PHASES = ("join_pending", "joined", "mode_pending", "mode_tapped", "difficulty_tapped")
-FLOW_HOLD_FRAMES = 8
+FLOW_HOLD_FRAMES = 16
 FLOW_HOLD_SAMPLE_LIMIT = FLOW_HOLD_FRAMES + 1
 STOP_SAMPLE_FRAMES = 4       # recent distinct frames kept in memory and saved when a run ends without success
 TENSION_WATCH_SECONDS = 30   # テンション決定 -> TensionDecided (observed within ~1.5 s live)
@@ -75,7 +75,8 @@ LIVE_REPORT_SETTLE_SECONDS = 10  # LIVE REPORT numbers count up: press OK on sta
 # B5j (live 2026-10-03 10:16): OK pressed ~1 s after the report appeared (所持マニー still counting, mission rewards still
 # being revealed) had no effect. The readings (incl. 所持マニー) must be complete and unchanged for this long first.
 LIVE_REPORT_STABLE_SECONDS = 3.0
-LIVE_MAX_UNREADABLE = 12     # waiting-stage frames whose state could not be read (animations) before giving up
+LIVE_MAX_UNREADABLE = 12     # waiting-stage frames whose state could not be read (animations) before giving up ...
+LIVE_UNREADABLE_SECONDS = 30 # ... and only after this long without one readable frame (12 animated frames pass in ~6 s; the right is spent)
 LIVE_SPEEDS = ("on", "keep")
 REHEARSAL_MAX_RUNS = 20
 MAX_RUNS_PER_DAY = 20        # UI daily target; a batch plays the remaining verified target, within the sample cap
@@ -538,6 +539,20 @@ def checkbox_state(image):
 def cost_text(config):
     """The cost sentence the pages must show: 「フェス参加権を1消費します」 (5 with まとめて消費)."""
     return FIVE_RIGHTS if config.bulk else ONE_RIGHT
+
+
+# Known sentences of the entry pages, whatever the configuration: they decide only whether a box needs another reading
+# (``task_common.text_as``); the comparison with the configuration stays in the *_reasons functions.
+def is_difficulty_title(text):
+    return isinstance(text, str) and text.startswith((DIFFICULTY_TITLE, REHEARSAL_DIFFICULTY_TITLE[:-1]))
+
+
+def is_unit_title(text):
+    return isinstance(text, str) and re.fullmatch(r"参加ユニット\([A-Za-z ]+\)", text) is not None
+
+
+def is_unit_notice(text):
+    return isinstance(text, str) and NO_RETURN in text and (ONE_RIGHT in text or FIVE_RIGHTS in text)
 
 
 def difficulty_reasons(config, wanted, title, prompt, rights, previous, button_label=_UNSET, layout=3, checkbox=_UNSET):

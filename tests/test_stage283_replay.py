@@ -10,6 +10,8 @@ import json
 import sys
 import unittest
 from pathlib import Path
+import numpy as np
+from agent.core import stage283_screen as s
 
 ROOT = Path(__file__).resolve().parents[1]
 LABELS = ROOT / "tests" / "fixtures" / "stage283" / "labels.json"
@@ -85,6 +87,21 @@ class Stage283ReplayTests(unittest.TestCase):
         with Image.open(path) as image:
             return np.asarray(image.convert("RGB"))
 
+    def test_photo_cards_to_add(self):
+        from agent.core import stage283_auto_read as auto_read
+
+        frame = self.frame({"recording": "long", "frame": 261})
+        if frame is None:
+            self.skipTest("frame 261 is not available")
+        out = {"buttons": {}}
+        auto_read._card_pick(frame, self.read, out)
+        self.assertEqual((out["mode"], out["max_select"], out["mental"], "cancel" in out["buttons"]), ("add", 2, 300, True))
+        self.assertEqual([(c["position"], c["rank"]) for c in out["cards"]],
+                         [("S", 6), ("S", 5), ("L", 6), ("O", 12), ("O", 9), ("O", 8), ("O", 4), ("N", 12), ("N", 9), ("N", 8)])
+        self.assertEqual([c["bonus"] for c in out["cards"]],
+                         ["exp", None, "exp", "technique", None, None, None, None, "sense", "sense"])
+        self.assertFalse(any(c["selected"] for c in out["cards"]))
+
     def test_labelled_frames(self):
         from agent.core import stage283_read as reader
         from agent.core import stage283_screen as screens
@@ -142,6 +159,111 @@ class TrimGlyphTests(unittest.TestCase):
         mask[:, 0:5] = True         # "1"
         mask[:, 8:23] = True        # "0" (3 px gap < 4)
         self.assertIs(reader._trim_glyph(mask), mask)
+
+
+class CounterRetryTests(unittest.TestCase):
+    def test_expand_only_on_failure_and_require_consistent_scores(self):
+        import numpy as np
+        from agent.core import stage283_read as reader
+
+        frame = np.zeros((60, 80, 3), dtype=np.uint8)
+        for answers, expected in (
+            ([[("Opt", .99)]], "0"),
+            ([[("Opt", .79)], [("0pt", .94)], [("Opt", .93)]], "0"),
+            ([[("8pt", .79)], [("0pt", .99)]], None),
+            ([[], [("0pt", .99)], [("8pt", .99)]], None),
+            ([[], [("0pt", .89)]], None),
+            ([[("Opt", .99), ("8pt", .96)]], None),
+        ):
+            sizes = []
+            def read(crop):
+                sizes.append(crop.shape[0])
+                return answers[len(sizes) - 1]
+
+            match = reader.read_line(read, frame, (10, 10, 60, 30), r"([0-9]+)pt", .8, numeric=True, retry=True)
+            self.assertEqual(match[1] if match else None, expected)
+            self.assertEqual(len(sizes), len(answers))
+            self.assertTrue(all(a < b for a, b in zip(sizes, sizes[1:])))
+
+    def test_remaining_count_needs_visible_ink_and_agreement(self):
+        import numpy as np
+        from agent.core import stage283_read as reader
+
+        frame = np.zeros((30, 40, 3), dtype=np.uint8)
+        box = (0, 0, 40, 30)
+        self.assertIsNone(reader.read_white_count(lambda _: self.fail(), frame, box))
+        frame[4:22, 20:30] = 255
+        for last, expected in (("1", 1), ("2", None)):
+            answers = iter(["?", "I", last])
+            self.assertEqual(reader.read_white_count(lambda _: [(next(answers), .99)], frame, box), expected)
+
+
+class HandRetryTests(unittest.TestCase):
+    @staticmethod
+    def frame(*rows):
+        import numpy as np
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for y in rows:
+            frame[y:y + 28, 195:323] = 255
+            frame[y + 6:y + 25, 204:217] = (192, 48, 240)
+        return frame
+
+    def test_pick_grid_retries_only_an_existing_glyph(self):
+        from agent.core import stage283_read as reader
+
+        frame = self.frame(140)
+        self.assertEqual(reader.read_pick_face(frame, lambda _: self.fail(), 195, 240), (None, None))
+        for last, expected in (("10", 10), ("Q", None)):
+            answers = iter(["101", "10", last])
+            self.assertEqual(reader.read_pick_face(frame, lambda _: [(next(answers), .99)], 195, 140), ("N", expected))
+
+    def test_local_retry_across_hand_widths(self):
+        from agent.core import stage283_read as reader
+
+        frame = self.frame(reader.TOP_LOWERED)
+        for count in range(1, reader.HAND_MAX + 1):
+            width = reader.CARD_W if count == 1 else int(reader.hand_layout(count)[1])
+            sizes = []
+
+            def read(crop):
+                sizes.append(crop.shape[0])
+                return [("10", 0.99)]
+
+            result = reader._retry_face(frame, read, 195, width)
+            self.assertEqual(result[2:], (False, 10, "N"), count)
+            self.assertGreater(sizes[1], sizes[0])
+
+    def test_disagreement_or_weak_single_read_does_not_select_a_card(self):
+        from agent.core import stage283_read as reader
+
+        frame = self.frame(reader.TOP_RAISED)
+        for ranks in ([("Q", .99), ("10", .98)], [("Q", .99), ("Q", .7), ("F", .5)]):
+            reads = iter(ranks)
+            self.assertIsNone(reader._retry_face(frame, lambda _: [next(reads)], 195, 76))
+        both = self.frame(reader.TOP_RAISED, reader.TOP_LOWERED)
+        self.assertIsNone(reader._retry_face(both, lambda _: [("Q", .99)], 195, 76))
+
+    def test_nine_card_lesson_ranks_and_selection(self):
+        import numpy as np
+        from PIL import Image
+        from agent.core import stage283_read as reader
+
+        folder = private_dir("stage283/samples/20261230")
+        model = model_path()
+        if folder is None or model is None:
+            self.skipTest("private lesson frames or local OCR unavailable")
+        sys.path.insert(0, str(ROOT / "tools"))
+        from tools import stage283_watch_worker as worker
+        read = worker.CachedReader(worker.maa_line_reader(model))
+        for name, expected in (("ten", "^S5 LQ L9 L7 L3 N10 N8 N6 N3"),
+                               ("queen", "^SQ ^SJ LA OA O7 ^NK ^NQ NJ N4")):
+            with self.subTest(name=name), Image.open(folder / f"lesson-nine-{name}.png") as image:
+                frame = np.asarray(image.convert("RGB"))
+                hand = reader.read_hand(frame, read)
+                self.assertEqual(hand_text(hand), expected)
+                lefts = [x for x, _ in reader._measured_layout(frame)[2]]
+                self.assertEqual([card["box"][0] for card in hand], lefts)
 
 
 class FormationReadTests(unittest.TestCase):
@@ -212,5 +334,71 @@ class GapBubbleAndBoardGuardTests(unittest.TestCase):
         self.assertIsNone(board["stage_rules"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+# Offline replay of the 283ステージ screen classifier on the user's private 2026-12-02 captures
+try:
+    from PIL import Image
+except ImportError:  # pragma: no cover
+    Image = None
+_DIRS = (
+    Path(__file__).resolve().parents[1] / "dev_assets" / "private" / "captures-20261202-105152Z",
+    Path(r"C:\Users\public\maa\dev_assets\private\captures-20261202-105152Z"),
+)
+FRAMES = next((d for d in _DIRS if d.is_dir()), None)
+# Frame number -> screen, verified by eye on the 2026-12-02 captures.
+EXPECTED = {
+    144: "week_board", 425: "week_board", 1089: "week_board",
+    179: "battle_lesson", 593: "battle_stage", 569: "battle_stage",
+    261: "card_pick", 631: "result", 674: "jishuren", 1064: "jishuren",
+}
+
+
+class Stage283ScreenSyntheticTests(unittest.TestCase):
+    def test_blank_frame_is_unknown(self):
+        self.assertEqual(s.classify(np.zeros((720, 1280, 3), dtype=np.uint8)), "unknown")
+
+    def test_rejects_wrong_size(self):
+        with self.assertRaises(ValueError):
+            s.classify(np.zeros((360, 640, 3), dtype=np.uint8))
+
+
+def box_reader(texts):
+    """Fake line reader: returns the text registered for a crop of that box's size."""
+    sizes = {(y1 - y0, x1 - x0): text for (x0, y0, x1, y1), text in texts.items()}
+    return lambda crop: [(sizes[crop.shape[:2]], 0.99)] if crop.shape[:2] in sizes else []
+
+
+class Stage283DetectSyntheticTests(unittest.TestCase):
+    def setUp(self):
+        self.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+    def test_header_anchor_and_formation_breadcrumb(self):
+        detection = s.detect(self.frame, box_reader({s.BOX_HEADER: "283ステージ"}))
+        self.assertEqual((detection.screen, detection.in_stage283), ("entry", True))
+        detection = s.detect(self.frame, box_reader({s.BOX_HEADER: "ユニット編成", s.BOX_TOP_CENTER: "ステ一ジ選択"}))
+        self.assertEqual((detection.screen, detection.kind, detection.in_stage283), ("formation", "unit_select", True))
+        detection = s.detect(self.frame, box_reader({s.BOX_HEADER: "ユニット編成"}))
+        self.assertEqual((detection.screen, detection.in_stage283), ("unknown", None))
+
+    def test_other_header_is_outside_and_blank_header_is_no_evidence(self):
+        self.assertEqual(s.detect(self.frame, box_reader({s.BOX_HEADER: "ホーム"})).in_stage283, False)
+        self.assertIsNone(s.detect(self.frame, box_reader({})).in_stage283)
+
+    def test_dimmed_frame_uses_the_dialog_title(self):
+        self.frame[5:85, 20:300] = 150  # grey text under a translucent veil
+        self.assertTrue(s.dimmed(self.frame))
+        detection = s.detect(self.frame, box_reader({}), lambda frame: "所持心得")
+        self.assertEqual((detection.screen, detection.in_stage283), ("insight_list", True))
+        detection = s.detect(self.frame, box_reader({}), lambda frame: "")
+        self.assertEqual((detection.screen, detection.in_stage283), ("popup", None))
+
+
+@unittest.skipIf(FRAMES is None or Image is None, "private 283ステージ captures not available")
+class Stage283ScreenReplayTests(unittest.TestCase):
+    def test_known_frames(self):
+        for number, name in EXPECTED.items():
+            path = FRAMES / ("frame-%06d.png" % number)
+            if not path.exists():
+                self.skipTest("missing %s" % path.name)
+            frame = np.asarray(Image.open(path).convert("RGB"))
+            with self.subTest(frame=number):
+                self.assertEqual(s.classify(frame), name)

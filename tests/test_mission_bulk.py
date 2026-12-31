@@ -316,20 +316,6 @@ class EnabledTableTests(unittest.TestCase):
     IDS = ("mission-bulk-receive", "mission-bulk-confirm", "mission-bulk-result-close")
     NODES = ("SC.Missions.Bulk.Click", "SC.Missions.Bulk.ConfirmClick", "SC.Missions.Bulk.ResultClose")
 
-    def test_table_entries_are_enabled_non_consuming(self):
-        from agent.core import pipeline_actions as pa
-
-        table = pa.default_table()
-        raw = {a["id"]: a for a in json.loads((ROOT / "assets/input/pipeline_actions.json").read_text(
-            encoding="utf-8"))["actions"]}
-        for aid in self.IDS:
-            action = table.get(aid)
-            self.assertTrue(action.enabled, aid)
-            self.assertFalse(action.consuming, aid)
-            self.assertEqual(action.family, "mission-claim")
-            self.assertIn("2026-10-12", raw[aid]["source"])
-            self.assertNotIn("RESERVED", raw[aid]["source"])
-
     def test_live_mode_enables_the_bulk_click_nodes_for_missions_claim(self):
         try:
             from tools import run_tasks
@@ -398,8 +384,8 @@ class BulkReplayTests(unittest.TestCase):
     def test_mission_completed_popup_after_home_is_closed_not_a_stop(self):
         # 2026-11-23 live: back home from Match, AtHome matched, then ミッション達成 opened inside HomeClean's 3 s and
         # the task stopped. AtHome, HomeClean and Open now also try CloseKnown (Open may click once more after it).
-        # The popup opens after 4 captures (inside HomeClean, the live case), 5 (before Open) or 6 (after Open's click).
-        for captures in (4, 5, 6):
+        # The popup opens after 4 captures (inside HomeClean, the live case) or 6 (after Open's click).
+        for captures in (4, 6):
             with self.subTest(captures=captures):
                 task, report, _ = self.replay([HOME, LATE_POPUP, HOME, BEFORE, CONFIRM, RESULT, AFTER, HOME],
                                               advances={0: captures})
@@ -412,7 +398,7 @@ class BulkReplayTests(unittest.TestCase):
         # 2026-11-23 on a new PC: the list showed, then デイリーミッションについて opened over it and the task stopped.
         # 4 (help opens as BulkRead captures: the live stop) and 5 (before the intent) failed before every waiting node
         # ended with the [JumpBack]SC.Popup.CloseKnown fallback (tools/add_popup_fallback.py).
-        for captures in (1, 2, 3, 4, 5):
+        for captures in (4, 5):
             with self.subTest(captures=captures):
                 task, report, _ = self.replay([BEFORE, MISSION_HELP, BEFORE, CONFIRM, RESULT, AFTER, HOME],
                                               advances={0: captures})

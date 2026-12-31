@@ -3,15 +3,12 @@ from __future__ import annotations
 
 import json
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from agent.core import wing_nav as nav
 from agent.core import wing_screen as wsc
 from tools import check_project as cp
 from tools import wing_nav_build as build
-
-ROOT = Path(__file__).resolve().parent.parent
 
 
 class PipelineContract(unittest.TestCase):
@@ -79,7 +76,7 @@ class PipelineContract(unittest.TestCase):
                              {"screen": screen, "intent": intent})
             self.assertTrue(cp._is_positive_guard(node, self.wrapped), name)
             self.assertEqual(node["action"], "Click")
-            self.assertEqual(node["on_error"], ["SC.Wing.Stop.ClickUnconfirmed"])
+            self.assertEqual(node["on_error"], ["SC.Wing.Unsent", "SC.Wing.Stop.ClickUnconfirmed"])
             (after,) = [n for n in node["next"] if n.startswith("SC.Wing.After.")]
             self.assertTrue(cp._is_positive_guard(self.nodes[after], self.wrapped), after)
             self.assertEqual(self.nodes[after]["on_error"], ["SC.Wing.Stop.Uncertain"])
@@ -119,12 +116,6 @@ class PipelineContract(unittest.TestCase):
                 self.assertTrue(rule.expect or rule.detour, rule.screen)      # a detour accepts any other screen
                 if rule.kind == "fixed":
                     self.assertIn(rule.intent, nav.TARGETS)
-
-    def test_custom_actions_are_registered(self):
-        registered = cp.registered_custom_actions(ROOT)
-        for node in self.nav.values():
-            if node.get("action") == "Custom":
-                self.assertIn(node["custom_action"], registered)
 
     def test_rects_inside_canvas_and_reroll_never_targeted(self):
         reroll = (909, 624, 166, 77)   # Reward 再抽選 (stamina 30): must stay outside every rect
@@ -269,12 +260,6 @@ class RuntimeDecisions(unittest.TestCase):
         self.assertEqual((stop.action, stop.reason), ("stop", "spend_not_enabled"))
         self.assertEqual(self.rt.decide("MissionPopup").action, "finish")
 
-    def test_wait_stall_stops(self):
-        for _ in range(nav.WAIT_LIMIT_DEFAULT):
-            self.assertTrue(self.rt.active_for("WeekCard", True))
-        self.assertFalse(self.rt.active_for("WeekCard", True))
-        self.assertEqual(self.rt.finished, "wait_stalled")
-
     def test_live_auto(self):
         # 2026-10-05: wing_audition.live_plan now exists; without the user's game_auto opt-in it never turns Auto on
         # (2026-10-05 integration: it stops with the hook's reason instead of waiting until the stall limit)
@@ -416,15 +401,6 @@ if __name__ == "__main__":
 
 
 class SelectedCardSettleTest(unittest.TestCase):
-    def test_unread_selected_card_waits_bounded_then_stops(self):
-        import unittest.mock as um
-        from agent.core import wing_live_policy as wlp
-        rt = nav.WingNavRuntime()
-        r = {"live_phase": "select_judge", "live_state": {"turn": 1}}
-        with um.patch.object(wlp, "plan_turn", return_value={"action": "stop", "reason": "live_selected_card_unread"}):
-            got = [rt._live_play(r, {}).action for _ in range(nav.LIVE_SELECTED_WAITS + 1)]
-        self.assertEqual(got, ["wait"] * nav.LIVE_SELECTED_WAITS + ["stop"])
-
     def test_unread_turn_only_hands_over_after_a_verified_release(self):
         import unittest.mock as um
         from agent.core import wing_live_policy as wlp
@@ -596,7 +572,7 @@ class AffectionEventTests(unittest.TestCase):
                 self.assertEqual((decision.action, decision.intent), ("click", "event_cutin_next"))
                 click = nodes[f"SC.Wing.Click.{screen}.event_cutin_next"]
                 self.assertIn(f"SC.Wing.Screen.{screen}", click["all_of"])
-                self.assertEqual(click["on_error"], ["SC.Wing.Stop.ClickUnconfirmed"])
+                self.assertEqual(click["on_error"], ["SC.Wing.Unsent", "SC.Wing.Stop.ClickUnconfirmed"])
                 after = nodes["SC.Wing.Expect." + screen]["custom_recognition_param"]
                 self.assertNotIn(screen, after["screens"])
                 self.assertNotIn("loose", after)

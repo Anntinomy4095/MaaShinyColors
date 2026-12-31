@@ -163,6 +163,19 @@ def resize_numeric(image, scale=OCR_SCALE):
     return np.round(horizontal[y0] * (1 - wy)[:, None] + horizontal[y1] * wy[:, None]).astype(np.uint8)
 
 
+def enlarged_box(image, box, scale=2, padding=40):
+    """The box ``scale`` times larger with a plain border of its own median colour: small, faint or shine-crossed text
+    that the text detector passes over at normal size is often found this way."""
+    import numpy as np
+    x, y, w, h = box
+    patch = image[y:y + h, x:x + w]
+    canvas = np.empty((patch.shape[0] * scale + 2 * padding, patch.shape[1] * scale + 2 * padding, 3), np.uint8)
+    canvas[:] = np.median(patch.reshape(-1, 3), axis=0).astype(np.uint8)
+    canvas[padding:-padding, padding:-padding] = np.stack(
+        [resize_numeric(patch[:, :, channel].astype(float), scale) for channel in range(3)], axis=2)
+    return canvas
+
+
 def otsu_cutoff(gray):
     import numpy as np
     values = np.round(gray).astype(int).ravel()
@@ -211,6 +224,61 @@ def numeric_pixels(image, crop, kind, cutoff=128, variant=None):
             binary = bold
     padded = np.pad(resize_numeric(binary), ((OCR_PADDING,) * 2,) * 2, constant_values=255)
     return np.ascontiguousarray(np.repeat(padded[:, :, None], 3, axis=2).astype(np.uint8))
+
+
+# ---------------------------------------------------------------- fixed fields with other readings
+def text_as(vision, image, box, parse, threshold=None):
+    """Text of a fixed box for a field with a known format. The normal read comes first; when ``parse`` rejects it, the
+    other readings of the same box (``Vision.other_texts``) are tried and the first one ``parse`` accepts is returned.
+    Nothing fits: the normal read, so the caller logs what the screen gave. ``parse`` must match the whole field."""
+    options = () if threshold is None else (threshold,)
+    text = vision.text(image, box, *options)
+    if _fits(parse, text):
+        return text
+    others = getattr(vision, "other_texts", None)
+    for other in others(image, box, 0.8 if threshold is None else threshold) if others is not None else ():
+        if _fits(parse, other):
+            return other
+    return text
+
+
+def rights_text(vision, image, box, pattern):
+    """「N/20」 of the shared フェス参加権, or None. The picture itself is read first: under a button's shine the
+    black-and-white copy of ``Vision.number`` read "20/20" as "0/20" on 26 of 29 frames, the picture on none
+   . ``Vision.number`` stays for frames where the picture gives nothing."""
+    line, others = getattr(vision, "fixed_line", None), getattr(vision, "other_texts", None)
+    for texts in ((line(image, box),) if line else (), others(image, box) if others else ()):
+        for text in texts:
+            match = re.fullmatch(r"([0-9]{1,2}/20)(?:\+[0-9]{1,3})?", text) if isinstance(text, str) else None
+            if match and ratio(match[1]) is not None:
+                return match[1]
+    return vision.number(image, box, "light", pattern)
+
+
+class FixedReads:
+    """Typed reads of a page reader that has ``vision`` and ``text(image, box[, threshold])``."""
+
+    def other_texts(self, image, box, threshold):
+        return getattr(self.vision, "other_texts", lambda *_: ())(image, box, threshold)
+
+    def read(self, image, box, parse, *threshold):
+        """``parse`` of the box's text, with the other readings of the box when the first one does not fit."""
+        try:
+            return parse(text_as(self, image, box, parse, *threshold))
+        except Exception:
+            return None
+
+    def label(self, image, box, *words):
+        """The word of ``words`` this box shows, else its plain text."""
+        return self.read(image, box, lambda text: text if text in words else None) or self.text(image, box)
+
+
+def _fits(parse, text):
+    try:
+        value = parse(text)
+        return value is not None and value is not False    # 0 is a reading
+    except (TypeError, ValueError, AttributeError):
+        return False
 
 
 # ---------------------------------------------------------------- per-run state

@@ -10,7 +10,6 @@ The two preview dialogs are SYNTHETIC (rendered text over the dimmed native all-
 unsampled dialog's text and are never evidence of its layout.
 """
 import json
-import shutil
 import unittest
 from pathlib import Path
 

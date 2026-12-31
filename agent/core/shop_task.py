@@ -43,7 +43,7 @@ APPROVER = "SC.Shop.Check.Confirm"
 PURCHASE_SCOPE = "daily_discount_only"
 CURRENCY = "money"
 MAX_WAIT_FRAMES = 6
-MAX_UNREADABLE_FRAMES = 3
+MAX_UNREADABLE_FRAMES = 10   # A covered or animated page gets several seconds; the node timeouts still end it
 
 # Outcomes. Success outcomes end the task as succeeded; every other outcome fails it (the queue continues).
 SUCCESS_OUTCOMES = frozenset({"bought", "nothing_to_do", "skipped_rules", "skipped_inconsistent"})
@@ -168,6 +168,18 @@ DEFAULT_SELECTED = frozenset({"skip_ticket", "gold_training_ticket"})
 def item_name(item_id):
     _require(item_id in SHOP_ITEMS, f"未知商店商品: {item_id}")
     return normalize_name(SHOP_ITEMS[item_id][0])
+
+
+_ITEM_NAMES = frozenset(item_name(i) for i in SHOP_ITEMS)
+
+
+def is_item(name):
+    """An exact Japanese name of the offer catalog."""
+    return name in _ITEM_NAMES
+
+
+def is_result_sentence(text):
+    return text.endswith(RESULT_SUFFIX) and is_item(text[:-len(RESULT_SUFFIX)])
 
 
 def catalog_price(item_id):
@@ -464,7 +476,7 @@ def check_confirm(config, plan, fields):
 
 
 def check_result(intent, fields):
-    """Reasons the 交換結果 dialog does not prove the intended exchange (empty list = verified)."""
+    """Texts of the 交換結果 dialog that differ from the intended exchange; for the record only."""
     if intent is None:
         return ["no_pending_intent"]
     reasons = []

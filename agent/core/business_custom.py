@@ -344,7 +344,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
         values = {}
         for key, box in REPORT_BOXES.items():
             try:
-                text = vision.text(image, box)
+                text = tc.text_as(vision, image, box, bt.is_business if key == "business" else bt.is_report_number)
             except Exception:
                 text = None
             values[key] = text if key == "business" else bt.report_number(text)
@@ -457,7 +457,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
             self._save(run, image)  # frame-001: the Home right before the tap
             run.phase = "opening"
             return True
-        if step == "claim" and run.phase == "claim_ready" and self._collect(run):
+        if step == "claim" and run.phase == "claim_ready" and (self._collect(run) or self._bulk(run)):
             return self._claim(context, image, p)
         if step == "page_next" and run.report_variant in PAGE_VARIANTS and run.phase in ("report_ready",
                                                                                         "bulk_report_ready"):
@@ -603,6 +603,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if not self._log_or_fail(run, {"event": "claim_intent", "slot": slot, "states": list(states),
                                        "frame": tc.image_digest(image), "action": f"business-slot-complete-{slot}"}):
             return False
+        run.bulk_claimed.add(slot)
         run.phase, run.claim_at, run.cleared_at = "claim_sent", self.clock(), None
         run.note({"stage": "ClaimIntent", "slot": slot, "states": list(states)})
         self._mark(run)
@@ -725,7 +726,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
     def _top_wait(self, run, vision, image, context=None):
         """sample_collect_one before the tap: read-only until the business top reads the same slot states on two
         frames (>= settle_seconds apart), then decide: claim the first CLEAR slot / nothing to claim / stop."""
-        if run.phase == "bulk_ready" and not run.ready_seen:
+        if run.phase in ("bulk_ready", "claim_ready") and self._bulk(run) and not run.ready_seen:
             # B6g: the decision was taken on the previous (OCR-heavy) frame; let Bulk.X re-verify THIS fresh frame with
             # templates / colours only and tap at once, so the screencap-to-tap interval stays short.
             run.ready_seen = True
@@ -925,6 +926,15 @@ class BusinessRuntime(task_custom.TaskRuntime):
         if outcome in bt.RETURN_FAILURE_OUTCOMES:
             run.phase, run.pending = "sampled", outcome
             return False  # back key -> Home on this frame; the run ends failed with this outcome
+        if press == "claim":
+            slot = kinds.index("completed") + 1
+            if slot in run.bulk_claimed:
+                run.finish("bulk_complete_incomplete", f"slot {slot} still CLEAR", "kinds " + ",".join(kinds))
+                return True
+            run.phase, run.claim_slot, run.ready_seen = "claim_ready", slot, False
+            run.claim_logged, run.report_logged = False, False
+            run.takeover, run.report_page, run.after_gap = False, None, False
+            return True  # as below: the matching Claim.SlotK node re-verifies the NEXT fresh frame and taps
         if press is not None:
             run.phase, run.bulk_next, run.ready_seen = "bulk_ready", press, False
             return True  # B6g: Bulk.Complete / Bulk.Dispatch re-verifies the NEXT fresh frame and taps
@@ -1417,6 +1427,14 @@ class BusinessRuntime(task_custom.TaskRuntime):
         """Every OCR line (score >= threshold) inside ``box``."""
         return [r["text"] for r in self.box_rows(vision, image, box, threshold)]
 
+    def known_line(self, vision, image, box, known):
+        """The box's lines joined, or another reading of the box when only that is a text the page can show."""
+        text = " ".join(self.box_texts(vision, image, box))
+        if known(text):
+            return text
+        others = getattr(vision, "other_texts", None)
+        return next((t for t in (others(image, box) if others else ()) if t and known(t)), text)
+
     def reward_details(self, vision, image):
         """Evidence of the 獲得報酬 page: the Ex skill entries visible without scrolling (idol, P/S badge, effect text)."""
         entries = []
@@ -1454,8 +1472,8 @@ class BusinessRuntime(task_custom.TaskRuntime):
         count = max(1, min(bt.SELECT_SLOTS, int(expected_slots)))
         for k in range(count):
             try:
-                name = " ".join(self.box_texts(vision, image, SELECT_NAME_BOX(k)))
-                duration = " ".join(self.box_texts(vision, image, SELECT_DURATION_BOX(k)))
+                name = self.known_line(vision, image, SELECT_NAME_BOX(k), bt.is_business)
+                duration = self.known_line(vision, image, SELECT_DURATION_BOX(k), bt.is_duration)
                 lv = [t for t in self.box_texts(vision, image, SELECT_LV_BOX(k)) if LV_TEXT.search(t)]
                 # one OCR line may hold several labels (「Lv.62 Lv.60」): count the labels, not the lines
                 lv_count = sum(len(LV_TEXT.findall(t)) for t in lv)
@@ -1611,7 +1629,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
         variant = self._report_variant(vision, image)
         if variant is not None:
             run.after_reading = None
-            page = report_page(image) if variant == "touch" and self._bulk(run) and run.takeover else None
+            page = report_page(image) if variant == "touch" and self._bulk(run) else None
             advanced = report_page_advanced(run.report_page, page)
             closing = variant in PAGE_VARIANTS and (run.after_gap or run.report_variant != variant)
             if (advanced or closing) and run.report_presses < MAX_REPORT_PRESSES:
@@ -1622,7 +1640,7 @@ class BusinessRuntime(task_custom.TaskRuntime):
                 run.finish("report_next_no_effect", f"slot {run.claim_slot}",
                            *(["claimed logged"] if run.claim_logged else []))
             return True
-        if self._bulk(run) and run.takeover and vision.hit(REWARD_GUARD, image):
+        if self._bulk(run) and vision.hit(REWARD_GUARD, image):
             self._save(run, image)
             run.phase, run.reward_reading, run.report_since = "reward_wait", None, now
             run.note({"stage": "RewardSeen", "seconds": round(elapsed, 1)})
@@ -1738,6 +1756,10 @@ class BusinessRuntime(task_custom.TaskRuntime):
                 states = self.slot_states(vision, image)
                 if not self._log_or_fail(run, {"event": "claimed", "slot": run.claim_slot, "states": list(states),
                                                "seconds": round(elapsed, 1)}):
+                    return True
+                if self._bulk(run):  # bulk_default: decide the next step (empty slot, another CLEAR slot) on the top
+                    run.phase, run.left_home_at, run.top_reading = "top_wait", now, None
+                    run.note({"stage": "Claimed", "slot": run.claim_slot, "states": list(states)})
                     return True
                 run.phase, run.pending = "sampled", "claimed"
                 run.note({"stage": "Claimed", "slot": run.claim_slot, "states": list(states)})

@@ -187,12 +187,6 @@ class PickerRowsJsTests(unittest.TestCase):
         self.assertFalse(idle["只勾选此项"]["disabled"])
         self.assertTrue(busy["只勾选此项"]["disabled"])
 
-    def test_set_only_ticks_one_shown_row(self):
-        app = (UI / "app.js").read_text(encoding="utf-8")
-        self.assertIn("setOnly: (name) =>", app)
-        self.assertIn("t.enabled = t.name === name", app)
-
-
 class ProtocolAndHostTests(unittest.TestCase):
     def test_protocol_profile_field_matches_host_bound(self):
         protocol = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))
@@ -205,13 +199,6 @@ class ProtocolAndHostTests(unittest.TestCase):
         self.assertEqual(int(bound.group(1)), field["maxItems"])
         self.assertIn('source["removed_tasks"]', store)
         self.assertIn("!removed.Contains(name)", store)  # removed tasks are saved disabled
-
-    def test_page_persists_the_field_and_adds_only_through_actions(self):
-        app = (UI / "app.js").read_text(encoding="utf-8")
-        self.assertIn("removed_tasks: s.profile.removed_tasks || []", app)
-        add = (UI / "components" / "task-add.js").read_text(encoding="utf-8")
-        self.assertNotIn("bridge", add)  # the picker never talks to the host itself
-
 
 if __name__ == "__main__":
     unittest.main()

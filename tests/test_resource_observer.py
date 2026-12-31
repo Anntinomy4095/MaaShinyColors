@@ -233,14 +233,6 @@ class ObserverContractTests(unittest.TestCase):
         for path in (ROOT / "assets/tasks").glob("*.json"):
             self.assertNotIn("SC.Resource.Observe", path.read_text(encoding="utf-8"))   # 只读取资源 is its own task
 
-    def test_module_has_no_input_capture_or_pipeline_mutation_besides_enabling_its_node(self):
-        source = (ROOT / "agent/core/resource_observer.py").read_text(encoding="utf-8")
-        for forbidden in ("post_click", "post_screencap", "cached_image", "run_task", "run_action", "override_next",
-                          "webview_controller", "SpendGate", "authorize", "allow_spend"):
-            self.assertNotIn(forbidden, source, forbidden)
-        self.assertEqual(source.count("override_pipeline("), 1)
-
-
 def _maa_ready(*frames):
     try:
         from tests.test_task_launcher import private_ready

@@ -147,7 +147,11 @@ LIMITS = {"max_books": 600, "max_inputs": 6000, "max_frames": 8000, "max_holds":
 # once this long has passed since its first capture, and opens no new book in the last BOOK_RESERVE_S. 2026-10-23 live
 # seg7 hit the 2700 s task timeout at 522/590 inputs (task_ended_before_report, stopped on the 一覧).
 BOOK_RESERVE_S = 90
-INPUT_KINDS = ("open_sort", "pick_sort", "apply_sort", "scroll_grid", "open_tile", "scroll_detail", "leave",
+# The list is read from high to low. A ▲昇順 list is switched with its own direction button (at most DIRECTION_FLIPS
+# taps per scan, each re-read for DIRECTION_WAITS frames) and stays ▼降順 afterwards; the book pickers need ▼ as well.
+DIRECTION_FLIPS = 2
+DIRECTION_WAITS = 5
+INPUT_KINDS = ("open_sort", "pick_sort", "apply_sort", "flip_direction", "scroll_grid", "open_tile", "scroll_detail", "leave",
                "open_filter", "scroll_filter", "cancel_filter",      # filter: knowhow_filter
                "jump_grid", "tap_track",                             # calibration probe only (knowhow_calibrate)
                "press_protect")                                      # keep step: lock the shown book
@@ -242,6 +246,8 @@ def pipeline_node(decision: Decision) -> str | None:
     """The SC.KnowhowScan.* node that performs this decision (None for hold/stop)."""
     if decision.kind == "open_sort":
         return "SC.KnowhowScan.List.OpenSort"
+    if decision.kind == "flip_direction":
+        return "SC.KnowhowScan.List.Descending"
     if decision.kind == "pick_sort":
         return PICK_NODES.get(decision.key)
     if decision.kind == "apply_sort":
@@ -436,7 +442,7 @@ def library_basis(inv: kb.KnowhowInventory) -> dict:
     grid = inv.grid or {}
     anchor = inv.recent[-1].get("signature") if inv.recent else None
     return {"baseline": grid.get("owned_total") if grid.get("complete") else None, "recent": len(inv.recent),
-            "anchor": list(anchor) if anchor else None, "pending": len(inv.pending),
+            "anchor": list(anchor) if anchor else None, "pending": inv.open_pending,
             "broken": (inv.sync or {}).get("state") == "needs_full_scan"}
 
 
@@ -548,6 +554,7 @@ class ScanSession:
         self.step_log: list[dict] = []
         self.cur_image = self.cur_bar = None      # this capture (for the scroll bookkeeping)
         self.last_image = None                    # previous capture (settle check)
+        self.flips = self.flip_waits = 0          # ▲昇順 -> ▼降順 taps, frames since the last one
         self.scroll_from: dict | None = None      # {image, bar, direction}: grid wheel sent, not yet settled
         self.since_scroll = 0                     # captures since that wheel (pixel checks only, no OCR)
         self.scrolled: dict | None = None         # settled after a grid wheel: {pre, stalled, direction}
@@ -1047,7 +1054,9 @@ class ScanSession:
         if self.owned is not None and (screen["owned"], screen["capacity"]) != (self.owned, self.capacity):
             return self._stop("owned_changed", f"{screen['owned']}/{screen['capacity']}")
         if screen["direction"] != "desc":
-            return self._stop("direction_not_desc")       # the scan never toggles the direction
+            ascending = self._on_ascending()
+            if ascending is not None:
+                return ascending
         self.owned, self.capacity = screen["owned"], screen["capacity"]
         if self.phase == "enter":
             return self._on_enter(screen, image, texts)
@@ -1089,6 +1098,21 @@ class ScanSession:
         return self._on_grid(rows, located["offset_px"], bar, image)
 
     # -- sort
+    def _on_ascending(self) -> Decision | None:
+        """▲昇順 before the grid is read: tap the direction button and read the page again. None = go on (putting the
+        user's sort back does not depend on the direction)."""
+        if self.phase == "sort_apply" and self.sort_purpose == "restore":
+            return None
+        if self.phase not in ("enter", "sort_apply"):
+            return self._stop("direction_not_desc")       # changed in the middle of a scan
+        if self.flips and self.flip_waits < DIRECTION_WAITS:
+            self.flip_waits += 1
+            return self._decide(Decision("hold", "direction_pending"))
+        if self.flips >= DIRECTION_FLIPS:
+            return self._stop("direction_not_desc")
+        self.flips, self.flip_waits = self.flips + 1, 0
+        return self._input(Decision("flip_direction", "switch_to_desc"))
+
     def _on_enter(self, screen, image, texts) -> Decision:
         self.current_sort = screen["sort"]
         # A segment left the list in the scan sort: the user's sort is the one the resumed record saw first.
@@ -1834,6 +1858,9 @@ def apply_to_inventory(result: Mapping[str, Any], inv: kb.KnowhowInventory, *, s
         inv.grid = kb.clean_grid({**grid, "owned_total": result.get("owned_total"), "scanned_at": scanned_at})
         inv.scanned_at = scanned_at
     reconciled = inv.reconcile_pending(candidates=list(groups) if newest else None)
+    if full or (newest and topup.get("reason") == "pending" and result.get("books")
+                and len(result["books"]) >= (topup.get("n") or 0)):
+        inv.settle_pending()
     _note_sync(result, inv, owned, scanned_at)
     return {"books": sum(len(v) for v in groups.values()), "fingerprints": len(groups),
             "grid_complete": bool(inv.grid and inv.grid["complete"]), "reconciled_pending": len(reconciled),
@@ -1906,6 +1933,8 @@ ACTIONS: tuple[dict, ...] = (
     {"id": "knowhow-sort-open", "rect": [975, 108, 142, 34], "nodes": ["SC.KnowhowScan.List.OpenSort"],
      "source": "native knowhow_default_grid.png / knowhow_rating_grid.png: sort button x 963-1129 y 104-146 "
                "(2026-10-08 knowhow-sort-open -> knowhow_sort_options.png)"},
+    {"id": "knowhow-sort-direction", "rect": [1152, 114, 84, 32], "nodes": ["SC.KnowhowScan.List.Descending"],
+     "source": "direction button ▼降順/▲昇順 (native 1280x720: button x 1138-1237 y 104-146; the same button as training-list-direction-toggle); ノウハウブック一覧 frame 2026-12-31 ▲昇順 504/600"},
     {"id": "knowhow-sort-key-default", "rect": [390, 232, 130, 42], "nodes": ["SC.KnowhowScan.Sort.PickDefault"],
      "source": "native knowhow_sort_options.png: デフォルト x 373-538 y 220-286 (2026-10-08 restore-default-select)"},
     {"id": "knowhow-sort-key-eval", "rect": [758, 232, 130, 42], "nodes": ["SC.KnowhowScan.Sort.PickEval"],

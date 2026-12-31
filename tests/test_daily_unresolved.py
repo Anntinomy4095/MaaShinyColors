@@ -56,7 +56,7 @@ class UnresolvedSpendTests(unittest.TestCase):
         runtime.authority.authorize.assert_not_called()
 
     def test_verified_match_report_uses_the_post_skip_rights(self):
-        vision = Mock()
+        vision = Mock(spec=("hit", "text", "number"))
         vision.hit.return_value = True
         vision.number.return_value = "18/20"
         runtime = mc.MatchRuntime(vision=lambda context: vision, clock=lambda: 0)

@@ -12,9 +12,8 @@ from pathlib import Path
 
 from agent.core import grade_task as gt
 from tools import run_tasks as launcher
-from tests.test_daily_b5_tasks import (DIFF, DIFF_MONEY2X, DIFF_PULSE, FESMAIN, FESMENU, GRADE_ACTIONS, GRADE_CHAIN,
-                                       HOME, MODE, NOW, P, REHEARSAL, TENSION, UNIT, frames_present)
-from tests.test_task_launcher import HAVE_MAA, TABLE, pipeline_nodes, private_ready
+from tests.test_daily_b5_tasks import DIFF, DIFF_MONEY2X, DIFF_PULSE, FESMAIN, FESMENU, GRADE_ACTIONS, GRADE_CHAIN, HOME, MODE, NOW, P, TENSION, UNIT, frames_present
+from tests.test_task_launcher import HAVE_MAA, pipeline_nodes, private_ready
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIVATE = ROOT / "dev_assets/private"
@@ -57,15 +56,6 @@ class UnitChoiceRuleTests(unittest.TestCase):
         self.assertIn("Grade编队", tasks["task"][0]["option"])
         self.assertNotIn("Grade参加ユニット", tasks["option"])
         self.assertNotIn("Grade参加ユニット", tasks["task"][0]["option"])
-
-    def test_rehearsal_guard_is_recognition_only(self):
-        nodes = pipeline_nodes()
-        guard = nodes["SC.Grade.Rehearsal.Difficulty.Guard"]
-        self.assertNotIn("action", guard)
-        self.assertFalse(any("SC.Grade.Rehearsal.Difficulty.Guard" in json.dumps(node.get("next", []))
-                             for node in nodes.values()))
-        self.assertNotIn("SC.Grade.Anchor.Rehearsal.Title", nodes["SC.Grade.Difficulty.Guard"]["all_of"])
-
 
 def batch4_frames_present():
     return frames_present() and all((ROOT / f).is_file() for f in REHEARSAL_FRAMES + [GRADE_DIFF_MANUAL])

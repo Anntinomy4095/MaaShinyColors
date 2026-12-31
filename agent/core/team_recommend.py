@@ -214,6 +214,8 @@ def load_library(root: Path = SCDB_ROOT, legacy=DEFAULT_DATABASES, id_map: CardI
     # 2026-10-31 (user): an S card without a Wiki own-Live skill gets the rarity/source rule's (owned_live_rule).
     from agent.core.owned_live_rule import with_derived_owned_live
     cards, derived_live = with_derived_owned_live(cards)
+    from agent.core.shinycolorsdb_cards import complete_card
+    cards = {key: complete_card(raw) for key, raw in cards.items()}
     if derived_live:
         notes.append(f"{len(derived_live)} 张 S 卡的自带 Live 技能按稀有度/获取方式规则推算（Wiki 未收录）")
     counts: dict[str, int] = {}

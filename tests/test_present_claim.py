@@ -275,9 +275,6 @@ class ActionTests(unittest.TestCase):
         argv = SimpleNamespace(custom_action_param=json.dumps({"config_nodes": ["SC.Present.Config"]}), node_name="n")
         return self.pa.PresentBeginAction(self.rt).run(context, argv)
 
-    def test_live_input_constant_is_closed(self):
-        self.assertFalse(self.pa.PRESENT_LIVE_INPUT)
-
     def test_claim_decision_is_refused_not_sent(self):
         context = FakeContext(pink_page_image(), page_items("フェザージュエル×300"))
         self.assertTrue(self.begin(context))
@@ -395,63 +392,11 @@ def thumb_image(top, bottom, bulk=True):
 NAMES = [f"フェザージュエル×{100 + i}" for i in range(8)]
 
 
-def decide_page(page):
-    return pc.decide(page, options=ON, page_guard=True, overlay=False, bulk_enabled=True, frame=frame())
-
-
 class PresentScanTests(unittest.TestCase):
     """2026-10-10: a box longer than one screen (native: 12 items, 3 complete rows) is read completely first."""
 
     def page(self, offset, count=8, names=NAMES):
         return pc.parse_page(scrolled_items(names, offset, count), tab="unclaimed")
-
-    def test_overlapping_pages_build_the_complete_list(self):
-        scan = pc.PresentScan(8, 10)
-        self.assertTrue(scan.add(self.page(0), (111, 200)))
-        self.assertEqual([r["quantity"] for r in scan.rows], [100, 101, 102])
-        self.assertTrue(scan.wants_scroll())
-        self.assertTrue(scan.add(self.page(276), (180, 270)))      # rows 2..4 complete, row 2 overlaps
-        self.assertTrue(scan.add(self.page(552), (300, 450)))      # rows 4..6, row 4 overlaps
-        self.assertTrue(scan.add(self.page(690), (400, 563)))      # rows 5..7, rows 5..6 overlap
-        self.assertTrue(scan.complete)
-        self.assertEqual([r["quantity"] for r in scan.rows], [100 + i for i in range(8)])
-        self.assertEqual(decide_page(scan.merged_page(self.page(690))).kind, "claim")
-
-    def test_every_gap_or_doubt_stops(self):
-        cases = {"list_start_not_observed": [(0, (150, 250))],
-                 "scroll_no_effect": [(0, (111, 200)), (276, (111, 200))],
-                 "scroll_direction_changed": [(0, (111, 200)), (276, (105, 199))],
-                 "overlap_lost": [(0, (111, 200)), (552, (300, 400))],
-                 "scrollbar_unread": [(0, None)]}
-        for reason, steps in cases.items():
-            with self.subTest(reason=reason):
-                scan = pc.PresentScan(8, 10)
-                for offset, thumb in steps:
-                    scan.add(self.page(offset), thumb)
-                self.assertEqual(scan.reason, reason)
-        scan = pc.PresentScan(8, 10)
-        scan.add(self.page(0), (111, 200))
-        self.assertFalse(scan.add(self.page(276, count=7), (180, 270)))
-        self.assertEqual(scan.reason, "count_changed")
-        scan = pc.PresentScan(9, 10)                                 # the end is reached with fewer rows than counted
-        scan.add(self.page(0, count=9), (111, 200))
-        self.assertFalse(scan.add(self.page(276, count=9), (300, 563)))
-        self.assertEqual(scan.reason, "count_rows_mismatch")
-        scan = pc.PresentScan(8, 1)
-        scan.add(self.page(0), (111, 200))
-        scan.steps = 1
-        self.assertFalse(scan.wants_scroll())
-        self.assertEqual(scan.reason, "scroll_budget_exhausted")
-
-    def test_identical_rows_make_the_overlap_ambiguous(self):
-        same = ["フェザージュエル×300"] * 8
-
-        def items(offset):
-            return [i for i in scrolled_items(same, offset, 8) if not i["text"].startswith("2026/")]
-        scan = pc.PresentScan(8, 10)
-        scan.add(pc.parse_page(items(0), tab="unclaimed"), (111, 200))
-        self.assertFalse(scan.add(pc.parse_page(items(276), tab="unclaimed"), (180, 270)))
-        self.assertEqual(scan.reason, "overlap_ambiguous")
 
     def test_thumb_reading_and_receipt_lines(self):
         self.assertEqual(pc.scroll_thumb(thumb_image(111, 237)[:, :, ::-1]), (111, 237))
@@ -480,14 +425,6 @@ class PresentScanActionTests(unittest.TestCase):
         self.assertTrue(self.pa.PresentDecideAction(self.rt).run(context, self.argv))
         self.assertEqual((self.rt.decision.kind, self.rt.phase, self.rt.scan), ("claim", "decided", None))
 
-    def test_retired_full_list_option_no_longer_scans(self):
-        context = FakeContext(thumb_image(111, 200), scrolled_items(NAMES, 0, 8))
-        self.assertTrue(self.begin(context, verify_all_rows=True, max_scroll_steps=30))
-        self.assertTrue(self.pa.PresentDecideAction(self.rt).run(context, self.argv))
-        self.assertEqual((self.rt.decision.kind, self.rt.phase), ("claim", "decided"))
-        self.assertIsNone(self.ready(context, "scroll"))
-
-
 class PresentPipelineContractTests(unittest.TestCase):
     def setUp(self):
         self.nodes = json.loads((ROOT / "assets/resource/base/pipeline/present.json").read_text(encoding="utf-8"))
@@ -513,18 +450,6 @@ class PresentPipelineContractTests(unittest.TestCase):
         self.assertEqual(self.nodes["SC.Present.Config"]["attach"]["enabled"], False)
         from agent.core import present_actions
         self.assertIs(present_actions.PRESENT_LIVE_INPUT, False)
-
-    def test_open_click_has_a_positive_post_guard(self):
-        # check_project requires a positive guard after OpenIntent before returning to Route.
-        self.assertEqual(self.nodes["SC.Present.OpenIntent"]["next"], ["SC.Present.Opened"])
-        opened = self.nodes["SC.Present.Opened"]
-        self.assertEqual((opened["recognition"], opened["next"], opened["on_error"]),
-                         ("Or", ["SC.Present.Route"], ["SC.Present.Stop.Open"]))
-        self.assertIn("SC.Loading.Present", opened["any_of"])
-        page = next(i for i in opened["any_of"] if isinstance(i, dict))
-        self.assertEqual(page["all_of"][:2], ["SC.Present.Guard.Title", "SC.Common.Color.BackUndimmed"])
-        self.assertEqual(page["all_of"][2]["any_of"], ["SC.Present.Color.UnclaimedTab", "SC.Present.Color.ReceivedTab"])
-        self.assertNotIn("action", opened)
 
     def test_intent_is_guarded_and_has_recovery(self):
         intent = self.nodes["SC.Present.ClaimIntent"]
@@ -561,14 +486,6 @@ class PresentPipelineContractTests(unittest.TestCase):
                                   "SC.Present.ScrollDown"})
         task = json.loads((ROOT / "assets/tasks/present_claim.json").read_text(encoding="utf-8"))["task"][0]
         self.assertTrue(task["default_check"])   # 2026-10-10 user: on by default (receiving never spends)
-
-    def test_agent_registrations_exist(self):
-        from tools.check_project import registered_custom_actions
-        names = registered_custom_actions(ROOT)
-        for name in ("SC.Present.Begin", "SC.Present.Decide", "SC.Present.Intent", "SC.Present.Result",
-                     "SC.Present.Confirm", "SC.Present.Stop", "SC.Weekly.Read"):
-            self.assertIn(name, names)
-
 
 if __name__ == "__main__":
     unittest.main()

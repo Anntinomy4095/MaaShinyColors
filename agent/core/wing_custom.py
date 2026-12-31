@@ -87,6 +87,7 @@ TIMING_ALIGN = True
 # Clicks proven not to have reached the game (controller denied / no gesture) are re-decided at most this many times
 # in a row for the same screen+intent; consuming intents are never re-decided.
 UNSENT_RETRIES = 1
+TRUST_LEVEL_REPEAT_S = 4.0     # the same 信頼度 Level Up page this long after the tap: the tap did not advance it
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = ROOT / "dev_assets" / "private"
 # One run-memory file for the UI and the CLI (review P2-4): tools/ui_wing.py uses it; CLI configs should name it as
@@ -124,6 +125,15 @@ class MaaContextBackend(wsc.BoxBackend):
                      threshold=float(node.get("threshold", 0.3)), only_rec=bool(node.get("only_rec", False)))
         results = ocr_memo.results(self.context, param, frame.image_bgr)
         return [(wsc.apply_replace(r.text, node.get("replace")), tuple(r.box)) for r in results
+                if getattr(r, "text", None)]
+
+    def read_rgb(self, rgb):
+        """OCR of an RGB crop (any size) with scores, for the readers that read one field again enlarged."""
+        import numpy as np
+        from maa.pipeline import JOCR
+        image = np.ascontiguousarray(rgb[:, :, ::-1])
+        param = JOCR(expected=[], roi=(0, 0, image.shape[1], image.shape[0]), threshold=0.3)
+        return [(r.text, tuple(r.box), float(r.score)) for r in ocr_memo.results(self.context, param, image)
                 if getattr(r, "text", None)]
 
 
@@ -224,7 +234,7 @@ def archive_memory(path: Path | None, reason: str) -> Path | None:
     while target.exists():
         n += 1
         target = path.with_name(f"{path.stem}-{stamp}-{reason}-{n}.json")
-    os.replace(path, target)
+    replace_file(path, target)
     return target
 
 
@@ -415,6 +425,8 @@ class WingSession:
             runtime = nav.WingNavRuntime.from_produce_config(config, owned=p.get("owned_cards"), options=options)
         else:
             runtime = nav.WingNavRuntime(options=options)
+        from agent.core import wing_reward_books
+        runtime.knowhow = wing_reward_books.Library()
         self.config = config
         if self.ledger_pending:
             runtime.log.append({"event": "spend_ledger_unresolved", "forced_attach_from": forced,
@@ -615,15 +627,10 @@ class WingSession:
             except Exception:
                 LOGGER.exception("W.I.N.G. decision trace not written")
             rv = rt.memory.reward_review
-            if isinstance(rv, dict) and rv.get("books") and not rv.get("ingested"):
-                try:  # 獲得報酬 books -> private knowhow inventory (pending until a K-series scan reconciles them)
-                    from agent.core import knowhow_books as kb
-                    inv = kb.load_inventory()
-                    stamp_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
-                    payload["knowhow_ingested"] = kb.ingest_reward_books(inv, rv["books"].values(), seen_at=stamp_iso)
-                    kb.save_inventory(inv)
-                    rv["ingested"] = True
-                    kb.export_ui_module(inv)   # ui/game-assets/knowhow.js (gitignored) -> ノウハウ page「W.I.N.G. 新获得」
+            if isinstance(rv, dict) and rv.get("books"):
+                try:
+                    from agent.core import wing_reward_books
+                    payload["knowhow_reward"] = wing_reward_books.settle(rv, home=outcome == "produce_finished_home")
                 except Exception:
                     LOGGER.exception("W.I.N.G. reward books not stored in the knowhow inventory")
             try:
@@ -968,8 +975,11 @@ class WingSession:
         if want != "active" or params.get("wait"):
             # Every observation after the Click node's And (After/Hold/Requeue/Loop/next round); never the plain
             # ``active`` part of the Click And itself, which runs before the click is sent.
-            self.settle_act()
+            outcome = self.settle_act()
             self._keep_appeal_frame(image)
+            if want == "unsent":
+                # on_error of a Click: only a tap that provably never reached the game is decided again.
+                return outcome == "not_sent" and rt.is_active()
         if want in (*wing_skip.INTENTS, "skip_wait"):
             return self._skip_state(want, image)
         if want == "is":
@@ -993,7 +1003,9 @@ class WingSession:
                 # During the sparkle animation only a newly read next level proves progress.
                 backend = FrameOcrBackend(self.backend_factory(context), self.ocr_cache, self.frame_digest(image))
                 evaluator = wsc.ScreenClassifier(self.load_nodes(), backend=backend).evaluator
-                return rt.next_trust_level(wsc.read_screen(screen, evaluator, frame_of(image)).get("trust_level"))
+                level = wsc.read_screen(screen, evaluator, frame_of(image)).get("trust_level")
+                return rt.next_trust_level(level) or (rt.trust_level_again(level) and self.screen_since is not None
+                                                      and self.clock() - self.screen_since[1] >= TRUST_LEVEL_REPEAT_S)
             if screen == "HazukiCommu" and self.last_act == ("HazukiCommu", "tap_textbox"):
                 line = self._hazuki_line(context, image)
                 # Character animation alone does not advance the conversation.
@@ -1458,8 +1470,8 @@ class WingSession:
             outcome = self.settle_act()
             if outcome == "not_sent" and active and rt.is_active() and params.get("reason") == "clickUnconfirmed":
                 # The controller refused the tap before any gesture (live seg6/7: the host frame binding changed after
-                # a manual mouse move). The frame guard stays poisoned for this Maa task, so the segment ends with the
-                # runtime state rolled back; the memory file lets the next attach re-decide from the live screen.
+                # a manual mouse move). SC.Wing.Unsent normally decides again first; here the segment ends with the
+                # runtime state rolled back, and the memory file lets the next attach re-decide from the live screen.
                 rt.stop(params.get("screen"), "click_not_sent_resumable:" + intent)
         pending = rt.pending_decision
         if pending is not None and pending.action == "finish":

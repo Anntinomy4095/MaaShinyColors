@@ -1,6 +1,7 @@
 """B5d: Grade Fes live play — pure policy, screen parsers, runtime stage machine and offline replay of the manual live."""
 import dataclasses
 import datetime as dt
+import os
 import json
 import shutil
 import unittest
@@ -221,7 +222,23 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(reader.read_turn_number(V(None, ["317", "3/7", None]), image)[0], 3)
         self.assertEqual(reader.read_turn_number(V("317", [None, None, None]), image)[0], 3)
         self.assertIsNone(reader.read_turn_number(V("317", ["117", None, None]), image)[0])   # disagreement
-        self.assertIsNone(reader.read_turn_number(V(None, [None, None, None]), image)[0])
+        self.assertIsNone(reader.read_turn_number(V(None, [None] * 5), image)[0])
+        self.assertEqual(reader.read_turn_number(V(None, [None] * 3 + ["616", "6/6"]), image, 6)[0], 6)
+        self.assertIsNone(reader.read_turn_number(V(None, [None] * 3 + ["516", "616"]), image, 6)[0])
+        for pair, expected in ((["616", "6/6"], (6, 6)), (["616", "617"], (None, None))):
+            self.assertEqual(reader.read_turn_total(V(None, [None] * 9 + pair), image, (5, 6, 7))[:2], expected)
+        self.assertIsNone(reader.read_turn_total(V("316", ["116"] + [None] * 5), image, (6, 7))[0])
+
+    def test_turn_retry_gives_up_on_a_box_without_ink(self):
+        import numpy as np
+
+        class V:
+            def text(self, image, box, threshold=0.75):
+                return None
+
+            def rec(self, image, pattern):
+                raise AssertionError("nothing to read")
+        self.assertIsNone(reader.read_turn_number(V(), np.full((720, 1280, 3), 200, np.uint8))[0])
 
     def test_icon_hue(self):
         import numpy as np
@@ -283,11 +300,11 @@ def wait_texts(turn=1, vi="0%"):
     return texts
 
 
-class LiveRuntimeTests(unittest.TestCase):
+class LiveRuntimeCase(unittest.TestCase):
     def setUp(self):
         import numpy as np
         from agent.core import grade_custom
-        self.root = PRIVATE / "run_logs" / "_unittest_b5d_runtime"
+        self.root = PRIVATE / "run_logs" / f"_unittest_b5d_runtime_{os.getpid()}"
         shutil.rmtree(self.root, ignore_errors=True)
         self.addCleanup(shutil.rmtree, self.root, True)
         self.time = [0.0]
@@ -320,19 +337,6 @@ class LiveRuntimeTests(unittest.TestCase):
                          ({"count": current, "max": 20}, "task_report:grade"))
         self.assertEqual(reading["observed_at"], NOW.isoformat())
 
-    def test_resumed_rehearsal_verified_rights_refresh_existing_resource_record(self):
-        self.round()  # resumed live was observed before its completed Fes-main return
-        run = self.rt.run
-        run.config = dataclasses.replace(run.config, mode="rehearsal", rehearsal_runs=1)
-        run.intent = {"resumed": True, "rights_observed": [19, 20], "difficulty": "Normal"}
-        run.note({"rights_before": [20, 20]})
-        run.live.seen = True
-        run.live.ok_pressed = True
-        FakeVision.hits, FakeVision.texts = {"SC.Nav.FesMain.Guard"}, {"rights": "19/20"}
-        self.assertEqual(self.round(), "finished")
-        self.assertEqual(run.outcome, "played")
-        self.assert_resource_rights(19)
-
     def round(self, *steps, dt_=1.0):
         """One recognition round like Maa's ``next`` list: the watch step first (counts the round), then the given
         live steps in order until the first hit (later steps are not evaluated: reported as False)."""
@@ -355,6 +359,105 @@ class LiveRuntimeTests(unittest.TestCase):
 
     CARDS = ({"step": "speed"}, {"step": "memory"}, {"step": "card", "slot": 1}, {"step": "card", "slot": 2},
              {"step": "card", "slot": 3})
+
+    MEMORY_WAIT = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.MemoryArrow"}
+
+    GO = tuple({"step": "memory_go", "judge": a} for a in ("Vo", "Da", "Vi"))
+
+    def memory_judged(self, target="Vi"):
+        """TURN 6/6: memory appeal and its judge already tapped (as in the 2026-10-22 live)."""
+        live = self.rt._live()
+        live.seen, live.turn, live.judge_target = True, 6, target
+        live.plan = pol.Decision("memory", None, target, {"memory": "last_turn"}, ("memory:last_turn",))
+        live.turns.append({"turn": 6, "kind": "memory", "slot": None, "plan": target, "target": target})
+        self.rt._commit(live, "judge_tapped")
+        return live
+
+    FILM = ({"step": "film"},)
+
+    def film_image(self, right2="good"):
+        """The memory film: cyan frame edges, a Good tile under the frame, ``right2`` at the right edge (BGR)."""
+        import numpy as np
+        image = np.zeros((720, 1280, 3), np.uint8)
+        colour = {"good": (230, 140, 250), "bad": (220, 190, 170)}
+        for name, x in reader.FILM_TILES.items():
+            image[280:410, x:x + 220] = colour[right2 if name == "right2" else "good"]
+        for (x, y, w, h), _ in reader.FILM_EDGES.values():
+            image[y + 2:y + h - 2, x + 2:x + w - 2] = (240, 230, 60)
+        return image
+
+    ISSUE2_FRAME = PRIVATE / "work/issues/20261203-issue2/x/failures/20261203T042740755786Z.png"
+
+    SKIP = ({"step": "memory_skip"},)
+
+    def cutin(self):
+        """A full-screen memory cut-in: bright picture, no live HUD or known screen (no guard hits)."""
+        FakeVision.hits, FakeContext.arrow_y = set(), None
+        if not hasattr(self, "turn_image"):
+            self.turn_image = self.image.copy()
+        self.image[:] = 150
+
+    def rounds_with_taps(self, *steps, limit=30):
+        """Rounds until the run finishes; [(time, step index)] of every tap meanwhile."""
+        taps = []
+        for _ in range(limit):
+            result = self.round(*steps)
+            if result == "finished":
+                return taps
+            taps += [(self.time[0], i) for i, hit in enumerate(result) if hit]
+        self.fail("not finished")
+
+    REPORT = (("rank", "1位"), ("stars", "88"), ("score", "20,277pt"), ("money", "405"), ("held", "17679105"))
+
+    def show_report(self, held="17679105", badge=True):
+        texts = {tuple(reader.REPORT_BOXES[k]): v for k, v in self.REPORT}
+        texts[tuple(reader.REPORT_BOXES["held"])] = held
+        FakeVision.hits = {"SC.Grade.Live.Report.Guard", "SC.Grade.Live.Anchor.ReportMission"} | (
+            {"SC.Grade.Live.Anchor.ReportMoney2x"} if badge else set())
+        FakeVision.texts = texts
+
+    # ---- B5k: second LIVE REPORT page (ranking list) after the report OK
+    def show_ranking(self, pt="20,277"):
+        FakeVision.hits = {"SC.Grade.Live.Ranking.Guard"}
+        FakeVision.texts = {tuple(reader._row_box(reader.RANKING_BADGE, 1)): "2位",
+                            tuple(reader._row_box(reader.RANKING_BADGE, 2)): "3位", tuple(reader.RANKING_PT): pt}
+        self.image[160:210, 1212:1216] = (199, 100, 248)  # pink frame edge of row 0 (BGR): the own row
+
+    def press_report_ok(self):
+        FakeVision.hits = {"SC.Grade.Live.Screen.Guard"}
+        self.round()
+        self.show_report()
+        for _ in range(4):
+            self.round({"step": "report"})
+        self.assertEqual(self.rt.run.live.stage, "report_tapped")
+
+    def start_takeover(self, live_play=True, prior=True, phase="active"):
+        run = self.rt.run = gt.GradeRun(gt.GradeConfig(live_play=live_play), self.rt.log)
+        run.phase = phase
+        if prior:  # the stopped run of 2026-10-03 09:45: its right was spent, the live left at TURN 3
+            for event in ({"event": "tension_intent", "rights_before": [20, 20], "difficulty": "Normal"},
+                          {"event": "tension_decided"}, {"event": "intent", "stage": gt.LIVE_STAGE},
+                          {"event": "live_unfinished"}):
+                self.rt._log(event)
+        FakeVision.hits = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.TrendWord"}  # 2倍速 already ON
+        FakeVision.texts = wait_texts(3, "審查終了")
+        FakeVision.texts[tuple(reader.JUDGE_TEXT["Da"])] = "69.2%"
+        return run, self.rt.check(self.ctx, self.image, {"stage": "takeover"})
+
+
+class LiveRuntimeTests(LiveRuntimeCase):
+    def test_resumed_rehearsal_verified_rights_refresh_existing_resource_record(self):
+        self.round()  # resumed live was observed before its completed Fes-main return
+        run = self.rt.run
+        run.config = dataclasses.replace(run.config, mode="rehearsal", rehearsal_runs=1)
+        run.intent = {"resumed": True, "rights_observed": [19, 20], "difficulty": "Normal"}
+        run.note({"rights_before": [20, 20]})
+        run.live.seen = True
+        run.live.ok_pressed = True
+        FakeVision.hits, FakeVision.texts = {"SC.Nav.FesMain.Guard"}, {"rights": "19/20"}
+        self.assertEqual(self.round(), "finished")
+        self.assertEqual(run.outcome, "played")
+        self.assert_resource_rights(19)
 
     def test_speed_steps_only_from_off_or_a_verified_two(self):
         self.round(*self.CARDS)
@@ -425,18 +528,6 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertEqual(self.round(*judges), [False, False, True])
         self.assertEqual(self.rt.run.live.stage, "judge_tapped")
 
-    MEMORY_WAIT = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.MemoryArrow"}
-    GO = tuple({"step": "memory_go", "judge": a} for a in ("Vo", "Da", "Vi"))
-
-    def memory_judged(self, target="Vi"):
-        """TURN 6/6: memory appeal and its judge already tapped (as in the 2026-10-22 live)."""
-        live = self.rt._live()
-        live.seen, live.turn, live.judge_target = True, 6, target
-        live.plan = pol.Decision("memory", None, target, {"memory": "last_turn"}, ("memory:last_turn",))
-        live.turns.append({"turn": 6, "kind": "memory", "slot": None, "plan": target, "target": target})
-        self.rt._commit(live, "judge_tapped")
-        return live
-
     def test_memory_appeal_waits_for_one_tap_on_the_arrowed_judge(self):
         """2026-10-22: after the memory film the turn screen (no 流行, arrow at the judge) waits for one tap anywhere."""
         live = self.memory_judged()
@@ -473,19 +564,6 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertEqual(self.round(*self.GO, dt_=3.0), [False, False, False])
         self.assertEqual((self.rt.run.outcome, self.rt.run.notes[-1]), ("live_unfinished", "memory_arrow_differs"))
 
-    FILM = ({"step": "film"},)
-
-    def film_image(self, right2="good"):
-        """The memory film: cyan frame edges, a Good tile under the frame, ``right2`` at the right edge (BGR)."""
-        import numpy as np
-        image = np.zeros((720, 1280, 3), np.uint8)
-        colour = {"good": (230, 140, 250), "bad": (220, 190, 170)}
-        for name, x in reader.FILM_TILES.items():
-            image[280:410, x:x + 220] = colour[right2 if name == "right2" else "good"]
-        for (x, y, w, h), _ in reader.FILM_EDGES.values():
-            image[y + 2:y + h - 2, x + 2:x + w - 2] = (240, 230, 60)
-        return image
-
     def test_film_reader_on_synthetic_frames(self):
         self.assertEqual(reader.read_film(self.film_image("bad")),
                          {"left": "good", "center": "good", "right1": "good", "right2": "bad"})
@@ -518,8 +596,6 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertEqual(live.stage, "memory_go_tapped")
         self.assertEqual(live.summary()["film"]["seen"][0]["right2"], "bad")
 
-    ISSUE2_FRAME = PRIVATE / "work/issues/20261203-issue2/x/failures/20261203T042740755786Z.png"
-
     def test_long_animation_after_a_good_film_does_not_stop_the_live_then_next_turn_is_played(self):
         """Public issue #2: after the film tap the memory cut-in / white-out showed no guard for > 10 s.
         Nothing is tapped meanwhile and nothing stops; the next TURN screen is accepted straight from ``film_tapped``."""
@@ -542,15 +618,6 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertEqual(sum(bool(x) for x in result), 1, result)
         self.assertEqual(live.stage, "card_tapped")
         self.assertEqual(live.turn, 7)
-
-    SKIP = ({"step": "memory_skip"},)
-
-    def cutin(self):
-        """A full-screen memory cut-in: bright picture, no live HUD or known screen (no guard hits)."""
-        FakeVision.hits, FakeContext.arrow_y = set(), None
-        if not hasattr(self, "turn_image"):
-            self.turn_image = self.image.copy()
-        self.image[:] = 150
 
     def test_memory_cutin_is_skipped_with_at_most_three_taps_each_on_a_new_frame(self):
         """2026-12-03 (user: tap anywhere skips the memory performance): one neutral tap per fresh cut-in frame after
@@ -662,16 +729,6 @@ class LiveRuntimeTests(unittest.TestCase):
         FakeVision.texts[tuple(reader.JUDGE_TEXT["Vi"])] = "100%"
         self.assertEqual(self.rounds_with_taps(*self.CARDS), [])
 
-    def rounds_with_taps(self, *steps, limit=30):
-        """Rounds until the run finishes; [(time, step index)] of every tap meanwhile."""
-        taps = []
-        for _ in range(limit):
-            result = self.round(*steps)
-            if result == "finished":
-                return taps
-            taps += [(self.time[0], i) for i, hit in enumerate(result) if hit]
-        self.fail("not finished")
-
     def test_tap_without_effect_is_repeated_once_then_stops(self):
         """B5h: a dropped card tap (screen unchanged, same TURN and cards on two fresh frames) is re-tapped once."""
         self.rt.run.config = dataclasses.replace(self.rt.run.config, live_speed="keep")
@@ -751,18 +808,54 @@ class LiveRuntimeTests(unittest.TestCase):
 
     def test_unreadable_state_after_many_frames(self):
         FakeVision.texts = {}
-        for _ in range(gt.LIVE_MAX_UNREADABLE + 1):
+        for _ in range(gt.LIVE_UNREADABLE_SECONDS):                 # many animated frames alone do not end the live
             self.round(*self.CARDS)
+        self.assertGreater(self.rt.run.live.unreadable, gt.LIVE_MAX_UNREADABLE)
+        self.assertFalse(self.rt.run.finished)
+        self.round(*self.CARDS)
         self.assertEqual((self.rt.run.outcome, self.rt.run.notes[-1]), ("live_unfinished", "turn_state_unreadable"))
 
-    REPORT = (("rank", "1位"), ("stars", "88"), ("score", "20,277pt"), ("money", "405"), ("held", "17679105"))
+    def test_one_readable_frame_restarts_the_unreadable_time(self):
+        FakeVision.texts = {}
+        for _ in range(gt.LIVE_UNREADABLE_SECONDS - 1):
+            self.round(*self.CARDS)
+        FakeVision.texts = wait_texts(1)
+        self.round(*self.CARDS)
+        FakeVision.texts = {}
+        for _ in range(gt.LIVE_UNREADABLE_SECONDS - 1):
+            self.round(*self.CARDS)
+        self.assertFalse(self.rt.run.finished)
 
-    def show_report(self, held="17679105", badge=True):
-        texts = {tuple(reader.REPORT_BOXES[k]): v for k, v in self.REPORT}
-        texts[tuple(reader.REPORT_BOXES["held"])] = held
-        FakeVision.hits = {"SC.Grade.Live.Report.Guard", "SC.Grade.Live.Anchor.ReportMission"} | (
-            {"SC.Grade.Live.Anchor.ReportMoney2x"} if badge else set())
-        FakeVision.texts = texts
+    def test_a_fixed_line_needs_two_equal_confident_readings(self):
+        from types import SimpleNamespace as NS
+        from agent.core.task_custom import Vision
+        for answers, want in (((("14.7%", .98), ("14.7%", .95)), "14.7%"), ((("14.7%", .98), ("4.7%", .97)), None),
+                              ((("14.7%", .98), ("14.7%", .80)), None), ((("14.7%", .98), None), None)):
+            queue = list(answers)
+
+            class Context:
+                def run_recognition_direct(self, kind, param, image):
+                    row = queue.pop(0)
+                    assert param.only_rec
+                    return NS(all_results=[NS(text=row[0], score=row[1], box=(0, 0, 9, 9))] if row else [])
+            with self.subTest(answers):
+                self.assertEqual(Vision(Context()).fixed_line(self.image, (36, 283, 90, 34)), want)
+
+    def test_a_judge_the_detector_misses_is_read_at_its_fixed_place(self):
+        box = tuple(reader.JUDGE_TEXT["Da"])
+
+        class Fixed(FakeVision):
+            answer, asked = "14.7%", []
+
+            def fixed_line(self, image, roi):
+                self.asked.append(tuple(roi))
+                return self.answer
+        texts = wait_texts(1)
+        FakeVision.texts = {k: v for k, v in texts.items() if tuple(k) != box}
+        state, raw, reasons = reader.read_turn(Fixed(None), self.image, 7)
+        self.assertEqual((reasons, raw["judges"]["Da"], Fixed.asked), ([], "14.7%", [box]))   # the others were readable
+        Fixed.answer = "Da"                                                                 # not a judge value: unread
+        self.assertEqual(reader.read_turn(Fixed(None), self.image, 7)[2], ["judge_Da_unreadable"])
 
     def test_report_ok_after_stable_complete_readings_and_fes_main_verifies(self):
         """B5j: OK only when every reading incl. 所持マニー is unchanged for 3 s (the 10:16 OK came ~1 s too early)."""
@@ -819,21 +912,6 @@ class LiveRuntimeTests(unittest.TestCase):
         self.assertIn("fes_main_not_reached_after_report", self.rt.run.notes)
         self.assertTrue(self.rt.run.succeeded and self.rt.run.halted)
         self.assertEqual(self.rt.log.events()[-1]["reason"], "fes_main_not_reached_after_report")
-
-    # ---- B5k: second LIVE REPORT page (ranking list) after the report OK
-    def show_ranking(self, pt="20,277"):
-        FakeVision.hits = {"SC.Grade.Live.Ranking.Guard"}
-        FakeVision.texts = {tuple(reader._row_box(reader.RANKING_BADGE, 1)): "2位",
-                            tuple(reader._row_box(reader.RANKING_BADGE, 2)): "3位", tuple(reader.RANKING_PT): pt}
-        self.image[160:210, 1212:1216] = (199, 100, 248)  # pink frame edge of row 0 (BGR): the own row
-
-    def press_report_ok(self):
-        FakeVision.hits = {"SC.Grade.Live.Screen.Guard"}
-        self.round()
-        self.show_report()
-        for _ in range(4):
-            self.round({"step": "report"})
-        self.assertEqual(self.rt.run.live.stage, "report_tapped")
 
     def test_ranking_page_after_report_ok_is_recorded_and_closed_once(self):
         self.press_report_ok()
@@ -934,19 +1012,6 @@ class LiveRuntimeTests(unittest.TestCase):
                                                        {"event": "tension_decided"},
                                                        {"event": "intent", "stage": gt.LIVE_STAGE},
                                                        {"event": "live_unfinished"}])))
-
-    def start_takeover(self, live_play=True, prior=True, phase="active"):
-        run = self.rt.run = gt.GradeRun(gt.GradeConfig(live_play=live_play), self.rt.log)
-        run.phase = phase
-        if prior:  # the stopped run of 2026-10-03 09:45: its right was spent, the live left at TURN 3
-            for event in ({"event": "tension_intent", "rights_before": [20, 20], "difficulty": "Normal"},
-                          {"event": "tension_decided"}, {"event": "intent", "stage": gt.LIVE_STAGE},
-                          {"event": "live_unfinished"}):
-                self.rt._log(event)
-        FakeVision.hits = {"SC.Grade.Live.Screen.Guard", "SC.Grade.Live.Anchor.TrendWord"}  # 2倍速 already ON
-        FakeVision.texts = wait_texts(3, "審查終了")
-        FakeVision.texts[tuple(reader.JUDGE_TEXT["Da"])] = "69.2%"
-        return run, self.rt.check(self.ctx, self.image, {"stage": "takeover"})
 
     def test_live_takeover_at_turn_3_plays_on_without_navigation(self):
         """B5i: GradeFes starts on a waiting live turn (no フェス再開): take it over, never press ライブ開始."""

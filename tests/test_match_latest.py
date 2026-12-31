@@ -236,9 +236,6 @@ class LatestNativeTests(unittest.TestCase):
         self.assertEqual(self.observe(AREA_FRAMES[0], ml.read_area_page).areas, (1, 2, 3))
         self.assertEqual(self.observe(AREA_FRAMES[1], ml.read_area_page).areas, (2, 3, 4))
 
-    def test_production_pipeline_targets_last_skip_row15_without_spend(self):
-        self.replay_latest()
-
     def test_native_middle_start_returns_to_top_then_reads_same_latest(self):
         self.replay_latest(mid_start=True)
 

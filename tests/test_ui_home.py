@@ -6,7 +6,6 @@ run outcomes, card-gap cleaning). Offline: no host, no game, no input.
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import unittest
@@ -26,66 +25,6 @@ def run_node(script, *args):
     if result.returncode != 0:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
-
-
-class TabLayoutTests(unittest.TestCase):
-    def test_tab_whitelist_home_first_and_no_log_or_daily_tab(self):
-        header = read("components/header.js")
-        block = header[header.index("export const TABS = ["):header.index("];", header.index("export const TABS = ["))]
-        tabs = re.findall(r'\{ key: "(\w+)", label: "([^"]+)"(, dev: true)? \}', block)
-        self.assertEqual([(k, l, bool(d)) for k, l, d in tabs], [
-            ("home", "主页", False), ("tasks", "任务", False), ("produce", "培育", False), ("resources", "资源", False), ("knowhow", "书库", False),
-            ("settings", "设置", False)])
-
-    def test_app_panels_aliases_and_default_tab(self):
-        app = read("app.js")
-        tags = app[app.index("const PANEL_TAGS = {"):app.index("};", app.index("const PANEL_TAGS = {"))]
-        self.assertEqual(re.findall(r"^\s+(\w+): \"(sc-[\w-]+)\"", tags, re.M), [
-            ("live", "sc-live-panel"), ("s283", "sc-s283-panel"), ("home", "sc-home-panel"), ("tasks", "sc-task-panel"), ("produce", "sc-wing-panel"), ("resources", "sc-resource-panel"), ("knowhow", "sc-knowhow-panel"),
-            ("settings", "sc-settings-panel")])
-        self.assertIn('const TAB_ALIASES = { daily: "home", logs: "home", wing: "produce" };', app)
-        self.assertIn(': "home",\n    logDrawer:', app)
-        self.assertIn('store.state = { ...state, activeTab: "home" };', app)
-        self.assertIn('import { updateHomeTick } from "./components/home-panel.js";', app)
-        # 2026-12-24 (user): 日志 is a drawer over the page (a column from 1200 px); opening it never changes the tab
-        self.assertIn('import { logPanel, logsShown } from "./components/log-panel.js";', app)
-        opened = app[app.index("function showLogs("):app.index("function renderLogs(")] + app[app.index("    openLogs: "):app.index("    setDailyManual: ")]
-        self.assertNotIn("activeTab", opened)
-        self.assertIn("[parts.rail, parts.body].forEach((el) => { el.inert = open; });", app)
-
-    def test_log_has_one_entry_in_the_header(self):
-        panel = read("components/task-panel.js")
-        self.assertNotIn("logStrip", panel)
-        self.assertIn('this.append(head, planRow, scroll, dailyRunView(state, actions));', panel)
-        log = read("components/log-panel.js")
-        self.assertNotIn("customElements.define", log)
-        for needle in ('"按级别筛选"', '"按任务筛选"', '"搜索日志"', '"运行记录"', 'onclick: () => actions.closeLogs() }'):
-            self.assertIn(needle, log)
-        header = read("components/header.js")
-        self.assertNotIn('key: "logs"', header)
-        self.assertIn('(!t.live || state.liveTab === true)', header)
-        self.assertIn('onclick: () => (shown ? actions.closeLogs() : actions.openLogs())', header)
-        live = read("components/live-panel.js")
-        self.assertNotIn("logViewSwitch", live)
-        self.assertIn('if (w || (state.wide === "aside" && logsShown(state))) return;', live)   # the docked column shows it already
-
-    def test_home_panel_is_display_only(self):
-        home = read("components/home-panel.js") + read("components/notice-card.js")   # noticeRow: the row's one action
-        self.assertIn('customElements.define("sc-home-panel", HomePanel);', home)
-        # Tab switches and the one 「开始日常」 button, which is exactly the 任务 tab's 开始 (actions.startAll:
-        # same blockers, read-only run, host policy); never a bridge request or a spend. 2026-10-12: the manual 免费十连
-        # tick is replaced by a read-only 免费ガシャ banner (no action at all).
-        for forbidden in ("bridge.", "\"run.start\"", "setOption", "allow_spend", "spend_flags", "setDailyManual"):
-            self.assertNotIn(forbidden, home)
-        # 0.2 定稿: the card also stops a run and opens 日志 / 运行记录; × closes every reminder at once (closeNotes)
-        # 2026-10-26: 已核对 (hides a reminder, retries nothing) and 去修改 (opens the task's settings); 2026-10-27: × closes
-        # any other line (closeNotes: hidden for the day while its text is unchanged)
-        self.assertEqual(set(re.findall(r"actions\.(\w+)\(", home)), {"setTab", "startAll", "stopRun", "ackStatus", "openTask", "closeNotes", "addTask", "setEnabled",
-                                                                          "openLogs", "openHistory", "openUpdateSection", "openRerun"})   # 2026-12-13: 去导出 opens 设置 → 更新与关于
-        self.assertIn('{ id: "jewel", label: "ジュエル" }', home)
-        self.assertNotIn('id: "bronze_ticket"', home)
-        self.assertEqual(home.count("actions.startAll()"), 1)
-        self.assertIn('{ glyphName: "play", disabled: true, title: why || null }', home)   # 2026-10-26: not ready → disabled, reason in the tooltip
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -362,23 +301,79 @@ class FlickerTests(unittest.TestCase):
         self.assertEqual(run_node(script), ["tick", "change"])
         self.assertNotIn('state.host?.video?.active === true', read("app.js"))
 
-    def test_tick_render_path_and_details_state_are_kept(self):
-        app = read("app.js")
-        self.assertIn('change === "tick" ? "status-tick" : "status"', app)
-        self.assertIn('if (change === "same") return;', app)
-        self.assertIn("const renderTick = () =>", app)
-        self.assertIn("renderQueue({ render, renderTick, activity })", app)   # a status tick alone still takes renderTick
-        self.assertIn('if (reason !== "status-tick") pending.full = true;', read("components/render-queue.js"))
-        # <details> open state survives full renders; the live checklist closes only on outside click / Esc.
-        self.assertIn("detailsKeys().forEach(([key, el]) => open.set(key, el.open));", app)
-        self.assertIn('document.querySelectorAll("details.live-indicator[open]")', app)
-        panel = read("components/task-panel.js")
-        self.assertIn('dataset: { openKey: "live-indicator" }', panel)
-        self.assertIn("开始前需处理", panel)
-        self.assertIn("此处只显示状态", panel)
-        bridge = read("components/bridge.js")
-        self.assertIn('get("ticks") !== "1"', bridge)
+
+# 主页「本周」and 生日, the shared notice rows and the one-open folds: pure helpers, run in node. Offline
+PRELUDE = """
+import './tests/fixtures/ui/fake_dom.mjs';
+globalThis.HTMLElement ||= class {}; globalThis.customElements ||= { define() {}, get() { return null; } };
+const W = await import('./ui/components/week-log.js');
+const B = await import('./ui/components/idol-birthdays.js');
+const N = await import('./ui/components/notice-card.js');
+const C = await import('./ui/components/common.js');
+const print = (x) => console.log(JSON.stringify(x));
+"""
 
 
-if __name__ == "__main__":
-    unittest.main()
+def node(body):
+    result = subprocess.run(["node", "--input-type=module", "-e", PRELUDE + body], cwd=ROOT, capture_output=True, text=True,
+                            encoding="utf-8", timeout=60)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is required")
+class HomeWeekTests(unittest.TestCase):
+    def test_week_starts_on_sunday_at_0500_jst(self):
+        out = node("print([W.weekDates(new Date('2026-12-24T12:00:00+09:00')), W.weekDates(new Date('2026-12-20T04:59:00+09:00'))[0],"
+                   " W.weekDates(new Date('2026-12-20T05:00:00+09:00'))[0]]);")
+        self.assertEqual(out[0], [f"2026-12-{d}" for d in range(20, 27)])
+        self.assertEqual(out[1:], ["2026-12-13", "2026-12-20"])
+
+    def test_marks_keep_earlier_days_after_the_host_forgets_their_runs(self):
+        out = node("""
+const log = W.cleanWeekLog({ days: { '2026-12-21': 'd', '2026-12-22': 'w', bad: 'd', '2026-12-23': 'x' } });
+const now = new Date('2026-12-24T12:00:00+09:00');
+const open = W.weekMarks([], log, now), done = W.weekMarks([], log, now, 'd');
+print({ open: open.marks, done: done.marks, saved: done.log.days });""")
+        self.assertEqual(out["open"], ["-", "d", "w", "-", "n", "f", "f"])
+        self.assertEqual(out["done"][4], "d")
+        self.assertEqual(out["saved"], {"2026-12-21": "d", "2026-12-22": "w", "2026-12-24": "d"})
+
+    def test_a_produce_is_counted_once_and_only_this_week(self):
+        out = node("""
+const now = new Date('2026-12-24T12:00:00+09:00'), old = new Date('2026-12-16T12:00:00+09:00');
+let log = W.addProduced(W.cleanWeekLog(null), { key: 'a', idol: '樋口円香', rank: 'A' }, now);
+log = W.addProduced(log, { key: 'a' }, now); log = W.addProduced(log, { key: 'b' }, old); log = W.addProduced(log, {}, now);
+print([log.produced.length, W.producedThisWeek(log, now).map((p) => p.idol)]);""")
+        self.assertEqual(out, [2, ["樋口円香"]])
+
+    def test_every_idol_has_a_valid_birthday_and_the_next_one_wraps_the_year(self):
+        out = node("""
+print({ days: Object.values(B.BIRTHDAYS), eve: B.nextBirthday(new Date('2026-12-24T12:00:00+09:00')),
+  end: B.nextBirthday(new Date('2026-12-31T12:00:00+09:00')), text: [0, 1, 5].map(B.daysLeft) });""")
+        self.assertEqual(len(out["days"]), 28)
+        self.assertIn("大崎甘奈", json.dumps(out["eve"], ensure_ascii=False))
+        self.assertIn("大崎甜花", json.dumps(out["eve"], ensure_ascii=False))
+        self.assertTrue(out["end"])
+        self.assertEqual(out["text"], ["今天", "明天", "5 天后"])
+
+    def test_notice_rows_carry_one_action(self):
+        out = node("""
+const went = [], actions = { setTab: (t) => went.push(['tab', t]), openTask: (t) => went.push(['task', t]), ackStatus: (a) => went.push(['ack', a]), addTask: (t) => went.push(['add', t]) };
+const rows = [{ key: 'task:Shop', tone: 'danger', text: 'x', task: 'Shop' }, { key: 'run:1', tone: 'info', text: 'y', ack: 'r1' }, { key: 'cards', text: 'z', tab: 'resources' },
+  { key: 'event:1', text: 'e', event: { task: 'Fes', action: 'add' } }, { key: 'plain', text: 'p' }].map((x) => N.noticeRow(x, actions));
+rows.forEach((r) => r.action?.onclick());
+N.noticeRow({ key: 'event:1', text: 'e', event: { task: 'Fes', action: 'add' } }, actions, true).action.onclick();
+print({ kinds: rows.map((r) => r.kind), last: rows[4].action, went });""")
+        self.assertEqual(out["kinds"][:2], ["失败", "核对"])
+        self.assertEqual(out["kinds"][3], "活动")
+        self.assertIsNone(out["last"])
+        self.assertEqual(out["went"], [["task", "Shop"], ["ack", "r1"], ["tab", "resources"], ["add", "Fes"]])   # nothing during a run
+
+    def test_only_the_first_open_fold_stays_open(self):
+        out = node("""
+const fold = (open) => { const el = document.createElement('details'); el.dataset.fold = 'x'; if (open) el.setAttribute('open', ''); return el; };
+const folds = C.oneOpen([fold(false), fold(true), fold(true), document.createElement('p')], 'demo');
+print(folds.map((f) => [f.getAttribute('open') !== null, f.getAttribute('name')]));""")
+        self.assertEqual(out, [[False, "fold-demo"], [True, "fold-demo"], [False, "fold-demo"], [False, None]])

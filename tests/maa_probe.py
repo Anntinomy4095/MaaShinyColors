@@ -7,6 +7,7 @@ Maa evaluates the ``next`` list on the same screenshot in order, so the node ran
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ def maa_ready(*frames) -> bool:
 
 class NodeProbe:
     _resource = None
+    _hits: dict = {}   # (frame, node) -> bool on the shared resource: both are fixed files
 
     @classmethod
     def resource(cls):
@@ -71,8 +73,10 @@ class NodeProbe:
                     node: {"enabled": True, "action": "DoNothing", "next": [], "on_error": [], "pre_delay": 0,
                            "post_delay": 0},
                     "SC.Test.Miss": {"recognition": "DirectHit"}}
-        names = self.run(frame, override)
-        return node in names
+        key = (str(frame), node)
+        if key not in self._hits:
+            self._hits[key] = node in self.run(frame, override)
+        return self._hits[key]
 
 
 _OCR = None
@@ -80,6 +84,11 @@ _OCR = None
 
 def ocr_items(frame, roi=(0, 0, 1280, 720)):
     """Full-frame (or ``roi``) Maa OCR of a private PNG as [{"text", "box", "score"}]."""
+    return [dict(item, box=list(item["box"])) for item in _ocr_items(str(frame), tuple(roi))]
+
+
+@lru_cache(maxsize=None)
+def _ocr_items(frame, roi):
     global _OCR
     import numpy as np
     from PIL import Image

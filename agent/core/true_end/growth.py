@@ -251,10 +251,9 @@ def _passive_supported(effects: Mapping[str, Any]) -> bool:
 
 
 # 2026-10-27 (user): 「<idol>がライブに参加している場合」 holds when that idol performs: the P idol and the four active
-# supports are on stage, the guest is not. The card library keeps such a passive as unparsed text; it is resolved per team.
-_STAGE_PASSIVE = re.compile(r"passive requires battle interpreter: (Vocal|Dance|Visual)(\d+)%UP / "
-                            r"\[条件:(?:(\d+)ターン以降)?(.+?)がライブに参加している場合\] \[確率:(\d+)%\] \[最大:(\d+)回\]")
-_STAGE_ATTRIBUTE = {"Vocal": "Vo", "Dance": "Da", "Visual": "Vi"}
+# supports are on stage, the guest is not. The card library keeps such a passive as unparsed text; it is read by
+# :func:`passive_spec` and resolved per team.
+_STAGE_ATTRIBUTE = {"Vocal": "Vo", "Dance": "Da", "Visual": "Vi", "Vo": "Vo", "Da": "Da", "Vi": "Vi"}
 # 2026-11-01 (user asked to verify): 「<unit>全員がライブに参加」
 # holds when every member performs, the P idol included (a 5-member unit can only fill P + 4 actives). Members are the
 # ShinyColorsDB unitInfo groups of the local library, keyed by the short names the condition text uses.
@@ -288,50 +287,233 @@ def on_stage(p: CardFeatures | None, supports: tuple[CardFeatures, ...]) -> froz
 # there (inference: the P's off-attribute default cards are overwritten or not played). 「又は3ジャンル以上」 also
 # holds for one genre. A dual build mixes two genres and fails both. This token in the live context marks such a build.
 SINGLE_GENRE = "#single-genre"
-_HISTORY_PASSIVE = re.compile(r"passive requires battle interpreter: (Vocal|Dance|Visual)(\d+)%UP / "
-                              r"\[条件:(?:(\d+)ターン以降)?履歴に1ジャンル以下(?:又は3ジャンル以上)?\] "
-                              r"\[確率:(\d+)%\] \[最大:(\d+)回\]")
+
+
+def build_attribute(attribute: str) -> str:
+    """Live-context token of a single-attribute build: which of a 「Vocal&Dance&Visual30%UP」 passive's buffs counts."""
+    return f"#build:{attribute}"
 
 
 def live_context(p: CardFeatures | None, supports: tuple[CardFeatures, ...], attrs: tuple[str, ...]) -> frozenset[str]:
-    """The performing idols (:func:`on_stage`) plus :data:`SINGLE_GENRE` for a single-attribute build."""
-    return on_stage(p, supports) | ({SINGLE_GENRE} if len(attrs) == 1 else set())
+    """The performing idols (:func:`on_stage`), how many units they come from (「#units>=N」/「#units<=N」, unknown units
+    count against both) plus the single-attribute build tokens."""
+    team = (*((p,) if p else ()), *supports)
+    known, unread = len({c.card.unit for c in team if c.card.unit}), sum(not c.card.unit for c in team)
+    counts = {f"#units>={n}" for n in range(1, known + 1)} | {f"#units<={n}" for n in range(known + unread, 6)}
+    return (on_stage(p, supports) | counts | ({center(idol_key(p.card.idol))} if p else set())
+            | ({SINGLE_GENRE, build_attribute(attrs[0])} if len(attrs) == 1 else set()))
+
+
+def center(idol: str) -> str:
+    """Live-context token of the P idol, who plays half of the eight-card deck."""
+    return f"#p:{idol}"
+
+
+def named_context(p_idol: str | None, supports, primary: str) -> frozenset[str]:
+    """:func:`live_context` of a single-attribute build from the P's and the four active supports' names."""
+    names = {idol_key(n) for n in (p_idol, *supports) if n}
+    units = sum(1 for members in UNIT_MEMBERS.values() if names.intersection(members))
+    return frozenset(names | {f"#units>={n}" for n in range(1, units + 1)} | {f"#units<={n}" for n in range(units, 6)}
+                     | ({center(idol_key(p_idol))} if p_idol else set()) | {SINGLE_GENRE, build_attribute(primary)})
+
+
+HISTORY_SHARE = {True: .8, False: .4}    # share of turns the P's / a support's skill is among the last five used
+
+
+@dataclass(frozen=True, slots=True)
+class PassiveSpec:
+    """A passive read from its card text: the attribute buffs and what a team / build must provide for it."""
+    buffs: tuple[tuple[str, float], ...]
+    probability: float
+    max_activations: int
+    start_turn: int | None = None
+    end_turn: int | None = None
+    mental_min: float | None = None
+    mental_max: float | None = None
+    rosters: tuple[tuple[str, ...], ...] = ()    # one of these groups has to perform in full
+    absent: tuple[str, ...] = ()                 # none of these performs (「Xから Yのみ」)
+    units: tuple[int, str] | None = None         # (N, 以上 / 以下) units on stage
+    stack: tuple[str, int] | None = None         # (attribute, N) appeal buffs held
+    single_genre: bool = False
+    history: str | None = None                   # the idol whose skill has to be in the last five used
+    history_free: int | None = None              # 「又はNターン以降」: from this turn without it
+
+    def contract(self, panel_id: str, attribute: str, stage: frozenset[str] = frozenset()) -> dict[str, Any] | None:
+        """The battle contract of its ``attribute`` buff, None when it has none."""
+        if self.history:
+            # estimate: the P plays half the deck, a support one card of eight
+            share = HISTORY_SHARE[center(self.history) in stage] if self.history in stage or center(
+                self.history) in stage else 0
+            ways = [replace(self, history=None, start_turn=max(2, self.start_turn or 1),
+                            probability=round(self.probability * share, 4))] if share else []
+            if self.history_free:
+                ways.append(replace(self, history=None, start_turn=max(self.history_free, self.start_turn or 1)))
+            return max((c for w in ways if (c := w.contract(panel_id, attribute))), key=passive_turn_buff, default=None)
+        buff = dict(self.buffs).get(attribute)
+        if buff is None:
+            return None
+        out = {"id": panel_id, "attribute": attribute, "buff": buff, "probability": self.probability,
+               "max_activations": self.max_activations}
+        for key, value in (("start_turn", self.start_turn), ("end_turn", self.end_turn),
+                           ("mental_ratio_min", self.mental_min), ("mental_ratio_max", self.mental_max)):
+            if value is not None:
+                out[key] = value
+        return out if _passive_supported(out) else None
+
+    def holds(self, stage: frozenset[str]) -> bool:
+        """Its team conditions hold for a :func:`live_context` (a stack condition is never resolved here)."""
+        return (self.stack is None and (not self.history or self.history_free is not None or self.history in stage
+                                        or center(self.history) in stage) and (not self.single_genre or SINGLE_GENRE in stage)
+                and (not self.rosters or any(stage.issuperset(r) for r in self.rosters))
+                and stage.isdisjoint(self.absent)
+                and (self.units is None
+                     or f"#units{'>=' if self.units[1] == '以上' else '<='}{self.units[0]}" in stage))
+
+
+# 2026-12-31 (恋鐘's 「Vocal200%UP/注目度50%DOWN [4ターン以降アンティーカ全員がライブに参加] [発動制限]」 was worth nothing to
+# a full アンティーカ team): the attribute part of a passive with side effects counts, compound conditions are read term by
+# term, and [発動制限] is accepted (it only keeps copies of the same passive from firing in one turn). Positions, stars,
+# audience, rank, held states (注目度UP …), recovery counts and 最大メンタル thresholds stay unread: not met or not known in
+# a W.I.N.G. audition. A list 「A、Bがライブに参加」 does not say whether one or all are needed: unread.
+_PASSIVE_TEXT = re.compile(r"passive requires battle interpreter: (.+?) / (?:\[条件:([^\]]+)\] )?"
+                           r"\[確率:(\d+)%\] \[最大:(\d+)回\](?: \[発動制限\])?")
+_BUFF_PIECE = re.compile(r"((?:Vocal|Dance|Visual|Vo|Da|Vi)(?:&(?:Vocal|Dance|Visual|Vo|Da|Vi))*)(\d+)%UP")
+_SIDE_PIECE = re.compile(r"(?:注目度|(?:発動時に)?思い出ゲージ|リアクション回避率|回避率|メンタルダメージ(?:&注目度)?)\d+%(?:UP|DOWN|CUT)"
+                         r"|メンタル\d+%回復|興味無視|次のターングローアップLv\.\+\d+")
+_TERMS = (
+    ("start", re.compile(r"(\d+)ターン以降")),
+    ("end", re.compile(r"(\d+)ターン以前")),
+    ("mental", re.compile(r"メンタル(\d+)%(以上|以下)(?:(\d+)%以下)?")),
+    ("genre", re.compile(r"履歴に1ジャンル以下(?:又は3ジャンル以上)?")),
+    ("units", re.compile(r"編成(?:アイドルの所属)?ユニットが(\d+)種類(以上|以下)(?:の場合)?")),
+    ("stack", re.compile(r"(Vocal|Dance|Visual)UPが(?:(\d+)個以上)?付与されている場合")),
+    ("history", re.compile(r"履歴に([^、%\d]+?)がある場合(?:又は(\d+)ターン以降)?")),
+    ("stage", re.compile(r"([^、%]+?)(\d人以上)?がライブに参加(?:している場合)?")),
+)
+
+
+_IDOLS = frozenset(idol for members in UNIT_MEMBERS.values() for idol in members)
+
+
+def _roster(who: str, count: str | None) -> tuple[tuple[tuple[str, ...], ...], tuple[str, ...]] | None:
+    """(groups of which one performs in full, idols that do not perform) of the 「…がライブに参加」 subject."""
+    name = idol_key(who)
+    only = re.fullmatch(r"(.+?)から(.+?)のみ", name)
+    if only:
+        members = UNIT_MEMBERS.get(only[1], ())
+        idol = [m for m in members if m.endswith(only[2])]
+        return (((idol[0],),), tuple(m for m in members if m != idol[0])) if len(idol) == 1 else None
+    if count:
+        members = UNIT_MEMBERS.get(name, ()) if count == "1人以上" else ()
+        return (tuple((m,) for m in members), ()) if members else None
+    if name.endswith("全員"):
+        groups = [UNIT_MEMBERS.get(unit) for unit in name.removesuffix("全員").split("又は")]
+        return (tuple(groups), ()) if all(groups) else None
+    return None if re.search("又は|以上|以下|履歴", name) else (((name,),), ())
+
+
+def _read_passive(panel: Panel) -> PassiveSpec | None:
+    if panel.kind != "passive" or len(panel.unsupported) != 1:
+        return None
+    m = _PASSIVE_TEXT.fullmatch(panel.unsupported[0])
+    if m is None or m[2] != panel.effects.get("condition"):
+        return None
+    buffs: dict[str, float] = {}
+    for piece in m[1].split("/"):
+        buff = _BUFF_PIECE.fullmatch(piece.strip())
+        if buff:
+            buffs.update({_STAGE_ATTRIBUTE[a]: int(buff[2]) / 100 for a in buff[1].split("&")})
+        elif not _SIDE_PIECE.fullmatch(piece.strip()):
+            return None
+    chance, count = int(m[3]) / 100, int(m[4])
+    said = {a: v for a, v in (panel.effects.get("buffs") or {}).items() if a in ATTRIBUTES}
+    if (not buffs or any(buffs.get(a) != v for a, v in said.items()) or panel.effects.get("probability") != chance
+            or panel.effects.get("max_activations") != count):
+        return None
+    fields = condition_fields(m[2])
+    return None if fields is None else PassiveSpec(tuple(buffs.items()), chance, count, **fields)
+
+
+def passive_from_effects(effects: Mapping[str, Any] | None) -> PassiveSpec | None:
+    """:class:`PassiveSpec` of a card-data effect ({buffs, condition, probability, max_activations} or the battle
+    contract form); None when a part of it is not understood."""
+    effects = effects or {}
+    if "buffs" not in effects:
+        if not _passive_supported(effects):
+            return None
+        return PassiveSpec(((effects["attribute"], effects["buff"]),), effects["probability"], effects["max_activations"],
+                           effects.get("start_turn"), effects.get("end_turn"), effects.get("mental_ratio_min"),
+                           effects.get("mental_ratio_max"))
+    buffs = tuple((a, v) for a, v in effects["buffs"].items() if a in ATTRIBUTES)
+    fields = condition_fields(effects.get("condition"))
+    if not buffs or fields is None or not effects.get("probability") or not effects.get("max_activations"):
+        return None
+    return PassiveSpec(buffs, effects["probability"], effects["max_activations"], **fields)
+
+
+def condition_fields(text: str | None) -> dict[str, Any] | None:
+    """The :class:`PassiveSpec` fields of a 「条件:…」 text; None when a term is not understood."""
+    fields: dict[str, Any] = {}
+    rest = text or ""
+    while rest:
+        for kind, pattern in _TERMS:
+            term = pattern.match(rest)
+            if term:
+                break
+        else:
+            return None
+        rest = rest[term.end():]
+        if kind == "start":
+            new = {"start_turn": int(term[1])}
+        elif kind == "end":
+            new = {"end_turn": int(term[1])}
+        elif kind == "mental":
+            new = {"mental_min" if term[2] == "以上" else "mental_max": int(term[1]) / 100}
+            if term[3]:
+                new["mental_max"] = int(term[3]) / 100
+        elif kind == "genre":
+            new = {"single_genre": True}
+        elif kind == "units":
+            new = {"units": (int(term[1]), term[2])}
+        elif kind == "history":
+            if idol_key(term[1]) not in _IDOLS:
+                return None
+            new = {"history": idol_key(term[1]), "history_free": int(term[2]) if term[2] else None}
+        elif kind == "stack":
+            new = {"stack": (_STAGE_ATTRIBUTE[term[1]], int(term[2] or 1))}
+        else:
+            roster = _roster(term[1], term[2])
+            if roster is None:
+                return None
+            new = {"rosters": roster[0], "absent": roster[1]}
+        if fields.keys() & new.keys():
+            return None
+        fields.update(new)
+    return fields
+
+
+_SPEC_CACHE: dict = {}
+
+
+def passive_spec(panel: Panel) -> PassiveSpec | None:
+    """:class:`PassiveSpec` of a passive kept as card text; None when a part of it is not understood. Cached."""
+    hit = _SPEC_CACHE.get(id(panel))
+    if hit is None or hit[0] is not panel:
+        if len(_SPEC_CACHE) > 50_000:
+            _SPEC_CACHE.clear()
+        hit = _SPEC_CACHE[id(panel)] = (panel, _read_passive(panel))
+    return hit[1]
 
 
 def stage_passive(panel: Panel, stage: frozenset[str]) -> dict[str, Any] | None:
-    """A passive whose only condition is an idol taking part in the Live, as the battle contract when that idol is on
-    stage, or a 「履歴に1ジャンル以下」 passive in a single-genre build (``stage`` holds :data:`SINGLE_GENRE`), else None.
-    The text must be exactly one attribute buff with probability and count, and agree with effects."""
-    if panel.kind != "passive" or len(panel.unsupported) != 1:
+    """A text passive as the battle contract when the team and build in ``stage`` (:func:`live_context`) meet its
+    conditions, else None. Several attributes: the build's one."""
+    spec = passive_spec(panel)
+    if spec is None or not spec.holds(stage):
         return None
-    hit = _STAGE_CACHE.get(id(panel))
-    if hit is None or hit[0] is not panel:
-        if len(_STAGE_CACHE) > 50_000:
-            _STAGE_CACHE.clear()
-        hit = _STAGE_CACHE[id(panel)] = (panel, _stage_condition(panel))
-    condition, resolved = hit[1]
-    return dict(resolved) if resolved is not None and condition in stage else None
-
-
-def _stage_condition(panel: Panel) -> tuple[str, dict[str, Any] | None]:
-    """(what the stage must hold, the resolved passive) of :func:`stage_passive`, whatever the team."""
-    m = _STAGE_PASSIVE.fullmatch(panel.unsupported[0])
-    h = None if m else _HISTORY_PASSIVE.fullmatch(panel.unsupported[0])
-    condition = idol_key(m[4]) if m else SINGLE_GENRE
-    if m:
-        attribute, buff, chance, count = _STAGE_ATTRIBUTE[m[1]], int(m[2]) / 100, int(m[5]), int(m[6])
-        first = int(m[3]) if m[3] else None
-    elif h:
-        attribute, buff, chance, count = _STAGE_ATTRIBUTE[h[1]], int(h[2]) / 100, int(h[4]), int(h[5])
-        first = int(h[3]) if h[3] else None
-    else:
-        return condition, None
-    if (panel.effects.get("buffs") != {attribute: buff} or panel.effects.get("probability") != chance / 100
-            or panel.effects.get("max_activations") != count):
-        return condition, None
-    resolved = {"id": panel.id, "attribute": attribute, "buff": buff, "probability": chance / 100,
-                "max_activations": count, **({"start_turn": first} if first else {})}
-    return condition, resolved if _passive_supported(resolved) else None
+    if len(spec.buffs) == 1:
+        return spec.contract(panel.id, spec.buffs[0][0], stage)
+    return next((spec.contract(panel.id, a, stage) for a, _ in spec.buffs if build_attribute(a) in stage), None)
 
 
 def passive_turn_buff(passive: Mapping[str, Any], turns: int = PASSIVE_REFERENCE_TURNS) -> float:
@@ -502,7 +684,7 @@ def _live_value(skill: LiveSkill, attrs: tuple[str, ...]) -> float:
     # An Excellent N-times appeal lands on the targeted judge's attribute, so it counts for every strategy attribute
     # (same scale as features.mechanical_vector: max(component, excellent)).
     own = sum(skill.components.get(a, 0) + (skill.buff_amount if skill.buff_attribute == a else 0) for a in attrs)
-    return own / len(attrs) + skill.excellent
+    return (own / len(attrs) + skill.excellent) * skill.reach
 
 
 def _equip(skills: tuple[LiveSkill, ...], skill: LiveSkill, attrs: tuple[str, ...]) -> tuple[LiveSkill, ...]:

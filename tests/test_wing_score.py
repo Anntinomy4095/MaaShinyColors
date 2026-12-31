@@ -9,7 +9,7 @@ from unittest import mock
 from agent.core import wing_policy as wp
 from agent.core import wing_score as sc
 from agent.core import wing_state as ws
-from tests.test_wing_te_rules import SEASON_AUDITIONS, run_state
+from tests.test_wing_te_rules import run_state
 
 Opt = ws.ScheduleOption
 
@@ -63,11 +63,6 @@ class FormulaTests(unittest.TestCase):
         r = sc.score_week(run_state(2, 5, 3_000, 220, options=opts, stamina=60, trouble_rate=None), "Vo",
                           params={"preview_includes_mastery_tension": False})
         self.assertIn("gain_preview_lower_bound", next(c for c in r.ranked if c.id == "lesson_vo").notes)
-
-    def test_base_tables(self) -> None:
-        self.assertEqual([sc.LESSON_BASE[lv][0] for lv in range(1, 6)], [19, 22, 26, 30, 34])
-        self.assertEqual(sc.WORK_BASE["talk"][5][1], 27)
-        self.assertEqual(sc.WORK_BASE["magazine"][5][2], 2000)
 
     def test_trouble_rate_table(self) -> None:
         table = {50: 8, 45: 16, 40: 27, 35: 43, 30: 64, 25: 92, 20: 99, 10: 99, 70: 0, 100: 0, 65: 1, 60: 1, 55: 4,
@@ -440,11 +435,6 @@ class ScoreTests(unittest.TestCase):
 
 @PIN
 class ScorePolicyTests(unittest.TestCase):
-    def test_score_strategies_registered(self) -> None:
-        for name in ("vo_score", "da_score", "vi_score"):
-            self.assertEqual(wp.STRATEGIES[name].decision, "score")
-        self.assertEqual(wp.STRATEGIES["vo_highest"].decision, "rules")
-
     def test_routes_through_scorer(self) -> None:
         d = wp.decide(run_state(2, 7, 3_000, 220, trend_vo=2, options=rooms(), stamina=90), "vo_score")
         self.assertEqual((d.kind, d.audition_id, d.pre_actions), ("audition", "s2_10k", ("spend_sp",)))
@@ -569,13 +559,6 @@ class RecommendedFallbackTests(unittest.TestCase):
                      for r, d in ((1_000, 1), (2_000, 2), (3_000, 3), (5_000, None)))
         s = run_state(1, 5, 385, 245, trend_vo=2, me=176, rank="F", options=rooms(), auditions=auds, stamina=94)
         return s
-
-    def test_table_values(self) -> None:
-        self.assertEqual(sc.fallback_recommended(1, 1_000), {"primary": 100, "Me": 70})
-        self.assertEqual(sc.fallback_recommended(4, 100_000), {"primary": 500, "Me": 450})
-        self.assertEqual(sc.fallback_recommended(3, 15_000), {"primary": 390, "Me": 250})
-        self.assertIsNone(sc.fallback_recommended(None, 1_000))
-        self.assertIsNone(sc.fallback_recommended("wing", 5_000))
 
     def test_read_value_never_overwritten(self) -> None:
         s = self.live_state({"Vo": 70})

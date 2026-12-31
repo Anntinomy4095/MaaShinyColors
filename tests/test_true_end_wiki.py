@@ -8,7 +8,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from agent.core.true_end.models import CardData, Ownership, PARSER_VERSION, extract_card_features
-from agent.core.true_end.wiki import CardDatabase, CardHTML, CardPageParser, MechanicsParser, SnapshotManager, discover_card_urls, public_url
+from agent.core.true_end.wiki import CardDatabase, CardPageParser, MechanicsParser, SnapshotManager, discover_card_urls, public_url
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://wikiwiki.jp/shinycolors/%E3%80%90test%E3%80%91Idol"

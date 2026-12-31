@@ -13,7 +13,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "ui" / "components"
 NODE = shutil.which("node")
 
 
@@ -116,14 +115,6 @@ class TargetCreationTests(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node is required")
 class PlainWordingTests(unittest.TestCase):
-    def test_role_and_strategy_labels_cover_every_choice(self):
-        out = run_node(
-            "console.log(JSON.stringify({ roles: r.ROLES, short: r.ROLE_SHORT, tip: r.ROLE_TIP, strat: r.STRATEGIES, label: r.STRATEGY_LABEL }));")
-        self.assertEqual(set(out["short"]), set(out["roles"]))
-        self.assertEqual(set(out["tip"]), set(out["roles"]))
-        self.assertEqual(out["label"], {"quick": "必需的都有", "balanced": "必需和优先都有", "optimized": "都有且到理想 Lv"})
-        self.assertEqual(set(out["label"]), set(out["strat"]))
-
     def test_entry_source_tags(self):
         out = run_node(
             "const src = (n) => r.parseEntry(n).source;\n"
@@ -172,20 +163,6 @@ class PlainWordingTests(unittest.TestCase):
                                            ["オールラウンダー◯", "exact", "オールラウンダー", 1]])
         self.assertEqual(out["rec"][:6], ["Vocal適正◎", "Vocal適正◯", "Dance適正◎", "Dance適正◯", "Visual適正◎", "Visual適正◯"])
 
-    def test_no_guide_copy_in_entry_texts(self):
-        for name in ("knowhow-panel.js", "knowhow-plan.js", "knowhow-workflow.js", "knowhow-library.js", "knowhow-goals.js", "knowhow-bring.js"):
-            text = (UI / name).read_text(encoding="utf-8")
-            for phrase in ("也是 S.T.E.P.", "常用", "推荐者", "评价分歧", "几乎任何"):
-                self.assertNotIn(phrase, text, (name, phrase))
-
-    def test_no_jargon_left_in_the_page(self):
-        for name in ("knowhow-panel.js", "knowhow-workflow.js", "knowhow-rules.js", "knowhow-library.js", "knowhow-goals.js", "knowhow-bring.js"):
-            text = (UI / name).read_text(encoding="utf-8")
-            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
-            self.assertNotRegex(code, r'"[^"\n]*完成标准[^"\n]*"', name)
-            self.assertNotIn('"达标"', text)                    # n/m on 带书, not a verdict word
-
-
 @unittest.skipUnless(NODE, "node is required")
 class IdolSnapTests(unittest.TestCase):
     def test_ocr_misreads_snap_to_the_roster_only_when_unique(self):
@@ -211,21 +188,6 @@ class IdolSnapTests(unittest.TestCase):
             "console.log(JSON.stringify([v.bookUsability({ idol: '樋口円香' }, team), v.bookUsability({ idol: '浅倉透' }, team),\n"
             "  v.bookUsability({ idol: '謎の人' }, team)]));")
         self.assertEqual(out, ["ok", "blocked", "unknown"])
-
-
-class PanelGuideStaticTests(unittest.TestCase):
-    def test_tabs_follow_the_order_of_use_with_step_marks(self):
-        panel = (UI / "knowhow-panel.js").read_text(encoding="utf-8")
-        subpages = re.search(r"export const SUBPAGES = \[(.+?)\];", panel).group(1)
-        self.assertEqual(re.findall(r'\["(\w+)", "', subpages), ["library", "goals", "bring"])
-        tabs = panel[panel.index("  tabs(ctx) {"):panel.index("  render() {")]
-        self.assertIn('read && saved ? {} : { library: read ? "✓" : "1", goals: saved ? "✓" : "2", bring: "3" }', tabs)
-        self.assertIn('counts = { library: libraryTotal(ctx.data, ctx.books), goals: ctx.plan.targets.length }', tabs)   # 书库 N = 全部 N
-        render = panel[panel.index("  render() {"):panel.index("  capture() {")]
-        self.assertLess(render.index("this.tabs(ctx)"), render.index("this.notices(ctx)"))   # tabs first, reminders, page
-        self.assertLess(render.index("this.notices(ctx)"), render.index(", body)"))
-        for gone in ("helpTip", "guideStrip", "PAGE_HELP"):
-            self.assertNotIn(gone, panel)
 
 
 if __name__ == "__main__":

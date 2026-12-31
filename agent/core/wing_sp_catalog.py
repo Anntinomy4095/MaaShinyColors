@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import heapq
 import json
+import re
 from hashlib import sha256
 from typing import Any, Mapping
 
 from agent.core.true_end.models import CardData
 from agent.core.true_end.skill_identity import strict_live_identity
-from agent.core.wing_skill_panel import PETALS, SLOT_INTENTS, classify_skill, slot_position, normalise, petal_of, same_skill
+from agent.core import live_skill_value
+from agent.core.wing_skill_panel import PETALS, cell_of, classify_skill, slot_position, normalise, petal_of, same_skill
 
 
 def _team_ids(team: Mapping) -> list[tuple[str, str]]:
@@ -67,10 +69,18 @@ def _panel_detail(panel, text: Mapping) -> dict:
     # The converter cross-checks text against effect JSON; unparsed/compound
     # appeals cannot become a single fixed multiplier merely from a text regex.
     expected_kind = {"live": "live_skill", "cap": "cap_up", "passive": "passive"}.get(panel.kind)
-    if info["kind"] != expected_kind:
-        info.update(kind=None, attributes=(), value=None, multiplier=None)
-    compound_live = panel.kind == "live" and len(effects.get("components") or {}) > 1
-    if compound_live:
+    # 2026-12-31 live: 「Vo3.5倍アピール/リアクション回避率30%UP…」 (a P card's first node) has effects the converter cannot
+    # interpret (panel.kind "unknown"). Without a kind it never matched the screen, the learned node stayed unlearned
+    # and the whole P petal was out of reach (about 140 P and 140 S cards have such a skill). The appeal in the text is
+    # enough to plan with; anything else that is not interpreted stays unknown.
+    from_text = effects.get("from_text")        # the library read it from the same text (shinycolorsdb_cards.complete_card)
+    text_appeal = info["kind"] == "live_skill" and (info["value"] or 0) > 0 and panel.kind in ("live", "unknown")
+    parts = sorted((effects.get("components") or {}).items(), key=lambda kv: -kv[1]) if panel.kind == "live" and not from_text else ()
+    if len(parts) > 1 and ((info["attributes"], info["value"]) != ((parts[0][0],), parts[0][1])
+                           or parts[1][1] == parts[0][1]):
+        text_appeal = False                     # several appeals: only the clearly strongest one, when both sources agree
+        info.update(kind=None)
+    if info["kind"] != expected_kind and not text_appeal:
         info.update(kind=None, attributes=(), value=None, multiplier=None)
     if info["kind"] is None:
         if panel.kind == "live":
@@ -118,6 +128,7 @@ def load_sp_catalog(team: Mapping, owned: Mapping | None = None, *,
         raw_cards = _local_texts({cid for _, cid in ids if cid})
     ownership = (owned or {}).get("details", owned or {})
     result = {"cards": {}, "unknowns": []}
+    stage = live_skill_value.team_stage(raw_cards, ids[0][1], [cid for _, cid in ids[1:5]])
     for source, cid in ids:
         if not cid:
             continue
@@ -148,6 +159,9 @@ def load_sp_catalog(team: Mapping, owned: Mapping | None = None, *,
         for panel in card.panels:
             d = _panel_detail(panel, texts.get(panel.id) or {})
             slot = (texts.get(panel.id) or {}).get("panelSlot")
+            if d["kind"] == "live_skill" and d["description"]:
+                plus = live_skill_value.plus_effect((texts.get(panel.id) or {}).get("extraEffect"), stage)
+                d["skill_text"] = "/".join([d["description"], *([plus["text"]] if plus else [])])
             d["position"] = {"row": slot // 10, "column": slot % 10} if type(slot) is int else None
             d.update(card_id=cid, panel_id=panel.id, source=source,
                      unlocked_lb=panel.required_lb == 0 or (lb is not None and lb >= panel.required_lb))
@@ -176,8 +190,8 @@ def _matches(observed: Mapping, node: Mapping, slot: Mapping) -> bool:
             return False
         compared = True
     kind = observed.get("kind")
-    if kind:
-        if kind != node.get("kind"):
+    if kind and node.get("kind"):               # a node the catalog could not classify is matched by its name
+        if kind != node["kind"]:
             return False
         compared = True
     if observed.get("attributes"):
@@ -186,7 +200,10 @@ def _matches(observed: Mapping, node: Mapping, slot: Mapping) -> bool:
     value = observed.get("value")
     if value is None:
         value = observed.get("multiplier")
-    if value is not None and node.get("value") is not None:
+    # Only a cap's name says nothing about its size. A Live skill or passive is named by what it is, and its value is an
+    # estimate: the info bar gives 「Vocal150%UP」 as 1.5, the catalog its expected 0.3 (2026-12-31 live).
+    named = compared and observed.get("name") and node.get("name") and node.get("kind") in ("live_skill", "passive")
+    if value is not None and node.get("value") is not None and not named:
         if abs(float(value) - float(node["value"])) > 0.001:
             return False
     cost = observed.get("cost")
@@ -224,10 +241,10 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
     # 2026-10-14 live: a learned node whose label this frame did not read (c08_r04, P-card 「Vocal上限UP」) still
     # identifies its node; without it the planner kept routing to the already-learned node. Binding only.
     learned_ids = set(learned)
-    seen = {intent: {"slot": list(SLOT_INTENTS[intent]), "petal": petal_of(SLOT_INTENTS[intent]), "cost": 0, "state": "learned"}
-            for intent, observation in known.items()
-            if intent not in slots and intent in SLOT_INTENTS
-            and (intent in learned_ids or observation.get("state") == "learned")}
+    seen = {intent: {"slot": list(cell), "petal": petal_of(cell), "cost": 0, "state": "learned"}
+            for intent in {**dict.fromkeys(learned_ids), **known}
+            if intent not in slots and (cell := cell_of(intent))
+            and (intent in learned_ids or (known.get(intent) or {}).get("state") == "learned")}
     seen.update(slots)
     conflict = []
 
@@ -294,6 +311,7 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
     # of a bound petal is its card's panel at the same (row, column) (wing_skill_panel.slot_position); a name read on
     # the slot that contradicts that panel leaves it unmatched.
     taken = set(matches.values())
+    cell_learned = set()        # learned on the screen although its read name does not fit: never a node to save SP for
     for intent, slot in seen.items():
         petal, here = slot.get("petal"), slot.get("slot")
         cid = bindings.get(petal)
@@ -309,6 +327,8 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
             continue
         observation = known.get(intent) or {}
         if (observation.get("name") or observation.get("kind")) and not _matches(observation, cards[cid]["nodes"][pids[0]], slot):
+            if intent in learned_ids or "learned" in (observation.get("state"), slot.get("state")):
+                cell_learned.add((cid, pids[0]))
             continue
         matches[intent] = (cid, pids[0])
         taken.add((cid, pids[0]))
@@ -335,9 +355,17 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
     for petal, cid in bindings.items():
         card = cards[cid]
         topology = card.get("topology") or {}
-        if not topology.get("complete") or not card.get("costs_known"):
+        if not topology.get("complete"):
             continue
         nodes = card["nodes"]
+        shift = 0
+        if not card.get("costs_known"):
+            # The sources disagree by 10 SP on every node of the card: one label on the screen settles it.
+            read = {slots[i]["cost"] - nodes[pid]["cost"] for i, (c, pid) in matches.items()
+                    if c == cid and type((slots.get(i) or {}).get("cost")) is int and slots[i]["cost"] > 0}
+            if len(read) != 1:
+                continue
+            shift = read.pop()
         by_panel = {pid: screen_map.get(f"catalog:{cid}:{pid}", f"catalog:{cid}:{pid}") for pid in nodes}
         usable, done, costs = set(), set(), {}
         for pid, n in nodes.items():
@@ -345,7 +373,7 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
             observation, slot = known.get(key) or {}, slots.get(key) or {}
             state = observation.get("state") or slot.get("state")
             is_done = (state in ("learned", "delete") or key in learned
-                       or f"catalog:{cid}:{pid}" in learned or f"{cid}:{pid}" in learned
+                       or f"catalog:{cid}:{pid}" in learned or f"{cid}:{pid}" in learned or (cid, pid) in cell_learned
                        or (slot.get("cost") == 0 and state not in ("open", "learnable")))
             # A node the screen shows open/learnable/learned is unlocked whatever the owned-card data says (2026-11-28:
             # a run without owned-card data took every limit-break node for locked and planned only weak skills).
@@ -361,7 +389,7 @@ def bind_sp_catalog(catalog: Mapping, slots: Mapping, known: Mapping, *,
             if type(actual_cost) is not int or actual_cost <= 0:
                 actual_cost = observation.get("cost")
             duplicate = bool(n.get("skill_identity") and n["skill_identity"] in mastered and not is_done)
-            costs[pid] = 0 if duplicate else actual_cost if type(actual_cost) is int and actual_cost > 0 else n["cost"]
+            costs[pid] = 0 if duplicate else actual_cost if type(actual_cost) is int and actual_cost > 0 else n["cost"] + shift
             entry = {**n, "state": "learned" if is_done else state or "unobserved",
                      "cost": costs[pid], "duplicate_skill": duplicate,
                      "petal": petal, "planning_only": key not in slots}

@@ -3,12 +3,15 @@ import unittest
 from dataclasses import replace
 
 from agent.core.true_end.features import mechanical_vector
+from agent.core.true_end import growth
 from agent.core.true_end.growth import (GrowthConfig, estimate_team_growth,
-                                       estimate_partial_growth, flex_me_target, panel_closure, passive_turn_buff)
-from agent.core.true_end.models import CardData, Ownership, SupportSkill, extract_card_features, STATS
+                                       estimate_partial_growth, flex_me_target, panel_closure, passive_spec, passive_turn_buff,
+                                       UNIT_MEMBERS)
+from agent.core.true_end.models import CardData, Ownership, Panel, SupportSkill, extract_card_features, STATS
 from agent.core.true_end.wiki import CardPageParser, MechanicsParser
 from agent.core.support_effects import support_skill_expectation, expected_stamina_multiplier
 from test_true_end_wiki import URL, small_card
+from dataclasses import asdict
 
 
 def live(key, multiplier=1):
@@ -430,6 +433,17 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(project(config(starting_sp=100), p=p, supports=(late, meguru, *others)).skill_plan.passives,
                          ({**resolved, "start_turn": 2},))
 
+    def test_history_passive_depends_on_who_plays_the_deck(self):
+        effects = {"id": "p", "buffs": {"Vo": 2.0}, "condition": "履歴に幽谷 霧子がある場合又は5ターン以降",
+                   "probability": 0.35, "max_activations": 2}
+        spec = growth.passive_from_effects(effects)
+        rate = lambda stage: growth.passive_turn_buff(spec.contract("p", "Vo", stage))  # noqa: E731
+        own, support, absent = (growth.named_context(p, s, "Vo") for p, s in (
+            ("幽谷霧子", ["月岡恋鐘"]), ("月岡恋鐘", ["幽谷霧子"]), ("月岡恋鐘", ["白瀬咲耶"])))
+        self.assertGreater(rate(own), rate(support))
+        self.assertGreaterEqual(rate(support), rate(absent))
+        self.assertGreater(rate(absent), 0)                 # from the fifth turn on without it
+
     def test_single_genre_history_passive_holds_in_a_single_attribute_build(self):
         # 2026-10-31 (research R8): 「履歴に1ジャンル以下」 holds when the build appeals in one genre; any slot's panel.
         def history(cond, extra=""):
@@ -446,16 +460,47 @@ class GrowthTests(unittest.TestCase):
         dual = project(config(starting_sp=100), guest=guest, strategy="VO_DA")
         self.assertEqual(dual.skill_plan.passives, ())
         limited = card("guest", panels=[history("4ターン以降履歴に1ジャンル以下", " [発動制限]")])
-        self.assertEqual(project(config(starting_sp=100), guest=limited).skill_plan.passives, ())
+        self.assertEqual(project(config(starting_sp=100), guest=limited).skill_plan.passives[0]["start_turn"], 4)
 
-    def test_idol_in_the_live_passive_with_more_terms_stays_unmodeled(self):
-        for extra in (" [発動制限]", ""):
-            bad = stage_panel("s0", extra=extra)
-            if not extra:
-                bad["effects"] = {**bad["effects"], "probability": .3}   # text and effects disagree
-            result = project(config(starting_sp=100), supports=(card("s0", panels=[bad]),
-                                                                 *(card("s" + str(i)) for i in range(1, 4))))
-            self.assertEqual(result.skill_plan.passives, ())
+    def test_idol_in_the_live_passive_with_disagreeing_effects_stays_unmodeled(self):
+        bad = stage_panel("s0")
+        bad["effects"] = {**bad["effects"], "probability": .3}
+        result = project(config(starting_sp=100), supports=(card("s0", panels=[bad]),
+                                                             *(card("s" + str(i)) for i in range(1, 4))))
+        self.assertEqual(result.skill_plan.passives, ())
+
+    def test_passive_text_terms(self):
+        """2026-12-31: side effects, compound conditions and [発動制限] no longer drop the attribute part."""
+        def spec(title, cond, buffs, chance=20, count=1, extra=""):
+            return passive_spec(Panel.from_dict(panel(
+                "x", "passive", {"buffs": buffs, "condition": cond, "probability": chance / 100, "max_activations": count},
+                unsupported=[f"passive requires battle interpreter: {title} / " + (f"[条件:{cond}] " if cond else "")
+                             + f"[確率:{chance}%] [最大:{count}回]{extra}"])))
+        antica = frozenset(UNIT_MEMBERS["アンティーカ"])
+        got = spec("Vocal200%UP/注目度50%DOWN", "4ターン以降アンティーカ全員がライブに参加", {"Vo": 2.0}, extra=" [発動制限]")
+        self.assertEqual(got.contract("x", "Vo"), {"id": "x", "attribute": "Vo", "buff": 2.0, "probability": .2,
+                                                   "max_activations": 1, "start_turn": 4})
+        self.assertIsNone(got.contract("x", "Da"))
+        self.assertTrue(got.holds(antica))
+        self.assertFalse(got.holds(antica - {"田中摩美々"}))
+        window = spec("Vocal&Dance&Visual30%UP", "3ターン以前", {"Vo": .3, "Da": .3, "Vi": .3})
+        self.assertEqual(window.contract("x", "Vi")["end_turn"], 3)
+        mental = spec("Dance120%UP", "メンタル35%以上69%以下", {"Da": 1.2})
+        self.assertEqual((mental.mental_min, mental.mental_max), (.35, .69))
+        either = spec("Vocal80%UP", "ストレイ又はシーズ全員がライブに参加", {"Vo": .8})
+        self.assertTrue(either.holds(frozenset(UNIT_MEMBERS["シーズ"])))
+        one = spec("Dance80%UP/メンタルダメージ50%CUT", "メンタル64%以下ノクチル1人以上がライブに参加", {"Da": .8})
+        self.assertTrue(one.holds(frozenset({"福丸小糸"})) and not one.holds(antica))
+        only = spec("Vocal80%UP", "放クラから樹里のみがライブに参加", {"Vo": .8})
+        self.assertTrue(only.holds(frozenset({"西城樹里", "幽谷霧子"})))
+        self.assertFalse(only.holds(frozenset({"西城樹里", "小宮果穂"})))
+        units = spec("Vocal60%UP", "編成アイドルの所属ユニットが3種類以上の場合", {"Vo": .6})
+        self.assertTrue(units.holds(frozenset({"#units>=3"})) and not units.holds(frozenset({"#units>=2"})))
+        for title, cond in (("Vocal60%UP", "1位"), ("Vocal60%UP", "注目度UPが付与されている場合"),
+                            ("Vocal60%UP", "最大メンタル4500以上メンタル74%以下"), ("Vocal60%UP", "回復回数5回以上アルスト全員がライブに参加"),
+                            ("Vocal60%UP", "Vocalポジション担当に編成している場合"), ("Vocal60%UP/Dance20%DOWN", "3ターン以前"),
+                            ("Vocal60%UP", "智代子、甜花がライブに参加")):
+            self.assertIsNone(spec(title, cond, {"Vo": .6}), (title, cond))
 
     def test_passive_turn_buff_counts_chance_count_and_window(self):
         # 20% at 40% up to twice over 6 turns: E[min(2, Binomial(6, .4))] = 1.720064
@@ -565,5 +610,85 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(sorted(s.excellent for s in result.skill_plan.learned_skills if s.id == "e"), [2, 4])
 
 
-if __name__ == "__main__":
-    unittest.main()
+def graph_card(*, lb=4, event=None, partial=False):
+    source = card("graph", panels=[
+        panel("root", "cap", {"Vo": 25}, cost=10, prerequisites_known=False),
+        panel("left", "cap", {"Vo": 25}, cost=20, required_lb=1,
+              event=event, prerequisites_known=False),
+        panel("right", "cap", {"Vo": 25}, cost=30, prerequisites_known=False),
+        panel("goal", "live", live("strong", 4), cost=40, prerequisites_known=False)])
+    raw = asdict(source.card)
+    raw["panel_topology"] = {"roots": ["root"],
+        "edges": [] if partial else [["root", "left"], ["root", "right"], ["left", "goal"], ["right", "goal"]],
+        "complete": not partial, "source_url": "synthetic://explicit-edge-test", "locator": "reviewed four-node diagram"}
+    return extract_card_features(CardData.from_dict(raw), Ownership("graph", lb, 80))
+
+
+class PanelTopologyTests(unittest.TestCase):
+    def test_adjacent_alternative_does_not_charge_both_branches(self):
+        path = panel_closure(graph_card(), "goal")
+        self.assertEqual([p.id for p in path], ["root", "left", "goal"])
+        self.assertEqual(sum(p.sp_cost for p in path), 70)
+
+    def test_locked_route_uses_the_other_verified_neighbor(self):
+        self.assertEqual([p.id for p in panel_closure(graph_card(lb=0), "goal")],
+                         ["root", "right", "goal"])
+
+    def test_existing_purchase_changes_incremental_path_without_repaying(self):
+        path = panel_closure(graph_card(), "goal", purchased=("root", "right"))
+        self.assertEqual([p.id for p in path], ["right", "goal"])
+        self.assertEqual(sum(p.sp_cost for p in path if p.id not in ("root", "right")), 40)
+
+    def test_event_gate_keeps_alternative_route_and_qualifies_event_id(self):
+        feature = graph_card(event="E4")
+        self.assertEqual([p.id for p in panel_closure(feature, "goal", ("other:E4",))],
+                         ["root", "right", "goal"])
+        self.assertEqual([p.id for p in panel_closure(feature, "goal", ("graph:E4",))],
+                         ["root", "left", "goal"])
+
+    def test_partial_edges_never_infer_missing_links_from_layout(self):
+        feature = graph_card(partial=True)
+        self.assertEqual([p.id for p in panel_closure(feature, "root")], ["root"])
+        self.assertIsNone(panel_closure(feature, "goal"))
+
+    def test_invalid_complete_graph_or_duplicate_edge_rejected(self):
+        raw = asdict(graph_card().card)
+        for edges in ([], [["root", "left"], ["left", "root"]], [["root", "unobserved"]]):
+            with self.subTest(edges=edges), self.assertRaises(ValueError):
+                CardData.from_dict({**raw, "panel_topology": {**raw["panel_topology"], "edges": edges}})
+
+    def test_unaffordable_bridge_cannot_be_skipped_during_purchase(self):
+        raw = asdict(graph_card().card)
+        raw["panels"] = [
+            panel("root", "cap", {"Vo": 25}, cost=10, prerequisites_known=False),
+            panel("bridge", "cap", {"Vo": 25}, cost=50, prerequisites_known=False),
+            panel("goal", "live", live("strong", 4), cost=10, prerequisites_known=False)]
+        raw["panel_topology"]["edges"] = [["root", "bridge"], ["bridge", "goal"]]
+        feature = extract_card_features(CardData.from_dict(raw), Ownership("graph", 4, 80))
+        projected = project(config(actions=["rest"] * 32, starting_sp=20), guest=feature)
+        self.assertEqual(projected.skill_plan.unlocked_panel_ids, ("graph:root",))
+        self.assertEqual(projected.skill_plan.cost, 10)
+        self.assertNotIn("strong", [s.id for s in projected.skill_plan.learned_skills])
+
+    def test_purchase_uses_one_certified_neighbor_instead_of_legacy_and(self):
+        raw = asdict(graph_card().card)
+        raw["panels"][-1]["prerequisites"] = ["left", "right"]
+        feature = extract_card_features(CardData.from_dict(raw), Ownership("graph", 4, 80))
+        projected = project(config(actions=["rest"] * 32, starting_sp=70), guest=feature)
+        self.assertEqual(projected.skill_plan.unlocked_panel_ids,
+                         ("graph:root", "graph:left", "graph:goal"))
+        self.assertEqual(projected.skill_plan.cost, 70)
+
+    def test_replay_rechecks_complete_purchase_and_sp_budget(self):
+        p = card("p", kind="P")
+        supports = tuple(card("s" + str(i)) for i in range(4))
+        witness = ("graph:root", "graph:left", "graph:goal")
+        good = estimate_team_growth(p, supports, graph_card(), "VO",
+            config(actions=["rest"] * 32, starting_sp=70), replay_panel_ids=witness)
+        self.assertEqual(good.skill_plan.unlocked_panel_ids, witness)
+        with self.assertRaisesRegex(ValueError, "could not fund"):
+            estimate_team_growth(p, supports, graph_card(), "VO",
+                config(actions=["rest"] * 32, starting_sp=20), replay_panel_ids=witness)
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            estimate_team_growth(p, supports, graph_card(lb=0), "VO",
+                config(actions=["rest"] * 32, starting_sp=70), replay_panel_ids=witness)

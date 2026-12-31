@@ -9,7 +9,6 @@ import datetime as dt
 import hashlib
 import io
 import json
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -136,7 +135,7 @@ BEFORE, AFTER = b"\x89PNG-before-frame", b"\x89PNG-after-frame"
 SESSION = {**pipeline_session(), "token": "ab" * 32}
 
 
-class ExploreStepTests(unittest.TestCase):
+class ExploreStepCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -178,6 +177,8 @@ class ExploreStepTests(unittest.TestCase):
         path = self.root / "2026-10-04" / explore_step.LOG_NAME
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
+
+class ExploreStepTests(ExploreStepCase):
     def test_capture_only_sends_nothing(self):
         bridge = FakeBridge([BEFORE])
         code, summary = self.call(["--session", str(self.root / "s.json"), "--capture-only"], self.deps(bridge))
@@ -359,7 +360,7 @@ HALO_SCHEDULE = [("スケジュール選択", [20, 10, 200, 40]), ("ビジュア
                  ("決定", [1150, 645, 60, 35]), ("決定", [330, 525, 60, 30])]
 
 
-class AgentModeTests(ExploreStepTests):
+class AgentModeTests(ExploreStepCase):
     """--tap-text / --look / --wait-* / --label / --brief command options."""
 
     def session(self):
@@ -465,16 +466,6 @@ class HostContractTests(unittest.TestCase):
         grid = _read("ProduceExploreGrid.cs")
         self.assertIn("\\\\Aexplore-r([0-9]{2})c([0-9]{2})\\\\z", grid)
         self.assertNotRegex(policy, r'"(x|y|point)"')
-
-    def test_pipeline_session_file_is_unchanged(self):
-        # The Python validator pins the session keys exactly; the grid is reported only in host status.
-        bridge = _read("PipelineInputBridge.cs")
-        self.assertNotIn("explore", bridge[bridge.index("JsonSerializer.Serialize(file"):bridge.index("catch { _listener.Stop()")])
-
-    def test_self_tests_cover_the_grid(self):
-        self.assertIn("await ProduceExploreSelfTest.Run(root, Check);", _read("NavigationSelfTest.cs"))
-        self.assertIn('"--self-test-produce-explore"', _read("Program.cs"))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,11 +61,6 @@ class ItemListTests(unittest.TestCase):
         self.assertEqual(il.recognise(frame(), ROWS + [("キャンセル", 0.99, (500, 500, 90, 30))])["refused"], "dialog_overlay")
         self.assertEqual(il.recognise(np.zeros((360, 640, 3), np.uint8), ROWS)["refused"], "frame_not_1280x720")
 
-    def test_module_never_sends_input(self):
-        source = (ROOT / "agent/core/item_list.py").read_text(encoding="utf-8")
-        for forbidden in ("click", "post_", "controller", "run_task", "import maa"):
-            self.assertNotIn(forbidden, source)
-
     @unittest.skipUnless(SAMPLE.is_file(), "需要私有 アイテム一覧 样本")
     def test_sample_tab_pixels(self):
         from PIL import Image

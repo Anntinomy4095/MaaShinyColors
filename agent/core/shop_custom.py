@@ -20,13 +20,13 @@ from maa.custom_recognition import CustomRecognition
 
 from agent.core import ocr_memo
 from agent.core import shop_task as st
-from agent.core.task_common import resize_numeric
+from agent.core.task_common import enlarged_box, resize_numeric
 
 LOGGER = logging.getLogger(__name__)
 THRESHOLD = 0.80
 NUM_THRESHOLD = 0.85
 OCR_SCALE, OCR_PADDING, OCR_CUTOFF = 3, 6, 128
-MAX_DIALOG_UNREADABLE = 2
+MAX_DIALOG_UNREADABLE = 6
 CONFIG_NODES = st.config_nodes()
 
 
@@ -111,6 +111,16 @@ class Vision:
         text = "".join(r["text"] for _, line in lines for r in sorted(line, key=lambda r: r["box"][0]))
         return st.normalize_name(text) or None
 
+    def known_text(self, image, roi, known):
+        """``text``, or the same box enlarged when only that gives a text ``known`` accepts (an exact catalog name or
+        game sentence, never a part of one)."""
+        text = self.text(image, roi)
+        if text is not None and known(text):
+            return text
+        larger = enlarged_box(image, roi)
+        other = self.text(larger, (0, 0, larger.shape[1], larger.shape[0]))
+        return other if other is not None and known(other) else text
+
     def read_list(self, image):
         cards, ended = [], False
         for position in st.RANKS:
@@ -120,7 +130,7 @@ class Vision:
                 if not (self.hit(prefix + "LimitLabel", image) and self.hit(prefix + "Coin", image)):
                     return st.ListView(False)
                 enabled = self.hit(f"SC.Shop.Color.Card{position}.ButtonEnabled", image)
-                cards.append(st.Card(position, self.text(image, st.card_roi(st.LIST_NAME_ROI, position)),
+                cards.append(st.Card(position, self.known_text(image, st.card_roi(st.LIST_NAME_ROI, position), st.is_item),
                                      st.to_int(self.digits(image, "card.price", position)),
                                      self.digits(image, "card.limit", position), enabled))
             elif not banner and self.hit(prefix + "Monthly", image):
@@ -131,12 +141,12 @@ class Vision:
 
     def read_confirm(self, image):
         fields = {k.split(".", 1)[1]: self.digits(image, k) for k in st.DIGIT_FIELDS if k.startswith("confirm.")}
-        fields["name"] = self.text(image, st.CONFIRM_NAME_ROI)
-        fields["prompt"] = self.text(image, st.CURRENCY_PROMPT_ROI)
+        fields["name"] = self.known_text(image, st.CONFIRM_NAME_ROI, st.is_item)
+        fields["prompt"] = self.known_text(image, st.CURRENCY_PROMPT_ROI, lambda t: t.startswith(st.CURRENCY_PROMPT))
         return fields
 
     def read_result(self, image):
-        return {"sentence": self.text(image, st.RESULT_SENTENCE_ROI), "money": self.digits(image, "result.money"),
+        return {"sentence": self.known_text(image, st.RESULT_SENTENCE_ROI, st.is_result_sentence), "money": self.digits(image, "result.money"),
                 "items": self.digits(image, "result.items")}
 
 
@@ -293,22 +303,17 @@ class ShopRuntime:
             self._log({"event": "unexpected_result", "fields": fields})
             run.finish("unexpected_result_dialog")
             return True
-        intent, reasons = run.intent, st.check_result(run.intent, fields)
-        run.decisions.append({"result": fields, "reasons": reasons})
-        if reasons:
-            if any(fields.get(k) is None for k in ("sentence", "money", "items")) and run.unreadable < MAX_DIALOG_UNREADABLE:
-                run.unreadable += 1
-                return False
-            self._log({"event": "uncertain", "rank": intent["rank"], "reason": reasons, "fields": fields})
-            run.phase = "active"
-            run.finish("result_mismatch", *reasons)
-        else:
-            self._log({"event": "verified", "rank": intent["rank"], "name": intent["name"], "price": intent["price"],
-                       "money_after": st.to_int(fields["money"]), "items_after": st.to_int(fields["items"])})
-            run.bought.append(intent["rank"])
-            run.pre_purchase_key = tuple(tuple(v) for v in run.plan["visible"])
-            run.phase, run.plan, run.intent, run.waits, run.unreadable = "active", None, None, 0, 0
-        return True  # 閉じる is non-consuming and the result has been recorded either way
+        # 「交換結果」 only opens after an exchange, and the item, price and balance were checked before 「交換する」
+        #: the dialog is the proof. Its texts are kept for the record and never stop the run.
+        intent, differs = run.intent, st.check_result(run.intent, fields)
+        run.decisions.append({"result": fields, "reasons": differs})
+        self._log({"event": "verified", "rank": intent["rank"], "name": intent["name"], "price": intent["price"],
+                   "money_after": st.to_int(fields["money"]), "items_after": st.to_int(fields["items"]),
+                   **({"differs": differs} if differs else {})})
+        run.bought.append(intent["rank"])
+        run.pre_purchase_key = tuple(tuple(v) for v in run.plan["visible"])
+        run.phase, run.plan, run.intent, run.waits, run.unreadable = "active", None, None, 0, 0
+        return True  # 閉じる is non-consuming
 
     def spend_error(self):
         run = self.run

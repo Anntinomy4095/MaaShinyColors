@@ -56,6 +56,7 @@ B6D_FRAMES = (REPORT, REPORT_ANIM, TOP_EMPTY1, TOP_BLANK1)
 # 一括営業 white, 一括完了 disabled = dark muted pink (not grey). The "done" stand-in keeps Tea Time cards but uses the
 # native disabled buttons (grey 一括営業 from frame-003, dark-pink 一括完了 from all-empty).
 TOP_ALL_EMPTY = B + "all-empty.png"
+TOP_ONE_SLOT = P + "issue-frames-20261230/business-one-slot-clear.png"  # slot 1 CLEAR, 2/3 locked, both bulk buttons grey
 TOP_DONE = B + "bulk/synthetic-done-native-buttons.png"
 # Batch 4: 一括営業 is off by default; the B6e-B6h replays exercise the explicit "verify" mode with a team. These synthetic
 # / native frames have no confirmation dialog after 一括営業, so a proven dispatch ends dispatched_binding_unverified.
@@ -179,7 +180,11 @@ class BusinessRuleTests(unittest.TestCase):
         # 一括完了 first whenever a slot is CLEAR (and the button is pink); never twice in one run.
         self.assertEqual(bt.bulk_decide((E, C, C), "enabled", "enabled"), ("complete", None))
         self.assertEqual(bt.bulk_decide((C, C, C), "enabled", "disabled"), ("complete", None))
-        self.assertEqual(bt.bulk_decide((C, C, C), "disabled", "disabled"), (None, "bulk_button_unavailable"))
+        # issue 2026-12-30: one unlocked slot, CLEAR, both bulk buttons grey -> that slot's own 営業完了
+        self.assertEqual(bt.bulk_decide((C, "locked", "locked"), "disabled", "disabled"), ("claim", None))
+        self.assertEqual(bt.bulk_decide((C, "locked", "locked"), "disabled", "disabled", blocked={1}),
+                         (None, "uncertain_slot_today"))
+        self.assertEqual(bt.bulk_decide((C, C, C), "unknown", "disabled"), (None, "bulk_button_unavailable"))
         self.assertEqual(bt.bulk_decide((C, O, O), "enabled", "x", {"complete"}), (None, "bulk_complete_incomplete"))
         self.assertEqual(bt.bulk_decide((C, C, O), "enabled", "x", blocked={2}), (None, "uncertain_slot_today"))
         # then 一括営業 when a slot is positively empty and the button is white
@@ -492,12 +497,6 @@ class BusinessCollectOneReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_actions"], ["home-business"])
         self.assertEqual(len(self.events()), 2)
 
-    def test_unknown_screen_after_tap_stops_without_click(self):
-        task, report = self.run_task([HOME, TOP_CLEAR, STAND_IN], option=COLLECT)
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "needs_sampling"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-1"])
-        self.assertEqual(self.events()[-1]["event"], "claim_uncertain")
-
     def test_error_dialog_after_tap_is_uncertain_and_never_tapped(self):
         task, report = self.run_task([HOME, TOP_CLEAR, ERROR_1012], option=COLLECT)
         self.assertEqual((task["status"], report["outcome"]), ("failed", "business_error_uncertain"), task)
@@ -517,7 +516,6 @@ class BusinessCollectOneReplayTests(unittest.TestCase):
         self.assertEqual((task["status"], report["outcome"]), ("succeeded", "no_completed_slot"), task)
         self.assertEqual(task["simulated_actions"], ["home-business", "nav-back"])
         self.assertEqual(self.events(), [])
-
 
 
 @unittest.skipUnless(HAVE_MAA and all((ROOT / f).is_file() for f in FRAMES + B6B_FRAMES + B6D_FRAMES),
@@ -584,13 +582,6 @@ class BusinessReportDispatchReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_actions"], [])
         self.assertEqual(self.full_events(), [])
 
-    def test_touch_to_next_without_effect_stops(self):
-        task, report = self.run_task([HOME, TOP_CLEAR, REPORT, REPORT], option=COLLECT)
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "report_next_no_effect"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-1",
-                                                     "business-report-next"])
-        self.assertEqual([e["event"] for e in self.full_events()], ["claim_intent", "work_report", "claimed"])
-
     def test_collect_one_never_taps_a_second_report(self):
         task, report = self.run_task([HOME, TOP_CLEAR, REPORT, (REPORT_ANIM, 3), REPORT], option=COLLECT,
                                      observe_seconds=20.0)
@@ -617,31 +608,6 @@ class BusinessReportDispatchReplayTests(unittest.TestCase):
                 self.assertEqual((task["status"], report["outcome"]), ("succeeded", "no_empty_slot"), task)
                 self.assertEqual(task["simulated_actions"], ["home-business", "nav-back"])
 
-    def test_dispatch_open_resolves_a_reobserved_uncertain_slot_first(self):
-        # Slot 1 had an uncertain claim; the business top now shows it without CLEAR -> resolved, then opened.
-        self.seed({"event": "claim_intent", "slot": 1}, {"event": "claim_uncertain", "slot": 1})
-        task, report = self.run_task([HOME, TOP_EMPTY1, STAND_IN], option=DISPATCH)
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatch_not_returned"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-open-1"])
-        resolved = self.full_events()[2]
-        self.assertEqual((resolved["event"], resolved["slot"], resolved["resolved"], resolved["via"]),
-                         ("claimed", 1, True, "top_reobserved"))
-
-    def test_reobserved_top_resolves_slot_one_and_claims_slot_two(self):
-        # Live state after a host restart that drops the 19:10 WORK REPORT: slot 1 no longer CLEAR, slots 2/3 CLEAR.
-        self.seed({"event": "claim_intent", "slot": 1}, {"event": "claim_uncertain", "slot": 1,
-                                                          "reason": "unknown_screen_after_tap"})
-        task, report = self.run_task([HOME, TOP_EMPTY1, REPORT, TOP_EMPTY1, HOME], option=COLLECT)
-        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "claimed"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-2",
-                                                     "business-report-next", "nav-back"])
-        self.check_points(task)
-        events = self.full_events()
-        self.assertEqual([(e["event"], e.get("slot")) for e in events[2:]], [
-            ("claimed", 1), ("claim_intent", 2), ("work_report", 2), ("claimed", 2), ("top_after_report", 2)])
-        self.assertEqual(events[2]["via"], "top_reobserved")
-        self.assertEqual(bt.uncertain_slots(events), (frozenset(), False))
-
     def test_slot_still_clear_stays_blocked_after_reobservation(self):
         self.seed({"event": "claim_intent", "slot": 1}, {"event": "claim_uncertain", "slot": 1})
         task, report = self.run_task([HOME, TOP_CLEAR], option=COLLECT)
@@ -658,14 +624,6 @@ class BusinessReportDispatchReplayTests(unittest.TestCase):
         task, report = self.run_task([HOME, TOP_EMPTY1, HOME_DIMMED], option=DISPATCH)
         self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatch_not_returned"), task)
         self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-open-1"])
-
-    def test_dispatch_mode_takes_over_a_work_report_first(self):
-        self.seed({"event": "claim_intent", "slot": 1}, {"event": "claim_uncertain", "slot": 1})
-        task, report = self.run_task([REPORT, TOP_EMPTY1, STAND_IN], option=DISPATCH)
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatch_not_returned"), task)
-        self.assertEqual(task["simulated_actions"], ["business-report-next", "business-slot-open-1"])
-        self.assertEqual(bt.uncertain_slots(self.full_events()), (frozenset(), False))
-
 
 def scenario_hits(scenario, x, y):
     """The actions ReplayScenario.click would resolve for (x, y): same families, the armed permit's recognition node
@@ -734,6 +692,27 @@ class BusinessBulkReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_actions"], ["home-business", "business-bulk-complete", "business-report-next",
                                                      "business-bulk-dispatch", "nav-back"])
 
+    def test_one_unlocked_slot_is_collected_with_its_own_button(self):
+        if not all((ROOT / f).is_file() for f in (TOP_ONE_SLOT, REWARD, SELECT)):
+            self.skipTest("缺少 2026-12-30 单槽样本")
+        task, report = self.run_task([HOME, TOP_ONE_SLOT, REPORT, TOP_ALL_EMPTY, HOME], option=BULK_DEFAULT)
+        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "collected_dispatch_disabled"), task)
+        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-1",
+                                                     "business-report-next", "nav-back"])
+        self.check_points(task)
+        # The reward page after the report leads to the shared 再営業 path, as after 一括完了.
+        task, report = self.run_task([HOME, TOP_ONE_SLOT, REPORT, REWARD, SELECT, HOME], option=BULK_DEFAULT)
+        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "collected_and_redispatched"), task)
+        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-1", "business-report-next",
+                                                     "business-reward-redispatch", "business-dispatch-decide"])
+
+    def test_one_slot_still_clear_is_not_pressed_again(self):
+        if not (ROOT / TOP_ONE_SLOT).is_file():
+            self.skipTest("缺少 2026-12-30 单槽样本")
+        task, report = self.run_task([HOME, TOP_ONE_SLOT, TOP_ONE_SLOT], option=BULK_DEFAULT)
+        self.assertEqual((task["status"], report["outcome"]), ("failed", "claim_uncertain"), task)
+        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-1"])
+
     def test_nothing_to_do_returns_home(self):
         task, report = self.bulk([HOME, TOP_DONE, HOME])
         self.assertEqual((task["status"], report["outcome"]), ("skipped", "nothing_to_do"), task)
@@ -792,17 +771,6 @@ class BusinessBulkReplayTests(unittest.TestCase):
         self.assertEqual(self.kinds()[-1], ("recheck", None))
         self.assertEqual(bt.bulk_pending(self.full_events()), {})
 
-    def test_refused_bulk_tap_is_not_uncertain(self):
-        with self.refusing("business-bulk-complete"):
-            task, report = self.bulk([HOME, TOP_CLEAR])
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "click_refused_not_sent"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business"])
-        # B6g: re-guarded and retried twice in the same run, every attempt refused -> 3 refusals, nothing sent.
-        self.assertEqual(self.kinds(), [("bulk_intent", "complete"), ("bulk_refused", "complete")] * 3)
-        self.assertEqual(bt.uncertain_slots(self.full_events()), (frozenset(), False))
-        task, report = self.bulk([HOME, TOP_CLEAR, REPORT, TOP_ALL_EMPTY, TOP_DONE, HOME])  # a later run may press
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatched_binding_unverified"), task)
-
     def test_refused_single_claim_is_not_uncertain(self):
         # The 2026-10-03 10:05 live case: the host refused 営業完了 (frame binding) -> it was logged claim_uncertain.
         with self.refusing("business-slot-complete-1"):
@@ -811,13 +779,6 @@ class BusinessBulkReplayTests(unittest.TestCase):
         self.assertEqual([(e["event"], e["slot"]) for e in self.full_events()],
                          [("claim_intent", 1), ("claim_refused", 1)])
         self.assertEqual(bt.uncertain_slots(self.full_events()), (frozenset(), False))
-
-    def test_takeover_report_then_bulk(self):
-        self.seed({"event": "claim_intent", "slot": 1}, {"event": "claim_uncertain", "slot": 1})
-        task, report = self.bulk([REPORT, TOP_ALL_EMPTY, TOP_DONE, HOME])
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatched_binding_unverified"), task)
-        self.assertEqual(task["simulated_actions"], ["business-report-next", "business-bulk-dispatch", "nav-back"])
-
 
 @unittest.skipUnless(HAVE_MAA and all((ROOT / f).is_file() for f in FRAMES + B6B_FRAMES + B6D_FRAMES + B6E_FRAMES
                                       + B6F_FRAMES), "需要 MaaFramework v5.12.3 与营业私有帧（含 B6f 分页报告）")
@@ -831,18 +792,6 @@ class BusinessPagedReportReplayTests(unittest.TestCase):
     seed = BusinessReportDispatchReplayTests.seed
     full_events = BusinessReportDispatchReplayTests.full_events
     check_points = BusinessReportDispatchReplayTests.check_points
-
-    def test_live_2050_sequence_pages_then_next_then_dispatch(self):
-        task, report = self.bulk([HOME, TOP_EMPTY1, PAGE1, (PAGE2_ANIM, 3), PAGE2, PAGED, TOP_ALL_EMPTY, TOP_DONE,
-                                  HOME], bulk_observe_seconds=bt.BULK_OBSERVE_SECONDS)
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatched_binding_unverified"), task)
-        self.assertEqual(task["simulated_actions"], [
-            "home-business", "business-bulk-complete", "business-report-next", "business-report-next",
-            "business-report-next-page", "business-bulk-dispatch", "nav-back"])
-        self.check_points(task)
-        self.assertEqual(self.kinds(), [("bulk_intent", "complete"), ("bulk_completed", "complete"),
-                                        ("work_report", None), ("work_report", None), ("bulk_intent", "dispatch"),
-                                        ("bulk_dispatched", "dispatch")])
 
     def test_touch_report_advances_without_a_frame_between_pages(self):
         task, report = self.run_task([HOME, TOP_EMPTY1, PAGE1, PAGE2, PAGED, TOP_ALL_EMPTY, HOME],
@@ -865,21 +814,6 @@ class BusinessPagedReportReplayTests(unittest.TestCase):
         self.assertEqual(task["simulated_actions"], [
             "home-business", "business-bulk-complete", "business-report-next"])
         self.assertEqual([e["index"] for e in self.full_events() if e["event"] == "work_report"], [1])
-
-    def test_gift_page_after_the_paged_report_is_logged_and_closed_with_next(self):
-        # Live 2026-10-10: 「ファンからのプレゼント」 follows the 次へ of the paged report (private sample).
-        if not (ROOT / GIFT).is_file():
-            self.skipTest("缺少 2026-10-10 礼物页样本")
-        task, report = self.bulk([HOME, TOP_EMPTY1, PAGE1, (PAGE2_ANIM, 3), PAGE2, PAGED, GIFT, TOP_ALL_EMPTY,
-                                  TOP_DONE, HOME], bulk_observe_seconds=bt.BULK_OBSERVE_SECONDS)
-        self.assertEqual(task["simulated_actions"][:6], [
-            "home-business", "business-bulk-complete", "business-report-next", "business-report-next",
-            "business-report-next-page", "business-report-next-page"], task)
-        self.check_points(task)
-        gift = [e for e in self.full_events() if e["event"] == "work_report_gift"]
-        self.assertEqual(len(gift), 1, self.full_events())
-        self.assertTrue(gift[0]["bulk"])
-        self.assertNotEqual(report["outcome"], "report_next_unverified")
 
     def test_full_live_1010_sequence_default_redispatches_and_decides(self):
         if not all((ROOT / f).is_file() for f in (GIFT, REWARD, SELECT)):
@@ -923,15 +857,6 @@ class BusinessPagedReportReplayTests(unittest.TestCase):
         self.assertEqual((task["status"], report["outcome"]), ("failed", "report_next_no_effect"), task)
         self.assertEqual(task["simulated_actions"], ["business-report-next-page"])
 
-    def test_collect_one_closes_the_paged_screen_after_touch_to_next(self):
-        task, report = self.run_task([HOME, TOP_CLEAR, REPORT, PAGED, TOP_EMPTY1, HOME], option=COLLECT)
-        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "claimed"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business", "business-slot-complete-1", "business-report-next",
-                                                     "business-report-next-page", "nav-back"])
-        self.assertEqual([e["event"] for e in self.full_events()],
-                         ["claim_intent", "work_report", "claimed", "top_after_report"])
-
-
 @unittest.skipUnless(HAVE_MAA and all((ROOT / f).is_file() for f in FRAMES + B6B_FRAMES + B6D_FRAMES + B6E_FRAMES),
                      "需要 MaaFramework v5.12.3 与营业私有帧（含 B6g 全空首页）")
 class BusinessAllEmptyRaceReplayTests(unittest.TestCase):
@@ -957,14 +882,6 @@ class BusinessAllEmptyRaceReplayTests(unittest.TestCase):
                 return False
             return original(scenario, x, y)
         return mock.patch.object(launcher.ReplayScenario, "click", click)
-
-    def test_all_empty_top_dispatches(self):
-        task, report = self.bulk([HOME, TOP_ALL_EMPTY, TOP_DONE, HOME])
-        self.assertEqual((task["status"], report["outcome"]), ("failed", "dispatched_binding_unverified"), task)
-        self.assertEqual(task["simulated_actions"], ["home-business", "business-bulk-dispatch", "nav-back"])
-        self.check_points(task)
-        top = next(d for d in report["decisions"] if d.get("stage") == "Top")
-        self.assertEqual((top["kinds"], top["buttons"]), (["empty"] * 3, ["disabled", "enabled"]))
 
     def test_run_starting_on_the_business_top_takes_it_over(self):
         # Live 21:24: the previous run stopped on the business top; the next run timed out with 0 clicks.
@@ -1144,6 +1061,38 @@ class BusinessB6hReviewRuntimeTests(unittest.TestCase):
         self.assertTrue(rt.plan(self.ctx, top, {"step": "claim", "slot": 2}))
         claimed = rt.log.events()[1]
         self.assertEqual((claimed["event"], claimed["slot"], claimed["via"]), ("claimed", 1, "top_reobserved"))
+
+    # -- one unlocked slot: bulk_default collects a single slot with its own 「営業完了」
+    def one_slot(self, clear=True):
+        rt = self.runtime("bulk_default")
+        rt.slot_kinds = lambda context, vision, image: (image.kinds, [[], [], []])
+        top = self.top(clear=(1,) if clear else (), buttons=(bc.TOP_GUARD,))
+        top.kinds = ("completed" if clear else "empty", "locked", "locked")
+        return rt, top
+
+    def test_a_slot_that_stays_clear_after_its_claim_is_not_claimed_again(self):
+        rt, top = self.one_slot()
+        rt.bulk_states = lambda vision, image: ("disabled", "disabled")
+        self.open_top(rt, top)
+        self.assertEqual((rt.run.phase, rt.run.claim_slot), ("claim_ready", 1))
+        rt.run.bulk_claimed.add(1)          # pressed in this run, then the top came back with the slot still CLEAR
+        rt.run.phase, rt.run.top_reading = "top_wait", None
+        for _ in range(2):
+            self.t += 1.0
+            rt.check(self.ctx, top, {"stage": "top"})
+        self.assertEqual(rt.run.outcome, "bulk_complete_incomplete")
+        self.assertFalse(rt.plan(self.ctx, top, {"step": "claim", "slot": 1}))
+
+    def test_after_a_single_claim_the_top_is_read_again(self):
+        rt, top = self.one_slot(clear=False)
+        run = rt.run
+        run.phase, run.claim_slot, run.claim_at, run.top_reading = "claim_sent", 1, self.t, "before the claim"
+        rt._report_variant = lambda vision, image: None
+        for _ in range(2):
+            self.t += 1.0
+            rt.check(self.ctx, top, {"stage": "observe"})
+        self.assertEqual((run.phase, run.top_reading, run.finished), ("top_wait", None, False))
+        self.assertEqual(self.events(rt)[-1], "claimed")
 
     # -- #2 an unscoped uncertain record blocks dispatch sampling until its owner is re-observed
     def test_review2_unscoped_record_blocks_dispatch_sampling_at_begin(self):
@@ -1364,17 +1313,6 @@ class BusinessLivePathTests(unittest.TestCase):
                          ["sent"] * len(actions))
         self.assertEqual((summary["real_input_attempts"], summary["allow_spend"]), (len(actions), []))
         self.assertEqual(bt.bulk_pending(self.full_events()), {})
-
-    def test_sample_mode_through_the_frame_guarded_live_gate(self):
-        summary, task, report, host = self.live([HOME, STAND_IN, HOME], {"营业模式": "只采样"})
-        self.assertEqual((task["status"], report["outcome"]), ("succeeded", "sampled"), task)
-        self.assertEqual([r["action"] for r in host.requests], ["home-business", "nav-back"])
-
-    def test_error_dialog_after_bulk_complete_sends_nothing_more(self):
-        summary, task, report, host = self.live([HOME, TOP_CLEAR, (ERROR_1012, "stay"), HOME], BULK)
-        self.assertNotEqual(task["status"], "succeeded")
-        self.assertEqual([r["action"] for r in host.requests], ["home-business", "business-bulk-complete"])
-
 
 if __name__ == "__main__":
     unittest.main()

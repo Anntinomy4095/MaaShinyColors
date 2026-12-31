@@ -178,7 +178,7 @@ def bulk_off(image):
 
 
 # ---------------------------------------------------------------- reading
-class Reader:
+class Reader(tc.FixedReads):
     """Fixed-box reads over a ``task_custom.Vision``-like object (``text(image, roi, threshold)``, ``hit(node, image)``)."""
 
     def __init__(self, vision):
@@ -201,17 +201,16 @@ class Reader:
 
     def main(self, image, rights=False):
         state = {"top": None, "next": None, "lock": None,
-                 "rights": parse_rights(self.text(image, MAIN_RIGHTS)) if rights else None}
+                 "rights": self.read(image, MAIN_RIGHTS, parse_rights) if rights else None}
         if getattr(image, "shape", None) != (720, 1280, 3) or not _top_selected(image) or not _area_bright(image, 0):
             return state
         for row, key in enumerate(("top", "next")):
             if row and not _area_bright(image, row):
-                state["lock"] = parse_lock(self.text(image, NEXT_LOCK))
+                state["lock"] = self.read(image, NEXT_LOCK, parse_lock)
                 break
-            header = parse_area_header(self.text(image, AREA_HEADERS[row]))
+            header = self.read(image, AREA_HEADERS[row], parse_area_header)
             if header is None or header == mst.EX_AREA:
-                label = self.text(image, AREA_LABELS[row])
-                area = parse_area(label)
+                area = self.read(image, AREA_LABELS[row], parse_area)
                 if header is not None and area != header:
                     break
                 state[key] = area
@@ -225,18 +224,18 @@ class Reader:
         return state
 
     def stages(self, image):
-        return {"area": parse_area(self.text(image, STAGE_AREA)), "stage": parse_stage(self.text(image, STAGE_NAME)),
-                "stars": stars(image, STAGE_STARS), "rights": parse_rights(self.text(image, BUTTON_RIGHTS))}
+        return {"area": self.read(image, STAGE_AREA, parse_area), "stage": self.read(image, STAGE_NAME, parse_stage),
+                "stars": stars(image, STAGE_STARS), "rights": self.read(image, BUTTON_RIGHTS, parse_rights)}
 
     def info(self, image):
-        return {"stage": parse_stage(self.text(image, INFO_STAGE)), "stars": stars(image, INFO_STARS),
-                "rights": parse_rights(self.text(image, BUTTON_RIGHTS)), "bulk_off": bulk_off(image)}
+        return {"stage": self.read(image, INFO_STAGE, parse_stage), "stars": stars(image, INFO_STARS),
+                "rights": self.read(image, BUTTON_RIGHTS, parse_rights), "bulk_off": bulk_off(image)}
 
     def info_rights(self, image):
-        return parse_rights(self.text(image, BUTTON_RIGHTS))
+        return self.read(image, BUTTON_RIGHTS, parse_rights)
 
     def unit(self, image):
-        shown = tc.ratio(self.text(image, UNIT_SHOWN))
+        shown = self.read(image, UNIT_SHOWN, tc.ratio)
         empty = sum("編成" in (self.text(image, box, 0.3) or "") for box in UNIT_SLOTS)
         return {"shown": shown[0] if shown and shown[1] == 20 else None, "empty": empty,
                 "first_tab": self.text(image, UNIT_FIRST_TAB)}

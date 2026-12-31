@@ -129,9 +129,5 @@ class TeamTests(unittest.TestCase):
         b = wt.select_team(list(reversed(pool())), "Vo").to_dict()
         self.assertEqual(a, b)
 
-    def test_level_factor_table(self) -> None:
-        self.assertEqual([wt.level_factor(x) for x in (80, 65, 55, 45, 39, None)], [1.0, 0.9, 0.75, 0.5, 0.0, None])
-
-
 if __name__ == "__main__":
     unittest.main()

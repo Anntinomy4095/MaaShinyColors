@@ -43,7 +43,7 @@ export const REASON_TEXT = {
   sort_changed: "扫描中排序变了",
   owned_changed: "扫描中所持数变了",
   orig_sort_not_restorable: "当前排序不是「デフォルト」或「ノウハウ評価値順」，请在游戏里改回后再扫",
-  direction_not_desc: "当前不是降序，请在游戏里改回降序",
+  direction_not_desc: "列表没能切回降順",
   popup_sort: "出现了未预期的排序弹窗",
   mode_protect: "游戏开着「保護」选择模式",
   mode_sale: "游戏开着「売却」选择模式",

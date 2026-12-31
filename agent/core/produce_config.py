@@ -61,7 +61,7 @@ OPTIONAL_TOP = {"team": DEFAULT_TEAM}
 # Optional since 2026-10-04 (first TE run); missing -> default below. W.I.N.G. T.E. settings (2026-10-06):
 # every default reproduces the behaviour before the setting existed (``wing_params`` of a default config yields the
 # library defaults; ``rest_trouble_rate`` None = the strategy's own rest threshold).
-AUDITION_STYLES = ("first", "attribute")       # 稳拿第一 (trend-#1 focus, LiveParams default) / 按属性 (no focus bonus)
+AUDITION_STYLES = ("first", "attribute")       # 稳拿第一 (trend-#1 focus, LiveParams default) / 按属性 (wing_live_policy.balanced_target)
 PROMISE_MODES = ("neutral", "keep")            # 中立 (promise_weight 1) / 优先守约 (PROMISE_KEEP_WEIGHT)
 PROMISE_KEEP_WEIGHT = 4.0                      # opt-in 优先守约; default 中立 = small bonus (2026-10-14 user)
 FALLBACKS = wsc.FALLBACKS                      # 低分兜底: empty primary lesson / rest / keep the best

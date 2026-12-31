@@ -46,7 +46,7 @@ def under_info_bar(slot) -> bool:
 
 SMALL_SLOTS = tuple((i, k) for i in range(-6, 7) for k in range(-10, 13)
                     if (i + k) % 2 == 1 and 2 <= panel.hex_distance((i, k)) <= 5
-                    and panel.petal_of((i, k)) and _clear((i, k)))
+                    and panel.petal_of((i, k)) and _clear((i, k))) + panel.OUTER_SLOTS
 
 
 def action_intent(slot):
@@ -136,7 +136,8 @@ def read_panel(nodes, image=None):
         return {**result, "reason": "small_view_shifted"}
     ring = {s: n for s, n in matched.items() if n.get("cost") is not None}
     result["ring"] = panel.inner_costs(ring)
-    if not panel.valid_inner_ring(ring, minimum=3):
+    if not panel.valid_inner_ring(ring, minimum=3) and not (
+            panel.valid_inner_ring(ring, minimum=0) and panel.centred_by_costs(ring)):
         return {**result, "reason": "inner_ring_mismatch"}
     return {**result, "canonical": True, "reason": "", "slots": {
         panel.slot_intent(s): {"slot": list(s), "cost": n.get("cost"), "state": n.get("state"),

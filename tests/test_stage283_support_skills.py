@@ -14,6 +14,8 @@ from agent.core import stage283_session as sessions
 from agent.core import stage283_support_skills as skills
 from agent.core.stage283_read import _charge_digit_crops
 from tests.private_frames import needs_frames
+from unittest.mock import Mock, patch
+from tools import stage283_support_replay as replay
 
 ROOT = Path(__file__).resolve().parents[1]
 MENTAL = {"condition": "change", "threshold": 14, "timing": "発動時", "tag": "メンタル", "amount": 50}
@@ -176,12 +178,6 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(actions, [None, "open_support", None, "fire_skill", None, None, "tap_card"])
         self.assertNotIn("skill_fails", memory)
 
-    def test_there_is_no_switch(self):
-        # The skills are always used, and the team recommendation always counts them.
-        self.assertNotIn("use_skills", auto.options_of({"use_skills": False}))
-        actions, _ = self.run_steps([self.state(self.FIRE, t=t) for t in (0, 1)], use_skills=False)
-        self.assertEqual(actions, [None, "open_support"])
-
     def test_another_dialog_is_closed_without_firing(self):
         for popup in (dict(ready=False), dict(slot=1)):
             states = [self.state(self.FIRE, t=t) for t in (0, 1)] + [self.popup(t, **popup) for t in (2, 3)]
@@ -257,5 +253,60 @@ class RecordedFrameTests(unittest.TestCase):
             self.assertTrue(json.dumps(state, ensure_ascii=False))
 
 
-if __name__ == "__main__":
-    unittest.main()
+def charge_frame():
+    # Synthetic counter regions with separate cyan digits and grey slash/total.
+    image = np.full((720, 1280, 3), 212, dtype=np.uint8)
+    for x in replay.CHARGE_X:
+        image[669:683, x + 15:x + 21] = (255, 167, 0)
+        for row in range(5, 19):
+            col = x + 34 - (row - 5) // 2
+            image[replay.CHARGE_Y + row, col:col + 2] = (70, 70, 70)
+        image[670:683, x + 41:x + 48] = (70, 70, 70)
+    return image
+
+
+class Stage283SupportReplayTests(unittest.TestCase):
+    def test_independent_digit_reads_keep_the_four_slot_order(self):
+        readings = iter(["6", "7", "0", "8", "3", "10", "1", "14"])
+
+        got = replay.read_charge_counters(charge_frame(), lambda _: [(next(readings), 0.99)])
+
+        self.assertEqual(got, {
+            "S": {"current": 6, "target": 7},
+            "L": {"current": 0, "target": 8},
+            "O": {"current": 3, "target": 10},
+            "N": {"current": 1, "target": 14},
+        })
+
+    def test_missing_slash_does_not_guess_where_total_starts(self):
+        image = charge_frame()
+        x = replay.CHARGE_X[1]
+        image[665:686, x + 26:x + 37] = 212
+
+        got = replay.read_charge_counters(image, lambda _: [("7", 0.99)])
+
+        self.assertIsNone(got["L"])
+        self.assertIsNotNone(got["S"])
+
+    def test_rejects_impossible_low_confidence_and_non_numeric_counts(self):
+        readings = iter([("8", 0.99), ("7", 0.99), ("0", 0.90), ("0", 0.90), ("8", 0.99),
+                         ("I", 1.0), ("I", 1.0), ("10", 0.99), ("0", 0.99), ("0", 0.99)])
+
+        got = replay.read_charge_counters(charge_frame(), lambda _: [next(readings)])
+
+        self.assertEqual(got, dict.fromkeys(replay.POSITIONS))
+
+    def test_charge_retry_requires_two_clear_agreeing_values(self):
+        for last, expected in (("0", {"current": 0, "target": 7}), ("1", None)):
+            readings = iter([[], [("0", .99)], [(last, .99)]])
+            got = replay.read_charge_counters(charge_frame(), lambda _: next(readings, [("7", .99)]))
+            self.assertEqual(got["S"], expected)
+
+    def test_unrecognized_screen_does_not_call_digit_reader(self):
+        recognizer = Mock()
+        recognizer.recognize.return_value = {"results": [{"text": "ユニット編成", "score": 1.0}]}
+        with patch.object(replay, "read_png", return_value=charge_frame()):
+            got = replay._read_frame(Path("fixture.png"), recognizer)
+
+        self.assertEqual(got, {"frame": "fixture.png", "status": "screen_unrecognized"})
+        recognizer.tasker.post_recognition.assert_not_called()

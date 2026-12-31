@@ -6,6 +6,11 @@ from agent.core import card_data_merge as merge
 from agent.core import shinycolorsdb_cards as conv
 from agent.core.true_end.growth import panel_closure
 from agent.core.true_end.models import CardData, Ownership, extract_card_features
+from agent.core import card_data_merge as cdm
+from agent.core import card_stats as cs
+from pathlib import Path
+import sys
+from agent.core import owned_live_rule as rule
 
 
 def cap(slot, lb=0):
@@ -38,14 +43,6 @@ def reachable(edges, learned):
 
 
 class TopologyTest(unittest.TestCase):
-    def test_triangle_edges(self):
-        edges = conv.branch_edges()
-        self.assertEqual(len(edges), 18)  # 6 sibling + 12 cross-row shared hex edges
-        self.assertIn((21, 22), edges)
-        self.assertIn((32, 33), edges)
-        self.assertNotIn((21, 33), edges)
-        self.assertEqual(sorted(b for a, b in edges if a == 22), [32, 33])
-
     def test_in_game_observations(self):
         """Learned -> open node sets read from the recordings (states only; card bound)."""
         edges = conv.branch_edges()
@@ -352,5 +349,138 @@ class MergeTest(unittest.TestCase):
         self.assertTrue(merge.role_readiness(card)["ready_as_p"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+# Per-level support-card stats (agent/core/card_stats.py) and the merge hook card_data_merge.with_owned_level
+# Wiki rows of SSR【ROOKIE!】市川雛菜 2040230010 (public Wiki table).
+HINANA = {"1": {"Vo": 100, "Da": 48, "Vi": 48, "Me": 44}, "60": {"Vo": 250, "Da": 120, "Vi": 120, "Me": 110},
+          "65": {"Vo": 265, "Da": 128, "Vi": 128, "Me": 116}, "70": {"Vo": 281, "Da": 136, "Vi": 136, "Me": 122},
+          "75": {"Vo": 296, "Da": 144, "Vi": 144, "Me": 128}, "80": {"Vo": 312, "Da": 152, "Vi": 152, "Me": 134}}
+CAPS = {"0": 60, "1": 65, "2": 70, "3": 75, "4": 80}
+# UR 2050170010: in-game Lv1-4 (training popups) and Lv70/90 taken from the identical-profile UR 2050070010.
+UR_ROWS = {"1": {"Vo": 65, "Da": 65, "Vi": 130, "Me": 60}, "70": {"Vo": 163, "Da": 163, "Vi": 325, "Me": 150},
+           "90": {"Vo": 212, "Da": 212, "Vi": 423, "Me": 195}}
+UR_SEEN = {2: (66, 66, 132, 61), 3: (67, 67, 135, 62), 4: (69, 69, 138, 63)}
+
+
+class FormulaTests(unittest.TestCase):
+    def test_segment2_reproduces_the_wiki_rows(self):
+        anchors = {k: HINANA[k] for k in ("1", "60", "80")}
+        for lv in (65, 70, 75):
+            value = cs.stats_at_level(anchors, lv, rarity="SSR", max_levels=CAPS)
+            self.assertEqual(value.status, "derived")
+            self.assertEqual(value.stats, HINANA[str(lv)], lv)
+            self.assertIn("VERIFIED_WIKI_ROWS", value.evidence)
+
+    def test_segment1_matches_in_game_training_with_floor(self):
+        for lv, seen in UR_SEEN.items():
+            value = cs.stats_at_level(UR_ROWS, lv, rarity="S_UR")
+            self.assertEqual(tuple(value.stats[s] for s in cs.STATS), seen, lv)
+            self.assertEqual(value.method, "linear_floor_segment1")
+
+    def test_known_row_and_unknowns(self):
+        self.assertEqual(cs.stats_at_level(HINANA, 60, rarity="SSR").status, "known")
+        self.assertEqual(cs.stats_at_level({"80": HINANA["80"]}, 70, rarity="SSR").status, "unknown")
+        self.assertEqual(cs.stats_at_level({"80": HINANA["80"]}, 30, rarity="SSR").method, "segment1_anchor_missing")
+        self.assertEqual(cs.stats_at_level(HINANA, 81, rarity="SSR").status, "unknown")
+        self.assertEqual(cs.stats_at_level(HINANA, 30, rarity="N").status, "unknown")
+        partial = {**HINANA, "60": {"Vo": 250, "Da": None, "Vi": 120, "Me": 110}}
+        self.assertEqual(cs.stats_at_level(partial, 30, rarity="SSR").status, "unknown")
+
+    def test_formula_mismatch_flags_a_typo_without_changing_it(self):
+        typo = {**HINANA, "70": {**HINANA["70"], "Me": 125}}
+        self.assertEqual(cs.formula_mismatches(typo, rarity="SSR"),
+                         [{"field": "levels.70.Me", "stored": 125.0, "formula": 122}])
+        self.assertEqual(cs.formula_mismatches(HINANA, rarity="SSR"), [])
+
+    def test_estimate_is_labelled_and_bracketed(self):
+        value = cs.estimate_from_max(80, HINANA["80"], 60, rarity="SSR")
+        self.assertEqual(value.status, "estimated")
+        self.assertLessEqual(value.stats["Vo"], 250)
+        self.assertGreaterEqual(value.high["Vo"], 249)
+
+
+class MergeHookTests(unittest.TestCase):
+    def card(self, levels):
+        return {"card_id": "2040230010", "kind": "S", "rarity": "SSR", "levels": levels, "max_levels": CAPS}
+
+    def test_derived_row_added_with_provenance(self):
+        out = cdm.with_owned_level(self.card({k: HINANA[k] for k in ("1", "60", "80")}), 57, limit_break=1)
+        self.assertEqual(out["levels"]["57"]["Vo"], 242.0)   # floor(100 + 150 * 56/59)
+        self.assertEqual(out["merge"]["derived_levels"]["57"]["status"], "derived")
+        self.assertEqual(cdm.role_readiness(out, limit_break=1, level=57)["derived_levels"], {"57": "derived"})
+
+    def test_level_above_cap_refused(self):
+        out = cdm.with_owned_level(self.card(HINANA), 70, limit_break=1)
+        self.assertIn("exceeds", out["merge"]["owned_level_error"])
+        self.assertEqual(out["levels"], HINANA)
+
+    def test_missing_anchor_stays_unknown(self):
+        out = cdm.with_owned_level(self.card({"80": HINANA["80"]}), 57, limit_break=4)
+        self.assertNotIn("57", out["levels"])
+        self.assertEqual(out["merge"]["derived_levels"]["57"]["status"], "unknown")
+
+    def test_in_game_reading_wins(self):
+        card = {"card_id": "2050170010", "kind": "S", "rarity": "S_UR", "levels": {"90": UR_ROWS["90"]}}
+        out = cdm.with_owned_level(card, 3, limit_break=0)
+        self.assertEqual(out["levels"]["3"], {"Vo": 67.0, "Da": 67.0, "Vi": 135.0, "Me": 62.0})
+        self.assertEqual(out["merge"]["derived_levels"]["3"]["status"], "in_game")
+
+    def test_p_card_untouched(self):
+        card = {"card_id": "1040010010", "kind": "P", "levels": {}}
+        self.assertEqual(cdm.with_owned_level(card, 10), card)
+
+
+# S 卡自带 Live 的规则推算 (agent/core/owned_live_rule.py); synthetic cards, no private data
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def s_card(rarity="S_SSR", method="GeneralGasha", date="2022-05-31", stats=(312, 144, 144), **extra):
+    vo, da, vi = stats
+    return {"card_id": "2040000000", "name": "x", "idol": "x", "kind": "S", "rarity": rarity, "status": "PARTIAL",
+            "source_url": "synthetic", "implementation_date": date, "scdb": {"get_method": method},
+            "levels": {"1": {"Vo": 10, "Da": 10, "Vi": 10, "Me": 10}, "80": {"Vo": vo, "Da": da, "Vi": vi, "Me": 150}},
+            "max_levels": {"4": 80}, "owned_live_skills": [], "support_skills": [], "panels": [], "events": [],
+            **extra}
+
+
+def ladder(skills):
+    return [(s["unlock_level"], s["components"] or {"EX": s["excellent"]}, s["buff_amount"]) for s in skills]
+
+
+class OwnedLiveRuleTests(unittest.TestCase):
+    def test_tiers_follow_rarity_source_and_date(self):
+        self.assertEqual(ladder(rule.derive(s_card()))[0], (1, {"Vo": 2.5}, 0))
+        self.assertEqual(ladder(rule.derive(s_card()))[-1], (80, {"Vo": 3.0}, 0))
+        self.assertEqual(ladder(rule.derive(s_card(method="LimitedGasha")))[-1], (80, {"Vo": 3.5}, 0))
+        self.assertEqual(ladder(rule.derive(s_card(method="LimitedGasha", date="2019-10-21")))[0], (1, {"Vo": 2.5}, 0))
+        twilight = ladder(rule.derive(s_card(method="TwilightCollection")))
+        self.assertEqual((twilight[0], twilight[-1]), ((1, {"Vo": 3.0}, 0), (80, {"Vo": 3.5}, .25)))
+        ur = rule.derive(s_card(rarity="S_UR", stats=(212, 212, 423)))
+        self.assertEqual(ladder(ur)[-1], (90, {"Vi": 4.0}, .25))
+        self.assertEqual([s["unlock_level"] for s in ur], [1, 70, 75, 80, 85, 90])
+        self.assertEqual(ur[0]["id"], "ビジュアルアピールⅦ")
+        self.assertEqual(ladder(rule.derive(s_card(rarity="S_SR", method="Events"))), [(1, {"Vo": 2.0}, 0)])
+        self.assertEqual(ladder(rule.derive(s_card(rarity="S_SR", method="Present", date="2024-11-16"))),
+                         [(1, {"Vo": 2.5}, 0)])
+        self.assertEqual(ladder(rule.derive(s_card(rarity="S_R"))), [(1, {"Vo": 1.5}, 0)])
+        # an unsampled source takes the lower tier
+        self.assertEqual(ladder(rule.derive(s_card(method="PCup")))[0], (1, {"Vo": 2.5}, 0))
+
+    def test_attribute_from_the_highest_stat(self):
+        self.assertEqual(ladder(rule.derive(s_card(stats=(150, 225, 150))))[0][1], {"Da": 2.5})
+        excellent = rule.derive(s_card(method="LimitedGasha", stats=(218, 218, 218)))
+        self.assertEqual((excellent[0]["id"], excellent[0]["excellent"], excellent[-1]["excellent"]),
+                         ("エクセレントアピールⅤ", 3.0, 3.5))
+        self.assertIsNone(rule.derive(s_card(stats=(215, 215, 138))))       # two-attribute tie: unknown
+        self.assertIsNone(rule.derive(s_card(rarity="S_N")))
+        self.assertIsNone(rule.derive(s_card(levels={})))
+        self.assertIsNone(rule.derive({**s_card(), "kind": "P"}))
+
+    def test_library_labels_derived_skills_and_keeps_wiki_values(self):
+        wiki = s_card(owned_live_skills=[{"id": "ボーカルアピールⅤ", "components": {"Vo": 3.0}, "unlock_level": 1}])
+        cards, derived = rule.with_derived_owned_live({"a": s_card(unknown_fields=["owned_live_skills"]), "b": wiki})
+        self.assertEqual(derived, ["a"])
+        self.assertIs(cards["b"], wiki)
+        self.assertEqual(cards["a"]["provenance"]["owned_live_skills"]["source"], rule.RULE)
+        self.assertEqual(cards["a"]["unknown_fields"], [])
+        CardData.from_dict(cards["a"])   # the derived rows parse as LiveSkill

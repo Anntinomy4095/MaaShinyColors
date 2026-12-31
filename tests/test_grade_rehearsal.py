@@ -104,7 +104,7 @@ class GradeRehearsalTests(unittest.TestCase):
         runtime = self.runtime("rehearsal")
         runtime.run.phase = "mode_tapped"
         runtime.run.rights = (20, 20)
-        runtime.vision = lambda context: Mock(text=Mock(side_effect=[None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Normal"]))
+        runtime.vision = lambda context: Mock(other_texts=None, text=Mock(side_effect=[None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Normal"]))
         runtime.rights = lambda *args: ("20/20", (20, 20))
         runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
         image = object()
@@ -126,7 +126,7 @@ class GradeRehearsalTests(unittest.TestCase):
         runtime.run.phase = "mode_tapped"
         self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Hard"}))
         self.assertEqual(runtime.run.phase, "mode_tapped")
-        runtime.vision = lambda context: Mock(text=Mock(side_effect=[None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Normal"]))
+        runtime.vision = lambda context: Mock(other_texts=None, text=Mock(side_effect=[None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Normal"]))
         runtime.rights = lambda *args: ("20/20", (20, 20))
         runtime.run.rights = (20, 20)
         self.assertFalse(runtime.check_rehearsal(None, None, {"difficulty": "Normal"}))
@@ -142,7 +142,7 @@ class GradeRehearsalTests(unittest.TestCase):
                 bad_prompt = "フェス参加権を2消費します"
                 prompts = [bad_prompt] * gt.MAX_UNREADABLE_FRAMES + [gt.ONE_RIGHT if recovered else bad_prompt]
                 texts = [text for prompt in prompts for text in (None, gt.REHEARSAL_DIFFICULTY_TITLE, prompt, "Normal")]
-                runtime.vision = Mock(return_value=Mock(text=Mock(side_effect=texts)))
+                runtime.vision = Mock(return_value=Mock(other_texts=None, text=Mock(side_effect=texts)))
                 runtime.rights = Mock(return_value=("20/20", (20, 20)))
                 runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
                 for _ in range(gt.MAX_UNREADABLE_FRAMES):
@@ -170,7 +170,7 @@ class GradeRehearsalTests(unittest.TestCase):
         runtime.run.rights = (20, 20)
         texts = [text for _ in range(gt.MAX_UNREADABLE_FRAMES + 1)
                  for text in (None, gt.REHEARSAL_DIFFICULTY_TITLE, gt.ONE_RIGHT, "Very Hard")]
-        runtime.vision = Mock(return_value=Mock(text=Mock(side_effect=texts)))
+        runtime.vision = Mock(return_value=Mock(other_texts=None, text=Mock(side_effect=texts)))
         runtime.rights = Mock(return_value=("20/20", (20, 20)))
         runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
         for _ in range(gt.MAX_UNREADABLE_FRAMES + 1):
@@ -203,16 +203,6 @@ class GradeRehearsalTests(unittest.TestCase):
         self.assertEqual(gt.difficulty_reasons(config, "Normal", observed, gt.ONE_RIGHT, (20, 20), (20, 20)), [])
         self.assertIn("title_not_grade_fes", gt.difficulty_reasons(gt.GradeConfig(), "Normal", observed,
                                                                 gt.ONE_RIGHT, (20, 20), (20, 20)))
-
-    def test_mode_buttons_keep_ocr_fallback_for_mission_bubble(self):
-        nodes = json.loads((ROOT / "assets/resource/base/pipeline/grade.json").read_text(encoding="utf-8"))
-        for key, label in (("Rehearsal", "リハーサル"), ("Grade", "グレード")):
-            anchor = nodes[f"SC.Grade.Anchor.Mode.{key}"]
-            self.assertEqual(anchor["recognition"], "Or")
-            self.assertEqual(anchor["any_of"], [f"SC.Grade.Anchor.Mode.{key}.Template", f"SC.Grade.Anchor.Mode.{key}.Ocr"])
-            self.assertEqual(nodes[f"SC.Grade.Anchor.Mode.{key}.Template"]["threshold"], 0.95)
-            self.assertEqual(nodes[f"SC.Grade.Anchor.Mode.{key}.TemplateRelaxed"]["threshold"], 0.82)
-            self.assertEqual(nodes[f"SC.Grade.Anchor.Mode.{key}.Label"]["expected"], [label])
 
     @unittest.skipUnless(
         maa_ready(

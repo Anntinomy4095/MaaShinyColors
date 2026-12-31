@@ -795,6 +795,11 @@ LIVE_JUDGE_BARS = ((24, 223, 107, 13), (24, 390, 107, 12), (24, 556, 107, 13))
 LIVE_JUDGE_ROWS = ((60, 245), (245, 412), (412, 580))          # y bands of the 流行 badge / ★倍 / Excellent texts
 LIVE_HAND_SLOTS = ((310, 220), (540, 220), (770, 220))         # x, width of the 3 hand cards (labels y ~600–645)
 LIVE_HAND_RAISED_Y = 622                                       # card attribute label above this y = selected card
+# White frame of a hand card, the same for every skill: rows of its top and bottom border and of its inside, x from the
+# slot (8735 private images 2026-12-31: all three cards only on W.I.N.G. Live pages; dimmed cards do not count).
+LIVE_FRAME_ROWS = ((600, 606), (612, 616), (640, 690), (706, 708))   # above, top border, portrait, bottom border
+LIVE_FRAME_X = (85, 180)                    # right of the 「LINK」 label, which covers the left end of the top border
+LIVE_FRAME_LIFT = 34
 LIVE_TOOLTIP_ROI = (300, 400, 680, 210)                       # selected card tooltip incl. the LINK layout (x 310–968)
 # 「Excellent」 appeal card (2026-10-10, wing-live-20261009/live-now.png slot 2; second demo #794–#804, #997–#998):
 # its pink icon circle holds a blue→pink→orange gradient 「Excellent」 word instead of a 「Vo.」 square, which the
@@ -807,6 +812,11 @@ LIVE_EXCELLENT_MIN_PIXELS = 10
 LIVE_SPECIAL_BOX = (120, 95, 580, 100)                         # green-sparkle card icon: y<680 excludes y>=685 bottom green glow
 LIVE_SPECIAL_MIN_PIXELS = 300                                  # live 2026-10-15: 748 green px lowered; 2026-11-30: 941 raised / 736 lowered
 LIVE_SPECIAL_RAISED_Y = 640                                    # icon centroid above this y = selected (raised ~627, lowered ~652)
+LIVE_ATTRIBUTE_BOX = (137, 45, 634, 45)     # Vo / Da / Vi icon square of a lowered card: dx, w, y, h
+LIVE_ATTRIBUTE_LIFT = 33                    # px higher on the raised card
+LIVE_ATTRIBUTE_FILL = 0.5
+LIVE_TURN_BOXES = ((8, 4, 165, 42), (125, 5, 50, 40))       # 「TURN n」 and its digit alone
+LIVE_LABEL_BOX = (133, 53, 634, 45)         # the label line in that icon for recognition without the text detector
 LIVE_EXCELLENT_TEXT_RAISED_Y = 650                             # OCR 「Excellent」 above this y = selected card
 LIVE_RANKING_PANEL = (860, 510)                                # includes the lowest rival's judgement
 _JUDGE_RGB = {"Vo": lambda r, g, b: (r > 200) & (g < 110) & (b > 60) & (b < 170),
@@ -897,10 +907,64 @@ def _special_card_pixels(image, x: int) -> bool | None:
     return bool(y + ys.mean() < LIVE_SPECIAL_RAISED_Y)
 
 
-def live_hand(texts: Texts, image=None) -> list[dict]:
+def _attribute_card_pixels(image, x: int) -> tuple[str, bool] | None:
+    """(attribute, raised) of the hand card at slot ``x`` from its icon colour: the 「Vo./Da./Vi.」 square fills one of its
+    two resting places (>= 0.56 of the pixels in recordings, <= 0.28 in the other place). None = neither (moving,
+    covered, another icon). Issue 2026-12-28/30: the OCR never read the raised card's 「Vi.」; four Lives waited and stopped."""
+    if image is None:
+        return None
+    import numpy as np
+    a = np.asarray(image)
+    if a.ndim != 3 or a.shape[0] < 720 or a.shape[1] < 1280:
+        return None
+    dx, w, y, h = LIVE_ATTRIBUTE_BOX
+    seen = []
+    for raised, top in ((False, y), (True, y - LIVE_ATTRIBUTE_LIFT)):
+        box = a[top:top + h, x + dx:x + dx + w, :3].astype(int)
+        r, g, b = box[..., 0], box[..., 1], box[..., 2]
+        fills = {"Vo": (r > 215) & (g < 130) & (b > 110) & (b < 210), "Da": (r < 110) & (g > 110) & (g < 200) & (b > 200),
+                 "Vi": (r > 220) & (g > 110) & (g < 190) & (b < 90)}
+        seen += [(attr, raised) for attr, fill in fills.items() if fill.mean() >= LIVE_ATTRIBUTE_FILL]
+    return seen[0] if len(seen) == 1 else None
+
+
+def live_card_frame(image, x: int) -> bool | None:
+    """False = a card lies in slot ``x``, True = it is raised (selected), None = no lit card frame there."""
+    if image is None:
+        return None
+    import numpy as np
+    a = np.asarray(image)
+    if a.ndim != 3 or a.shape[0] < 720 or a.shape[1] < 1280:
+        return None
+    white = a[560:710, x + LIVE_FRAME_X[0]:x + LIVE_FRAME_X[1], :3].min(axis=2) > 225
+    seen = []
+    for raised in (False, True):
+        above, top, inside, bottom = (white[lo - 560 - LIVE_FRAME_LIFT * raised:hi - 560 - LIVE_FRAME_LIFT * raised].mean()
+                                      for lo, hi in LIVE_FRAME_ROWS)
+        if top >= 0.9 and bottom >= 0.7 and inside <= 0.6 and above <= 0.2:
+            seen.append(raised)
+    return seen[0] if len(seen) == 1 else None
+
+
+def live_label_attribute(texts: Texts) -> str | None:
+    """Vo / Da / Vi of one recognised label line (「Vi.」 also reads 「vi.」, or 「via」 with the note icon)."""
+    m = re.match(r"(?i)(v[oi]|da)", _clean(texts[0][0])) if len(texts) == 1 else None
+    return m.group(1).capitalize() if m else None
+
+
+def live_hand(texts: Texts, image=None, read_line: Callable | None = None) -> list[dict]:
     """Hand cards by slot: attribute label (「Vo.」/「Da.」/「Vi.」, or "All" for the 「Excellent」 appeal card read
-    from OCR or, with pixels, from its icon colours) and ``raised`` (the selected card sits higher)."""
+    from OCR or, with pixels, from its icon colours) and ``raised`` (the selected card sits higher).
+
+    The text detector skips some labels (16 of 134 icons in private Live frames 2026-12-31, enlarged or not); a Live
+    then waited for minutes. ``read_line(roi)`` recognises the line at the icon's fixed place without the detector: a
+    label that agrees with the icon colour is that card (``by_icon``; 134 of 134, none on other pages).
+
+    The cards lie at fixed places, so a card whose icon nobody recognises is still a card: with all three frames lit it
+    is 「Unread」 (wing_live_policy.UNREAD) instead of missing, and its skill is read from the tooltip after a tap."""
     hand = []
+    frames = [live_card_frame(image, x) for x, _ in LIVE_HAND_SLOTS]
+    dealt = None not in frames and frames.count(True) <= 1
     for x, w in LIVE_HAND_SLOTS:
         labels = [(b, m.group(1)) for t, b in texts for m in [re.fullmatch(r"(Vo|Da|Vi)\.?", _clean(t))]
                   if m and x <= b[0] < x + w and 585 <= b[1] <= 660]
@@ -925,6 +989,24 @@ def live_hand(texts: Texts, image=None) -> list[dict]:
             if special is not None:
                 hand.append({"slot": slot, "attribute": "Other", "raised": special})
                 continue
+            # Only the selected card, and only when its skill tooltip names the same attribute: turn banners and cut-ins
+            # also show lowered icons (Grade frames 2026-12-23), and those must stay unread.
+            icon = _attribute_card_pixels(image, x) if not excellent else None
+            if icon is not None and icon[1]:
+                from agent.core import wing_live_policy as wlp
+                tip = wlp.parse_tooltip(texts) or {}
+                if tip.get("multiplier") and tip.get("attribute") == icon[0]:
+                    hand.append({"slot": slot, "attribute": icon[0], "raised": True})
+                    continue
+            if icon is not None and read_line is not None:
+                dx, width, y, h = LIVE_LABEL_BOX
+                line = read_line((x + dx, y - (LIVE_ATTRIBUTE_LIFT if icon[1] else 0), width, h))
+                if live_label_attribute(line) == icon[0]:
+                    hand.append({"slot": slot, "attribute": icon[0], "raised": icon[1], "by_icon": True})
+                    continue
+        if dealt:
+            hand.append({"slot": slot, "attribute": "Unread", "raised": frames[slot - 1], "by_icon": True})
+            continue
         hand.append({"slot": slot, "attribute": None, "raised": None})
     return hand
 
@@ -960,6 +1042,23 @@ def live_rivals(texts: Texts) -> dict:
     return out
 
 
+def _live_banner(joined) -> bool:
+    """A turn / skill banner over the stage: the cards behind it cannot be played yet."""
+    px, py = LIVE_RANKING_PANEL      # rivals' judgement labels beside the ranking (live-now.png 「Perfect」 x878)
+    return any(re.search(r"Appeal|Start|Bonus|Live ?Sk|Perfect!|Memory", t) and b[1] < 560 and 200 < b[0] < 1000
+               and not (b[0] >= px and b[1] < py) for t, b in joined)
+
+
+def live_open_tooltip(texts: Texts) -> dict | None:
+    """The skill box of a selected card while no raised card is recognised: which card it is, only the last tap knows."""
+    from agent.core import wing_live_policy as wlp
+    joined = [(_clean(t), b) for t, b in texts]
+    if live_phase(texts, []) == "timing" or _live_banner(joined):
+        return None
+    tip = wlp.parse_tooltip(texts) or {}
+    return tip if tip.get("multiplier") is not None else None
+
+
 def live_phase(texts: Texts, hand: list[dict]) -> str | None:
     """select_card | select_judge | timing | None (animation / unknown: never act).
 
@@ -970,9 +1069,7 @@ def live_phase(texts: Texts, hand: list[dict]) -> str | None:
         return "timing"
     if any(re.search(r"Ready", t) for t, _ in joined):
         return "timing"
-    px, py = LIVE_RANKING_PANEL      # rivals' judgement labels beside the ranking (live-now.png 「Perfect」 x878)
-    if any(re.search(r"Appeal|Start|Bonus|Live ?Sk|Perfect!|Memory", t) and b[1] < 560 and 200 < b[0] < 1000
-           and not (b[0] >= px and b[1] < py) for t, b in joined):
+    if _live_banner(joined):
         return None
     raised = [c["raised"] for c in hand]
     if raised.count(True) == 1:
@@ -984,24 +1081,31 @@ def live_phase(texts: Texts, hand: list[dict]) -> str | None:
             if not tip.get("multiplier") or attr not in (wlp.ALL, tip.get("attribute")) or not attr:
                 return None
         return "select_judge"
-    if all(c["attribute"] is not None and c["raised"] is False for c in hand):
+    if hand and all(c["attribute"] is not None and c["raised"] is False for c in hand):
         return "select_card"
     return None
 
 
-def read_live(texts: Texts, image) -> dict:
+def read_live(texts: Texts, image, read_line: Callable | None = None) -> dict:
     """Live readings for the navigator: auto/speed, turn, phase, memory gauge and a ``live_state`` dict for
     ``wing_audition.LiveState.from_dict`` (judges, hand, our mental/stars). Unknown values are None."""
     out = parse_live([(t, b) for t, b in texts if b[0] >= 1000 and b[1] < 90])
     turn = [int(_clean(t)) for t, b in texts if re.fullmatch(r"\d{1,2}", _clean(t)) and 120 <= b[0] <= 175
             and b[1] < 30]
     out["turn"] = turn[0] if len(turn) == 1 else None
+    if not turn and read_line is not None and any(re.match(r"TURN", _clean(t)) and b[0] < 60 and b[1] < 30 for t, b in texts):
+        # The detector also skips the lone digit (8 of 10 private frames): label and digit lines must agree.
+        lines = [read_line(roi) for roi in LIVE_TURN_BOXES]
+        found = [re.fullmatch(r"(?:TURN)?(\d{1,2})", _clean(line[0][0])) if len(line) == 1 else None for line in lines]
+        if all(found) and found[0].group(1) == found[1].group(1):
+            out["turn"] = int(found[0].group(1))
     mem = [int(m.group(1)) for t, b in texts for m in [re.fullmatch(r"(\d{1,3})%", _clean(t))]
            if m and b[0] >= 1140 and b[1] >= 600]
     out["memory_gauge"] = mem[0] if len(mem) == 1 and mem[0] <= 100 else None
-    hand = live_hand(texts, image)
+    hand = live_hand(texts, image, read_line)
     judges = live_judges(image, texts)
     out["live_phase"] = live_phase(texts, hand)
+    out["hand_by_icon"] = any(c.get("by_icon") for c in hand)
     out["selected_card"] = next((c["slot"] for c in hand if c["raised"]), None)
     rivals = live_rivals(texts)
     out["judges_present"] = [j["attribute"] for j in judges or () if j["present"]] if judges is not None else None
@@ -1022,6 +1126,7 @@ def read_live(texts: Texts, image) -> dict:
     out["hand_sigs"] = [None if c["raised"] or c["attribute"] is None else wlp.card_signature(image, c["slot"])
                         for c in hand]
     out["tooltip"] = wlp.parse_tooltip(texts) if out["live_phase"] == "select_judge" else None
+    out["open_tooltip"] = live_open_tooltip(texts) if out["live_phase"] is None else None
     return out
 
 
@@ -1326,17 +1431,18 @@ def ex_list_cut(image) -> bool | None:
     return (band(570) > 20 and band(545) < 10) or band(100) > 20
 
 
-def parse_reward_detail(texts: Texts) -> dict | None:
+def parse_reward_detail(texts: Texts, page: Mapping | None = None) -> dict | None:
     """Selected book in the 獲得報酬 detail pane -> knowhow_books.parse_detail_panel fields plus ``max_level`` and
     ``rows_partial`` (the list may scroll: a row near the bottom edge means more rows can be hidden). None when the
-    pane shows no book (「ノウハウブックを選択してください」) or no title was read."""
+    pane shows no book (「ノウハウブックを選択してください」) or no title was read. ``page``: the pane already parsed
+    (wing_reward_books.pane_page)."""
     from agent.core import knowhow_books as kb
     x0, y0, w, h = REWARD_DETAIL_PANE
     shifted = [(t, (b[0] - REWARD_DETAIL_DX, b[1], b[2], b[3])) for t, b in texts
                if x0 <= b[0] + b[2] / 2 <= x0 + w and y0 <= b[1] + b[3] / 2 <= y0 + h]
     if any(kb.DETAIL_EMPTY in _clean(t) for t, _ in shifted):
         return None
-    panel = kb.parse_detail_panel(shifted)
+    panel = page or kb.parse_detail_panel(shifted)
     if not panel.get("title"):
         return None
     levels = [r["level"] for r in panel["rows"] if isinstance(r.get("level"), int)]
@@ -1373,7 +1479,31 @@ def parse_reward_reroll_dialog(before: Texts, after: Texts) -> dict | None:
     return {"stamina_before": old, "stamina_after": new, "stamina": old - new}
 
 
-def read_end(screen: str, texts: Texts, sp_lost_texts: Texts = (), image=None) -> dict:
+REWARD_SELL_TILE = (320, 178, 107, 107)          # first book of the 売却確認 dialog (native frame 2026-12-31)
+REWARD_SELL_REST = (440, 178, 540, 107)          # where the next books of its row would be; flat for one book
+
+
+def parse_sell_dialog(texts: Texts, image) -> dict:
+    """売却確認: 「売却後マニー 18,414,879（+31）」 -> after / gain, and ``books`` = 1 for exactly one tile (None otherwise)."""
+    import numpy as np
+    joined = "".join(_clean(t) for t, b in sorted(texts, key=lambda v: v[1][0]))
+    match = re.fullmatch(r"(\d{1,3}(?:[,.]\d{3})*)[(（]\+(\d{1,3}(?:[,.]\d{3})*)[)）]?", joined)
+    number = lambda text: int(re.sub(r"\D", "", text))  # noqa: E731
+    books = None
+    if image is not None:
+        std = lambda x, y, w, h: float(np.asarray(image[y + 15:y + h - 16, x:x + w], dtype=np.float32).std())  # noqa: E731
+        if std(*REWARD_SELL_TILE) >= REWARD_TILE_STD_MIN and std(*REWARD_SELL_REST) < 6:
+            books = 1
+    return {"books": books, "after": number(match[1]) if match else None, "gain": number(match[2]) if match else None}
+
+
+def parse_sell_result(texts: Texts) -> int | None:
+    """「31マニーを獲得しました」 -> 31."""
+    match = re.search(r"(\d{1,3}(?:[,.]\d{3})*)マニーを獲得", "".join(_clean(t) for t, _ in texts))
+    return int(re.sub(r"\D", "", match[1])) if match else None
+
+
+def read_end(screen: str, texts: Texts, sp_lost_texts: Texts = (), image=None, ocr=None) -> dict:
     """End-of-Produce readings for ``agent.core.produce_end.READING_FIELDS`` (second demo #2730/#2735 社長からの評価,
     #2736 フェスアイドル誕生; the other end screens have no native sample yet, so their fields stay unread). Always
     returns the whole-frame OCR ``texts`` (destructive-marker check) and ``dialog`` (a modal over the page; decided
@@ -1403,7 +1533,9 @@ def read_end(screen: str, texts: Texts, sp_lost_texts: Texts = (), image=None) -
             out["knowhow_books"] = parse_reward_books(texts) or None
             out["reward_items"] = reward_items(image)
             out["reward_selected"] = reward_selected(image, out["reward_items"])
-            out["reward_book"] = parse_reward_detail(texts)
+            from agent.core import wing_reward_books
+            out["reward_page"] = wing_reward_books.pane_page(texts, image, ocr)
+            out["reward_book"] = parse_reward_detail(texts, out["reward_page"])
         else:
             out["ex_skills"] = parse_reward_ex(texts, image) or None
             # The list scrolls (third demo #688 -> #693: 9 skills). A row cut at the bottom edge or a list not at its
@@ -1820,7 +1952,8 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         from agent.core import wing_skill_panel as wsp
         out["replace"] = wsp.parse_replace_dialog(T("SC.Wing.Read.ReplaceDialog.Body"))
     elif screen == "Live":
-        out.update(read_live(T("SC.Wing.Read.Live.Full"), frame.image))
+        out.update(read_live(T("SC.Wing.Read.Live.Full"), frame.image, lambda roi: evaluator.backend.ocr(
+            {"roi": list(roi), "threshold": 0.5, "only_rec": True}, frame)))
         tip = out.get("tooltip")
         if out.get("live_phase") == "select_judge" and (not tip or tip.get("multiplier") is None):
             # 2026-10-28 live (かわいいひと 「Vocal2.5倍アピール[興味無視]/興味0.7倍[1ターン]」): the whole-frame OCR merged the
@@ -1839,7 +1972,10 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         out["sp"] = read_fes_sp(T)
         out.update(read_end(screen, T("SC.Wing.Read.End.Full")))
     elif screen in ("Reward", "RewardDetail"):
-        out.update(read_end(screen, T("SC.Wing.Read.End.Full"), image=frame.image))
+        backend = evaluator.backend
+        while not hasattr(backend, "read_rgb") and hasattr(backend, "inner"):
+            backend = backend.inner
+        out.update(read_end(screen, T("SC.Wing.Read.End.Full"), image=frame.image, ocr=getattr(backend, "read_rgb", None)))
         info = parse_reward_reroll(T("SC.Wing.Read.Reward.Reroll"))
         # The disabled 0/1 is needed to verify completion; only a bright blue 1/1 can start a re-roll.
         bright = "SC.Wing.Anchor.Reward.BrightOK"
@@ -1851,6 +1987,12 @@ def read_screen(screen: str | None, evaluator: Evaluator, frame: Frame, static: 
         out["texts"] = [t for t, _ in T("SC.Wing.Read.End.Full")]
         out["reroll_dialog"] = parse_reward_reroll_dialog(T("SC.Wing.Read.RewardReroll.Before"),
                                                            T("SC.Wing.Read.RewardReroll.After"))
+    elif screen == "RewardSellConfirm":
+        out["texts"] = [t for t, _ in T("SC.Wing.Read.End.Full")]
+        out["sell_dialog"] = parse_sell_dialog(T("SC.Wing.Read.RewardSell.Money"), frame.image)
+    elif screen == "RewardSellResult":
+        out["texts"] = [t for t, _ in T("SC.Wing.Read.End.Full")]
+        out["sell_gained"] = parse_sell_result(T("SC.Wing.Read.RewardSell.Gained"))
     elif screen in BATCH_C_SCREENS:
         out.update(read_batch_c(screen, T, frame))
     elif screen == "UnitCheck":         # mid-Produce プロデュースユニット確認: same card icons as ユニット編成 (#239)

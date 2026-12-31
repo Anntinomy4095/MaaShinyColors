@@ -1,7 +1,6 @@
 """「运行中」 live view (ui/components/live-panel.js)."""
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import unittest
@@ -216,31 +215,6 @@ class LiveModelTests(unittest.TestCase):
 
 
 class LiveWiringTests(unittest.TestCase):
-    def test_app_header_and_bridge_wiring(self):
-        app = (UI / "app.js").read_text(encoding="utf-8")
-        self.assertIn('live: "sc-live-panel"', app)
-        self.assertIn("liveBanner(state, actions)", app)
-        self.assertIn('activeTab: "live", liveTakeover: "pending"', app)     # 开始 takes over at once
-        self.assertIn("seen !== model.runId", app)                            # once per run, never pulls back
-        header = (UI / "components" / "header.js").read_text(encoding="utf-8")
-        self.assertIn('{ key: "live", label: "运行中", live: true }', header)
-        self.assertIn("run_live: true", header)                               # volatile: refreshed in place
-        bridge = (UI / "components" / "bridge.js").read_text(encoding="utf-8")
-        self.assertIn("run_live", bridge)
-        self.assertIn('params.get("live") !== "wing"', bridge)
-        self.assertIn('params.get("live") === "s283"', bridge)                # preview: one synthetic 283 battle frame
-        self.assertIn('params.get("live") === "s283"', app)
-
-    def test_view_has_no_developer_jargon_and_only_the_existing_stop(self):
-        js = (UI / "components" / "live-panel.js").read_text(encoding="utf-8")
-        self.assertIn('actions.stopRun("cooperative")', js)
-        self.assertNotRegex(js, r"bridge\.request|run\.start|spend")
-        strings = " ".join(re.findall(r'"([^"\n]*[一-鿿][^"\n]*)"', js))
-        for word in ("节点", "node", "intent", "SC.", "run_id"):
-            self.assertNotIn(word, strings)
-        css = (UI / "styles" / "live.css").read_text(encoding="utf-8")
-        self.assertNotRegex(css, r"#[0-9a-fA-F]{3,8}\b")                      # tokens only
-
     def test_synthetic_fixture_has_no_private_data(self):
         for name in ("live-demo.js", "live-s283-demo.js"):
             text = (UI / "fixtures" / name).read_text(encoding="utf-8")

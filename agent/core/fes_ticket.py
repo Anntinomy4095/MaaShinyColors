@@ -53,6 +53,14 @@ def _name(text):
     return re.sub(r"[一－\-―]", "ー", re.sub(r"\s+", "", text or ""))
 
 
+def _field(vision, image, key, box):
+    """One field of a ticket dialog; a reading of another format (a number read as nothing) is read again."""
+    known = {"name": lambda text: _name(text) == TICKET_NAME,
+             "rights": lambda text: re.match(r"[0-9]{1,2}/[0-9]{1,2}", text or ""),
+             "then": lambda text: re.match(r"[0-9]{1,3}[(（]?", text or "")}
+    return tc.text_as(vision, image, box, known.get(key, _digits), 0.6)
+
+
 def tickets_needed(task, config, rights, cap, runs_left=None):
     """How many 1-right tickets this task needs now (0: enough rights, or the cap cannot buy one more run)."""
     current = rights[0]
@@ -171,7 +179,7 @@ class FesTicketRuntime(task_custom.TaskRuntime):
 
     # -- reading
     def main_rights(self, vision, image):
-        return tc.ratio(vision.number(image, mt.RIGHTS_FIELD, "light", mt.RIGHTS_PATTERN))
+        return tc.ratio(tc.rights_text(vision, image, mt.RIGHTS_FIELD, mt.RIGHTS_PATTERN))
 
     def home_rights(self, context, image):
         from agent.core import item_inventory as ii
@@ -192,7 +200,7 @@ class FesTicketRuntime(task_custom.TaskRuntime):
         if self._cache[0] == key:
             return self._cache[1]
         vision = self.vision(context)
-        text = {k: vision.text(image, box, 0.6) for k, box in BOXES.items()}
+        text = {k: _field(vision, image, k, box) for k, box in BOXES.items()}
         ratio = re.match(r"([0-9]{1,2})/([0-9]{1,2})", text["rights"] or "")
         view = {"name": _name(text["name"]), "count": _digits(text["count"]), "owned": _digits(text["owned"]),
                 "after": _digits(text["after"]), "rights": (int(ratio[1]), int(ratio[2])) if ratio else None}
@@ -299,7 +307,7 @@ class FesTicketRuntime(task_custom.TaskRuntime):
     def read_confirm(self, context, image, boxes=CONFIRM_BOXES):
         """「使用確認」 or 「使用結果」: item, owned -> after, rights before -> then."""
         vision = self.vision(context)
-        text = {k: vision.text(image, box, 0.6) for k, box in boxes.items()}
+        text = {k: _field(vision, image, k, box) for k, box in boxes.items()}
         then = re.match(r"([0-9]{1,3})[(（]?", text["then"] or "")
         return {"name": _name(text["name"]), "owned": _digits(text["owned"]), "after": _digits(text["after"]),
                 "before": _digits(text["before"]), "then": int(then[1]) if then else None}

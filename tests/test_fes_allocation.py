@@ -202,15 +202,6 @@ class DefaultsConsistencyTests(unittest.TestCase):
                                      gt.GradeConfig)
         self.assertEqual((bulk.grade_runs, bulk.bulk_count), (4, 5))
 
-    def test_daily_preset_runs_grade_before_all_in_match(self):
-        preset = self.interface.presets["daily"]["task"]
-        names = [t["name"] for t in preset]
-        self.assertLess(names.index("GradeFes"), names.index("MatchSkip"))
-        match = next(t for t in preset if t["name"] == "MatchSkip")
-        self.assertEqual(match["option"]["Match次数"], "全部用完")
-
-
-
 def isolate_grade_ledger(test):
     """The preflight reads today's Grade ledger (grade_task.daily_progress); use an empty private one, never the real
     run_logs (2026-10-23: a day with real Grade matches made these expectations depend on the user's play)."""

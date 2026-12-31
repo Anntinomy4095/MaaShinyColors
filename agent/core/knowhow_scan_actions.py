@@ -520,6 +520,9 @@ class KnowhowScanRuntime:
         """Terminal node of every failure path: keep what was read (flagged partial) and report once."""
         del context
         reason = p.get("reason", "stop")
+        final = getattr(self.session, "final", None)
+        if reason == "halted" and final is not None and final.reason:
+            reason = final.reason       # the scan's own reason (e.g. direction_not_desc), shown to the user
         if self.outcome is None:
             if self.session is not None and self.result is None and (
                     self.session.books or getattr(self.session, "grid", None)
@@ -568,10 +571,12 @@ def keep_summary(keep) -> dict | None:
     titles = {v.get("grid_index"): v.get("title") for v in keep.get("verdicts") or ()}
     return {"settings": keep.get("settings"), "outcome": keep.get("outcome"), "sell_executor": keep.get("sell_executor"),
             "locked": [{"grid_index": i, "title": titles.get(i)} for i in keep.get("locked") or ()],
+            "sold": [{"grid_index": i, "title": titles.get(i)} for i in keep.get("sold") or ()], "money": keep.get("money"),
             "would_sell": [{"grid_index": i, "title": titles.get(i)} for i in keep.get("would_sell") or ()],
             "uncertain": keep.get("uncertain"), "presses": keep.get("presses"), "counts_ok": keep.get("counts_ok"),
             "synced": keep.get("synced"),
-            "verdicts": [{k: v.get(k) for k in ("grid_index", "title", "action", "reason", "text")}
+            # ``needs``: knowhow_keep.target_hits reads the filled entries from this report (W.I.N.G. 连跑)
+            "verdicts": [{k: v.get(k) for k in ("grid_index", "book", "title", "action", "reason", "text", "needs")}
                          for v in keep.get("verdicts") or ()]}
 
 

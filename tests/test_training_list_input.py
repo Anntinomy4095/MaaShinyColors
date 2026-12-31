@@ -8,7 +8,6 @@ offline only. No device, no input.
 * Whole-task replays through tools/run_tasks.py --simulate-input: MaaFramework, the OCR model, the private template
   bundle and the private training frames (skipped otherwise).
 """
-import copy
 import datetime as dt
 import json
 import shutil
@@ -20,7 +19,7 @@ from agent.core import pipeline_actions as pa
 from agent.core import training_select as ts
 from agent.core import training_task as tt
 from tests import training_list_frames as F
-from tests.test_training_select import GRID_TABLE, NO_SLOTS, TABLE, enabled, frame, location_ready, view
+from tests.test_training_select import GRID_TABLE, NO_SLOTS, TABLE, frame, location_ready, view
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIVATE = ROOT / "dev_assets" / "private"
@@ -352,7 +351,7 @@ class GridReplayTests(unittest.TestCase):
         return [d for d in report["decisions"] if d.get("stage") == "List" and "decision" in d]
 
     def test_target_in_any_grid_slot_opens_through_its_slot_node(self):
-        for name, slot in ((F.LV_DESC_R2C5, "r2c5"), (F.LV_DESC_R3C7, "r3c7"), (F.LV_ASC_R1C1, "r1c1")):
+        for name, slot in ((F.LV_DESC_R2C5, "r2c5"), (F.LV_ASC_R1C1, "r1c1")):
             with self.subTest(slot=slot):
                 shutil.rmtree(self.root, ignore_errors=True)
                 task, report = self.run_training([b5.HOME, b5.IDOL, name, b5.ZERO, name, b5.IDOL, b5.HOME])

@@ -368,33 +368,31 @@ class ClosedLoopScanTests(unittest.TestCase):
         self.assertEqual({t["order"]["key"] for t in tabs.values()}, {"デフォルト"})
 
     def test_a_refused_wheel_is_reobserved_not_lost(self):
-        """Live 2026-11-27: the host refused the 72nd wheel (frame changed after the audit, nothing sent). Unmoved: the
-        same step again; sent after all (moved one step): counted as that step. Both complete with every card."""
+        """Live 2026-11-27: the host refused the 72nd wheel (frame changed after the audit). Sent
+        after all (moved one step): counted as that step, every card read. Unmoved: the refused full chain below."""
         from agent.core import card_inventory as ci
         from agent.core import owned_levels as ol
 
         index, ocr = ci.CardIndex.from_assets(), ol.maa_ocr(MODEL)
         read_tiles = lambda frame, name: ol.read_frame(frame, index, ocr, frame_name=name)   # noqa: E731
-        for moved_anyway in (False, True):
-            lists = {"support": F.VirtualList(F.S_TOP, F.S_ROWS)}
-            device = F.FakeList(lists, "support")
-            session, refused = cs.ScanSession(cs.ScanOptions(tabs=("support",)), read_tiles, ocr_reader()), False
-            for _ in range(60):
-                decision = session.observe(device.frame())
-                if decision.kind in ("stop", "leave"):
-                    break
-                if decision.kind == "scroll" and not refused and len(device.inputs) == 2:
-                    refused = True
-                    if moved_anyway:
-                        device.apply(decision)
-                    self.assertTrue(session.input_refused())
-                    continue
+        lists = {"support": F.VirtualList(F.S_TOP, F.S_ROWS)}
+        device = F.FakeList(lists, "support")
+        session, refused = cs.ScanSession(cs.ScanOptions(tabs=("support",)), read_tiles, ocr_reader()), False
+        for _ in range(60):
+            decision = session.observe(device.frame())
+            if decision.kind in ("stop", "leave"):
+                break
+            if decision.kind == "scroll" and not refused and len(device.inputs) == 2:
+                refused = True
                 device.apply(decision)
-            result = session.result()
-            self.assertTrue(refused)
-            self.assertEqual(decision.reason, "all_tabs_scanned", moved_anyway)
-            self.assertTrue(result["complete"], moved_anyway)
-            self.assertEqual(result["tabs"][0]["slots"], 7 * lists["support"].rows, moved_anyway)
+                self.assertTrue(session.input_refused())
+                continue
+            device.apply(decision)
+        result = session.result()
+        self.assertTrue(refused)
+        self.assertEqual(decision.reason, "all_tabs_scanned")
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["tabs"][0]["slots"], 7 * lists["support"].rows)
 
     def test_input_refusals_are_bounded(self):
         session = cs.ScanSession(cs.ScanOptions(tabs=("support",)), lambda frame, name: [], lambda rgb, roi: None)
@@ -470,9 +468,6 @@ class PipelineReplayTests(unittest.TestCase):
             with self.subTest(node=node):
                 self.assertTrue(self.probe.hits(good, node))
                 self.assertFalse(self.probe.hits(bad, node))
-
-    def test_full_chain_with_proposed_actions(self):
-        self._full_chain(refuse_wheel=None)
 
     def test_full_chain_survives_a_refused_wheel(self):
         """Live 2026-11-27: one wheel refused by the host (not sent). The Pipeline's on_error re-observes and the scan

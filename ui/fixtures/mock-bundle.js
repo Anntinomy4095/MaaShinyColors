@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.2.2",
-    "version": "0.2.2",
+    "title": "MaaShinyColors v0.2.3",
+    "version": "0.2.3",
     "interface_version": 2
   },
   "run_config": {
@@ -5867,7 +5867,7 @@ export const annotations = {
         "库存有1本就卖": "库存≥1"
       },
       "case_notes": {
-        "只卖没用的书": "没有想要的条目，其余条目书库里都有同等或更高 Lv。",
+        "只卖没用的书": "没有想要的条目，其余条目是 Lv1 或书库里已有同等 Lv。",
         "库存够3本就卖": "想要的条目书库里已有 3 本同等或更高 Lv，其余条目同上。",
         "库存有1本就卖": "想要的条目书库里已有 1 本同等或更高 Lv，其余条目同上。"
       }

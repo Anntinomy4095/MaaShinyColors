@@ -72,6 +72,30 @@ class GeometryTests(unittest.TestCase):
         two = [n for n, slot in zip(panel_nodes(), wsp.SLOTS) if slot not in wsp.INNER_RING[:4]]
         self.assertEqual(wsp.read_panel(two)["reason"], "inner_ring_mismatch")
 
+    def test_costs_of_the_board_centre_it_when_the_ring_is_unread(self):
+        """2026-12-31 live: four of the six 「SP: 0」 ring labels unread, 177 SP left unspent before the semifinal."""
+        for cut in (0, 10):                       # a card that costs 10 SP less per node
+            costs = {s: (wsp.ring_cost(s) - (cut if s[0] > 0 else 0), "open") for s in wsp.SLOTS}
+            costs.update({s: (0, "learned") for s in wsp.INNER_RING})
+            board = [n for n, s in zip(panel_nodes(costs), wsp.SLOTS) if s not in wsp.INNER_RING[:4]]
+            self.assertTrue(wsp.read_panel(board)["canonical"], cut)
+            for i, k in ((0, 2), (0, -2), (1, 1), (1, -1), (-1, 1), (-1, -1), (2, 0), (-2, 0), (0, 4), (2, 2), (-3, 1)):
+                moved = [{**n, "label": (round(n["label"][0] + i * wsp.LATTICE_DX), round(n["label"][1] + k * wsp.LATTICE_DY),
+                                         *n["label"][2:])} for n in board]
+                self.assertFalse(wsp.read_panel(moved)["canonical"], (cut, i, k))
+        learned = [{**n, "cost": 0, "state": "learned"} for n in board]       # nothing left that tells the ring
+        self.assertFalse(wsp.read_panel(learned)["canonical"])
+
+    @needs_frames("wing_samples/2026-12-31/sp-ring-labels-unread.png")
+    def test_ring_labels_unread_on_the_native_frame(self):
+        from agent.core import wing_screen as wsc
+        from tests.maa_probe import ocr_items, rgb
+        path = str(ROOT / "dev_assets/private/wing_samples/2026-12-31/sp-ring-labels-unread.png")
+        evaluator = wsc.Evaluator(wsc.load_nodes(), wsc.BoxBackend(), {"SC.Wing.State": lambda p, f: True})
+        frame = wsc.Frame([(i["text"], tuple(i["box"])) for i in ocr_items(path)], lambda: rgb(path), key=path)
+        read = wsc.read_screen("Review", evaluator, frame)
+        self.assertEqual((read["sp"], read["panel"]["canonical"]), (177, True))
+
     def test_centered_panel_accepts_fifteen_sp(self):
         # Issue #1: the left inner node costs 15 SP on an otherwise centered panel.
         costs = {slot: (cost, "open") for slot, cost in zip(wsp.INNER_RING, (20, 20, 15, 20, 20, 10))}
@@ -505,6 +529,27 @@ class NativeFrameTests(unittest.TestCase):
         self.assertIn(resumed.intent, centered["panel"]["slots"])
         self.assertEqual(resumed.reason, "sp_inspect")
 
+    @needs_frames("wing_samples/2026-12-31/learn-confirm-tall.png", "wing_samples/2026-12-31/learn-confirm.png")
+    def test_learn_confirm_at_both_heights(self):
+        """2026-12-31 live: a skill sharing its panel with another adds two red lines (one says 削除). The taller dialog
+        was taken for a deletion dialog and stopped the run; the OK / キャンセル rects have to fit both heights."""
+        from agent.core import wing_screen as wsc
+        from tests.maa_probe import ocr_items, rgb
+        for name, cost, before, buttons in (("learn-confirm.png", 20, 447, (488, 563)),
+                                            ("learn-confirm-tall.png", 50, 327, (542, 618))):
+            path = str(ROOT / "dev_assets/private/wing_samples/2026-12-31" / name)
+            image = rgb(path)
+            frame = wsc.Frame([(i["text"], tuple(i["box"])) for i in ocr_items(path)], lambda: image, key=name)
+            classifier = wsc.ScreenClassifier(customs={"SC.Wing.State": lambda p, f: True})
+            self.assertEqual(classifier.classify(frame).screen, "LearnConfirm", name)
+            read = wsc.read_screen("LearnConfirm", classifier.evaluator, frame)["learn_confirm"]
+            self.assertEqual((read["cost"], read["sp_before"], read["sp_after"]), (cost, before, before - cost), name)
+            self.assertTrue(read["name"], name)
+            self.assertTrue(wsp.box_inside(read["ok_box"], wsp.LEARN_OK_AREA), name)
+            for intent in ("learn_ok", "learn_cancel"):
+                _, y, _, h = nav.TARGETS[intent][0]
+                self.assertTrue(buttons[0] < y and y + h < buttons[1], (name, intent))
+
     @needs_frames("recordings/wing-demo3-20261006-1643-03/frame-000397.png")
     def test_info_bar_and_dialogs(self):
         r = self.read(DEMO3, OCR3, 397, "Review")
@@ -512,8 +557,9 @@ class NativeFrameTests(unittest.TestCase):
                          ("cap_up", 25.0, {"cost": 20, "state": "learnable"}))
         r = self.read(DEMO3, OCR3, 424, "Review")
         self.assertEqual((r["skill_text"]["multiplier"], r["skill_info"]["cost"]), (3.0, 20))
-        self.assertEqual(self.read(DEMO3, OCR3, 426, "LearnConfirm")["learn_confirm"],
-                         {"cost": 20, "sp_before": 86, "sp_after": 66, "name": "あなたと、月の満ちる頃"})
+        confirm = self.read(DEMO3, OCR3, 426, "LearnConfirm")["learn_confirm"]
+        self.assertTrue(wsp.box_inside(confirm.pop("ok_box"), wsp.LEARN_OK_AREA))
+        self.assertEqual(confirm, {"cost": 20, "sp_before": 86, "sp_after": 66, "name": "あなたと、月の満ちる頃"})
         rows = self.read(DEMO3, OCR3, 428, "ForgetSelect")["forget_rows"]
         self.assertEqual([r["multiplier"] for r in rows], [1.0, 1.0, 1.0, 0.0])
         self.assertEqual(wsp.choose_forget(rows, 3.0, "Vo")["row"], 4)
@@ -567,7 +613,7 @@ class Issue3ReviewPerformanceAndRecoveryTests(unittest.TestCase):
         with mock.patch("agent.core.wing_nav.card_idol_name", return_value="八宮めぐる") as spy:
             nodes = rt._sp_nodes(graph, slots, known, [], sp=100, lookahead=False)
         self.assertEqual(len(nodes), 6)
-        self.assertEqual(spy.call_count, 4)   # hoisted outside loop: 4 S-cards total, not 4 * 6
+        self.assertLessEqual(spy.call_count, 5)   # hoisted outside loop: P + 4 S cards, not 4 * 6
 
     def test_slow_requeue_rollback_does_not_resurrect_confirmed_learning_and_caps_reused(self):
         from unittest import mock

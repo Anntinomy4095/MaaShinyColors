@@ -5,25 +5,15 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 import heapq
 from math import comb
-import re
 
 from ..support_effects import event_probability_scale, room_placements, support_skill_expectation
 from ..team_slot_rules import is_ur_support
-from .growth import BASE, UNIT_MEMBERS, GrowthConfig, _default_actions, _passive_supported, _traversable, idol_key, passive_turn_buff
+from .growth import (BASE, GrowthConfig, _default_actions, _passive_supported, _traversable, center, idol_key, passive_spec,
+                     passive_turn_buff)
 from .models import ATTRIBUTES, ROOMS, CardFeatures, LiveSkill, Panel
 from .skill_identity import panel_skill_identity, strict_live_identity
 
 
-_STAT = {"Vocal": "Vo", "Dance": "Da", "Visual": "Vi"}
-_ATTRIBUTE = "|".join(_STAT)
-_PLAIN_BUFF = re.compile(
-    rf"passive requires battle interpreter: ((?:{_ATTRIBUTE})(?:&(?:{_ATTRIBUTE}))*)(\d+)%UP / "
-    r"\[条件:([^\]]+)\] \[確率:(\d+)%\] \[最大:(\d+)回\]"
-)
-_ON_STAGE = re.compile(r"(?:(\d+)ターン以降)?(.+?)がライブに参加している場合")
-_UNIT_COUNT = re.compile(r"編成アイドルの所属ユニットが(\d+)種類(以上|以下)の場合")
-_STACKS = re.compile(rf"({_ATTRIBUTE})UPが(?:(\d+)個以上)?付与されている場合")
-_HISTORY = re.compile(r"(?:(\d+)ターン以降)?履歴に1ジャンル以下(?:又は3ジャンル以上)?")
 _GOALS = ("true_end", "fans", "win")
 _ROOM_SPEND = (15, 15, 15, 20, 20, 5)
 _PASSIVE_TURNS = 6
@@ -60,7 +50,8 @@ class _Move:
 @dataclass(frozen=True, slots=True)
 class _Passive:
     strength: float
-    roster: tuple[str, ...] = ()
+    rosters: tuple[tuple[str, ...], ...] = ()
+    absent: tuple[str, ...] = ()
     unit_limit: tuple[int, str] | None = None
     stack_attr: str | None = None
     stack_count: int = 0
@@ -323,40 +314,29 @@ def _support(c: CardFeatures, primary: str, cfg: GrowthConfig, phase: _Phase) ->
 
 
 def _move(skill: LiveSkill, primary: str, identity: str | None = None) -> _Move:
-    power = float(skill.components.get(primary, 0)) + skill.excellent
+    power = (float(skill.components.get(primary, 0)) + skill.excellent) * skill.reach
     return _Move(identity or skill.id, power, skill.buff_attribute if not skill.unsupported else None,
                  skill.buff_turns if not skill.unsupported and skill.buff_amount > 0 else 0, skill.id)
 
 
-def _passive(panel: Panel, primary: str) -> _Passive | None:
+def _passive(panel: Panel, primary: str, p_idol: str | None = None) -> _Passive | None:
     effects = panel.effects
     if not panel.unsupported and _passive_supported(effects):
         return _Passive(passive_turn_buff(effects)) if effects["attribute"] == primary else None
-    m = _PLAIN_BUFF.fullmatch(panel.unsupported[0]) if len(panel.unsupported) == 1 else None
-    if m is None or m[3] != effects.get("condition"):
+    spec = passive_spec(panel)
+    rosters = spec.rosters if spec else ()
+    stage: frozenset[str] = frozenset()
+    if spec and spec.history == p_idol and p_idol:
+        stage = frozenset({center(p_idol)})
+    elif spec and spec.history and spec.history_free is None:
+        stage, rosters = frozenset({spec.history}), rosters or ((spec.history,),)
+    values = spec.contract(panel.id, primary, stage) if spec else None
+    if values is None:
         return None
-    buff, chance, count = int(m[2]) / 100, int(m[4]) / 100, int(m[5])
-    tokens = {_STAT[a] for a in m[1].split("&")}
-    if (primary not in tokens or effects.get("buffs") != dict.fromkeys(tokens, buff)
-            or effects.get("probability") != chance or effects.get("max_activations") != count):
-        return None
-    stage, unit, stacks, history = (_ON_STAGE.fullmatch(m[3]), _UNIT_COUNT.fullmatch(m[3]),
-                                     _STACKS.fullmatch(m[3]), _HISTORY.fullmatch(m[3]))
-    first = 2 if stacks else int(stage[1] or 1) if stage else int(history[1] or 1) if history else 1
-    values = {"attribute": primary, "buff": buff, "probability": chance, "max_activations": count, "start_turn": first}
-    if not _passive_supported(values):
-        return None
-    strength = passive_turn_buff(values)
-    if stage:
-        name = idol_key(stage[2])
-        return _Passive(strength, UNIT_MEMBERS.get(name.removesuffix("全員"), (name,)))
-    if unit:
-        return _Passive(strength, unit_limit=(int(unit[1]), unit[2]))
-    if stacks:
-        return _Passive(strength, stack_attr=_STAT[stacks[1]], stack_count=int(stacks[2] or 1))
-    if history:  # Single primary W.I.N.G. approximation, see growth.live_context.
-        return _Passive(strength)
-    return None
+    if spec.stack:
+        values["start_turn"] = max(2, values.get("start_turn", 1))   # the buff it needs comes from an earlier turn
+    # single_genre holds in this single-attribute estimate, see growth.live_context
+    return _Passive(passive_turn_buff(values), rosters, spec.absent, spec.units, *(spec.stack or (None, 0)))
 
 
 def _paths(c: CardFeatures, cfg: GrowthConfig) -> dict[str, tuple[str, ...]]:
@@ -404,6 +384,7 @@ def compile_card(feature: CardFeatures, primary: str, growth: GrowthConfig) -> C
     panels: dict[str, _Panel] = {}
     unknown = len(feature.unknowns) + sum(map(wing_relevant, feature.unsupported))
     paths = _paths(feature, growth)
+    p_idol = idol_key(feature.card.idol) if feature.card.kind == "P" else None
     for i, p in enumerate(feature.panels):
         texts = _panel_texts(p)
         wing = all(map(wing_relevant, texts))
@@ -413,7 +394,7 @@ def compile_card(feature: CardFeatures, primary: str, growth: GrowthConfig) -> C
         identity = panel_skill_identity(p)
         effect_name = identity or f"{feature.card.card_id}:{p.id}"
         move = _move(LiveSkill.from_dict(p.effects), primary, effect_name) if p.kind == "live" else None
-        passive = _passive(p, primary) if p.kind == "passive" else None
+        passive = _passive(p, primary, p_idol) if p.kind == "passive" else None
         unknown += bool((p.unsupported and passive is None or p.effects.get("unsupported")) and wing)
         panels[p.id] = _Panel(i, p.sp_cost, move.identity if move else None,
                               float(p.effects.get(primary, 0)) if p.kind == "cap" else 0,
@@ -519,7 +500,7 @@ class _Plan:
 
 
 def _eligible(p: _Passive, stage: frozenset[str], units: tuple[int, int]) -> bool:
-    if p.roster and not stage.issuperset(p.roster):
+    if p.rosters and not any(map(stage.issuperset, p.rosters)) or not stage.isdisjoint(p.absent):
         return False
     if p.unit_limit:
         threshold, op = p.unit_limit

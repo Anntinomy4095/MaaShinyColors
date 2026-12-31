@@ -85,6 +85,32 @@ class Vision:
         text = re.sub(r"\s+", "", results[0].text or "")
         return (text, float(results[0].score)) if re.fullmatch(pattern, text) else (None, None)
 
+    def fixed_line(self, image, roi, threshold=0.90):
+        """One short line at a known place, read without the text detector (it skips small isolated labels): the box and
+        a slightly smaller one must give the same text, both >= ``threshold``; else None."""
+        from maa.pipeline import JOCR
+        x, y, w, h = roi
+        seen = set()
+        for box in ((x, y, w, h), (x + 3, y + 2, w - 6, h - 4)):
+            param = JOCR(expected=[".+"], roi=box, threshold=threshold, only_rec=True)
+            found = ocr_memo.results(self.context, param, image)
+            if len(found) != 1 or float(found[0].score) < threshold:
+                return None
+            seen.add(tc.normalize_text(found[0].text or ""))
+        return (seen.pop() or None) if len(seen) == 1 else None
+
+    def other_texts(self, image, roi, threshold=DEFAULT_TEXT_THRESHOLD):
+        """Other readings of one fixed box, for ``task_common.text_as`` once the normal read does not fit: the box
+        enlarged, then the box without the text detector. A wider box is not one of them: it took "20/20" for "0/20"
+        (measured 2026-12-31)."""
+        import numpy as np
+        x, y, w, h = roi
+        if int(np.ptp(image[y:y + h, x:x + w].mean(axis=2))) < 24:
+            return    # an empty place: nothing to read again
+        larger = tc.enlarged_box(image, roi)
+        yield self.text(larger, (0, 0, larger.shape[1], larger.shape[0]), threshold)
+        yield self.fixed_line(image, roi)
+
     def rows(self, image, roi, threshold=0.3):
         """Every OCR row inside ``roi`` as (text, [x, y, w, h])."""
         from maa.pipeline import JOCR

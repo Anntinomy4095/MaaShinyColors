@@ -50,49 +50,12 @@ RECOGNITION_TYPES = {
 }
 
 
+_JSONC_TOKEN = re.compile(r'("(?:\\.|[^"\\])*(?:"|\\?\Z))|//[^\r\n]*|/\*(?:.*?\*/|.*)', re.S)
+
+
 def strip_jsonc_comments(text: str) -> str:
-    result: list[str] = []
-    index = 0
-    in_string = False
-    escaped = False
-
-    while index < len(text):
-        char = text[index]
-        following = text[index + 1] if index + 1 < len(text) else ""
-
-        if in_string:
-            result.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            index += 1
-            continue
-
-        if char == '"':
-            in_string = True
-            result.append(char)
-            index += 1
-        elif char == "/" and following == "/":
-            index += 2
-            while index < len(text) and text[index] not in "\r\n":
-                index += 1
-        elif char == "/" and following == "*":
-            index += 2
-            while index + 1 < len(text):
-                if text[index] == "*" and text[index + 1] == "/":
-                    index += 2
-                    break
-                if text[index] in "\r\n":
-                    result.append(text[index])
-                index += 1
-        else:
-            result.append(char)
-            index += 1
-
-    return "".join(result)
+    """Comments removed, strings and line breaks kept (line numbers of a JSON error stay right)."""
+    return _JSONC_TOKEN.sub(lambda m: m[1] or "".join(re.findall(r"[\r\n]", m[0])), text)
 
 
 def load_jsonc(path: Path) -> Any:

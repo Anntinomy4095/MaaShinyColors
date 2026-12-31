@@ -179,6 +179,29 @@ class NavigatorTest(unittest.TestCase):
         self.assertEqual(events, ["picker_sort_plan", "picker_sort_tap", "picker_sort_tap", "picker_sort_applied"])
         self.assertEqual(rt.memory.team_edit["sort"]["original"], {"key": "デフォルト", "direction": "desc"})
 
+    def test_ascending_list_is_turned_once(self):
+        # 2026-12-31 live: the training task left Lv順 ▲昇順 with a filter; the wanted Lv80 cards sat on the last row
+        def shown(direction, *tiles, key="Lv順"):
+            return dict(picker(tiles=[{"slot": s, "status": "accepted", "card_id": c} for s, c in tiles]),
+                        picker_header=ps.Header(key, direction, False, ("filter_active:絞り込みON",)).to_dict())
+        low, high = ("r1c1", "2040880010"), ("r1c2", VO1)
+        rt = runtime()
+        self.start(rt)
+        self.assertEqual(rt.decide("IdolPicker", shown("asc", low)).intent, wte.DIRECTION_INTENT)
+        self.assertEqual(rt.decide("IdolPicker", shown("asc", low)).reason, "picker_direction_applying")
+        self.assertEqual(rt.decide("IdolPicker", shown("desc", low)).reason, "picker_direction_applying")   # still moving
+        self.assertEqual(rt.decide("IdolPicker", shown("desc", high)).reason, "picker_direction_applying")
+        self.assertEqual(rt.decide("IdolPicker", shown("desc", high)).intent, "picker_tile_r1c2")
+        rt = runtime()                                                              # already on the screen: no change
+        self.start(rt)
+        self.assertEqual(rt.decide("IdolPicker", shown("asc", high)).intent, "picker_tile_r1c2")
+        rt = runtime()                                                              # the header never turns: scanned as it is
+        self.start(rt)
+        self.assertEqual(rt.decide("IdolPicker", shown("asc", low)).intent, wte.DIRECTION_INTENT)
+        seen = [rt.decide("IdolPicker", shown("asc", low)) for _ in range(wte.SORT_WAITS + 1)]
+        self.assertEqual({d.action for d in seen[:-1]}, {"wait"})
+        self.assertEqual(seen[-1].intent, "picker_scroll_down")
+
     def test_edit_only_sorts_by_level(self):
         # Auto 自动编队: Lv順 (r1c2) instead of the Vocal順 the attribute plan would pick
         rt = runtime(edit_only=True)

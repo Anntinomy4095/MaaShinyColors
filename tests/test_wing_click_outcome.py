@@ -117,6 +117,27 @@ class SessionOutcomeTests(unittest.TestCase):
         self.assertEqual(s.runtime.finished, "click_not_sent_resumable:skill_owned")
         self.assertEqual(s.runtime.memory.sp_session["owned"], "todo")
 
+    def test_host_timeout_before_the_tap_is_decided_again_instead_of_ending_the_run(self):
+        """Issue 2026-12-30: the host answered too late, the controller denied the Schedule tap, the run ended."""
+        history = History()
+        s = self.session(review(138), history)
+        s.runtime.memory.sp_session.update(owned="todo", last_tap=None, catalog={})
+        for tag, again in (("a", True), ("b", False)):
+            self.assertEqual(self.round(s, "Review", tag, "skill_owned").intent, "skill_owned")
+            history.entries.append("denied")
+            self.assertEqual(s.state({"want": "unsent"}, FakeImage(tag)), again)
+            self.assertEqual(s.runtime.memory.sp_session["owned"], "todo")
+        self.assertEqual(s.runtime.finished, "click_not_sent_again:skill_owned")
+        # A tap that was sent, or may have been, is never decided again.
+        for entry in ("sent", "refused_attempted"):
+            history = History()
+            s = self.session(review(138), history)
+            s.runtime.memory.sp_session.update(owned="todo", last_tap=None, catalog={})
+            self.round(s, "Review", "a", "skill_owned")
+            history.entries.append(entry)
+            self.assertFalse(s.state({"want": "unsent"}, FakeImage("a")))
+            self.assertEqual(s.runtime.memory.sp_session["owned"], "opened")
+
     def test_sent_click_keeps_its_effects_and_unknown_never_rolls_back(self):
         for entries, finished in ((["sent"], "clickUnconfirmed"), (["refused_attempted"], "clickUnconfirmed")):
             history = History()
@@ -207,6 +228,32 @@ class SessionOutcomeTests(unittest.TestCase):
         self.assertIn("sp_inspect_dropped", [e.get("event") for e in resumed.log])
         self.assertNotIn("resumed_tap", s)
 
+    def test_a_trust_level_page_that_did_not_advance_is_tapped_once_more(self):
+        """2026-12-28: the Lv.2 page was still there 34 s after its tap and the run stopped."""
+        clock, page = Clock(), {"screens": ["Home"]}
+        s = self.session({"trust_level": 2}, History(), clock)
+        s.runtime.memory.pending = s.runtime.memory.sp_session = None
+        s.screens.update({s.frame_digest(FakeImage(tag)): "TrustLevelMax" for tag in "abcdefgh"})
+        context = mock.Mock()
+
+        def tap(tag):
+            self.assertEqual(self.round(s, "TrustLevelMax", tag, "trust_level_max_next").intent, "trust_level_max_next")
+            s.authority.entries.append("sent")
+
+        def wait(tag, seconds):
+            clock.t += seconds
+            return bool(s.state({"want": "expect", **page}, FakeImage(tag), context))
+
+        tap("a")
+        self.assertFalse(wait("b", 0.5))
+        self.assertTrue(wait("c", 4.0))
+        tap("d")
+        self.assertFalse(wait("e", 0.5))
+        self.assertFalse(wait("f", 10.0))            # one repeat per level
+        self.readings = {"trust_level": 3}
+        self.assertTrue(wait("g", 0.5))
+        tap("h")
+
     def test_an_approved_click_clears_the_reused_view_and_teaches_its_successor(self):
         """2026-10-25 speed batch: after a click the next frames are classified afresh; the screen that followed the
         click becomes the hint for the same click next time."""
@@ -296,6 +343,23 @@ class SegmentContextTests(unittest.TestCase):
                 forget_rows=rows)
             d = rt.decide("ReplaceConfirm", {"replace": {"forget": "ボーカルアピールIV", "new": name}})
             self.assertEqual(d.intent, expected, rows)
+
+    def test_restart_on_the_open_dialog_plans_again(self):
+        """2026-12-31 live: the game was restarted with スキル習得確認 open; the panel comes back with the SP whole."""
+        def carried(**state):
+            rt = learn_ready(runtime())
+            rt.decide("Review", review(138, selected=C08))
+            fresh = self.carried(rt)
+            fresh.memory.sp_session["learning"].update(resumed=True, **state)
+            return fresh
+        fresh = carried()
+        decisions = [fresh.decide("Review", review(138)) for _ in range(nav.SP_LEARN_RETRY_WAITS + 1)]
+        self.assertEqual([d.reason for d in decisions[:-1]], ["sp_learn_settling"] * nav.SP_LEARN_RETRY_WAITS)
+        self.assertNotIn(decisions[-1].reason, ("sp_learn_settling", "sp_learn_unconfirmed"))
+        self.assertIsNone(fresh.memory.sp_session["learning"])
+        pressed = carried(confirmed=True)            # OK was sent: the result has to be seen
+        tail = [pressed.decide("Review", review(138)).reason for _ in range(nav.SP_UNSTABLE_WAITS + 1)]
+        self.assertEqual(tail[-1], "sp_learn_unconfirmed")
 
     def test_learn_confirm_after_attach_checks_the_carried_plan(self):
         rt = learn_ready(runtime())

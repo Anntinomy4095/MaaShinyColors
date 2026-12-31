@@ -473,14 +473,7 @@ class Importer:
         target = self.out_dir / "manifest.json"
         temp = target.with_suffix(".json.part")
         temp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        for attempt in range(6):   # Windows indexers/antivirus may hold the old file for a moment
-            try:
-                temp.replace(target)
-                break
-            except PermissionError:
-                if attempt == 5:
-                    raise
-                time.sleep(0.05 * (attempt + 1))
+        publish(temp, target)
         return manifest
 
     def fetch(self, jobs: list[dict[str, Any]], *, progress: Any = None) -> dict[str, Any]:

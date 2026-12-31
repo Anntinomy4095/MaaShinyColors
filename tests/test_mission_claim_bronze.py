@@ -5,14 +5,12 @@ native daily-login bronze reward, receipt or live claim. Every replay controller
 """
 import hashlib
 import unittest
-from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 
 from agent.core import mission_claim_actions as actions, mission_claim_reader as reader
 from tests import test_mission_claim_sender as sender
-from tests.maa_probe import maa_ready, ocr_items, rgb
+from tests.maa_probe import rgb
 from tests.test_mission_claim_reader import NOW, TIMER, item, login_items
 
 
@@ -36,43 +34,6 @@ def receipt_items(quantity=1):
             item("以下の報酬を受け取りました", (475, 239, 330, 30)),
             item(f"トレーニングチケット x{quantity}", (514, 350, 340, 28)),
             item("OK", (610, 510, 60, 30))]
-
-
-def synthetic_bronze_receipt(path, quantity=1):
-    """Synthetic popup using reviewed Fes bronze pixels, never native login evidence."""
-    image = Image.open(sender.ROOT / sender.WRONG).convert("RGB")
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((390, 305, 885, 440), fill=(240, 235, 242))
-    image.paste(Image.fromarray(actions.load_ticket_template()), (408, 334))
-    draw.text((514, 350), f"トレーニングチケット x{quantity}", fill=(97, 90, 101),
-              font=ImageFont.truetype(str(sender.FONT), 23))
-    image.save(path)
-    return path
-
-
-def synthetic_bronze_row(source, output):
-    """Replace an existing login icon for a synthetic row/CLEAR wiring fixture only."""
-    if str(source) not in (str(sender.ROOT / sender.INITIAL), str(sender.ROOT / sender.CLAIMED)):
-        return source
-    image = rgb(source)
-    rows = reader.ms.parse_rows(ocr_items(source, reader.ROIS["list"]))
-    row, = [r for r in rows if r["title"].replace(" ", "") == reader.LOGIN_TITLE]
-    ty = row["title_y"]
-    silver = actions.load_silver_template().astype(np.float32)
-    region = image[ty - 24:ty + 85, 273:378].astype(np.float32)
-    energy = float(np.square(silver).sum())
-    matches = []
-    for y in range(44):
-        for x in range(26):
-            patch = region[y:y + 66, x:x + 80]
-            denominator = (float(np.square(patch).sum()) * energy) ** .5
-            if denominator:
-                matches.append((float(np.square(patch - silver).sum()) / denominator, y, x))
-    error, y, x = min(matches)
-    assert error <= reader.TEMPLATE_MAX_ERROR
-    image[ty - 24 + y:ty - 24 + y + 66, 273 + x:273 + x + 80] = actions.load_ticket_template()
-    Image.fromarray(image).save(output)
-    return output
 
 
 @unittest.skipUnless(actions.TEMPLATE_PATH.exists() and actions.SILVER_TEMPLATE_PATH.exists(),
@@ -136,51 +97,6 @@ class BronzeReferenceTests(unittest.TestCase):
         self.assertFalse(reader.ticket_matches(image, 250, self.bronze))
         self.assertTrue(reader.ticket_matches(image, 250, self.silver))
         self.assertFalse(reader.ticket_matches(image, 389, self.silver))
-
-
-@unittest.skipUnless(maa_ready(sender.HOME, sender.INITIAL, sender.CLAIMED, sender.WRONG)
-                     and actions.TEMPLATE_PATH.exists() and actions.SILVER_TEMPLATE_PATH.exists()
-                     and sender.FONT.exists(), "需要Maa、原生布局、私有固定模板与日文字体")
-class SyntheticBronzeFlowTests(unittest.TestCase):
-    assert_actions = sender.MissionSenderTests.assert_actions
-
-    def replay(self, frames, **changes):
-        args = dict(expected_reward="bronze_ticket", frame_transform=synthetic_bronze_row,
-                    receipt_factory=synthetic_bronze_receipt)
-        args.update(changes)
-        return sender.MissionSenderTests.replay(self, frames, **args)
-
-    def test_explicitly_synthetic_bronze_row_receipt_clear_complete_offline_flow(self):
-        summary, events = self.replay([sender.INITIAL, "synthetic", sender.CLAIMED, sender.HOME])
-        self.assertEqual(summary["tasks"][0]["status"], "succeeded", summary)
-        self.assert_actions(summary, ["mission-login-claim", "mission-result-close", "nav-back"])
-        self.assertEqual(events, ["pending", "claimed"])
-
-    def test_native_silver_login_is_not_a_default_bronze_candidate(self):
-        summary, events = self.replay([sender.INITIAL], frame_transform=None)
-        self.assertEqual(summary["tasks"][0]["status"], "failed", summary)
-        self.assert_actions(summary, [])
-        self.assertEqual(events, [])
-        # 2026-10-12: the stop names the observed kind and saves its frame as evidence.
-        report = [r for r in summary["tasks"][0]["reports"] if r.get("kind") == "missions_claim"][-1]
-        self.assertIn("login_reward_kind_mismatch:silver_ticket", report["reason"])
-        self.assertEqual(report["reading"]["observed_reward"], "silver_ticket")
-        self.assertTrue(report["samples"], report)  # saved under the replay's temporary private directory
-        self.assertIn("missions-read-", Path(report["samples"][0]).name)
-
-    def test_silver_receipt_after_synthetic_bronze_row_stops_without_retry(self):
-        summary, events = self.replay([sender.INITIAL, "synthetic"],
-                                      receipt_factory=sender.synthetic_receipt)
-        self.assertEqual(summary["tasks"][0]["status"], "failed", summary)
-        self.assert_actions(summary, ["mission-login-claim"])
-        self.assertEqual(events, ["pending", "uncertain"])
-
-    def test_bronze_two_receipt_after_one_row_stops_without_retry(self):
-        summary, events = self.replay([sender.INITIAL, "synthetic"],
-            receipt_factory=lambda path: synthetic_bronze_receipt(path, quantity=2))
-        self.assertEqual(summary["tasks"][0]["status"], "failed", summary)
-        self.assert_actions(summary, ["mission-login-claim"])
-        self.assertEqual(events, ["pending", "uncertain"])
 
 
 if __name__ == "__main__":

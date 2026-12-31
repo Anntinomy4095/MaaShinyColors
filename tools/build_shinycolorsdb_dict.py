@@ -16,6 +16,7 @@ import unicodedata
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from agent.core.file_replace import replace_file  # noqa: E402
 from agent.core.immersive_dictionary import (  # noqa: E402
     BUILTIN_TABLES,
     BUILT_IN_IDOL_NAMES,
@@ -143,7 +144,7 @@ def _atomic_write_csv(path: Path, header: list[str], rows: list[list]) -> None:
         writer = csv.writer(stream)
         writer.writerow(header)
         writer.writerows(rows)
-    tmp.replace(path)
+    replace_file(tmp, path)
 
 
 def build_reports(db_root: Path, out_dir: Path, sc_text_dir: Path) -> dict[str, dict[str, int]]:

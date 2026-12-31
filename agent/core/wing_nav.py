@@ -33,6 +33,8 @@ from agent.core import wing_options as wo
 from agent.core import wing_skill_panel as wsp
 from agent.core.wing_sp_catalog import inspect_score
 from agent.core import wing_sp_view as wsv
+from agent.core.wing_sp import TRADE_REASON
+from agent.core import wing_reward_books as wrb
 from agent.core import wing_team_edit as wte
 from agent.core import training_filter as tf
 from agent.core import picker_sort as ps
@@ -53,11 +55,13 @@ REPEAT_LIMITS = {"minigame_pass": 60, **{i: wte.MAX_PICKER_SCROLLS + 1 for i in 
                  "halo_card_next": 80, "halo_card_prev": 80,
                  **{f"halo_growth_{k}_{s}": 120 for k in ("stat", "cap") for s in ("vo", "da", "vi")},
                  "halo_book_filter_scroll_down": tf.MAX_WHEELS + 1, "halo_book_filter_scroll_up": tf.MAX_WHEELS + 1,
+                 "reward_detail_scroll": wrb.MAX_SCROLLS + 2,
                  # 编队选卡的筛选: up to five idols ticked in one visit (stage283_filter.popup_step bounds the wheels)
                  wte.FILTER_INTENTS["tick"]: 6, **{i: tf.MAX_WHEELS + 1 for i in wte.FILTER_WHEEL}}
 # Wheel targets (fixed delta in the action table, no button; wing_nav_build writes the "wheel" field).
 WHEEL_INTENTS = {**wte.SCROLL_WHEEL, wo.READ_INTENTS["scroll"]: wo.OPTIONS_SCROLL_WHEEL,
-                 "halo_book_filter_scroll_down": -120, "halo_book_filter_scroll_up": 120, **wte.FILTER_WHEEL}
+                 "halo_book_filter_scroll_down": -120, "halo_book_filter_scroll_up": 120, **wte.FILTER_WHEEL,
+                 "reward_detail_scroll": wrb.SCROLL_WHEEL}
 # 带书「第一屏外」: the picker's 絞り込み popup is the same popup as the training list / ノウハウ library
 # one (live picker frame 20261128T115007 wait.png: title, 「該当するノウハウブック 509」, キャンセル/リセット/決定 at the
 # training rects; idol section as knowhow-scan/filter_calibrate-20261012T125059Z frame-0006). training_filter.FilterPlan
@@ -76,7 +80,8 @@ WAIT_POLL_MS = 500
 TRANSITION_POLL_MS = 250
 FAST_TRANSITIONS = frozenset({"Loading", "ScheduleBusy", "HubBanner", "SetupTransition",
                               "SupportSkillCutIn", "LiveSkillCutIn"})
-REWARD_MAX_TAPS = 16              # 獲得報酬 review taps (tabs, books, 保護, 再抽選) per run
+REWARD_MAX_TAPS = 24              # 獲得報酬 review taps (tabs, books, 保護, 再抽選, 売却) per run
+REWARD_SELL_WAIT = 20             # frames the 売却結果 may take after OK was pressed
 REWARD_UNSETTLED = 4              # frames a tab / detail / 保護 change may take before the review stops
 WAIT_LIMITS = {"Live": 900, "Commu": 600, "TrueEndCommu": 600, "Loading": 240, "ScheduleBusy": 240, "Review": 30,
                "MinigameGame": 600}
@@ -105,6 +110,9 @@ SP_SESSION_MAX_LEARN = 12           # learned nodes per session
 SP_LEARN_RETRY_WAITS = 2            # settle frames on 振り返り after 習得する before the one learn retry
 SP_UNSTABLE_WAITS = 4               # consecutive unreadable/non-canonical panel frames before re-entering / stopping
 SP_MAX_ZOOMS = 3                    # small-view zoom-outs per session (a re-entered panel opens zoomed in again)
+# The fifth row of a P card: columns 3 and 4 (gold passive, 「++」 Live skill) have a tap target in the small view
+# (wing_skill_panel.OUTER_SLOTS), the others have none.
+OUTER_RING = re.compile(r":scdb-5(?![34])\d")
 SP_MIN_NODE_COST = 10               # 2026-10-14 native discounted inner node (Twilight / UR)
 
 KINDS = ("wait", "fixed", "decide", "stop", "finish")
@@ -118,7 +126,8 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     # and the status bar. The Hub's 諦める icon takes taps here (live 2026-12-24), so never when the Hub can come up.
     "skip_tap": ((1187, 77, 28, 12), True),
     # Single tap: commu text box; empty desk on the Hub, blank on the schedule and audition pages; a card in the Live.
-    "skip_one": ((580, 648, 40, 24), True),
+    # Right of 売却 (ends at x 617) on 獲得報酬, left of ミニゲーム on Home (from x 640).
+    "skip_one": ((620, 648, 18, 24), True),
     "commu_ok": ((1117, 630, 70, 45), True),
     "tap_textbox": ((224, 532, 813, 162), True),
     # Public game frames confirm both full-screen cut-ins. The user enabled their guarded tap on 2026-12-03.
@@ -161,7 +170,7 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     "choice_left": ((64, 157, 352, 180), True),
     "choice_center": ((461, 44, 348, 181), True),
     "choice_right": ((851, 157, 352, 183), True),
-    "learn_cancel": ((468, 505, 138, 45), True),
+    "learn_cancel": ((475, 546, 130, 14), True),
     "replace_cancel": ((470, 620, 136, 40), True),
     "forget_cancel": ((570, 641, 138, 40), True),
     "eval_next": ((1135, 630, 85, 55), True),
@@ -261,6 +270,7 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     **{f"halo_picker_tile_{r}_{c}": ((550 + 138 * c, 215 + 138 * r, 70, 50), True) for r in range(3) for c in range(5)},
     "halo_picker_decide": ((1100, 615, 120, 50), True),
     # picker 絞り込み (2026-11-28; rects = training-filter-* of the same popup, live 20261128T115002 tap r03c22 opened it)
+    "halo_picker_desc": ((1152, 114, 84, 32), True),   # 昇順 -> 降順: the training list's direction button
     "halo_book_filter_open": ((826, 110, 86, 26), True),
     "halo_book_filter_scroll_down": ((1060, 300, 30, 40), True),
     "halo_book_filter_scroll_up": ((1060, 300, 30, 40), True),
@@ -278,13 +288,21 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     # wing_samples/2026-10-10/20261010T073201859397Z-capture.png (tabs Exスキル x 20–185 / y 90–165, ノウハウブック
     # y 177–252; first book tile (738,197,106,106)) and third demo #658 (detail pane 保護 button x 271–436 / y 645–690,
     # 売却 starts at x 452; 再抽選 button x 912–1077 / y 625–697). Frames 156/161/166
-    # show three tiles at pitch 138 and the confirmation OK. Tile 4 and manual protection stay disabled.
+    # show three tiles at pitch 138 and the confirmation OK. Tile 4 stays disabled. 保護 was pressed live on 2026-12-31: it
+    # locks at once without a dialog, the button turns into 保護解除 in the same place, 売却 and 再抽選 turn grey.
     # Verified 2026-10-10 on the live 獲得報酬 frame 20261010T073201 (W.I.N.G. approval): Exスキル button x 20–185 /
     # y 90–165, ノウハウブック y 177–252, first book tile 738–844 / 197–303.
     "reward_tab_ex": ((35, 100, 135, 55), True),
     "reward_tab_knowhow": ((35, 187, 135, 55), True),
     **{f"reward_item_{i + 1}": ((750 + 138 * i, 209, 82, 82), i < 3) for i in range(4)},
-    "reward_book_protect": ((285, 650, 135, 36), False),
+    "reward_book_protect": ((285, 650, 135, 36), True),
+    "reward_detail_scroll": (wrb.SCROLL_RECT, True),
+    # 売却 of the selected book: button x 451-617 / y 645-690 -> 売却確認 (OK x 657-823, キャンセル
+    # x 457-623, y 598-676) -> 売却結果 (閉じる x 558-722 / y 403-478). Pressed live on 2026-12-31 for one book, +31 マニー.
+    "reward_book_sell": ((465, 650, 135, 36), True),
+    "reward_sell_ok": ((675, 612, 130, 48), True),
+    "reward_sell_cancel": ((475, 612, 130, 48), True),
+    "reward_sell_close": ((585, 418, 110, 45), True),
     "reward_reroll": ((930, 632, 130, 45), True),
     "reward_reroll_ok": ((670, 490, 140, 55), True),
     "fes_detail_ok": ((1100, 630, 150, 65), True),   # OK button x 1095–1255; (1118,669) #743 -> #744 (third demo)
@@ -310,7 +328,9 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     # were never tapped in a clean pair -> unverified (forgetting a skill is irreversible: handed over until sampled).
     "skill_owned": ((145, 163, 150, 36), True),
     "skill_learn": ((1092, 620, 145, 58), True),
-    "learn_ok": ((670, 498, 140, 55), True),
+    # 2026-12-31 live: a skill sharing its panel with another adds two warning lines; the dialog is then taller and its
+    # buttons sit at y 542–618. learn_ok / learn_cancel are the band that is inside the button at both heights.
+    "learn_ok": ((680, 546, 120, 14), True),
     # Verified 2026-10-14 (W.I.N.G. approval, live): 「オーディションへ」 spans x 558-722, y 518-593 on
     # wing_samples/2026-10-14/20261014T011509554503Z-capture.png (fan-shortfall warning popup); rect sits inside.
     "warning_to_audition": ((590, 535, 100, 40), True),
@@ -364,6 +384,7 @@ TARGETS: dict[str, tuple[tuple[int, int, int, int], bool]] = {
     wte.SORT_OPEN_INTENT: (ps.SORT_OPEN_RECT, wte.SORT_OPEN_INTENT in wte.VERIFIED_INTENTS),
     **{wte.sort_key_intent(r, c): (ps.cell_rect(r, c), wte.sort_key_intent(r, c) in wte.VERIFIED_INTENTS)
        for r in range(1, 4) for c in range(1, 4)},
+    wte.DIRECTION_INTENT: (wte.DIRECTION_RECT, wte.DIRECTION_INTENT in wte.VERIFIED_INTENTS),
     wte.SORT_APPLY_INTENT: (ps.SORT_APPLY_RECT, wte.SORT_APPLY_INTENT in wte.VERIFIED_INTENTS),
     # Hub side menu ユニット確認 (read-only team view): #238 (83,124) -> #239 プロデュースユニット確認 (clean pair).
     "hub_unit_check": ((40, 95, 80, 60), True),
@@ -509,6 +530,7 @@ WING_FAMILIES = ("wing-nav", "wing-week", "wing-live", "wing-skill", "wing-end",
                  "wing-giveup", "wing-halo")
 GIVEUP_HOLD_MS = 2500                # long press of 「諦める」 (the Match ＋ hold length, host range 300–4000 ms)
 LIVE_HAND = 3
+LIVE_TOOLTIP_WAITS = 2              # the same with the skill box on screen but its text not understood
 LIVE_SELECTED_WAITS = 6             # frames to re-read a just-tapped card before live_selected_card_unread stops
 LIVE_STEP_RESETS = 3                # step-order mismatches per Live re-read from the screen before a stop
 MAX_LIVE_SWITCHES = 2               # wing_live_policy.MAX_SWITCHES: a reset step makes no further inspections
@@ -553,7 +575,7 @@ LIVE_PLAY_EXPECT = {
 REOBSERVE_INTENTS = frozenset({"commu_skip", "commu_ok", "commu_ff_toggle", "tap_textbox", "rank_next",
                                "result_list_tap", "eval_next", "total_eval_tap", "clear_reward_ok", "fes_detail_ok",
                                "popup_close", "cheer_close", "active_skills_close", "reward_tab_ex",
-                               "reward_tab_knowhow", *(f"reward_item_{i}" for i in range(1, 5))})
+                               "reward_tab_knowhow", "reward_detail_scroll", *(f"reward_item_{i}" for i in range(1, 5))})
 # FesBirthSkillDialog: asked after フェスアイドル誕生 while a skill can still change (H2d live 2026-11-06: the Halo
 # give-up's 誕生 tap stopped as clickUnconfirmed without it).
 END_FLOW = ("Evaluation", "FesBirth", "FesBirthConfirm", "FesBirthSkillDialog", "TotalEval", "ClearReward", "Reward",
@@ -748,16 +770,22 @@ SCREENS: tuple[ScreenRule, ...] = (
     # Only an explicitly planned re-roll with matching balances may be confirmed.
     _r("RewardRerollConfirm", "decide", point="reward_reroll_confirm", expect=END_FLOW,
        note="再抽选前核对体力变化与标价（30 或 90）"),
+    _r("RewardSellConfirm", "decide", point="reward_sell_confirm", fallback="wait",
+       expect=("RewardSellResult", "Reward", "RewardDetail"),
+       note="売却確認：只有本次计划要卖的那一本、框里只有一本书时点 OK，读不出时点 キャンセル"),
+    _r("RewardSellResult", "decide", point="reward_sell_result", expect=("Reward", "RewardDetail"),
+       note="売却結果：记下卖出后点 閉じる"),
     _r("EndDestructiveDialog", "stop", reason="produce_end_destructive_dialog",
        note="结束流程的 売却/移籍/削除/再抽選/所持上限/ジュエル 模态框：停止，不取消、不重试"),
     _r("Evaluation", "fixed", intent="eval_next", expect=END_FLOW),
     _r("FesBirth", "decide", point="fes_birth", expect=END_FLOW),
     _r("TotalEval", "fixed", intent="total_eval_tap", expect=END_FLOW),
     _r("ClearReward", "fixed", intent="clear_reward_ok", expect=END_FLOW),
-    _r("Reward", "decide", point="produce_end", expect=END_FLOW + ("RewardRerollConfirm",), fallback="wait",
-       note="獲得報酬：读 Exスキル/ノウハウブック（页签与逐本详情，只读）、Lv5 书自动保護；再抽選 仅在设置开启时；売却 永不；"
+    _r("Reward", "decide", point="produce_end", expect=END_FLOW + ("RewardRerollConfirm", "RewardSellConfirm"), fallback="wait",
+       note="獲得報酬：读 Exスキル/ノウハウブック（页签与逐本详情，只读）、Lv5 书自动保護；再抽選、売却 仅在设置开启时；"
             "默认读完交给用户（produce_end_review）"),
-    _r("RewardDetail", "decide", point="produce_end", expect=END_FLOW + ("RewardRerollConfirm",), fallback="wait",
+    _r("RewardDetail", "decide", point="produce_end", expect=END_FLOW + ("RewardRerollConfirm", "RewardSellConfirm"),
+       fallback="wait",
        note="獲得報酬 的书详情 / Exスキル 页签（用户在操作）：与 Reward 同一闸门"),
     _r("FesDetail", "fixed", intent="fes_detail_ok", expect=END_FLOW),
     _r("TrustLevelMax", "fixed", intent="trust_level_max_next", expect=TRUST_LEVEL_MAX_NEXT,
@@ -927,8 +955,10 @@ _POINT_INTENTS = {
     "tutorial": ("tutorial_next", "popup_close"),
     "fes_birth": ("fes_birth",),
     "produce_end": ("reward_ok", "reward_tab_ex", "reward_tab_knowhow", *(f"reward_item_{i}" for i in range(1, 5)),
-                    "reward_book_protect", "reward_reroll"),
+                    "reward_detail_scroll", "reward_book_protect", "reward_book_sell", "reward_reroll"),
     "reward_reroll_confirm": ("reward_reroll_ok",),
+    "reward_sell_confirm": ("reward_sell_ok", "reward_sell_cancel"),
+    "reward_sell_result": ("reward_sell_close",),
     "audition_locked": ("audition_next", "schedule_lesson_tab"),
     "event": ("choice_left", "choice_center", "choice_right"),
     "live": ("live_auto", "live_card_1", "live_card_2", "live_card_3", "live_memory", "live_judge_1", "live_judge_2",
@@ -949,7 +979,7 @@ _POINT_INTENTS = {
     "setup_tab": ("produce_tab_train", "halo_tab_special", "halo_scenario_down", "halo_scenario_next"),
     "book": ("halo_book_auto", "halo_book_history", "halo_book_preset", "halo_book_decide", "halo_book_slot1"),
     "book_picker": (*(f"halo_picker_tile_{r}_{c}" for r in range(3) for c in range(5)), "halo_picker_decide",
-                    "halo_book_filter_open"),
+                    "halo_picker_desc", "halo_book_filter_open"),
     "book_filter": ("halo_book_filter_reset", "halo_book_filter_idol", "halo_book_filter_apply",
                     "halo_book_filter_cancel", "halo_book_filter_scroll_down", "halo_book_filter_scroll_up"),
     "minigame_top": ("minigame_daifugo",),
@@ -1353,6 +1383,7 @@ class RunMemory:
     # gathers the end-flow readings for the user's review.
     end: Any = None
     trust_level_max_attempted: bool = False
+    trust_level_repeated: bool = False       # the one extra tap on a level page that did not advance (not saved)
     start_attempted: bool = False         # the consuming プロデュース開始 was attempted (never again in this run)
     sp_handled_once: bool = False         # RunOptions.sp_done: one SP request after the user's own learning is done
     last_sp: int | None = None            # SP read on the last Schedule (week decision); used before the W.I.N.G. stage
@@ -1589,9 +1620,9 @@ class RunMemory:
         self._restore_end_context(data.get("end_context"))
 
     # Facts of one Produce (reset when Maa's own new Produce start is confirmed; review P1-1/P1-2).
-    PRODUCE_FACTS = ("pending", "pending_audition", "pending_special", "wins", "promise", "wing_won", "true_end_seen", "final_fans", "last_week_decision",
+    PRODUCE_FACTS = ("pending", "rest_key", "rest_sent", "audition_pages", "pending_audition", "pending_special", "wins", "promise", "wing_won", "true_end_seen", "final_fans", "last_week_decision",
                      "live_step", "live_trend", "live_top_appeal", "stat_caps", "lesson_probe", "live_need_first",
-                     "auditions_seen", "entered_audition", "end", "trust_level_max_attempted", "last_sp", "final_sp_checked", "last_stats",
+                     "auditions_seen", "entered_audition", "end", "trust_level_max_attempted", "trust_level_repeated", "last_sp", "final_sp_checked", "last_stats",
                      "sp_session", "sp_done_keys", "live_skills", "sp_run", "live_cards", "live_auto_secured", "live_fallback", "live_step_resets",
                      "live_auto_pending", "live_unread",
                      "room_previews", "reward_review", "produce", "segment_resumed", "resume_info", "live_special",
@@ -2082,6 +2113,8 @@ class WingNavRuntime:
             out = {"TeamFilter"}
         elif intent == wte.SORT_OPEN_INTENT:
             out = {"PickerSort", "Loading"}           # the sort button opens 並び替え (never leaves the picker)
+        elif intent == wte.DIRECTION_INTENT:
+            out = {"IdolPicker", "Loading"}           # the same list, reversed
         elif intent in wte.SORT_KEY_INTENTS:
             out = {"PickerSort"}                      # a key only moves the pink mark
         elif intent == wte.SORT_APPLY_INTENT:
@@ -2302,6 +2335,13 @@ class WingNavRuntime:
         return (self.memory.trust_level_max_attempted and type(previous) is int
                 and type(level) is int and 2 <= previous < 12 and level == previous + 1)
 
+    def trust_level_again(self, level) -> bool:
+        """The same level page is still there after the tap (issue 2026-12-28, Lv.2): one more tap, once per level."""
+        end = self.memory.end
+        previous = end.values.get("trust_level") if end else None
+        return (self.memory.trust_level_max_attempted and not self.memory.trust_level_repeated
+                and type(level) is int and level == previous)
+
     def _end_gate(self, screen: str, readings: Mapping[str, Any]) -> NavDecision | None:
         """End-of-Produce screens: feed the collector, then ``produce_end.end_screen_gate``. ``continue`` -> None (the
         screen's own rule runs: today's fixed taps); ``handover`` / ``hard_stop`` -> stop; ``finish`` -> finish with
@@ -2329,9 +2369,10 @@ class WingNavRuntime:
         if screen not in pe.END_SCREENS:
             return None
         if screen == "TrustLevelMax" and m.trust_level_max_attempted:
-            if not self.next_trust_level(readings.get("trust_level")):
+            again = self.trust_level_again(readings.get("trust_level"))
+            if not again and not self.next_trust_level(readings.get("trust_level")):
                 return _stop("trust_level_max_unconfirmed", text="上次推进信赖度页面后结果未确认，请手动推进")
-            m.trust_level_max_attempted = False
+            m.trust_level_max_attempted, m.trust_level_repeated = False, again
         if screen in ("Evaluation", "ClearReward", "Reward", "TrustLevelMax") and m.end is None:
             # 社長からの評価 also follows 諦める (third demo #602 -> #616): reaching it is not a W.I.N.G. win.
             m.end = pe.EndCollector(scenario=self.scenario(), wing_won=None, true_end_seen=m.true_end_seen)
@@ -2403,9 +2444,10 @@ class WingNavRuntime:
         Order: Exスキル tab (read the list) -> ノウハウブック tab -> tap each book once (its detail pane is read) ->
         保護 every book with a Lv.5+ knowhow (``protect_lv5``) -> optional 再抽選 (``reroll``: only with no Lv5 book,
         nothing protected, every book fully read, the 「再抽選 N/M」 count read, stamina >= its cost; at most the shown
-        count) . Taps are read-only except 保護 (protective) and 再抽選; 売却 is never a target. Every tap is verified
-        on the next frames (tab / ✓ + detail / 保護解除); unconfirmed -> stop, never retried. An unverified target
-        ends the review (recorded) instead of being refused at the gate."""
+        count) -> 保護 the planned books -> 売却 the planned ones (自动卖书), one at a time from the last tile to the first,
+        so the tiles still to be sold keep their place. Every tap is verified on the next frames (tab / ✓ + detail /
+        保護解除 / one book fewer); unconfirmed -> stop, never retried. An unverified target ends the review (recorded)
+        instead of being refused at the gate."""
         end = self.params["end"]
         if not end.get("read"):
             return None
@@ -2418,11 +2460,21 @@ class WingNavRuntime:
         if rv["done"]:
             return None
         tab, items, sel, book = r.get("reward_tab"), r.get("reward_items"), r.get("reward_selected"), r.get("reward_book")
+        page = r.get("reward_page")
+        reads = rv.setdefault("reads", {})
         if tab == "knowhow" and isinstance(sel, int) and isinstance(book, Mapping):
-            rv["books"][sel] = {**dict(book), "index": sel}   # latest detail of the selected book
+            if (reads.get(sel) or {}).get("done"):
+                rv["books"][sel]["protected"] = book.get("protected")   # its entries were read page by page
+            else:
+                rv["books"][sel] = {**dict(book), "index": sel}   # latest detail of the selected book
             if book.get("protected") and sel not in rv["protected"] and (rv.get("pending") or {}).get("kind") == "protect":
                 rv["protected"].append(sel)
         pending = rv.get("pending")
+        if pending is not None and pending["kind"] == "sell":
+            step = self._reward_sell_settle(rv, pending, items)
+            if step is not None:
+                return step
+            pending = rv.get("pending")
         if pending is not None:
             kind = pending["kind"]
             ok = ((kind == "tab" and tab == pending["want"])
@@ -2462,6 +2514,9 @@ class WingNavRuntime:
 
         def finish() -> None:
             rv["done"] = True
+            why = {i: v["why"] for i, v in (rv.pop("reads", None) or {}).items() if v.get("why")}
+            if why:
+                rv["notes"].append("books_partial:" + ",".join(f"{i + 1}={w}" for i, w in sorted(why.items())))
             self.log.append({"event": "reward_review", "books": len(rv["books"]), "ex": len(rv["ex"] or ()),
                              "protected": list(rv["protected"]), "rerolls": rv["rerolls"], "notes": list(rv["notes"])})
             return None
@@ -2476,7 +2531,7 @@ class WingNavRuntime:
         # 2. ノウハウブック tab and each book's detail
         if tab != "knowhow":
             return tap("reward_tab_knowhow", "tab", want="knowhow") or finish()
-        if isinstance(items, int):
+        if isinstance(items, int) and not (rv.get("plan") or {}).get("sold"):   # sold books leave the page
             rv["items"] = items
         n = rv["items"] or 0
         if n > 4:
@@ -2484,11 +2539,26 @@ class WingNavRuntime:
         for i in range(min(n, 4)):
             if i not in rv["books"]:
                 return tap(f"reward_item_{i + 1}", "item", index=i) or finish()
+            # every entry of the book, scrolling its list; no page reading = the first rows only
+            read = reads.get(i)
+            if (read is None and sel == i and page) or (read is not None and not read["done"]):
+                if sel != i or not page:
+                    return tap(f"reward_item_{i + 1}", "item", index=i) or finish()
+                read = reads.setdefault(i, wrb.new_read())
+                act = wrb.step(read, page, max_wait=REWARD_UNSETTLED,
+                               vocabulary=self.knowhow.vocabulary if self.knowhow is not None else None)
+                if act == "wait":
+                    return _wait("reward_book_scrolling", index=i)
+                if act == "scroll":
+                    return _click("reward_detail_scroll", "reward_book_scroll", index=i, step=read["scrolls"])
+                rv["books"][i] = {**read["book"], "index": i}
+                self.log.append({"event": "reward_book_read", "index": i, "rows": len(read["book"]["rows"]),
+                                 "complete": read["book"]["complete"], "why": read["why"], "scrolls": read["scrolls"]})
         rv["complete"] = n > 0 and all(i in rv["books"] for i in range(n))
         # 3. 保護 for a Lv5 book
         if end.get("protect_lv5"):
             for i, b in sorted(rv["books"].items()):
-                if (b.get("max_level") or 0) >= 5 and b.get("protected") is not True:
+                if (b.get("max_level") or 0) >= 5 and b.get("protected") is False:   # unread: the tap could unlock it
                     if sel != i:
                         return tap(f"reward_item_{i + 1}", "item", index=i) or finish()
                     return tap("reward_book_protect", "protect", index=i) or finish()
@@ -2519,7 +2589,107 @@ class WingNavRuntime:
             note = "reroll_skipped:" + ",".join(reasons)
             if note not in rv["notes"]:
                 rv["notes"].append(note)
+        # 5. what to do with each book (knowhow_keep, the same rules as the library read): lock the planned ones here
+        whole = rv["complete"] and all(b.get("complete") for b in rv["books"].values())
+        if rv.get("plan") is None and whole and self.knowhow is not None:
+            rv["plan"] = self.knowhow.plan([rv["books"][i] for i in range(n)], end.get("keep"))
+            self.log.append({"event": "reward_plan", "lock": list(rv["plan"]["queue"]),
+                             "sell": list(rv["plan"]["would_sell"]), "counts_ok": rv["plan"]["counts_ok"]})
+        plan = rv.get("plan") or {}
+        for i in plan.get("queue") or ():
+            if i in plan["locked"]:
+                continue
+            state = rv["books"][i].get("protected")
+            if state is True:
+                plan["locked"].append(i)
+                plan["uncertain"] = None
+                continue
+            if state is not False:
+                rv["notes"].append(f"book_{i + 1}_lock_state_unread")
+                return finish()
+            if sel != i:
+                return tap(f"reward_item_{i + 1}", "item", index=i) or finish()
+            click = tap("reward_book_protect", "protect", index=i)
+            if click is not None:
+                plan["uncertain"] = i
+            return click or finish()
+        # 6. sell the planned books, the last tile first
+        for i in sorted(plan.get("would_sell") or (), reverse=True):
+            if i in plan["sold"] or i in plan.setdefault("sell_skipped", []):
+                continue
+            left = n - len(plan["sold"])
+            if items != left or not self._reward_sell_on():
+                rv["notes"].append(f"sell_stopped:book_{i + 1}")
+                return finish()
+            if sel != i:
+                return tap(f"reward_item_{i + 1}", "item", index=i) or finish()
+            if not wrb.same_book(rv["books"][i], page):
+                rv["sell_unmatched"] = rv.get("sell_unmatched", 0) + 1
+                if rv["sell_unmatched"] <= REWARD_UNSETTLED:
+                    return _wait("reward_sell_book_settling", index=i)
+                rv["notes"].append(f"sell_book_changed:book_{i + 1}")
+                return finish()
+            rv["sell_unmatched"] = 0
+            return tap("reward_book_sell", "sell", index=i, count=left, sent=False, gained=None) or finish()
         return finish()
+
+    def _reward_sell_on(self) -> bool:
+        return (self.params["end"].get("keep") or {}).get("sell") is True
+
+    def _reward_sell_settle(self, rv: dict, pending: dict, items) -> NavDecision | None:
+        """Back on the 獲得報酬 page with a sale under way. ``None`` = go on with the review."""
+        plan, i = rv["plan"], pending["index"]
+        rv["unsettled"] += 1
+        waiting = rv["unsettled"] <= (REWARD_SELL_WAIT if pending["sent"] and pending["gained"] is None else REWARD_UNSETTLED)
+        if pending["gained"] is not None:                    # 売却結果 was shown: sold; the grid has one book fewer
+            if items != pending["count"] - 1 and waiting:
+                return _wait("reward_settling", pending=dict(pending))
+        elif waiting:
+            return _wait("reward_settling", pending=dict(pending))
+        elif pending["sent"]:                                # OK was pressed and no result seen: never pressed again
+            rv["done"] = True
+            return _stop("reward_sell_unconfirmed", pending=dict(pending))
+        else:                                                # the confirmation never opened, or was cancelled: keep it
+            plan["sell_skipped"].append(i)
+            rv["notes"].append(f"sell_not_confirmed:book_{i + 1}")
+        rv["pending"], rv["unsettled"] = None, 0
+        return None
+
+    def _decide_reward_sell_confirm(self, screen: str, r: dict) -> NavDecision:
+        """売却確認 of the one book the review selected: OK once; an unreadable dialog is cancelled."""
+        rv = self.memory.reward_review or {}
+        pending = rv.get("pending") or {}
+        if pending.get("kind") != "sell" or not self._reward_sell_on():
+            return _stop("sell_dialog_unplanned")
+        rv["unsettled"] += 1
+        waiting = rv["unsettled"] <= (REWARD_SELL_WAIT if pending["sent"] else REWARD_UNSETTLED)
+        if pending["sent"]:
+            return _wait("reward_settling", pending=dict(pending)) if waiting else _stop("reward_sell_unconfirmed",
+                                                                                        pending=dict(pending))
+        dialog = r.get("sell_dialog") if isinstance(r.get("sell_dialog"), Mapping) else {}
+        gain, after = dialog.get("gain"), dialog.get("after")
+        if dialog.get("books") == 1 and type(gain) is int and type(after) is int and 0 < gain <= after:
+            pending["gain"], rv["unsettled"] = gain, 0
+            return _click("reward_sell_ok", "reward_sell_confirm", index=pending["index"], gain=gain)
+        if waiting:
+            return _wait("sell_dialog_reading", dialog=dict(dialog))
+        return _click("reward_sell_cancel", "sell_dialog_unread", dialog=dict(dialog))
+
+    def _decide_reward_sell_result(self, screen: str, r: dict) -> NavDecision:
+        """売却結果 after Maa's own OK: the book is sold; 閉じる."""
+        rv = self.memory.reward_review or {}
+        pending = rv.get("pending") or {}
+        if pending.get("kind") != "sell" or not pending.get("sent"):
+            return _stop("sell_dialog_unplanned")
+        plan = rv["plan"]
+        if pending["gained"] is None:
+            gained = r.get("sell_gained")
+            pending["gained"] = gained if type(gained) is int else pending.get("gain")
+            plan["sold"].append(pending["index"])
+            plan["money"] = plan.get("money", 0) + pending["gained"]
+            plan["uncertain"], rv["unsettled"] = None, 0
+            self.log.append({"event": "reward_sold", "index": pending["index"], "money": pending["gained"]})
+        return _click("reward_sell_close", "reward_sold", index=pending["index"])
 
     def _reward_missing(self) -> list[str]:
         """What the finished 獲得報酬 review could not read (empty = complete). Only when reading is on: with
@@ -2577,6 +2747,7 @@ class WingNavRuntime:
             self.log.append({"event": "win", "season": entered["season"], "reward": entered["reward"]})
 
     # ---- support identity (2026-10-12, agent/core/wing_support_id.py) ---------------
+    knowhow = None                  # wing_reward_books.Library of a live run (wing_custom); None offline
     SUPPORT_PROBES_MAX = 8          # 発動中スキル opens per run (read-only; each is open + close)
 
     def _team_supports(self) -> list[str]:
@@ -3100,12 +3271,37 @@ class WingNavRuntime:
             self.memory.promise = {"text": options[choice.index][1]}
         return _click("choice_" + slot.lower(), choice.rule, text=options[choice.index][1])
 
+    def _tapped_card(self, r: dict) -> dict:
+        """The cards lie at fixed places, so the card we tapped is the selected one. A skill box without
+        a recognised raised card belongs to this turn's card step."""
+        step, tip = self.memory.live_step or {}, r.get("open_tooltip")
+        slot, live = step.get("slot"), r.get("live_state") or {}
+        if (r.get("live_phase") is not None or not tip or step.get("step") != "card" or slot not in (1, 2, 3)
+                or r.get("selected_card") not in (None, slot) or live.get("turn") not in (None, step.get("turn"))):
+            return r
+        from agent.core import wing_live_policy as wlp
+        known = {o.get("id"): o for o in live.get("options") or ()}
+        options = [known.get(f"card{i}") or {"id": f"card{i}", "attribute": wlp.UNREAD} for i in (1, 2, 3)]
+        return {**r, "live_phase": "select_judge", "selected_card": slot, "tooltip": tip,
+                "live_state": {**live, "options": options}}
+
+    def _confirmed_hand(self, r: dict) -> dict:
+        """Lowered cards also show through turn banners and cut-ins. A hand that needed the icon fallback
+        (``wing_screen.live_hand`` ``by_icon``) is playable once two Live frames in a row read the same."""
+        hand = None
+        if r.get("live_phase") == "select_card" and r.get("hand_by_icon"):
+            live = r.get("live_state") or {}
+            hand = (live.get("turn"), tuple(o.get("attribute") for o in live.get("options") or ()))
+        before, self._icon_hand = getattr(self, "_icon_hand", None), hand
+        return r if hand is None or hand == before else {**r, "live_phase": None}
+
     def _decide_live(self, screen: str, r: dict) -> NavDecision:
         """Live screen. With ``wing_audition.live_plan``: ``live_auto`` -> toggle the game's Auto (only when the
         user opted in and ``should_use_game_auto`` allows it), ``wait`` -> the game's Auto is playing, ``stop`` ->
         stop now with the hook's reason, ``play`` -> one guarded click intent of the current play step. Never waits
         silently on a decision it cannot carry out."""
         m = self.memory
+        r = self._confirmed_hand(self._tapped_card(r))
         if m.live_auto_pending or m.live_auto_secured:
             return self._follow_live_auto(r)
         if r.get("live_phase") == "timing" and r.get("auto") == "OFF":
@@ -3152,7 +3348,9 @@ class WingNavRuntime:
         if getattr(self, "_catalog_key", None) != key:
             from agent.core import wing_skill_catalog as wsk
             try:
-                self._catalog = wsk.build_catalog(ids, m.live_skills)
+                self._catalog = wsk.build_catalog(
+                    ids, m.live_skills, on_stage=[str(c) for c in (team.get("P"), *(team.get("S") or ())) if c]
+                    if team.get("P") else ())
             except Exception as exc:   # local library trouble only loses the catalog (the description stays)
                 self.log.append({"event": "skill_catalog_failed", "error": f"{type(exc).__name__}: {exc}"})
                 self._catalog = {}
@@ -3279,7 +3477,7 @@ class WingNavRuntime:
         return _wait("live:step_reset")
 
     def _live_play(self, r: Mapping[str, Any], plan: Mapping[str, Any]) -> NavDecision:
-        """One step of our own Live play with the trend-#1 focus policy (``wing_live_policy.plan_turn``): card
+        """One step of our own Live play (``wing_live_policy.plan_turn``: trend #1, or the balanced target): card
         (inspect / switch / best) -> judge -> APPEAL timing. Each step needs a positive phase reading and the previous
         step of the same turn; an animation frame (no phase) waits. With the user's ``game_auto`` opt-in, a
         mathematically secured 1st place hands the rest of the Live to the game's Auto."""
@@ -3340,16 +3538,20 @@ class WingNavRuntime:
         catalog = self._skill_catalog()
         from agent.core import wing_special as wsp
         special = wsp.BY_ID.get(m.live_special) if m.live_special else None
+        balanced = (self.params.get("live") or {}).get("focus_bonus") == 0      # 出牌目标 「按属性」
         turn_plan = wlp.plan_turn(r, m, primary=self._primary(), estimate=estimate, stats=m.last_stats,
                                   catalog=catalog, portraits=self._hand_portraits(catalog),
-                                  special_rule=special.live if special is not None else None)
+                                  special_rule=special.live if special is not None else None, balanced=balanced)
         self._save_portrait(r, catalog)
         action = turn_plan.get("action")
         if action == "stop":
             # 2026-10-14 live: the frame after the card tap was still mid-lift (no raised card read); the next frame
             # showed card 1 raised. Any turn-plan gap re-reads a few frames (own bounded counter) first.
             self._selected_waits = getattr(self, "_selected_waits", 0) + 1
-            if self._selected_waits <= LIVE_SELECTED_WAITS:
+            # A raised card whose skill box is on screen but not understood reads the same again: two more frames, not six
+            # (2026-12-31 live: 38 s of every turn).
+            shown = turn_plan.get("reason") == "live_selected_card_unread" and isinstance(r.get("tooltip"), Mapping)
+            if self._selected_waits <= (LIVE_TOOLTIP_WAITS if shown else LIVE_SELECTED_WAITS):
                 return _wait("live:selected_card_settling" if turn_plan.get("reason") == "live_selected_card_unread"
                              else "live:turn_reread")
             if not m.live_fallback:
@@ -3357,7 +3559,7 @@ class WingNavRuntime:
                 m.live_fallback = True
                 retry = wlp.plan_turn(r, m, primary=self._primary(), estimate=estimate, stats=m.last_stats,
                                       catalog=catalog, portraits=self._hand_portraits(catalog),
-                                      special_rule=special.live if special is not None else None)
+                                      special_rule=special.live if special is not None else None, balanced=balanced)
                 self.log.append({"event": "live_fallback", "reason": turn_plan.get("reason"),
                                  "action": retry.get("action")})
                 if retry.get("action") != "stop":
@@ -3651,6 +3853,16 @@ class WingNavRuntime:
                 small = wsv.SMALL_INTENTS.get(sl.get("action_intent") or "")
                 if intent not in slots and small is not None and wsv.under_info_bar(small):
                     slots[intent] = sl
+        # 2026-12-31 live: the small view's 「SP」 labels are tiny and some were never read (the +50 cap of the strongest
+        # S card in 9 of 9 visits), so its line was planned as off-screen and weaker cards' caps were learnt first. The
+        # default view of the same visit read them, and a node's place in the small view is fixed.
+        if panel.get("view", "canonical") == "canonical":
+            s["wide_slots"] = {intent: dict(sl) for intent, sl in slots.items()}
+        elif panel.get("view") == "small":
+            for intent, sl in (s.get("wide_slots") or {}).items():
+                action = wsv.action_intent(tuple(sl["slot"]))
+                if intent not in slots and action in wsv.SMALL_INTENTS:
+                    slots[intent] = {**sl, "action_intent": action}
         return sp, panel, info, text, slots
 
     def _settle_sp_learning(self, m, s: dict, sp: int, info: Mapping, text: Mapping, slots: Mapping) -> NavDecision | None:
@@ -3679,7 +3891,9 @@ class WingNavRuntime:
         resumed_confirmed = bool(learning.get("resumed") and learning.get("confirmed")
                                  and isinstance(sp, int) and sp <= expected_sp and target_learned)
         if exact_confirmed or resumed_confirmed:
-            new_skill = {"name": learning.get("name"), "attributes": list(learning.get("attributes") or ()),
+            new_skill = {**({"all_judges": True} if learning.get("all_judges") else {}),
+                         "description": learning.get("description"), "skill_text": learning.get("skill_text"),
+                         "name": learning.get("name"), "attributes": list(learning.get("attributes") or ()),
                          "multiplier": learning.get("multiplier"), "kind": "live_skill",
                          "skill_identity": learning.get("skill_identity")}
             if learning.get("forget") and m.live_skills:
@@ -3720,6 +3934,14 @@ class WingNavRuntime:
             s["learn_retries"] = s.get("learn_retries", 0) + 1
             s["learning"], s["unstable"] = None, 0
             self.log.append({"event": "sp_learn_retry", "intent": learning["intent"], "sp": sp})
+            return None
+        # 2026-12-31 live: the segment ended on the open dialog and the game was restarted, so the carried step comes back
+        # to the plain panel. OK was never pressed and the SP is whole: nothing was learnt, plan again.
+        if (learning.get("resumed") and sp == learning["sp_before"] and not learning.get("confirmed")
+                and not learning.get("replace_sent") and not target_learned
+                and s["unstable"] >= SP_LEARN_RETRY_WAITS):
+            s["learning"], s["unstable"], s["last_tap"] = None, 0, None
+            self.log.append({"event": "sp_learn_retry", "intent": learning["intent"], "sp": sp, "resumed": True})
             return None
         if sp == learning["sp_before"] and s["unstable"] < SP_UNSTABLE_WAITS:
             s["unstable"] += 1
@@ -3796,6 +4018,7 @@ class WingNavRuntime:
                              "kind": entry.get("kind"), "multiplier": entry.get("multiplier"),
                              "attributes": list(entry.get("attributes") or ()), "forget": None, "cancelled": False,
                              "confirmed": False, "tier": chosen.get("tier"), "value": entry.get("value"),
+                             "trade": (chosen.get("step") or {}).get("reason") == TRADE_REASON,
                              "skill_identity": chosen.get("skill_identity")}
             return _click("skill_learn", "sp_learn", step=chosen.get("step"), selected_frame=True)
         learned = {e["intent"] for e in s["learned"]} | set(run.get("learned") or ())
@@ -3823,7 +4046,16 @@ class WingNavRuntime:
         income = _sp_future_income(s["key"], sp, int(run.get("spent") or 0))
         graph = wsp.panel_paths(slots, blocked=list(run.get("blocked") or ()) + list(s["skipped"]))
         known = {**run["catalog"], **{k: v for k, v in s["catalog"].items() if v.get("kind") or v.get("name")}}
-        routes = self._sp_local_routes(slots, known, learned)
+        # Nodes no view could read still have a fixed place: a node the card data puts there is a tap target too. The
+        # tap only selects it; name, cost and 「習得する」 are read before anything is learnt.
+        unread = {} if panel.get("view") != "small" else {
+            wsp.slot_intent(slot): {"slot": list(slot), "cost": None, "state": None, "petal": wsp.petal_of(slot),
+                                    "action_intent": action}
+            for action, slot in wsv.SMALL_INTENTS.items() if wsp.slot_intent(slot) not in slots}
+        routes = self._sp_local_routes({**slots, **unread}, known, learned)
+        sp_params.setdefault("spare_passives", len({(g or {}).get("petal") for g in routes["details"].values()}) == len(wsp.PETALS))
+        for intent in set(unread) & set(routes["graph"]):
+            slots[intent] = {**unread[intent], "cost": routes["graph"][intent]["node_cost"] or None}
         if routes["graph"]:
             graph.update(routes["graph"])
             for intent, detail in routes["details"].items():
@@ -3850,7 +4082,8 @@ class WingNavRuntime:
                         and wsp.normalise(str(name)) not in held):
                     m.live_skills.append({"row": len(m.live_skills) + 1, "name": name,
                                           "attributes": list(e.get("attributes") or ()), "multiplier": float(mult),
-                                          "kind": "live_skill", "description": e.get("description")})
+                                          "kind": "live_skill", "description": e.get("description"),
+                                          "skill_text": e.get("skill_text")})
                     held.add(wsp.normalise(str(name)))
                     self.log.append({"event": "live_skill_synced", "name": name, "intent": intent})
         # Pricing a duplicate bridge is known; clicking an unopened zero-SP node has no supervised sample yet.
@@ -3901,12 +4134,17 @@ class WingNavRuntime:
         for k in m.live_skills or ():
             attrs = k.get("attributes") or ()
             if k.get("multiplier") is not None:
+                reach = wsp.skill_reach(k, primary, stats)
                 skills.append(wing_sp.LiveSkill(k.get("name") or f"row{k.get('row')}",
-                                                attrs[0] if len(attrs) == 1 else None, float(k["multiplier"]),
+                                                attrs[0] if len(attrs) == 1 else None, float(k["multiplier"]) * reach,
                                                 k.get("skill_identity")))
         nodes = self._sp_nodes(graph, slots, known, skills, sp, lookahead)
         # Support Live skill names (support_live_max counts the held ones by name; wing_sp SP redesign 2026-11-28).
         catalog_cards = ((getattr(self, "_sp_local_cache", None) or {}).get("catalog") or {}).get("cards") or {}
+        if any(e.get("kind") == "live_skill" and primary in (e.get("attributes") or ())
+               and (e.get("source") == "p_card" or (slots.get(k) or {}).get("petal") == "top_right")
+               for k, e in known.items()):
+            sp_params.setdefault("p_card_any_attribute", False)
         sp_params.setdefault("support_skill_names", sorted({
             str(n.get("name")) for c in catalog_cards.values() if c.get("source") != "p_card"
             for n in (c.get("nodes") or {}).values() if n.get("kind") == "live_skill" and n.get("name")}))
@@ -4028,6 +4266,7 @@ class WingNavRuntime:
         # Decision trace (live 2026-10-10: the learned node could not be explained after the run).
         sp_trace = {"nodes": [[n.id, n.kind, n.cost, n.value, list(n.attributes), n.source, list(n.requires)]
                               for n in nodes if n.value or n.kind == "live_skill"],
+                    "turn_buffs": {n.id: round(n.turn_buff, 3) for n in nodes if n.turn_buff},
                     "skills": [[k.id, k.attribute, k.multiplier] for k in skills], "primary": primary,
                     "stat": stats.get(primary), "cap": caps.get(primary), "reasons": list(plan.reasons),
                     "steps": [[st.node_id, st.category, st.tier, st.forget] for st in plan.steps],
@@ -4057,6 +4296,8 @@ class WingNavRuntime:
                          "kind": entry.get("kind"), "multiplier": entry.get("multiplier"),
                          "attributes": list(entry.get("attributes") or ()), "forget": None, "cancelled": False,
                          "confirmed": False, "tier": step.tier, "value": entry.get("value"),
+                         "trade": step.reason == TRADE_REASON, "all_judges": wsp.hits_all_judges(entry),
+                         "description": entry.get("description"), "skill_text": entry.get("skill_text"),
                          "skill_identity": entry.get("skill_identity")}
         return _click("skill_learn", "sp_learn", step=dataclasses.asdict(step), sp_trace=sp_trace)
 
@@ -4117,7 +4358,8 @@ class WingNavRuntime:
         if entry.get("name") and entry.get("kind"):
             run["catalog"][intent] = {k: (list(v) if isinstance(v, tuple) else v) for k, v in entry.items()
                                       if k in ("name", "kind", "attributes", "value", "multiplier", "cost", "source",
-                                               "condition", "skill_identity", "effects", "duplicate_skill")}
+                                               "condition", "skill_identity", "effects", "duplicate_skill",
+                                               "description", "skill_text")}
         if state == "locked" and slot:
             here = tuple(slot["slot"])
             learned = {tuple(sl["slot"]) for sl in slots.values() if sl.get("state") == "learned" or sl.get("cost") == 0}
@@ -4133,12 +4375,18 @@ class WingNavRuntime:
         Their info is read when they are selected. Without the
         lookahead only open nodes take part (legacy)."""
         from agent.core import wing_sp
-        members = [n for n in (card_idol_name(c) for c in ((self.memory.team_observed or self.memory.team_slots or {})
-                                                           .get("S") or ())) if n]
+        from agent.core.true_end import growth
+        team = self.memory.team_observed or self.memory.team_slots or {}
+        members = [n for n in map(card_idol_name, team.get("S") or ()) if n]
+        p_idol = self.memory.p_idol or card_idol_name(team.get("P"))
+        stage = growth.named_context(p_idol, members, self._primary() or "Vo")
+        stats = (self.memory.sp_session or {}).get("stats") or self.memory.last_stats
         nodes = []
         for intent, g in graph.items():
             if g["blocked"] or g["requires"] is None or (not lookahead and g["requires"]):
                 continue
+            if intent.startswith("catalog:") and OUTER_RING.search(intent):
+                continue                                     # no screen position is known for it: never keep SP for it
             e = known.get(intent) or {}
             sl = slots.get(intent) or {}
             cost = sl.get("cost") if isinstance(sl.get("cost"), int) and sl["cost"] > 0 else e.get("cost")
@@ -4154,11 +4402,19 @@ class WingNavRuntime:
                 if not lookahead:
                     continue
                 nodes.append(wing_sp.SPNode(intent, "passive", int(cost), 0.0, (), requires=tuple(g["requires"]),
-                                            source=source))
+                                            source=source, on_screen=intent in slots))
                 continue
-            value = float(e["value"])
-            if e["kind"] == "passive" and wsp.condition_met(e.get("condition"), self.memory.p_idol, members) is False:
-                value = 0.0
+            value, turn_buff = float(e["value"]), None
+            if e["kind"] == "live_skill":
+                value *= wsp.skill_reach(e, self._primary() or "Vo", stats)
+            if e["kind"] == "passive":
+                spec = growth.passive_from_effects(e.get("effects"))
+                if spec is not None:
+                    contract = spec.contract(intent, self._primary() or "Vo", stage) if spec.holds(stage) else None
+                    turn_buff = growth.passive_turn_buff(contract) if contract else 0.0
+                    value = 0.0 if not contract else dict(spec.buffs)[contract["attribute"]] * spec.probability
+                elif wsp.condition_met(e.get("condition"), p_idol, members) is False:
+                    value = 0.0
             upgrades = None
             name = e.get("name") or ""
             if e["kind"] == "live_skill" and name.endswith("+"):
@@ -4171,7 +4427,8 @@ class WingNavRuntime:
                                         tuple(a for a in e.get("attributes") or () if a in ("Vo", "Da", "Vi", "Me")),
                                         requires=tuple(g["requires"]), upgrades=upgrades, source=source,
                                         skill_identity=e.get("skill_identity"), duplicate_skill=duplicate,
-                                        name=str(e.get("name") or "")))
+                                        name=str(e.get("name") or ""), on_screen=intent in slots,
+                                        turn_buff=turn_buff))
         return nodes
 
     def _decide_owned(self, screen: str, r: dict) -> NavDecision:
@@ -4202,6 +4459,8 @@ class WingNavRuntime:
         if learning is None or learning.get("confirmed") or learning.get("cancelled"):
             return _click("learn_cancel", "no_planned_sp_step")
         lc = r.get("learn_confirm") if isinstance(r.get("learn_confirm"), Mapping) else {}
+        if lc.get("ok_box") and not wsp.box_inside(lc["ok_box"], wsp.LEARN_OK_AREA):
+            return _stop("sp_learn_ok_layout_unmeasured", ok_box=lc["ok_box"], name=learning.get("name"))
         problems = []
         if lc.get("cost") != learning["cost"]:
             problems.append("cost")
@@ -4266,14 +4525,20 @@ class WingNavRuntime:
         if not rows:
             learning.update(cancelled=True, why="forget_rows_unread")
             return _click("forget_cancel", "sp_forget_rows_unread")
-        self.memory.live_skills = [{k: row.get(k) for k in ("row", "name", "attributes", "multiplier", "kind",
+        texts = {wsp.normalise(str(k.get("name") or "")): k["skill_text"] for k in self.memory.live_skills or ()
+                 if k.get("skill_text")}
+        rows = [{**row, **({"skill_text": text} if (text := texts.get(wsp.normalise(str(row.get("name") or ""))))
+                           else {})} for row in rows]
+        self.memory.live_skills = [{k: row.get(k) for k in ("skill_text", "row", "name", "attributes", "multiplier", "kind",
                                                             "description")} for row in rows]
         sp_params = dict(self.params.get("sp") or {})
         stats = (self.memory.sp_session or {}).get("stats") or self.memory.last_stats
         choice = wsp.choose_forget(rows, learning.get("multiplier"), self._primary() or "Vo",
                                    new_attributes=tuple(learning.get("attributes") or ()), stats=stats,
                                    margin=float(sp_params.get("forget_margin", wsp.FORGET_MARGIN)),
-                                   offattr_weight=float(sp_params.get("offattr_weight", wsp.OFFATTR_WEIGHT)))
+                                   offattr_weight=float(sp_params.get("offattr_weight", wsp.OFFATTR_WEIGHT)),
+                                   trade=learning.get("trade") is True,
+                                   new_reach=wsp.skill_reach(learning, self._primary() or "Vo", stats))
         if choice["row"] is None:
             learning.update(cancelled=True, why="forget_" + choice["reason"])
             return _click("forget_cancel", "sp_forget_" + choice["reason"])
@@ -4962,6 +5227,7 @@ class WingNavRuntime:
                       "slot": "halo_book_slot_no_effect", "picker_decide": "halo_picker_decide_no_effect"}
     HALO_PICKER_TAPS = 6                # picker tile taps per start (one book; a few 評価値 ties)
     HALO_BOOK_FILTERS = 4               # 絞り込み per start while the ranked list moves on
+    HALO_PICKER_DESC = 2                # taps on 昇順 per book picker (read from high to low)
     HALO_PICKER_WAITS = 6               # frames a tapped tile's ✓ / the detail panel may take
 
     def _halo_tap(self, step: str, intent: str, reason: str, limit: int | None = None, **detail) -> NavDecision:
@@ -5129,6 +5395,15 @@ class WingNavRuntime:
                 or any(t.get("eval") is None or t.get("grey") is None or t.get("selected") is None
                        for t in tiles.values())):
             return self._halo_wait("picker_unread", self.HALO_BOOK_WAITS)
+        if "評価値" in view["sort"] and "昇順" in view["order"] and p["pending"] is None:
+            desc = s.setdefault("desc", {"taps": 0, "frames": 0})
+            if desc["taps"] and desc["frames"] < self.HALO_PICKER_WAITS:
+                desc["frames"] += 1
+                return _wait("picker_order_pending")
+            if desc["taps"] < self.HALO_PICKER_DESC:
+                desc.update(taps=desc["taps"] + 1, frames=0)
+                self.log.append({"event": "halo_picker_desc", "order": view["order"]})
+                return _click("halo_picker_desc", "halo_picker_desc")
         if "評価値" not in view["sort"] or "降順" not in view["order"]:
             return _stop("picker_sort", sort=view["sort"], order=view["order"])
         if p["pending"] is not None:
@@ -5608,12 +5883,18 @@ class WingNavRuntime:
             self.log.append({"event": "picker_sort_stop", "slot": slot, **checked})
             return _stop(checked["reason"], slot=slot, card=card,
                          **{k: v for k, v in checked.items() if k not in ("action", "reason")})
+        remaining = [c for s, c in (state.get("todo") or {slot: card}).items()
+                     if wte.slot_kind(s) == kind and s not in (state.get("done") or {})]
+        turn = wte.direction_step(sort, visit, r, remaining or [card])
+        if turn is not None:
+            if turn["action"] == "wait":
+                return _wait(turn["reason"], slot=slot)
+            self.log.append({"event": "picker_direction", "slot": slot, "header": r.get("picker_header")})
+            return _click(turn["intent"], "picker_direction_desc", slot=slot, card=card)
         applied = (visit.get("sort_plan") or {}).get("applied")
         if applied and not visit.get("sort_applied_logged"):
             visit["sort_applied_logged"] = True
             self.log.append({"event": "picker_sort_applied", "slot": slot, "key": applied})
-        remaining = [c for s, c in (state.get("todo") or {slot: card}).items()
-                     if wte.slot_kind(s) == kind and s not in (state.get("done") or {})]
         focus = None if visit.get("survey") and not visit.get("surveyed") else card
         fixed = wte.EDIT_ONLY_SORT_KEY if self.options.edit_only else None   # Auto 自动编队: always Lv順
         step = wte.sort_step(sort, visit, r, focus, remaining, self.card_attributes(remaining), fixed_key=fixed)
@@ -5845,6 +6126,16 @@ class WingNavRuntime:
             if (rv.get("pending") or {}).get("kind") != "reroll" or rv.get("rerolls", 0) >= (rv.get("reroll_cap") or 0):
                 return False, "reroll_not_planned"
             rv["rerolls"] = rv.get("rerolls", 0) + 1        # counted when sent, whatever happens next
+            self.acts += 1
+            return True, "sent"
+        if decision.intent == "reward_sell_ok":
+            rv = self.memory.reward_review or {}
+            pending = rv.get("pending") or {}
+            if not self._reward_sell_on():
+                return False, "sell_not_enabled"
+            if pending.get("kind") != "sell" or pending.get("sent"):
+                return False, "sell_not_planned"
+            pending["sent"], rv["plan"]["uncertain"] = True, pending["index"]     # one press per book, whatever happens next
             self.acts += 1
             return True, "sent"
         if decision.intent in CONSUMING_INTENTS:

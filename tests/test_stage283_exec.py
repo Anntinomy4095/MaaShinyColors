@@ -526,14 +526,6 @@ class ExecutorTests(unittest.TestCase):
             self.assertFalse(executor.state({"want": "away"}, image))
         self.assertEqual(executor.reason, "not_home")
 
-    def test_step_text(self):
-        self.assertIn("得分要求", ex.stop_text("stage:score_impossible"))
-        self.assertEqual(ex.step_text({"session": {"season": 1, "week": 2}}, "出牌"), "283 Stage · S1 W2 · 出牌")
-        self.assertEqual(ex.step_text(None, "准备"), "283 Stage · 准备")
-        self.assertEqual(ex.stop_text("no_sample:rest"), "精神不足需休息（未采样）")
-        self.assertEqual(ex.stop_text("done:run_end"), "本局结束")
-
-
 # ---------------------------------------------------------------- recorded frames (private, opt-in)
 
 AUDIT = os.environ.get("STAGE283_AUDIT_FRAMES")

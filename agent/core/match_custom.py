@@ -432,7 +432,7 @@ class MatchRuntime(task_custom.TaskRuntime):
         if navigation is not None and navigation.phase != "ready":
             return False
         vision = self.vision(context)
-        text = vision.number(image, mt.RIGHTS_FIELD, "light", mt.RIGHTS_PATTERN)
+        text = tc.rights_text(vision, image, mt.RIGHTS_FIELD, mt.RIGHTS_PATTERN)
         rights = tc.ratio(text)
         run.note({"stage": "MatchMain", "rights": text})
         observation = mr.read_main(vision, image, self.clock(), rights_text=text)
@@ -708,7 +708,7 @@ class MatchRuntime(task_custom.TaskRuntime):
         vision, before = self.vision(context), run.intent["rights_before"][1]
         expected = before - run.config.count
         if vision.hit("SC.Nav.MatchMain.Guard", image):
-            rights = tc.ratio(vision.number(image, mt.RIGHTS_FIELD, "light", mt.RIGHTS_PATTERN))
+            rights = tc.ratio(tc.rights_text(vision, image, mt.RIGHTS_FIELD, mt.RIGHTS_PATTERN))
             if rights is not None and rights[0] == expected and rights[1] == run.rights[1]:
                 self._log({"event": "verified", **run.intent, "intent_time": run.intent.get("time"),
                            "rights_after": list(rights), "frames": run.saver.saved[-3:]})

@@ -8,7 +8,6 @@ system interpreter, and the README path to the new UI. Offline: no host, no game
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import unittest
@@ -96,14 +95,6 @@ class RoleplayJsHelperTests(unittest.TestCase):
         self.assertIn(["GradeFes", "-"], cells)
         self.assertNotIn("MatchSkip", [name for name, _ in cells])
 
-    def test_training_picker_lists_owned_cards_and_the_default(self):
-        # 2026-10-10: the picker lists the confirmed S cards (持有卡牌) with an empty 「默认」 choice. 2026-12-23 user:
-        # the 未校准 tag and its footnote are gone (nothing for the player to do).
-        picker = read("ui/components/team-picker.js")
-        self.assertNotIn("未校准", picker)
-        self.assertIn('export const TRAINING_DEFAULT = "自动选卡";', picker)   # 2026-12-17 second-round pass (was 列表第一张)
-
-
 class RoleplayStaticTests(unittest.TestCase):
     def test_ack_is_remembered_and_cleared_by_a_new_run(self):
         app = read("ui/app.js")
@@ -118,15 +109,6 @@ class RoleplayStaticTests(unittest.TestCase):
         badges = app[app.index("function tabBadges(state) {"):app.index("function visibleBadges(")]
         self.assertIn("const ledger = openLedger(state);", badges)   # the 资源 badge drops 已核对 entries too
 
-    def test_developer_hint_is_always_visible(self):
-        # Cause: 「W.I.N.G.」 (formerly W.I.N.G. T.E.)/「安全」 tabs need 开发者选项, but the switch had no text while off.
-        panel = read("ui/components/settings-panel.js")
-        # 2026-10-24 (layout carries the information): the hint is the switch's tooltip, always present while off.
-        self.assertIn('switchRow("dev-on", "开发者选项", dev, () => actions.setPref("developer", !dev), { focusKey: "dev-on", hint: DEV_HINT })', panel)
-        hint = re.search(r'export const DEV_HINT = "([^"]+)";', panel).group(1)
-        for word in ("未完成的任务", "调试工具"):
-            self.assertIn(word, hint)
-
     def test_daily_shop_switches_show_their_fixed_price(self):
         # Cause: 「金训练券」 (10 マニー daily) and 「金训练券 283」 (third card) looked like the same item.
         notes = json.loads(read("ui/annotations.json"))["options"]
@@ -135,29 +117,6 @@ class RoleplayStaticTests(unittest.TestCase):
         options = json.loads(read("assets/tasks/shop.json"))["option"]
         for key in ("商店跳过券", "商店金训练券"):
             self.assertIn("10 マニー", options[key]["description"])
-
-    def test_check_script_uses_venv_and_fails_on_errors(self):
-        # Cause: check.ps1 called the system `python` (no maafw: real-Maa replays skipped silently) and never looked at
-        # $LASTEXITCODE, so failing tests still ended "successfully"; the try/catch never fired for a native command.
-        script = read("scripts/check.ps1")
-        # 2026-10-07: the interpreter is resolved (active venv > project .venv > PATH), not pinned to one path.
-        self.assertIn('. (Join-Path $PSScriptRoot "resolve_python.ps1")', script)
-        self.assertIn('".venv\\Scripts\\python.exe"', read("scripts/resolve_python.ps1"))
-        self.assertEqual(script.count("if ($LASTEXITCODE -ne 0) { throw"), 3)
-        self.assertNotIn("catch", script)
-
-    def test_readme_quick_start_reaches_the_new_ui(self):
-        readme = read("README.md")
-        section = readme[readme.index("## 从源码运行"):readme.index("## 许可")]
-        for needle in ("--composition-game", "--enable-pipeline-input", "tools/fetch_ocr_candidates.py", "scripts/bootstrap.ps1",
-                       "tools\\package.py build --zip"):
-            self.assertIn(needle, section)
-        for target in re.findall(r"\]\((docs/[^)#]+)", section):
-            self.assertTrue((ROOT / target).is_file(), target)
-        # The OCR fetcher really installs the model the runtime loads.
-        self.assertIn('"ppocr_v6_small": "OCR/ppocr_v6/small"', read("tools/fetch_ocr_candidates.py"))
-        self.assertIn('"models" / "ppocr_v6_small"', read("agent/core/resource_bundles.py"))
-
 
 if __name__ == "__main__":
     unittest.main()

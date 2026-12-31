@@ -4,11 +4,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import numpy as np
 
-from agent.core import fes_allocation as fa, grade_task as gt, match_task as mt, task_common as tc
+from agent.core import fes_allocation as fa, grade_task as gt, match_task as mt
 from agent.core.grade_custom import GradeRuntime
 from agent.core.grade_live import LivePlay
 from agent.core import webview_controller as wc

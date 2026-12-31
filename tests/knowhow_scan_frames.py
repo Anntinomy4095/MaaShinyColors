@@ -114,6 +114,7 @@ class Game:
     books: list
     sort: str = "デフォルト"
     direction: str = "▼降順"
+    flip_works: bool = True              # the direction button of a ▲昇順 list switches it to ▼降順
     popup: str | None = None
     popup_selected: str | None = None
     scroll_px: float = 0.0         # content scrolled from the top (px)
@@ -176,6 +177,9 @@ class Game:
         self.inputs.append(d.kind)
         if d.kind == "open_sort":
             self.popup, self.popup_selected = "sort", self.sort
+        elif d.kind == "flip_direction":
+            if self.flip_works:
+                self.direction = "▼降順"
         elif d.kind == "pick_sort":
             self.popup_selected = d.key
         elif d.kind == "apply_sort":

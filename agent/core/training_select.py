@@ -81,6 +81,18 @@ def _clean(text):
     return re.sub(r"(?i)^lv", "Lv", text) or None
 
 
+def is_sort(text):
+    return _clean(text) in SORT_KEYS
+
+
+def is_direction(text):
+    return _clean(text) in DIRECTIONS
+
+
+def is_filter(text):
+    return (_clean(text) or "").startswith(FILTER_OFF)
+
+
 def parse_order(sort_text, direction_text, filter_text, allow_filter=False):
     """(ListOrder | None, reasons). ``reasons`` empty only when sort, direction and filter are all known.
 

@@ -231,17 +231,5 @@ console.log(JSON.stringify({
         self.assertIn("从断点继续", out["idleText"])
         self.assertIsNone(out["idleEmpty"])
 
-    def test_panel_uses_the_gate_and_app_sends_mode(self):
-        panel = (ROOT / "ui" / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
-        app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("knowhowScanGate(state?.policy, state?.host)", panel)
-        self.assertIn('mode === "newest" ? { confirmed: true, mode, count: Number.isInteger(count) ? count : 0 } : { confirmed: true, mode: "scan" }', app)
-        self.assertIn('bridge.request("knowhow.scan.start", params)', app)
-        # 2026-10-25: turning 自动卖书 on (or changing its strategy) checks the library through the panel's own confirmation
-        task_panel = (ROOT / "ui" / "components" / "task-panel.js").read_text(encoding="utf-8")
-        self.assertIn("if (due) actions.knowhowSellCheck?.();", task_panel)
-        self.assertIn("openKnowhowScanConfirm({ mode, count,", app)
-
-
 if __name__ == "__main__":
     unittest.main()

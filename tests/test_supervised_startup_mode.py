@@ -82,6 +82,9 @@ class SupervisedStartupConfigurationTests(unittest.TestCase):
 
 
 from tests.test_task_launcher import FakePipelineHost, HOME, PRIVATE, ROOT, RISK_POLICY, V24, private_ready
+from tests.replay_waits import short_waits
+from agent.core.pipeline_actions import default_table
+from tests.maa_probe import NodeProbe, maa_ready
 
 
 @unittest.skipUnless(private_ready(), "requires Maa v5.12.3, native private templates and screenshot fixtures")
@@ -124,6 +127,7 @@ class SupervisedStartupNativeReplayTests(unittest.TestCase):
         self.assertEqual([r["action"] for r in host.requests], ["game-start"])
         self.assertEqual(summary["tasks"][0]["node_trace"][-1], "SC.Common.HomeClean")
 
+    @short_waits()
     def test_home_first_and_missing_publisher_never_click_or_succeed(self):
         from PIL import Image
         with tempfile.TemporaryDirectory(prefix="startup-title-negative-", dir=PRIVATE) as directory:
@@ -155,6 +159,7 @@ class SupervisedStartupNativeReplayTests(unittest.TestCase):
         self.assertEqual([r["action"] for r in host.requests], ["game-start", "popup-new-gacha-skip"])
         self.assertEqual(summary["failed"], 0)
 
+    @short_waits()
     def test_ordinary_live_still_refuses_without_frame_permits(self):
         host, summary, _ = self.run_fake([(V24 + "frame-001.png", "click"), (HOME, "click")], enabled=False)
         self.assertFalse(summary["live"]["frame_guard_enabled"])
@@ -163,5 +168,72 @@ class SupervisedStartupNativeReplayTests(unittest.TestCase):
         self.assertEqual(summary["failed"], 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
+# 2026-11-22 live: a Collabo LIVE REPORT left from an earlier run stopped Startup (unknown_or_unhandled_state)
+NODE = "SC.Startup.CollaboReport.Close"
+COLLABO = "dev_assets/private/run_logs/diagnostics/failures/20261122T091907323500Z.png"
+GRADE = "dev_assets/private/grade-live-auto-20261003-frames/report.png"
+
+
+class StartupCollaboReportTests(unittest.TestCase):
+    def test_bound_to_its_own_startup_action_in_the_home_loop(self):
+        action = default_table().get("startup-collabo-report-ok")
+        self.assertEqual((action.family, action.consuming, action.nodes), ("startup", False, (NODE,)))
+        pipeline = json.loads((ROOT / "assets/resource/base/pipeline/startup.json").read_text(encoding="utf-8"))
+        self.assertIn("[JumpBack]" + NODE, pipeline["SC.Startup.GoHome"]["next"])
+        self.assertEqual(pipeline[NODE]["target"], list(action.rect))
+        self.assertIs(pipeline[NODE]["enabled"], False)
+
+    @unittest.skipUnless(maa_ready(COLLABO, GRADE), "private frames / Maa not available")
+    def test_collabo_report_only(self):
+        probe = NodeProbe()
+        self.assertTrue(probe.hits(COLLABO, NODE))
+        self.assertFalse(probe.hits(GRADE, NODE))
+
+
+# Startup begun before the title shows (live 2026-10-31, private native frames; skipped if absent)
+UNKNOWN = "dev_assets/private/wing_samples/2026-10-31/20261031T035530840961Z-capture.png"   # not a Startup page
+TITLE = "dev_assets/private/startup-game-readonly-20261001-frames/frame-002.png"
+HOME_STARTUP_WAIT_TITLE = "dev_assets/private/shop-20261002-01-home-frames/frame-001.png"
+
+
+@unittest.skipUnless(maa_ready(UNKNOWN, TITLE, HOME_STARTUP_WAIT_TITLE), "需要 MaaFramework 与私有标题/首页原生帧")
+class StartupWaitsForTitleTests(unittest.TestCase):
+    def test_title_after_an_unknown_first_frame_is_pressed_once(self):
+        summary = launcher.run({"preset": None, "tasks": ["Startup"]},
+                               offline_steps=[(ROOT / UNKNOWN, 4), (ROOT / TITLE, "click"), (ROOT / HOME_STARTUP_WAIT_TITLE, "click")],
+                               simulate_input=True, policy={"live_input_enabled": False}, summary_path=False,
+                               save_diagnostics=False)
+        task, = summary["tasks"]
+        self.assertEqual(task["status"], "succeeded", task.get("fail_reasons"))
+        self.assertEqual(task["simulated_actions"], ["game-start"])
+        self.assertIn("SC.Startup.GoHome", task["node_trace"])
+        self.assertNotIn("SC.Common.GoHome", task["node_trace"][:task["node_trace"].index("SC.Startup.TouchToStart")])
+
+
+# Title screen guard is independent of the rotating title illustration (private native frames; skipped if absent)
+REVIEW = "dev_assets/private/cardscan-review-20261009/now.png"
+OLD_TITLE = ("dev_assets/private/manual-capture-kept-20261002/touch-to-start-native-20261002.png",
+             "dev_assets/private/startup-game-readonly-20261001-frames/frame-001.png",
+             "dev_assets/private/startup-game-visible-execute-20261001-frames/frame-001.png",
+             "dev_assets/private/startup-game-visible-execute-20261001-frames/frame-003.png")
+LOADING_OVER_BUTTON = "dev_assets/private/startup-game-visible-execute-20261001-frames/frame-004.png"
+HOME_STARTUP_TITLE_ART_NATIVE = "dev_assets/private/supervised-tasks-20261007/after_startup.png"
+GUARD = "SC.Startup.StartScreen.Guard"
+ANCHORS = ("SC.Startup.Anchor.TouchToStart", "SC.Startup.Anchor.Publisher")
+
+
+@unittest.skipUnless(maa_ready(REVIEW, *OLD_TITLE, LOADING_OVER_BUTTON, HOME_STARTUP_TITLE_ART_NATIVE), "需要 MaaFramework 与私有标题画面原生帧")
+class StartupTitleArtTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.probe = NodeProbe()
+
+    def test_guard_hits_on_old_and_new_title_art(self):
+        for frame in (REVIEW,) + OLD_TITLE:
+            with self.subTest(frame=frame):
+                self.assertTrue(all(self.probe.hits(frame, n) for n in ANCHORS + (GUARD,)))
+
+    def test_guard_misses_off_the_title_screen(self):
+        self.assertFalse(self.probe.hits(HOME_STARTUP_TITLE_ART_NATIVE, GUARD))
+        # The Now Loading band covers the button after the tap: the guard must not hit again (max_hit 1 re-tap guard).
+        self.assertFalse(self.probe.hits(LOADING_OVER_BUTTON, GUARD))

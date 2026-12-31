@@ -3,6 +3,8 @@ import unittest
 
 from agent.core.team_slot_rules import eligible, identity
 from agent.core.true_end.models import CardData, CardFeatures, Ownership
+import numpy as np
+from agent.core import stage283_read as read
 
 
 class TeamSlotRulesTests(unittest.TestCase):
@@ -64,3 +66,33 @@ class TeamSlotRulesTests(unittest.TestCase):
         self.assertFalse(eligible(support_character, "active"))
         self.assertTrue(eligible(support_character, "guest"))
         self.assertFalse(eligible({"idol": "UNKNOWN", "kind": "S"}, "guest"))
+
+
+# Offline regression cases for support rarity and face-down 283 Stage deals
+class SupportLimitTests(unittest.TestCase):
+    def test_manual_team_guest_counts_but_produce_ur_does_not(self):
+        from agent.core.wing_team_edit import team_rule_problems
+        slots = dict(P="1050010010", S1="2050020010", S2="2040030010", S3="2040040010",
+                     S4="2040050010", guest="2050060010")
+        self.assertIn("team_too_many_s_ur", team_rule_problems(slots))
+        self.assertEqual(team_rule_problems(dict(slots, guest="2040060010")), [])
+
+
+class HiddenHandTests(unittest.TestCase):
+    def test_count_visible_outlines_instead_of_blue_area(self):
+        for count in (1, 8, 9, 10, 15, 20):
+            frame = np.zeros((720, 1280, 3), np.uint8)
+            first, step = read.hand_layout(count)
+            for i in range(count):
+                left = round(first + step * i)
+                top = 387 if i in (1, 3, 5) else 420
+                frame[top - 2:top + 178, left:left + read.CARD_W] = 24
+                card = frame[top:top + 178, left + 2:left + read.CARD_W - 2]
+                card[:] = [160, 206, 243]
+                card[:4] = 240
+            hand = read.read_hand(frame, lambda *_: None)
+            self.assertEqual(len(hand or []), count)
+            self.assertEqual([c["selected"] for c in hand], [i in (1, 3, 5) for i in range(count)])
+            self.assertTrue(all(c["hidden"] and c["rank"] is None for c in hand))
+        frame[380:610, 150:970] = [160, 206, 243]
+        self.assertIsNone(read.read_hand(frame, lambda *_: None))

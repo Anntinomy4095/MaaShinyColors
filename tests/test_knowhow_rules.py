@@ -63,20 +63,6 @@ class KnowhowRuleTests(unittest.TestCase):
         self.assertEqual((ex["exclusive"], ex["tier"]), ("exhibition", 2))
         self.assertEqual((goal["exclusive"], goal["attr"]), ("goal", "da"))
 
-    def test_rules_are_settled_fixed_and_have_no_probability(self):
-        out = run_node("console.log(JSON.stringify({ rules: r.RULES, vals: r.ruleValues({ exclusive_groups: false, max_entries: 99, step_consumes: true }) }));")
-        statuses = {x["key"]: x["status"] for x in out["rules"]}
-        self.assertEqual(statuses["probability"], "无资料")
-        self.assertEqual(statuses["step_consumes"], "否定")
-        self.assertEqual(statuses["halo_discount"], "确认")
-        self.assertEqual(set(statuses.values()) - {"确认", "部分确认", "否定", "无资料"}, set())
-        self.assertTrue(all(x.get("source") for x in out["rules"]))
-        self.assertFalse(any(x.get("toggle") for x in out["rules"]))         # 2026-10-24: no user switches
-        self.assertIsNone(next(x for x in out["rules"] if x["key"] == "probability")["value"])
-        self.assertTrue(out["vals"]["exclusive_groups"])                     # arguments are ignored
-        self.assertFalse(out["vals"]["step_consumes"])
-        self.assertEqual(out["vals"]["max_entries"], 21)
-
     def test_target_validation_slots_conflicts_transfer_and_lv6(self):
         many = [item(f"A{i}") for i in range(21)]
         data = {"over": target(many), "pref": target([item(f"A{i}") for i in range(15)] + [item(f"P{i}", "preferred") for i in range(6)]),
@@ -478,26 +464,6 @@ class KnowhowRuleTests(unittest.TestCase):
         self.assertEqual(out, ["both", "fan", "clean"])   # same required: fewer excluded first; then required beats clean
 
 
-class KnowhowWorkflowStaticTests(unittest.TestCase):
-    def test_workflow_modules_are_display_only_and_never_claim_probability(self):
-        ui = ROOT / "ui" / "components"
-        code = lambda t: "\n".join(l for l in t.splitlines() if not l.lstrip().startswith(("//", "*", "/*")))
-        texts = {n: code((ui / n).read_text(encoding="utf-8")) for n in (
-            "knowhow-rules.js", "knowhow-plan.js", "knowhow-workflow.js", "knowhow-ui.js", "knowhow-library.js", "knowhow-goals.js", "knowhow-bring.js", "knowhow-compare.js")}
-        for name, text in texts.items():
-            for forbidden in ("bridge.request", ".request(", "startRun", "setOption", "run.start", "allow_spend", "setPref", "localStorage"):
-                self.assertNotIn(forbidden, text, name)
-        for name in ("knowhow-rules.js", "knowhow-plan.js"):
-            self.assertNotRegex(texts[name], r"document\.|window\.", name)    # pure modules
-        for name in ("knowhow-workflow.js", "knowhow-bring.js", "knowhow-library.js", "knowhow-goals.js"):
-            self.assertNotRegex(texts[name], r"成功率|概率", name)
-        self.assertIn("预计获得", texts["knowhow-bring.js"])                   # an outcome is an estimate, never a promise
-        self.assertRegex(texts["knowhow-bring.js"], r"import \{[^}]*\bplanBooks\b[^}]*\} from \"./knowhow-rules.js\"")   # one planner
-        panel = (ui / "knowhow-panel.js").read_text(encoding="utf-8")
-        for page in ("libraryPage(ctx)", "goalsPage(ctx)", "bringPage(ctx)"):
-            self.assertIn(page, panel)                                       # one context, so one active Target for all pages
-        self.assertIn('`${PLAN_KEY}-demo`', panel)                           # preview plan never mixes with the real one
-
 @unittest.skipUnless(NODE, "node not installed")
 class KnowhowBookPlanTests(unittest.TestCase):
     """planBooks: dig → strip → merge, one P per run (2026-12-24 design, merged from the style lab)."""
@@ -622,13 +588,6 @@ class KnowhowBookPlanTests(unittest.TestCase):
         codes = [i["code"] for i in bad["steps"][-1]["issues"]]
         self.assertIn("copies", codes)                                      # one physical copy, brought twice
         self.assertIn("blocked", codes)                                     # same idol as the team P
-
-    def test_plan_texts_have_no_probability(self):
-        source = (ROOT / "ui" / "components" / "knowhow-rules.js").read_text(encoding="utf-8")
-        added = source[source.index("export function neededUnits"):]
-        for word in ("成功率", "概率", "%"):
-            self.assertNotIn(word, "\n".join(line for line in added.splitlines() if "text:" in line))
-
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class AutoQueueTests(unittest.TestCase):

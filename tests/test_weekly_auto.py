@@ -741,10 +741,20 @@ class RuntimeDecisionTests(unittest.TestCase):
         self.assertEqual(self.decide(FakeReader("w_books", books=filled, book_stats=wrong)).kind, "none")
         self.assertEqual(self.rt.run.reason, "target_books_mismatch")
 
+    def test_an_ascending_picker_is_switched_to_descending(self):
+        up, down = (picker_view([1020, 1010, 1000], order=o) for o in ("▲昇順", "▼降順"))
+        self.begin_picker()
+        self.assertEqual(self.decide(FakeReader("w_picker", picker=up)).kind, "picker_desc")
+        self.assertEqual(self.decide(FakeReader("w_picker", picker=up)).kind, "wait")
+        self.assertEqual(self.decide(FakeReader("w_picker", picker=down)).kind, "picker_tile_0_0")
+        self.begin_picker()
+        kinds = [self.decide(FakeReader("w_picker", picker=up)).kind for _ in range(20)]
+        self.assertEqual((kinds.count("picker_desc"), self.rt.run.reason),
+                         (wa.MAX_PICKER_DESC, "picker_sort:ノウハウ評価値順/▲昇順"))
+
     def test_target_books_stop_instead_of_guessing(self):
         cases = [
             (picker_view([1020, 1010, 1000], sort="入手順"), "picker_sort:入手順/▼降順"),
-            (picker_view([1020, 1010, 1000], order="▲昇順"), "picker_sort:ノウハウ評価値順/▲昇順"),
             (picker_view([1020, 1010, 1000], grey={(0, 0)}), "target_book_blocked_1"),
             ({**picker_view([1010, 1000]), "filter": None}, "target_book_not_visible_1"),
             (picker_view([1020, 1010, 1000], selected={(0, 4)}), "picker_selection_unexpected"),

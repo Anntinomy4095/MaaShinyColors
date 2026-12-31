@@ -12,8 +12,9 @@ import json
 import os
 import re
 import tempfile
-import time
 from pathlib import Path
+
+from agent.core.file_replace import replace_file
 
 ROOT = Path(__file__).resolve().parents[2]
 SESSION_PATH = ROOT / "dev_assets" / "private" / "stage283" / "session.json"
@@ -199,14 +200,7 @@ def save(session: dict, path: Path = SESSION_PATH) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(session, stream, ensure_ascii=False, indent=1)
-        for attempt in range(5):
-            try:
-                os.replace(temporary, path)
-                break
-            except PermissionError:      # a virus scanner or indexer holds the old file for a moment
-                if attempt == 4:
-                    raise
-                time.sleep(0.04)
+        replace_file(temporary, path)
     except OSError:
         try:
             os.unlink(temporary)

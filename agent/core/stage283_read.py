@@ -82,21 +82,45 @@ def _upscale(crop: np.ndarray, scale: float) -> np.ndarray:
     return np.ascontiguousarray(np.asarray(image))
 
 
+def _verified_read(read, crop, parse, min_score, retries=None):
+    """Keep a clear first read. A weak reading cannot be overruled by a different number."""
+    previous = None
+    for attempt in range(3 if retries else 1):
+        pixels = crop if not attempt else retries(attempt)
+        lines = [(t.strip(), score) for t, score in read(pixels) if t and t.strip()]
+        if len(lines) > 1:
+            return None
+        text, score = lines[0] if lines else ("", 0)
+        value = parse(text) if text else None
+        if not attempt:
+            if value is not None and score >= min_score:
+                return value
+        elif value is None or score < max(0.9, min_score) or (previous is not None and previous != value):
+            return None
+        previous = value
+    return previous if retries else None
+
+
 def read_line(read: TextReader, frame: np.ndarray, box, pattern: str, min_score: float = MIN_SCORE,
-              numeric: bool = False):
+              numeric: bool = False, retry: bool = False):
     """The one recognised line that fully matches ``pattern``, else None.
 
     numeric=True maps the rounded-font letters O/o to 0 first (the game's 0 is often read as O).
     """
-    results = [(text.strip(), score) for text, score in read(_crop(frame, box)) if text and text.strip()]
-    if len(results) != 1:
-        return None
-    text, score = results[0]
-    text = text.replace(" ", "")
-    if numeric:
-        text = re.sub(r"[Oo](?=[0-9,Oo]*(?:pt|/|$))", "0", text)
-    match = re.fullmatch(pattern, text)
-    return match if match and score >= min_score else None
+    def parse(text):
+        text = text.replace(" ", "")
+        if numeric:
+            text = re.sub(r"[Oo](?=[0-9,Oo]*(?:pt|/|$))", "0", text)
+        return text if re.fullmatch(pattern, text) else None
+
+    def expand(attempt):
+        x, y, right, bottom = box
+        pad = 2 * attempt
+        crop = frame[max(0, y - pad):bottom + pad, max(0, x - pad):right + pad]
+        return _upscale(crop, 1.5 if attempt == 1 else 2)
+
+    text = _verified_read(read, _crop(frame, box), parse, min_score, expand if retry else None)
+    return re.fullmatch(pattern, text) if text else None
 
 
 def read_white_count(read: TextReader, frame: np.ndarray, box, min_score: float = 0.8) -> int | None:
@@ -104,8 +128,6 @@ def read_white_count(read: TextReader, frame: np.ndarray, box, min_score: float 
 
     The thin '1' on the coloured pill is otherwise read as 'D'. The rightmost ink group is the number.
     """
-    from agent.core.task_common import resize_numeric
-
     patch = _crop(frame, box).astype(np.int16)
     # With no card selected the game dims the whole button bar to ~80 %: the digits peak near 205 instead of 255.
     low = patch.min(axis=2)
@@ -123,12 +145,11 @@ def read_white_count(read: TextReader, frame: np.ndarray, box, min_score: float 
     if rows[-1] - rows[0] < 12:
         return None
     ink = ink[rows[0]:rows[-1] + 1]
-    pixels = np.pad(resize_numeric(np.where(ink, 0, 255).astype(np.uint8)), 8, constant_values=255)
-    results = [(t.strip(), sc) for t, sc in read(np.repeat(pixels[:, :, None], 3, axis=2)) if t and t.strip()]
-    if len(results) != 1 or results[0][1] < min_score:
-        return None
-    text = {"l": "1", "I": "1", "|": "1", "O": "0", "o": "0"}.get(results[0][0], results[0][0])
-    return int(text) if re.fullmatch(r"[0-9]{1,2}", text) else None
+    def parse(text):
+        text = {"l": "1", "I": "1", "|": "1", "O": "0", "o": "0"}.get(text, text)
+        return int(text) if re.fullmatch(DIGITS, text) else None
+
+    return _verified_read(read, glyph_pixels(ink), parse, min_score, lambda n: glyph_pixels(ink, 3 + n))
 
 
 def _int(text: str) -> int:
@@ -238,12 +259,12 @@ def _glyph(frame: np.ndarray, left: int, top: int, level: float, *, with_column:
     return (glyph, colour, int(cols.min())) if with_column else (glyph, colour)
 
 
-def glyph_pixels(mask: np.ndarray) -> np.ndarray:
+def glyph_pixels(mask: np.ndarray, scale: int = 3) -> np.ndarray:
     """Black glyph on white, upscaled and padded, three channels (OCR input)."""
     from agent.core.task_common import resize_numeric
 
     pixels = np.where(mask, 0, 255).astype(np.uint8)
-    padded = np.pad(resize_numeric(pixels), 8, constant_values=255)
+    padded = np.pad(resize_numeric(pixels, scale), round(8 * scale / 3), constant_values=255)
     return np.ascontiguousarray(np.repeat(padded[:, :, None], 3, axis=2))
 
 
@@ -291,11 +312,10 @@ def _label_white(frame: np.ndarray, left: int, top: int, level: float) -> float:
     return float(((label.max(axis=2) - label.min(axis=2) < 18) & (np.abs(label.mean(axis=2) - level) < 20)).mean())
 
 
-def _slot(frame: np.ndarray, left: int, width: int = CARD_W, prev_raised: bool = False):
-    """(top, level, raised, mask, colour, glyph column) for the card whose left edge is ``left``; None unless exactly one of
-    the raised / lowered rows holds a card top with a rank glyph."""
+def _face_candidates(frame: np.ndarray, left: int, width: int):
+    """Card tops with a visible rank glyph, before resolving overlapping rows."""
     if left < 0 or left + 81 > frame.shape[1]:
-        return None
+        return []
     candidates = []
     for lo, is_raised in ((TOP_RAISED, True), (TOP_LOWERED, False)):
         found = _border_top(frame, left, lo - 3, lo + 2, width)
@@ -304,6 +324,12 @@ def _slot(frame: np.ndarray, left: int, width: int = CARD_W, prev_raised: bool =
         glyph = _glyph(frame, left, found[0], found[1], with_column=True)
         if glyph is not None:
             candidates.append((found, is_raised, glyph))
+    return candidates
+
+
+def _slot(frame: np.ndarray, left: int, width: int = CARD_W, prev_raised: bool = False):
+    """(top, level, raised, mask, colour, glyph column) for the card whose left edge is ``left``."""
+    candidates = _face_candidates(frame, left, width)
     if len(candidates) == 2:
         # Two tops: this card's label is on one of them, the other is a neighbour's art. In a 20-card fan (35 px strips) a
         # raised card also runs over the three cards after it (live 2026-12-25, S2 20-card hand: whole hand unread).
@@ -409,9 +435,9 @@ def _measured_layout(frame: np.ndarray):
     return best[1] if best else None
 
 
-def _read_rank(read: TextReader, mask: np.ndarray):
-    results = [(t.strip(), s) for t, s in read(glyph_pixels(mask)) if t and t.strip()]
-    if len(results) != 1 or results[0][1] < 0.6:
+def _read_rank(read: TextReader, mask: np.ndarray, *, scale: int = 3, min_score: float = 0.6):
+    results = [(t.strip(), s) for t, s in read(glyph_pixels(mask, scale)) if t and t.strip()]
+    if len(results) != 1 or results[0][1] < min_score:
         return None
     return parse_rank(results[0][0])
 
@@ -604,6 +630,58 @@ def _hidden_layout(frame: np.ndarray):
     return (start, step, slots) if any(slot[3] is None for _, slot in slots) else None
 
 
+def _retry_face(frame: np.ndarray, read: TextReader, left: int, width: int, *, fixed_top=None):
+    """A probe too far right clips the 1 of 10 or sees a false lower edge on a raised card.
+    Recheck the two rows locally. Only the reading moves, never the hand layout or tap x."""
+    previous = None
+    for dx in (1, 2, 3):
+        match = None
+        if fixed_top is None:
+            candidates = _face_candidates(frame, left - dx, width)
+        else:
+            # The add/delete grid has a fixed label row, even for a selected card.
+            glyph = _glyph(frame, left - dx, fixed_top, 250.0, with_column=True)
+            candidates = [((fixed_top, 250.0), False, glyph)] if glyph else []
+        for (top, level), raised, (mask, colour, column) in candidates:
+            position = position_from_hue(_hue(colour))
+            if position is None or column > GLYPH_ALIGN + dx:
+                continue
+            rank = _read_rank(read, mask, scale=3 if dx == 1 else 5, min_score=0.9)
+            if rank is None:
+                continue
+            if match is not None:  # both rows read as valid ranks
+                return None
+            match = (top, level, raised, rank, position)
+        if match is None:
+            continue
+        if previous is not None:
+            return match if match[2:] == previous[2:] else None
+        previous = match
+    return None
+
+
+def _face_value(read, mask, colour):
+    position = position_from_hue(_hue(colour))
+    rank = _read_rank(read, mask)
+    if rank is None:
+        trimmed = _trim_glyph(mask)
+        if trimmed is not mask:
+            rank = _read_rank(read, trimmed)
+    return position, rank
+
+
+def read_pick_face(frame, read, left, top):
+    glyph = _glyph(frame, left, top, 250.0)
+    if glyph is None:
+        return None, None
+    position, rank = _face_value(read, *glyph)
+    if rank is None or position is None:
+        retry = _retry_face(frame, read, left, CARD_W, fixed_top=top)
+        if retry is not None:
+            return retry[4], retry[3]
+    return position, rank
+
+
 def read_hand(frame: np.ndarray, read: TextReader, *, prefer: int | None = None):
     """The hand left to right (1–20 cards), or None when no layout has positive evidence in every slot.
 
@@ -656,15 +734,14 @@ def read_hand(frame: np.ndarray, read: TextReader, *, prefer: int | None = None)
             cards.append({"index": index, "position": None, "rank": None, "hidden": True, "selectable": True,
                           "selected": is_raised, "marks": [], "box": [left, top - 1, width, CARD_H]})
             continue
-        position = position_from_hue(_hue(colour))
-        if position is None:
-            return None
-        rank = _read_rank(read, mask)
-        if rank is None:
-            trimmed = _trim_glyph(mask)   # only when the full glyph box does not read as a rank
-            rank = None if trimmed is mask else _read_rank(read, trimmed)
-        if rank is None:
-            return None
+        position, rank = _face_value(read, mask, colour)
+        if rank is None or position is None:
+            # Match _layout_slots' visible strip exactly; rounding up includes the next card's edge.
+            probe_width = CARD_W if index == len(slots) - 1 else int(step)
+            retry = _retry_face(frame, read, left, probe_width)
+            if retry is None:
+                return None
+            top, level, is_raised, rank, position = retry
         debuffed = _debuff_ring(frame, left, top, level, width)
         marks = ["x"] if debuffed else []
         selectable = not _unselectable_overlay(frame, read, left, top, level, width)
@@ -713,11 +790,8 @@ def _charge_digit_crops(patch):
 def _accepted_integer(recognize_digits, pixels):
     if pixels is None:
         return None
-    results = recognize_digits(pixels)
-    if len(results) != 1:
-        return None
-    text, score = results[0]
-    return int(text) if score >= CHARGE_THRESHOLD and re.fullmatch(DIGITS, text) else None
+    return _verified_read(recognize_digits, pixels, lambda t: int(t) if re.fullmatch(DIGITS, t) else None,
+                          CHARGE_THRESHOLD, lambda n: _upscale(pixels, 1.5 if n == 1 else 2))
 
 
 def read_charge_counters(image, recognize_digits):
@@ -842,7 +916,7 @@ def read_target(frame: np.ndarray, read: TextReader, kind: str | None, targets: 
     """Remaining gap from the 目標まであと bubble or 累計, bound to the tier by the bar's success star."""
     targets = targets or {}
     success, great = targets.get("success"), targets.get("great")
-    gap_match = read_line(read, frame, BOX_GAP, r"([0-9][0-9,]*)pt", numeric=True) if _gap_bubble_open(frame) else None
+    gap_match = read_line(read, frame, BOX_GAP, r"([0-9][0-9,]*)pt", numeric=True, retry=True) if _gap_bubble_open(frame) else None
     current = gap = tier = None
     if kind == "lesson":
         tier = "success"
@@ -855,7 +929,7 @@ def read_target(frame: np.ndarray, read: TextReader, kind: str | None, targets: 
         if goal is not None and gap <= goal:
             current = goal - gap
     else:
-        total = read_line(read, frame, BOX_TOTAL, r"([0-9][0-9,]*)pt", 0.8, numeric=True)
+        total = read_line(read, frame, BOX_TOTAL, r"([0-9][0-9,]*)pt", 0.8, numeric=True, retry=True)
         if total is not None:
             current = _int(total[1])
             goal = {"success": success, "great": great}.get(tier)
@@ -888,11 +962,11 @@ def read_battle(frame: np.ndarray, read: TextReader, *, kind: str | None = None,
     Vo, Da and Vi, so the multiplier belongs to no attribute and stands without one."""
     missing = []
     kind = kind or read_kind(frame, read)
-    turn = read_line(read, frame, BOX_TURN, r"TURN([1-9][0-9]?)")
+    turn = read_line(read, frame, BOX_TURN, r"TURN([1-9][0-9]?)", retry=True)
     turn = None if turn is None else int(turn[1])
     confirm = read_white_count(read, frame, BOX_CONFIRM)
     change = read_white_count(read, frame, BOX_CHANGE)
-    mental = read_line(read, frame, BOX_MENTAL, r"([0-9]{1,4})/([0-9]{2,4})", numeric=True)
+    mental = read_line(read, frame, BOX_MENTAL, r"([0-9]{1,4})/([0-9]{2,4})", numeric=True, retry=True)
     mental, mental_max = (None, None) if mental is None or int(mental[1]) > int(mental[2]) else (int(mental[1]), int(mental[2]))
     # Each confirm advances one TURN and changes do not, so the last playable TURN follows from the counters.
     turn_max = turn + confirm - 1 if turn is not None and confirm is not None else None
@@ -911,7 +985,7 @@ def read_battle(frame: np.ndarray, read: TextReader, *, kind: str | None = None,
         if value is not None and (attr is not None or average):
             number = float(value[1])
             multiplier = {"attr": attr, "value": int(number) if number.is_integer() else number}
-    count = read_line(read, frame, BOX_INSIGHT_COUNT, r"([0-9])/([0-9])")
+    count = read_line(read, frame, BOX_INSIGHT_COUNT, r"([0-9])/([0-9])", retry=True)
     battle = {
         "turn": turn, "turn_max": turn_max, "confirm_left": confirm, "change_left": change,
         "target": read_target(frame, read, kind, targets),
@@ -991,11 +1065,11 @@ def read_board(frame: np.ndarray, read: TextReader) -> dict:
     board = {"kind": None if title is None else title[1], "season": None if season is None else int(season[1]),
              "week": read_week(frame), "targets": None, "stage_rules": None}
     if board["kind"] == "レッスン":
-        value = read_line(read, frame, BOX_LESSON_TARGET, r"([0-9][0-9,]*)pt")
+        value = read_line(read, frame, BOX_LESSON_TARGET, r"([0-9][0-9,]*)pt", retry=True)
         if value is not None:
             board["targets"] = {"kind": "lesson", "success": _int(value[1]), "great": None}
     elif board["kind"] == "ステージ":
-        values = [read_line(read, frame, box, r"([0-9][0-9,]*)pt") for box in BOX_STAGE_TARGETS]
+        values = [read_line(read, frame, box, r"([0-9][0-9,]*)pt", retry=True) for box in BOX_STAGE_TARGETS]
         if all(values) and _int(values[0][1]) < _int(values[1][1]):
             board["targets"] = {"kind": "stage", "success": _int(values[0][1]), "great": _int(values[1][1])}
         if board["season"] is not None:

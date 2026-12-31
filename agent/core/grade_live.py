@@ -108,6 +108,7 @@ class LivePlay:
     pred_round: int = -1
     pred_stable: bool = False
     unreadable: int = 0
+    unreadable_since: float = None  # first frame of the current unreadable spell
     unreadable_digests: set = dataclasses.field(default_factory=set)
     frame: str = None             # digest of the frame the cache below belongs to
     cache: dict = dataclasses.field(default_factory=dict)
@@ -351,10 +352,14 @@ class LiveMixin:
                 live.unreadable_digests.add(digest)
                 live.unreadable += 1
                 run.note({"live": "unreadable", "reasons": reasons})
-            if live.unreadable > gt.LIVE_MAX_UNREADABLE:
+            now = self.clock()
+            if live.unreadable_since is None:
+                live.unreadable_since = now
+            if live.unreadable > gt.LIVE_MAX_UNREADABLE and now - live.unreadable_since >= gt.LIVE_UNREADABLE_SECONDS:
                 self.live_unfinished("turn_state_unreadable", reasons=reasons)
             live.prev_sig = None
             return False
+        live.unreadable, live.unreadable_since = 0, None
         if state.turn <= live.turn:
             return False  # still the previous turn on screen (stuck detection decides)
         if live.turn and state.turn != live.turn + 1:

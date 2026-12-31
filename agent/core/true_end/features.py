@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Mapping
 from ..support_effects import support_skill_expectation
 
-from .growth import SINGLE_GENRE, idol_key, passive_turn_buff, stage_passive
+from .growth import SINGLE_GENRE, build_attribute, center, idol_key, passive_turn_buff, stage_passive
 from .models import ATTRIBUTES, CardFeatures
 
 ROLES = ("MAIN_HITTER", "SECONDARY_HITTER", "ATTRIBUTE_GROWTH", "SP_ENGINE",
@@ -69,7 +69,9 @@ def mechanical_vector(features: CardFeatures, primary: str, *, slot: str = "acti
             values["bond"] += 5 * lv
     # an active support performs, so its own 「<idol>がライブに参加」 passives hold (growth.stage_passive); a
     # 「履歴に1ジャンル以下」 passive is the P's and holds in a single-genre build, whatever the slot (pruning prior only)
-    own = frozenset({idol_key(features.card.idol)} if slot == "active" else ()) | {SINGLE_GENRE}
+    own = (frozenset({idol_key(features.card.idol)} if slot == "active" else ())
+           | {SINGLE_GENRE, build_attribute(primary)}
+           | ({center(idol_key(features.card.idol))} if features.card.kind == "P" else set()))
     for panel in features.panels:
         if panel.kind == "passive":
             passive = stage_passive(panel, own) or (panel.effects if not panel.unsupported else {})

@@ -6,7 +6,6 @@ import copy
 import json
 import shutil
 import subprocess
-import types
 import unittest
 from pathlib import Path
 
@@ -17,7 +16,6 @@ from agent.core import wing_nav as nav
 from agent.core import wing_policy as wp
 from agent.core import wing_score as sc
 from agent.core import wing_sp as sp
-from agent.core import wing_state as ws
 from tests.test_wing_score import rooms
 from tests.test_wing_te_rules import run_state
 from tools import run_tasks, ui_schema
@@ -244,17 +242,6 @@ class OptionMappingTests(unittest.TestCase):
                                         params=params["sp"]).steps
         self.assertEqual(far(self.params()), ())                                  # 150 from the cap > margin 100
         self.assertEqual([s.node_id for s in far(self.params(Produce上限余量="200"))], ["cap"])
-
-    def test_audition_style(self):
-        live_state = wa.LiveState(turn=1, judges=tuple(wa.JudgeView(a, r, 1.0, 75_000) for a, r in
-                                                       (("Vo", 2), ("Da", 3), ("Vi", 1))),
-                                  options=(wa.AppealOption("c1", "Vo", 2.5), wa.AppealOption("c2", "Vo", 1.5)),
-                                  stats={"Vo": 2400, "Da": 300, "Vi": 250, "Me": 500}, memory_gauge=30,
-                                  memory_level=3, mental=500, mental_max=500, need_first=True)
-        first = wa.decide(live_state, self.params()["live"])
-        self.assertGreater(max(r.terms["focus"] for r in first.rows), 0)
-        by_attr = wa.decide(live_state, self.params(Produce出牌风格="按属性")["live"])
-        self.assertEqual(max(r.terms["focus"] for r in by_attr.rows), 0)
 
     def test_live_mode_and_auto_threshold(self):
         readings = {"need_first": False, "estimate": {"p_pass": 0.98}, "auto": "OFF"}

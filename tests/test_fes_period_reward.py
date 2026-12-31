@@ -7,6 +7,7 @@ from unittest import mock
 
 from agent.core import pipeline_actions as pa
 from tools import run_tasks
+from tests.replay_waits import short_waits
 from tests.test_task_launcher import HOME, private_ready, pipeline_nodes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,9 +69,8 @@ class FesPeriodRewardReplayTests(unittest.TestCase):
                     ImageDraw.Draw(image).rectangle((x, y, x + w, y + h), fill="white")
                     path = Path(directory) / (suffix + ".png")
                     image.save(path)
-                    # An unrecognised frame fails only when GoHome's timeout (90 s since 6d8f6ea) expires; the task
-                    # budget must outlast it, otherwise the run ends as a task timeout instead of the guard failure.
-                    result = self.replay(path, task_timeout_s=120)
+                    with short_waits():      # the task budget outlasts the wait: the guard fails, not the task's time
+                        result = self.replay(path, task_timeout_s=60)
                     task, = result["tasks"]
                     self.assertEqual(task["status"], "failed")
                     self.assertEqual(task["simulated_actions"], [])

@@ -529,6 +529,57 @@ def convert_snapshot(snapshot_dir: Path) -> dict[str, Any]:
             "snapshot": str(snapshot_dir.name), "cards": sorted(cards, key=lambda c: c["card_id"])}
 
 
+def _text_live(text: str, panel_id: str, name: str) -> dict[str, Any] | None:
+    """Live effects from the card text, for the skills the record converter cannot hold (several appeals on one attribute,
+    「最大N倍」, all-attribute appeals): expected multiplier per attribute and the first buff of the strongest one."""
+    from agent.core import live_skill_value as lsv
+    parts = lsv.parse(text)
+    total: dict[str, float] = {}
+    for attr, most, _, condition in parts["appeals"]:
+        total[attr] = round(total.get(attr, 0.0) + most * lsv.share(condition), 3)
+    if not total:
+        return None
+    out: dict[str, Any] = {"id": panel_id, "components": {a: v for a, v in total.items() if a != lsv.ALL}, "unlock_level": 1,
+                           "unsupported": [text], "skill_name": name, "from_text": True}
+    if lsv.ALL in total:
+        out["excellent"] = total[lsv.ALL]
+    lead = max(total, key=total.get)
+    buff = next((b for b in parts["buffs"] if lead in (b[0], lsv.ALL)), None)
+    if buff:
+        out.update(buff_attribute=buff[0], buff_amount=buff[1] / 100, buff_turns=buff[2])
+    if any(everyone for _, _, everyone, _ in parts["appeals"]):
+        out["reach"] = lsv.ALL_JUDGES_WEIGHT
+    return out
+
+
+def complete_card(raw: dict[str, Any]) -> dict[str, Any]:
+    """A library card with what its texts still say (2026-12-31, 1,550 cards): 476 Live skills left "unknown" had no worth
+    in the team ratings and blocked the nodes behind them; 156 all-judge skills counted like single ones; nine P cards
+    with memory-boost versions had no node layout. The input is not changed; an untouched card is returned as is."""
+    from agent.core import live_skill_value as lsv
+    panels, changed = [], False
+    for panel in raw.get("panels") or ():
+        if str(panel.get("id", "")).endswith("-mb"):     # the boosted version of the skill on the same cell
+            changed = True
+            continue
+        notes = panel.get("unsupported") or ()
+        found = re.fullmatch(r"active not interpretable: (.*?) / (.*)", str(notes[0])) if notes else None
+        if panel.get("kind") == "unknown" and found and (live := _text_live(found[2], panel["id"], found[1])):
+            panel, changed = {**panel, "kind": "live", "effects": live, "unsupported": []}, True
+        elif panel.get("kind") == "live" and "reach" not in panel["effects"] and any(
+                str(u).startswith("全観客に") for u in panel["effects"].get("unsupported") or ()):
+            panel = {**panel, "effects": {**panel["effects"], "reach": lsv.ALL_JUDGES_WEIGHT}}
+            changed = True
+        panels.append(panel)
+    out = {**raw, "panels": panels} if changed else raw
+    slots = [int(m[1]) if (m := re.fullmatch(r"scdb-(\d\d)", str(p.get("id")))) else None for p in panels]
+    if not raw.get("panel_topology") and panels and None not in slots:
+        topology = _topology([{"panelSlot": s} for s in slots], panels, str(raw.get("card_id")))
+        if topology:
+            out = {**out, "panel_topology": topology}
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="Convert a private ShinyColorsDB snapshot to a True End card database")

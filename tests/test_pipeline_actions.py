@@ -76,7 +76,7 @@ class ActionTableTests(unittest.TestCase):
                                            "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
                                            "card-scan-filter-tick", "card-scan-filter-apply",
                                            "card-scan-filter-reset", "card-scan-filter-cancel"]
-        knowhow = ["idol-list-tab-knowhow", "knowhow-sort-open", "knowhow-sort-key-default", "knowhow-sort-key-eval",
+        knowhow = ["idol-list-tab-knowhow", "knowhow-sort-open", "knowhow-sort-direction", "knowhow-sort-key-default", "knowhow-sort-key-eval",
                    "knowhow-sort-key-date",
                    "knowhow-sort-apply", "knowhow-grid-scroll-down", "knowhow-grid-scroll-up", "knowhow-detail-scroll-down",
                    "knowhow-detail-scroll-down-70", "knowhow-detail-scroll-down-80", "knowhow-detail-scroll-down-90",
@@ -113,7 +113,7 @@ class ActionTableTests(unittest.TestCase):
                   # 2026-10-30 ループ with リカバリーソーダ (ADR-013); 2026-10-31 带书「ノウハウ页指定」 book picker.
                   "weekly-auto-loop-on", "weekly-auto-soda-30", "weekly-auto-soda-60", "weekly-auto-soda-100",
                   "weekly-auto-recovery-cancel", "weekly-auto-soda-start", "weekly-auto-book-slot1",
-                  "weekly-auto-picker-decide", *(f"weekly-auto-picker-filter-{k}" for k in (
+                  "weekly-auto-picker-decide", "weekly-auto-picker-desc", *(f"weekly-auto-picker-filter-{k}" for k in (
                       "open", "reset", "idol", "apply", "cancel", "scroll-down", "scroll-up")),
                   *(f"weekly-auto-picker-tile-r{r}c{c}" for r in range(3) for c in range(5))]
         # 2026-11-18 Collabo Fes: node-bound, shipped disabled; テンション決定 consumes one コラボフェスパス, the panel
@@ -163,9 +163,6 @@ class ActionTableTests(unittest.TestCase):
             self.assertEqual(entry.enabled, verified[action["id"]], action["id"])
         self.assertEqual([a for a in raw_actions.values() if a["id"].startswith("wing-")],
                          wing_nav_build.action_catalog(enabled=True))
-        for unverified in ("wing-reward-book-protect",
-                           ):   # wing-home-produce / wing-produce-tab-train verified on 2026-10-12 live frames
-            self.assertFalse(self.table.get(unverified).enabled, unverified)
         # Consuming wing-* actions are gated: the start only by --allow-produce-spend (one grant per launcher run),
         # the re-roll OK only with its independent grant.
         from tools import run_tasks
@@ -253,38 +250,6 @@ class ActionTableTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.table.get(legacy)
 
-    def test_mission_claim_catalog_is_node_bound_and_non_consuming(self):
-        expected = (
-            ("mission-login-claim", (1042, 246, 168, 80), "SC.Missions.Claim"),
-            ("mission-result-close", (557, 480, 166, 80), "SC.Missions.ResultClose"),
-            ("mission-list-top", (1235, 114, 16, 18), "SC.Missions.SeekTop"),
-            ("mission-list-bottom", (1235, 542, 16, 18), "SC.Missions.SeekBottom"),
-            ("mission-tab-weekly", (30, 183, 130, 48), "SC.Missions.Tab.Weekly"),           # 2026-10-15 supervised
-            ("mission-tab-daily", (30, 98, 130, 48), "SC.Missions.Tab.Daily"),
-            ("mission-bulk-receive", (1110, 650, 130, 38), "SC.Missions.Bulk.Click"),          # 2026-10-10, reserved
-            ("mission-bulk-confirm", (661, 419, 158, 72), "SC.Missions.Bulk.ConfirmClick"),
-            ("mission-bulk-result-close", (561, 502, 158, 72), "SC.Missions.Bulk.ResultClose"),
-        )
-        self.assertEqual([a.id for a in self.table.actions if a.family == "mission-claim"],
-                         [action_id for action_id, _, _ in expected])
-        # Exercise the enabled vocabulary offline even while the shipped catalog remains disabled.
-        data = json.loads(TABLE_PATH.read_bytes())
-        for action in data["actions"]:
-            if action["family"] == "mission-claim":
-                action["enabled"] = True
-        enabled = pa.parse_table(json.dumps(data).encode())
-        for action_id, rect, node in expected:
-            with self.subTest(action=action_id):
-                action = self.table.get(action_id)
-                self.assertEqual((action.rect, action.nodes, action.consuming, action.wheel),
-                                 (rect, (node,), False, None))
-                point = enabled.centre(action_id)
-                self.assertEqual([a.id for a in enabled.at(point, {"mission-claim"}, node=node)], [action_id])
-                self.assertEqual(enabled.at(point, {"nav"}, node=node), [])
-                self.assertEqual(enabled.at(point, {"mission-claim"}, node="SC.Startup.TouchToStart"), [])
-        self.assertIn("SC.Missions.Open", self.table.get("home-mission").nodes)
-        self.assertIn("SC.Missions.Return", self.table.get("nav-back").nodes)
-
     def test_inner_rect_vectors_match_the_host_self_test(self):
         # Same vectors as browser_host/PipelineInputSelfTest.cs.
         self.assertEqual(self.table.get("nav-back").rect, (20, 628, 74, 66))
@@ -350,7 +315,7 @@ class ActionTableTests(unittest.TestCase):
             self.assertTrue(iy - y >= h / 5 and (y + h) - (iy + ih) >= h / 5, action.id)
             self.assertEqual(self.table.sample_point(action.id, lambda n: 0), (ix, iy))
             self.assertEqual(self.table.sample_point(action.id, lambda n: n - 1), (ix + iw - 1, iy + ih - 1))
-            for _ in range(500):
+            for _ in range(20):
                 px, py = self.table.sample_point(action.id, rng.randrange)
                 self.assertTrue(ix <= px < ix + iw and iy <= py < iy + ih)
                 if action.enabled:

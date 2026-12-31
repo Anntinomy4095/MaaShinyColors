@@ -1,6 +1,6 @@
 """Standalone offline CLI contracts with synthetic input, not account data."""
 from contextlib import redirect_stderr
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from io import StringIO
 import json
 from pathlib import Path

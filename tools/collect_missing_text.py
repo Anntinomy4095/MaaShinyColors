@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
+from agent.core.file_replace import replace_file  # noqa: E402
+
 from PIL import Image  # noqa: E402
 
 PRIVATE = ROOT / "dev_assets" / "private"
@@ -142,7 +144,7 @@ def write_report(groups, done):
                               sorted(line["scenes"].items(), key=lambda item: -item[1])[:4])
             writer.writerow([line["text"], known.get(line["text"], ""), line["frames"], line["shots"], scenes,
                              line["reason"], os.path.relpath(line["example"], ROOT), *line["box"]])
-    temp.replace(OUTPUT)
+    replace_file(temp, OUTPUT)
     return len(ranked)
 
 

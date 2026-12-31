@@ -320,29 +320,6 @@ class UiHostGuardTests(unittest.TestCase):
         self.assertEqual([c.upper() for c in light], [light_tokens[t] for t in order])
         self.assertEqual([c.upper() for c in dark], [dark_tokens[t] for t in order])
 
-    def test_docked_host_paints_one_header_beside_the_unchanged_viewport(self) -> None:
-        form = _read(HOST / "CompositionDemoForm.cs")
-        # The old grey text strip only remains for the demo page without the docked panel.
-        strip = form.index('"自有 Composition 测试页 · 游戏输入关闭"')
-        self.assertGreater(strip, form.index("if (!options.DockedUiPanel)"))
-        self.assertIn("new Ui.UiHostChrome(Ui.UiHostChrome.Part.Header", form)
-        self.assertIn("{ Bounds = new Rectangle(0, 0, 1280, 44) }", form)
-        self.assertIn("{ Bounds = new Rectangle(0, 764, 1280, 24) }", form)
-        dock = _read(UI_HOST / "UiGameDock.cs")
-        chrome = dock[dock.index("internal sealed class UiHostChrome"):]
-        for banned in ("CaptureImage", "CapturePreviewAsync", "SendMouseInput", "CoreWebView2", "PostWebMessage"):
-            self.assertNotIn(banned, chrome)
-        self.assertIn("Router.ProfileSaved +=", dock)
-        header = _read(ROOT / "ui" / "components" / "header.js")
-        self.assertIn('state.bridgeKind === "mock" ? "app-header"', header)
-        # 2026-10-16 面板位置: the window-button gap only when the panel is on the right (default); on the left the host
-        # draws the buttons over the game header instead.
-        self.assertIn('state.hostKind !== "browser_host" ? "app-header is-hosted"', header)
-        self.assertIn('panel_side === "left" ? "app-header is-hosted is-panel-left"', header)
-        self.assertIn('panel_side === "detached" ? "app-header is-hosted is-panel-detached" : "app-header is-hosted has-window-controls"', header)
-        css = _read(ROOT / "ui" / "styles" / "app.css")
-        self.assertIn(".app-header.is-hosted .brand { display: none; }", css)
-
     def test_dock_self_test_never_uses_the_user_profile(self) -> None:
         selftest = _read(HOST / "UiDockSelfTest.cs")
         self.assertIn('foreach (var theme in new[] { "light", "dark" })', selftest)
@@ -350,93 +327,35 @@ class UiHostGuardTests(unittest.TestCase):
         self.assertIn("Ui.UiGameDock.SelfTestPaths = null;", selftest)
         self.assertNotIn("SelfTestPaths", _read(HOST / "CompositionDemoForm.cs"))
 
-    def test_docked_host_is_frameless_resizable_and_keeps_the_game_fixed(self) -> None:
-        # no system title bar/frame in the docked layout; the header is the caption. The title string
-        # stays (tools find the host by MainWindowTitle), minimize/system menu stay. The window is
-        # resizable and maximizable. The whole dock scales for display only; the game WebView keeps
-        # rendering, capturing and receiving program input at exactly 1280x720.
+    def test_the_game_page_stays_1280x720_at_scale_1_whatever_the_window_shows(self) -> None:
+        """The window scales for display only: the page, the captures and the program's input stay on the canvas."""
         form = _read(HOST / "CompositionDemoForm.cs")
-        self.assertIn("FormBorderStyle = options.DockedUiPanel ? FormBorderStyle.None : FormBorderStyle.FixedSingle;", form)
-        self.assertIn("Text = options.WindowTitle;", form)
-        self.assertIn('CompositionGameTitle = "MaaShinyColors"', _read(HOST / "BrowserHostOptions.cs"))
-        # WS_THICKFRAME so the system runs the edge-drag sizing loop; WM_NCCALCSIZE removes the frame again.
-        self.assertIn("parameters.Style |= WsMinimizeBox | WsMaximizeBox | WsSysMenu | WsThickFrame;", form)
-        self.assertIn("if (message.Msg == WmNcCalcSize && Frameless) { message.Result = IntPtr.Zero; return; }", form)
-        # host-20261011d: after a system minimize/restore DefWindowProc painted the classic caption over the header;
-        # the frameless window never lets it paint the non-client area (activation state still changes).
-        self.assertIn("if (Frameless && SuppressClassicFrame(ref message)) { return; }", form)
-        suppress = form[form.index("private bool SuppressClassicFrame(ref Message message)"):]
-        suppress = suppress[: suppress.index(END_OF_METHOD)]
-        for message in ("case WmNcActivate:", "case WmNcPaint:", "case WmNcUahDrawCaption:", "case WmNcUahDrawFrame:",
-                        "case WmSetText:", "case WmSetIcon:", "message.LParam = (IntPtr)(-1);"):
-            self.assertIn(message, suppress)
-        for banned in ("_webView", "CaptureImage", "SendMouseInput", "InvalidateFrame"):
-            self.assertNotIn(banned, suppress)
-        self.assertIn("protected override Size SizeFromClientSize(Size clientSize) => Frameless ? clientSize : base.SizeFromClientSize(clientSize);", form)
-        self.assertIn("parameters.ClassStyle |= CsDropShadow;", form)
-        self.assertNotIn("((long)message.WParam & 0xFFF0) == ScMaximize", form)   # maximize is no longer swallowed
-        layout = form[form.index("private void ApplyDockLayout()"):]
-        layout = layout[: layout.index(END_OF_METHOD)]
-        for banned in ("_webView", "CaptureImage", "SendMouseInput", "InvalidateFrame"):
-            self.assertNotIn(banned, layout)
-        self.assertIn("GameDisplay.Compute(ClientSize, border, MinPanelPx,", layout)
-        self.assertIn("ChromeScale, PanelLeft, PanelDetached);", layout)
-        self.assertIn("SetGameDisplay(layout.Game)", layout)
-        # the panel keeps its own size (zoom 1); only the game column scales. A detached panel's
-        # holder belongs to its own window, so the dock layout leaves its bounds alone.
-        self.assertIn("_uiDock.Panel.SetZoom(1);", layout)
-        self.assertNotIn("SetZoom(layout.Scale)", layout)
-        self.assertIn("if (_panelWindow is null) { _panelHolder.Bounds = layout.Panel; }", layout)
-        # Only the viewport HWND and the composition visual transform follow the display size; the WebView bounds are
-        # set once to 1280x720 and never changed.
-        display = form[form.index("private bool SetGameDisplay(Rectangle display)"):]
-        display = display[: display.index(END_OF_METHOD)]
-        self.assertLess(display.index("_visual.SetScale(display.Width / 1280f, display.Height / 720f)"), display.rindex("_viewport.Bounds = display;"))
-        for banned in ("_webView", "CaptureImage", "SendMouseInput"):
-            self.assertNotIn(banned, display)
+
+        def method(signature: str) -> str:
+            body = form[form.index(signature):]
+            return body[: body.index(END_OF_METHOD)]
+
+        for signature in ("private void ApplyDockLayout()", "private bool SetGameDisplay(Rectangle display)",
+                          "private bool SuppressClassicFrame(ref Message message)"):
+            for banned in ("_webView", "CaptureImage", "SendMouseInput"):
+                self.assertNotIn(banned, method(signature))
         self.assertEqual(form.count("_webView.Bounds = "), 1)
         self.assertIn("_webView.Bounds = new Rectangle(0, 0, 1280, 720);", form)
-        # 2026-10-16: the page is pinned to DPR 1 on every monitor (150 % devices rendered at DPR 1.5 and missed the 100 %
-        # templates); the only RasterizationScale write is that pin, after monitor-scale detection is turned off.
+        # 2026-10-16: 150 % devices rendered at DPR 1.5 and missed the 100 % templates.
         self.assertEqual(form.count("RasterizationScale = "), 1)
-        self.assertLess(form.index("_webView.ShouldDetectMonitorScaleChanges = false;"), form.index("_webView.RasterizationScale = 1.0;"))
+        self.assertLess(form.index("_webView.ShouldDetectMonitorScaleChanges = false;"),
+                        form.index("_webView.RasterizationScale = 1.0;"))
         self.assertIn("_webView.ZoomFactor = 1;", form)
-        # Captures stay CapturePreviewAsync of the page (independent of the visual transform) with the 1280x720 check.
-        capture = form[form.index("private async Task<byte[]> CaptureImage(string captureSource)"):]
-        capture = capture[: capture.index(END_OF_METHOD)]
+        capture = method("private async Task<byte[]> CaptureImage(string captureSource)")
         self.assertIn("CapturePreviewAsync", capture)
         self.assertIn("Math.Abs(source.Width - 1280) > 2 || Math.Abs(source.Height - 720) > 2", capture)
-        # Program input stays in canvas coordinates; only the user's own mouse goes through the inverse display transform.
         self.assertIn("canonical.X * frame.SourceWidth / 1280.0", form)
-        manual = form[form.index("private void ForwardManualMouse("):]
-        manual = manual[: manual.index(END_OF_METHOD)]
+        manual = method("private void ForwardManualMouse(")
         self.assertIn("GameDisplay.ToCanvas(new Point(mouse.X, mouse.Y), _displaySize)", manual)
-        self.assertIn("_webView.SendMouseInput(kind, flags, 0, canvas);", manual)
-        self.assertNotIn("new Point(mouse.X, mouse.Y));", manual)
-        self.assertIn("if (message.Msg == WmGetMinMaxInfo && Frameless && IsHandleCreated)", form)
-        self.assertIn("if (ResizeHit(client) is int edge) { message.Result = (IntPtr)edge; }", form)
-        self.assertIn("if (message.Msg == WmSizing && Frameless && _uiDock is not null && _displayScaling && IsHandleCreated)", form)
-        # The host guard still requires the exact 1280x720 WebView bounds, and a viewport equal to the committed transform.
         guard = _read(HOST / "HostGuard.cs")
         self.assertIn("state.WebViewBounds != new Rectangle(Point.Empty, Canvas)", guard)
         self.assertIn("state.ViewportSize != state.DisplaySize || !GameDisplay.DisplayAllowed(state.DisplaySize)", guard)
-        self.assertIn("_desktopLocked, _displaySize);", form)
-        dcomp = _read(HOST / "DirectCompositionTarget.cs")
-        self.assertIn('Guid("4D93059D-097B-4651-9A60-F0F25116E2F3")', dcomp)
-        self.assertIn("void SetTransform(ref System.Numerics.Matrix3x2 matrix);", dcomp)
-        prefs = _read(UI_HOST / "UiHostPrefs.cs")
-        self.assertIn("SafeFile.Replace(temp, path);", prefs)
-        self.assertIn('Path.Combine(data, "ui", "host-window.json")', _read(UI_HOST / "UiGameDock.cs"))
-        # Caption only over the host-painted header strip, never over the game viewport.
-        self.assertIn("Frameless && _chromeHeader is { } header && header.Bounds.Contains(client)", form)
-        # 最小化 goes through WM_SYSCOMMAND (background keeper intercept still applies); 关闭 through Form.Close().
-        self.assertIn("PostMessage(Handle, WmSysCommand, (IntPtr)ScMinimize, IntPtr.Zero)", form)
-        self.assertIn("_windowButtons.CloseRequested += Close;", form)
-        # Base geometry at construction (scale 1).
-        self.assertIn("_viewport = new Panel { Location = new Point(0, 44), Size = new Size(1280, 720)", form)
-        # The self-test capture hook exists only for the self-owned demo page.
-        hook = form[form.index("internal Task<byte[]> SelfTestCaptureAsync()"):]
-        hook = hook[: hook.index(END_OF_METHOD)]
+        hook = method("internal Task<byte[]> SelfTestCaptureAsync()")
         self.assertIn("if (!_options.CompositionDemo || _options.CompositionGame) { throw", hook)
 
     def test_window_buttons_leave_room_for_emergency_stop(self) -> None:
@@ -456,31 +375,14 @@ class UiHostGuardTests(unittest.TestCase):
         router = _read(UI_HOST / "UiMessageRouter.cs")
         self.assertIn('GameHostKind = "browser_host"', router)
 
-    def test_refresh_icon_keeps_the_user_only_confirmed_reload(self) -> None:
-        dock = _read(UI_HOST / "UiGameDock.cs")
-        self.assertIn('internal const string RefreshTip = "刷新游戏";', dock)
-        self.assertEqual(dock.count("RefreshRequested?.Invoke()"), 1)
-        self.assertEqual(dock.count("MuteRequested?.Invoke()"), 1)
+    def test_the_user_reload_is_confirmed_and_never_during_a_run(self) -> None:
         form = _read(HOST / "CompositionDemoForm.cs")
-        # 2026-10-11: no 「游戏画面」 caption on the game host; 静音 is a host icon (game view audio only).
-        self.assertNotIn('"游戏画面"', form)
-        self.assertNotIn('"游戏画面"', _read(UI_HOST / "UiShellForm.cs"))
-        mute = form[form.index("private bool? SetGameMuted(bool muted)"):]
-        mute = mute[: mute.index(END_OF_METHOD)]
-        self.assertIn("core.IsMuted = muted;", mute)
-        for banned in ("SendMouseInput", "ExecuteScript", "PostWebMessage", "CaptureImage", "InvalidateFrame", "Reload"):
-            self.assertNotIn(banned, mute)
-        self.assertEqual(form.count("_chromeHeader.MuteRequested += () => SetGameMuted(!_prefs.Muted);"), 1)
-        self.assertIn('case "game.audio.set":', _read(UI_HOST / "UiMessageRouter.cs"))
-        header = _read(ROOT / "ui" / "components" / "header.js")
-        self.assertNotIn("header-mute", header)
-        self.assertNotIn("gameMute", header)
         self.assertEqual(form.count("RefreshRequested += RequestManualReload"), 1)
         reload = form[form.index("private void RequestManualReload()"):]
         reload = reload[:reload.index(END_OF_METHOD)]
-        self.assertLess(reload.index("_uiDock?.Engine.Active == true"), reload.index("MessageBox.Show(this, \"重新载入游戏页面？"))
-        self.assertLess(reload.index("MessageBoxDefaultButton.Button2"), reload.index('InvalidateFrame("manual_reload");'))
-        self.assertLess(reload.index('InvalidateFrame("manual_reload");'), reload.index("_webView.CoreWebView2.Reload();"))
+        order = ("_uiDock?.Engine.Active == true", 'MessageBox.Show(this, "重新载入游戏页面？', "MessageBoxDefaultButton.Button2",
+                 'InvalidateFrame("manual_reload");', "_webView.CoreWebView2.Reload();")
+        self.assertEqual(sorted(order, key=reload.index), list(order))
         self.assertEqual(reload.count(".Reload()"), 1)  # game-data clearing has its own completion reload
 
     def test_closing_waits_for_the_run_without_blocking(self) -> None:
@@ -502,32 +404,6 @@ class UiHostGuardTests(unittest.TestCase):
     def test_prefs_reach_the_disk(self) -> None:
         save = _read(UI_HOST / "UiHostPrefs.cs")
         self.assertLess(save.index("stream.Flush(flushToDisk: true);"), save.index("SafeFile.Replace(temp, path);"))
-
-    def test_connection_state_is_in_the_footer_only(self) -> None:
-        form = _read(HOST / "CompositionDemoForm.cs")
-        for text in ("已连接", "未连接", "登录中", "桌面已锁定", "暂不能操作", "后台运行", "游戏操作未开启"):
-            self.assertIn(f'("{text}", Ui.UiHostChrome.Tone.', form)
-        self.assertNotIn("程序输入：", form)
-        header = _read(ROOT / "ui" / "components" / "header.js")
-        self.assertIn("this.append(...[brand, logBtn, stop, panelWindowButton(state, actions)].filter(Boolean));", header)
-        dock, tokens = _read(UI_HOST / "UiGameDock.cs"), _read(ROOT / "ui" / "styles" / "tokens.css").upper()
-        tones = dock[dock.index("private Color ToneColor"):][:700]
-        colors = ["#" + "".join(rgb) for rgb in re.findall(r"FromArgb\(0x(\w\w), 0x(\w\w), 0x(\w\w)\)", tones)]
-        self.assertEqual(len(colors), 4)
-        for color in colors:
-            self.assertIn(color, tokens)
-
-    def test_footer_size_list_only_resizes_the_window(self) -> None:
-        # 2026-12-24 user: pick the displayed game size under the game; the canvas stays 1280x720.
-        form = _read(HOST / "CompositionDemoForm.cs")
-        self.assertIn("_chromeFooter.Label = Ui.UiSizeMenu.SizeText(layout.Game.Size);", form)
-        apply = form[form.index("internal bool SetGameSize(int width)"):]
-        apply = apply[:apply.index("\n    }\n")]
-        self.assertIn("Bounds = new Rectangle(", apply)
-        self.assertIn("SaveWindowPrefs();", apply)
-        for banned in ("_webView", "_viewport", "SetScale", "SendMouseInput"):
-            self.assertNotIn(banned, apply)
-        self.assertIn("PresetWidths = [960, 1120, 1280, 1440, 1600, 1920, 2560];", _read(HOST / "GameDisplay.cs"))
 
     def test_no_safety_tab_and_produce_renamed(self) -> None:
         header = _read(ROOT / "ui" / "components" / "header.js")

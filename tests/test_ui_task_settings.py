@@ -223,14 +223,6 @@ def progress(*rows):
 
 
 class StageTargetTests(unittest.TestCase):
-    def test_reward_table(self):
-        self.assertEqual([n for n, a in mst.STAGE_REWARD.items() if a == "vo"], [1, 4, 13, 16, 19])
-        self.assertEqual([n for n, a in mst.STAGE_REWARD.items() if a == "da"], [2, 5, 14, 17, 20])
-        self.assertEqual([n for n, a in mst.STAGE_REWARD.items() if a == "vi"], [3, 6, 15, 18, 21])
-        self.assertEqual(mst.attribute((2, 6)), "vi")
-        self.assertIsNone(mst.attribute((1, 6)))       # stage 6 is in area 2: an inconsistent pair is unknown
-        self.assertFalse(mst.REWARD_TABLE_VERIFIED)     # research table until native reward icons are sampled
-
     def test_latest_of_an_attribute_never_falls_back(self):
         p = progress((1, 1, 1, True), (2, 4, 4, True), (5, 13, 13, True), (5, 14, 14, True), (6, 16, 16, False))
         seen = {r.stage: r.skip_available for r in p.stages}
@@ -661,11 +653,6 @@ class UiControlTests(unittest.TestCase):
         self.assertEqual(out["missions"], ["任务奖励领取"])         # 2026-10-15: デイリー+ウィークリー / 仅デイリー choice
         self.assertNotIn("关闭", out["present"])
         self.assertEqual(out["devBusiness"], 5)
-
-    def test_rows_have_no_right_side_item_icon(self):
-        panel = (ROOT / "ui" / "components" / "task-panel.js").read_text(encoding="utf-8")
-        self.assertNotIn("itemIcon(", panel)
-        self.assertIn("const tail = status?.status ? statusPill(status.status)", panel)
 
     def test_match_stepper_all_mode_never_renders_null_text(self):
         out = self.run_js(

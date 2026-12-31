@@ -3,6 +3,9 @@ import copy
 import unittest
 
 from agent.core.wing_sp_catalog import bind_sp_catalog, load_sp_catalog
+from agent.core.shinycolorsdb_cards import complete_card
+from agent.core.wing_skill_panel import cell_of, petal_of, same_skill, slot_intent, slot_position
+from agent.core.wing_sp_view import SMALL_INTENTS
 
 
 def card(cid="2049990010", *, event=False):
@@ -111,11 +114,68 @@ class SPCatalogTests(unittest.TestCase):
         self.assertEqual(result["screen_nodes"]["root"]["cost"], 20)
         self.assertEqual(result["routes"][0]["remaining_cost"], 70)
 
-    def test_contested_costs_do_not_enter_live_graph(self):
+    def test_contested_costs_are_settled_by_a_label(self):
+        """The sources disagree by 10 SP on every node of the card (樹里 1040110110): one label read shifts them all."""
         c = catalog()
+        known_cost = bind_sp_catalog(c, SLOTS, KNOWN)["routes"][0]["remaining_cost"]
         c["cards"]["2049990010"]["costs_known"] = False
-        result = bind_sp_catalog(c, SLOTS, KNOWN)
-        self.assertFalse(result["graph"])
+        self.assertFalse(bind_sp_catalog(c, {}, {}, petal_cards={"top_left": "2049990010"})["graph"])
+        self.assertEqual(bind_sp_catalog(c, SLOTS, KNOWN)["routes"][0]["remaining_cost"], known_cost)
+        dearer = {"root": {**SLOTS["root"], "cost": SLOTS["root"]["cost"] + 10}}
+        result = bind_sp_catalog(c, dearer, {"root": {**KNOWN["root"], "cost": dearer["root"]["cost"]}})
+        steps = len(result["routes"][0]["path"])
+        self.assertEqual(result["routes"][0]["remaining_cost"], known_cost + 10 * steps)
+
+    def test_a_memory_boost_version_is_not_another_cell(self):
+        raw_card, texts = card(), raw()
+        base = max(raw_card["panels"], key=lambda p: p["id"])
+        raw_card["panels"].append({**copy.deepcopy(base), "id": base["id"] + "-mb"})
+        slot = int(base["id"].split("-")[1])
+        extra = next(p for p in texts["cardPanels"] if p["panelSlot"] == slot)
+        texts["cardPanels"].append({**extra, "skillTitle": "[MB]" + extra["skillTitle"]})
+        c = load_sp_catalog({"S": ["2049990010"]}, {"2049990010": {"limit_break": 4}},
+                            cards={"2049990010": complete_card(raw_card)}, raw_cards={"2049990010": texts})
+        entry = c["cards"]["2049990010"]
+        self.assertFalse([p for p in entry["nodes"] if p.endswith("-mb")])
+        self.assertTrue(same_skill("[MB]" + extra["skillTitle"], extra["skillTitle"]))
+
+    def test_a_learned_cell_is_never_planned_again(self):
+        """2026-12-31 live: 「縷·縷·屡·来++」 (U+00B7 dots) and a 150% passive kept at 1.5 did not match their cells, so
+        22 SP were saved for two nodes learned weeks before. Whatever was read, a learned cell of a bound petal is done."""
+        c = catalog()
+        nodes = c["cards"]["2049990010"]["nodes"]
+        petals = {"top_left": "2049990010"}
+        first = bind_sp_catalog(c, SLOTS, KNOWN)
+        target = first["routes"][0]["node_id"]
+        pid = target.rsplit(":", 1)[1]
+        row, column = nodes[pid]["position"]["row"], nodes[pid]["position"]["column"]
+        intent = next(slot_intent(s) for s in SMALL_INTENTS.values()
+                      if petal_of(s) == "top_left" and slot_position(s) == (row, column))
+        for name in (nodes[pid]["name"], "読み違えた名前"):
+            read = {intent: {"name": name, "kind": nodes[pid]["kind"], "value": 99.0, "cost": 50, "state": "learned"}}
+            again = bind_sp_catalog(c, {}, read, petal_cards=petals, learned=[intent])
+            self.assertNotIn(target, [n["node_id"] for n in again["routes"]], name)
+            self.assertNotIn(target, again["graph"], name)
+
+    def test_every_cell_of_the_small_view_is_found_by_its_intent(self):
+        """62 cells, 37 of them tappable in the standard view: a learned cell whose label one frame missed counted as
+        open when only the 37 were looked up (「Vocal&Dance&Visual上限UP」, column 1 of the P petal)."""
+        cells = set(SMALL_INTENTS.values())
+        self.assertGreaterEqual(len(cells), 62)
+        for cell in cells:
+            self.assertEqual(cell_of(slot_intent(cell)), tuple(cell))
+        self.assertIsNone(cell_of("skill_node_c07_r09"))       # the centre portrait
+        self.assertIsNone(cell_of("catalog:2049990010:scdb-11"))
+        c = catalog()
+        for intent in (slot_intent(s) for s in cells if petal_of(s) == "top_left" and slot_position(s) == (1, 1)):
+            again = bind_sp_catalog(c, {}, {}, petal_cards={"top_left": "2049990010"}, learned=[intent])
+            self.assertEqual(again["screen_map"], {"catalog:2049990010:scdb-11": intent})
+            self.assertNotIn("catalog:2049990010:scdb-11", again["graph"])
+
+    def test_names_differ_only_in_marks(self):
+        self.assertTrue(same_skill("縷·縷·屡·来++", "縷・縷・屡・来＋＋"))
+        self.assertFalse(same_skill("縷·縷·屡·来+", "縷・縷・屡・来＋＋"))
+        self.assertFalse(same_skill("Vocal1.5倍", "Vocal15倍"))
 
     def test_library_inputs_are_not_mutated(self):
         c, slots, known = catalog(), copy.deepcopy(SLOTS), copy.deepcopy(KNOWN)

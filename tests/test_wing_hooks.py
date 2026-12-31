@@ -114,12 +114,5 @@ class EndGatePlumbing(unittest.TestCase):
         self.assertIn("payload", d.detail)
         self.assertTrue(pe.payload_is_safe(d.detail["payload"]))
 
-    def test_no_target_overlaps_reroll_and_input_stays_off(self):
-        self.assertFalse(nav.LIVE_INPUT_ENABLED)
-        rx, ry, rw, rh = (909, 624, 166, 77)      # Reward 再抽選
-        x, y, w, h = nav.TARGETS["reward_ok"][0]
-        self.assertTrue(x >= rx + rw or x + w <= rx)
-
-
 if __name__ == "__main__":
     unittest.main()

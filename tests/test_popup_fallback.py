@@ -31,7 +31,7 @@ class PopupFallbackTests(unittest.TestCase):
         node = popups[pf.HELP_FALLBACK]
         self.assertEqual(node["all_of"][0], "SC.Common.Anchor.AnyHelp.Icon")   # cheap template first; fade-in frames miss
         self.assertNotIn("action", node)
-        self.assertEqual(node["next"], ["SC.Popup.AnyHelp.Close", "SC.Popup.NotHandled"])
+        self.assertEqual(node["next"], ["SC.Popup.AnyHelp.Close", "SC.Popup.Unsettled", "SC.Popup.NotHandled"])
 
 if __name__ == "__main__":
     unittest.main()

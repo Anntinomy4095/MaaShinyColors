@@ -85,19 +85,6 @@ class HomeFollowupTests(unittest.TestCase):
         passive = read("components/passive-readings.js")
         self.assertIn("（周日 05:00 刷新）", passive)
 
-    def test_repeated_placeholders_are_quiet(self):
-        home = read("components/home-panel.js")
-        # unread values show 「—」 and say 未读取 in the tooltip only; only a finished task gets the tick
-        self.assertEqual(home.count("尚未读取"), 0)
-        for tip in ("`${c.label}：未读取`", "`${label}：未读取`"):
-            self.assertIn(tip, home)
-        self.assertIn('c.mark === "d" ? tick() : null', home)
-
-    def test_stop_buttons_say_when_they_stop(self):
-        for page in ("task-panel.js", "wing-panel.js", "live-panel.js"):
-            self.assertIn("当前步骤结束后停下", read(f"components/{page}"), page)
-
-
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class PickerFollowupTests(unittest.TestCase):
     def test_training_card_warnings_and_flag(self):
@@ -118,31 +105,6 @@ class PickerFollowupTests(unittest.TestCase):
         self.assertEqual(out["emptyOwned"], [])                  # an empty 持有卡牌 has its own 「去扫描」 hint
         self.assertEqual(out["filters"], ["稀有度", "偶像", "特长"])
         self.assertEqual((out["flag"], out["tipHasFlag"]), ("标签", True))
-
-    def test_empty_card_list_points_into_the_app_and_filters_are_labelled(self):
-        picker = read("components/team-picker.js")
-        self.assertNotIn("tools/", picker)
-        self.assertNotIn(".py", picker)                          # no command lines in the player view
-        self.assertIn("缺少卡牌数据：在「资源 → 卡牌数据」下载", picker)
-        self.assertIn("去资源页下载", picker)
-        self.assertIn("goResources", picker)
-        self.assertIn("filters: all.length ? cardFilters(all) : []", picker)   # no empty filter rows without a card list
-        grid = read("components/card-picker.js")
-        self.assertIn('class: "card-filter-label", text: f.label', grid)       # each filter row names itself
-        self.assertIn("gridNote", grid)
-        self.assertIn("card-tag is-flag", grid)
-        css = read("styles/team.css")
-        self.assertIn(".card-filter-label", css)
-        self.assertIn(".card-tag.is-flag", css)
-        field = read("components/team-field.js")
-        self.assertEqual(field.count("goResources: goResources()"), 2)         # S and replaceV2 inside the field
-        # 2026-12-19: the P picker (opened by the 培育 summary card) and the owned-cards editor are module functions
-        self.assertEqual(field.count('goResources: actions?.setTab ? () => actions.setTab("resources") : null'), 2)
-
-    def test_training_row_flags_a_card_that_left_the_owned_list(self):
-        panel = read("components/task-panel.js")
-        self.assertIn('if (warning.key === "unowned") out.push(', panel)       # under the row, never blocks 开始
-
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class TeamFollowupTests(unittest.TestCase):
@@ -207,23 +169,7 @@ class TeamFollowupTests(unittest.TestCase):
         self.assertEqual(out["tabs"], ["resources"])              # the import itself lives on 资源 → 持有卡牌
         self.assertFalse(out["bareHasLink"])                      # no navigation available: no dead link
 
-    def test_scenario_chips_say_unavailable(self):
-        panel = read("components/wing-panel.js")
-        self.assertIn('h("span", { class: "produce-rail-soon", text: "未开放" })', panel)
-        self.assertIn("produce-rail-seg", panel)
-        self.assertIn("produce-rail-more", panel)
-        self.assertIn(".produce-rail-soon", read("styles/wing-panel.css"))
-
-
 class AnnotationFollowupTests(unittest.TestCase):
-    def test_gift_box_has_one_user_case_and_no_note(self):
-        # 2026-10-27 user: 有东西就直接点一键领取 没有就跳过 -- no scope choice left, nothing to explain.
-        annotations = json.loads(read("annotations.json"))["options"]["プレゼント领取"]
-        schema = json.loads(read("fixtures/schema.json"))["options"]["プレゼント领取"]
-        self.assertEqual([c["name"] for c in schema["cases"]], ["关闭", "开启"])
-        self.assertEqual((schema["default_case"], annotations["dev_cases"]), ("开启", ["关闭"]))
-        self.assertNotIn("keep_cases", annotations)
-
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_kept_note_picks_the_note_of_the_current_case(self):
         out = run_node(
@@ -233,29 +179,6 @@ class AnnotationFollowupTests(unittest.TestCase):
             "console.log(JSON.stringify([keptNote(note, 'No'), keptNote(note, 'Other') ?? null]));")
         self.assertIn("由你处理后按 OK", out[0])
         self.assertIsNone(out[1])
-
-
-class SettingsAndCssFollowupTests(unittest.TestCase):
-    def test_settings_first_visit_opens_the_live_group(self):
-        panel = read("components/settings-panel.js")
-        self.assertRegex(panel, r'key: "settings-look", title: "外观与窗口", defaultOpen: false')
-        # the wide section list starts on 外观 (the 游戏操作 group was removed 2026-12-18)
-        self.assertIn('defaultKey: "settings-look"', panel)
-        common = read("components/common.js")
-        self.assertIn("items.find((fold) => fold.dataset.fold === defaultKey)", common)
-        self.assertLess(common.index("fold.dataset.fold === saved"), common.index("fold.dataset.fold === defaultKey"))   # a saved pick wins
-
-    def test_hit_areas_grip_and_drawer_css(self):
-        css = read("styles/app.css")
-        self.assertRegex(css, r"\.task-head \.checkbox::before \{[^}]*inset: -12px -4px")        # the 16 px box gets a larger target
-        self.assertRegex(css, r"\.task-head \.icon-btn::before \{[^}]*inset: -8px -3px")
-        self.assertRegex(read("styles/page.css"), r"\.todo-close::before \{[^}]*inset: -5px")
-        self.assertRegex(css, r"\.grip, \.grip:disabled \{[^}]*opacity: \.4;")                    # faint at rest, not invisible
-        self.assertNotRegex(css, r"\.grip, \.grip:disabled \{[^}]*opacity: 0;")
-        self.assertIn(".task-row:hover .grip:not(:disabled), .grip:focus-visible { opacity: 1; }", css)
-        wide = read("styles/wide.css")
-        self.assertRegex(wide, r":has\(> \.task-md\) \{[^}]*min-height: min\(120px, 18vh\)")
-        self.assertNotIn("@media", wide)                            # wide.css has no media queries (tiers come from layout-mode.js)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")

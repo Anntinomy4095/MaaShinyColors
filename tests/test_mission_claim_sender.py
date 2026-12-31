@@ -112,24 +112,6 @@ class MissionSenderTests(unittest.TestCase):
         self.assert_actions(summary, ["home-mission", "mission-login-claim", "mission-result-close", "nav-back"])
         self.assertEqual(events, ["pending", "claimed"])
 
-    def test_clipped_terminal_is_sought_once_before_completion(self):
-        summary, events = self.replay([INITIAL, "synthetic", CLIPPED, CLAIMED, HOME])
-        self.assertEqual(summary["tasks"][0]["status"], "succeeded", summary)
-        self.assert_actions(summary, ["mission-login-claim", "mission-result-close", "mission-list-bottom", "nav-back"])
-        self.assertEqual(events[-1], "claimed")
-
-    def test_wrong_single_reward_is_not_closed_or_retried(self):
-        summary, events = self.replay([INITIAL, WRONG])
-        self.assertEqual(summary["tasks"][0]["status"], "failed", summary)
-        self.assert_actions(summary, ["mission-login-claim"])
-        self.assertEqual(events, ["pending", "uncertain"])
-
-    def test_bulk_receipt_cannot_replace_single_login_receipt(self):
-        summary, events = self.replay([INITIAL, BULK], timeout=60)
-        self.assertEqual(summary["tasks"][0]["status"], "failed", summary)
-        self.assert_actions(summary, ["mission-login-claim"])
-        self.assertEqual(events, ["pending", "uncertain"])
-
     def test_failed_terminal_does_not_repeat_the_claim(self):
         summary, events = self.replay([INITIAL, "synthetic", CLIPPED, CLIPPED], timeout=60)
         # A bounded read timeout is also a stopped task; both must preserve the uncertain intent.

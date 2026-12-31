@@ -343,9 +343,9 @@
         "template": "native/shop_result/title.png",
         "roi": [
             360,
-            170,
+            156,
             162,
-            36
+            64
         ],
         "threshold": 0.95,
         "method": 5
@@ -355,9 +355,9 @@
         "template": "native/shop_result/labels.png",
         "roi": [
             405,
-            343,
+            329,
             170,
-            72
+            100
         ],
         "threshold": 0.95,
         "method": 5
@@ -367,9 +367,9 @@
         "template": "native/shop_result/close.png",
         "roi": [
             557,
-            457,
+            443,
             167,
-            80
+            108
         ],
         "threshold": 0.95,
         "method": 5
@@ -1035,9 +1035,9 @@
         "action": "Click",
         "target": [
             557,
-            457,
+            464,
             83,
-            24
+            17
         ],
         "pre_delay": 0,
         "post_delay": 500,

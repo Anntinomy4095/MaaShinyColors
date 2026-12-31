@@ -385,7 +385,8 @@ def bulk_decide(kinds, complete_state, dispatch_state, done=frozenset(), blocked
     ``other`` per slot; ``complete_state`` / ``dispatch_state``: ``enabled`` / ``disabled`` / ``unknown`` (一括完了 pink /
     一括営業 white = enabled, grey = disabled); ``done``: bulk actions already pressed in this run (each at most once);
     ``blocked``: slots with an uncertain single claim today. Returns ``(press, outcome)``: ``press`` in
-    ("complete", "dispatch") or ``None`` with the final / stop outcome."""
+    ("complete", "dispatch", "claim") or ``None`` with the final / stop outcome. ``claim``: 一括完了 is grey although a slot
+    is CLEAR (issue 2026-12-30, one unlocked slot): that slot's own 「営業完了」."""
     if "tea_time" in kinds and complete_state == "enabled":
         # 一括完了 would also take the Tea Time slots (2026-10-01: error 1012 in this state): wait for CLEAR instead.
         return None, "tea_time_wait"
@@ -394,7 +395,9 @@ def bulk_decide(kinds, complete_state, dispatch_state, done=frozenset(), blocked
             return None, "uncertain_slot_today"
         if "complete" in done:
             return None, "bulk_complete_incomplete"
-        return ("complete", None) if complete_state == "enabled" else (None, "bulk_button_unavailable")
+        if complete_state == "enabled":
+            return "complete", None
+        return ("claim", None) if complete_state == "disabled" else (None, "bulk_button_unavailable")
     if "empty" in kinds:
         if not dispatch_enabled:
             return None, "collected_dispatch_disabled"
@@ -664,6 +667,19 @@ def report_valid(values):
     return all(type(values.get(key)) is int and values[key] > 0 for key in ("exp", "fans"))
 
 
+def is_business(text):
+    return tc.normalize_text(str(text or "")) in BUSINESSES
+
+
+def is_duration(text):
+    return SELECT_DURATION.fullmatch(tc.normalize_text(str(text or ""))) is not None
+
+
+def is_report_number(text):
+    """A whole WORK REPORT value: 「500」, 「237,500人」."""
+    return re.fullmatch(r"\+?[0-9]{1,3}(?:,?[0-9]{3})*人?", tc.normalize_text(str(text or ""))) is not None
+
+
 def report_number(text):
     """Digits of a WORK REPORT reading (「500」, 「237,500人」) as int, or None."""
     digits = re.sub(r"[^0-9]", "", str(text or "").translate(str.maketrans("０１２３４５６７８９", "0123456789")))
@@ -716,6 +732,7 @@ class BusinessRun(tc.TaskRun):
         self.back_at = None
         # B6e bulk_default
         self.click_mark = None        # controller mark taken right before a tap (refused-vs-sent after a failure)
+        self.bulk_claimed = set()     # slots whose own 「営業完了」 bulk_default pressed (each at most once)
         self.bulk_done = set()        # bulk actions pressed in this run ("complete" / "dispatch"; each at most once)
         self.bulk_action = None       # the bulk action whose result is being observed
         self.bulk_at = None           # clock of the last bulk press / 「Touch to Next」

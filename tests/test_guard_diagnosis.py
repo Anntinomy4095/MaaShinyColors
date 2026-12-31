@@ -1,5 +1,4 @@
 """Page-guard near-miss diagnosis (2026-10-22 shop プレミアム layout failure) and the launcher failure snapshot."""
-import shutil
 import sys
 import unittest
 from pathlib import Path

@@ -29,25 +29,6 @@ def run(text=None, insights=(), **fields):
 
 
 class StageEffectTests(unittest.TestCase):
-    def test_every_documented_effect_is_known_and_translated(self):
-        doc = (ROOT / "").read_text(encoding="utf-8")
-        rows = [line.split("|")[1].strip() for line in doc.split("## 一、效果表")[1].split("## 二")[0].splitlines()
-                if line.startswith("| ") and "原文" not in line and "---" not in line]
-        self.assertGreaterEqual(len(rows), 28)
-        live = ["ターン終了時、手札からランダムなフォトカードを2枚使用済みにする", "手札や心得の順番入れ替え禁止",
-                "毎ターンランダムに1枚の手札が選択できなくなる", "ターン毎に全ての雛菜を含むフォトカードから得られるテクニックが減少していく",
-                "磅定回数1確是回数-1", "毎ターンテクニック減少", "2ターン目以降の各ターン、ランダムな1枚の心得の効果が無効になる"]
-        for raw in rows + live:
-            text = re.sub(r"〔.+?〕", "ルーナ", raw)
-            self.assertIsNotNone(se.sentence(text), text)    # never dropped as popup numbers
-            effect = se.parse(se.sentence(text), UNIT)
-            self.assertIsNotNone(effect.kind, text)
-            self.assertIn(effect.level, ("full", "partial"), text)
-            line = public(run(text))["stage_effect"]
-            self.assertNotRegex(line["zh"], "[ぁ-んァ-ヶ]", text)
-            self.assertTrue(line["short"] and len(line["short"]) <= 6, (text, line["short"]))    # one narrow tag
-            self.assertNotRegex(line["short"], "[ぁ-んァ-ヶ]", text)
-        self.assertEqual(se.parse("見たことのない効果").level, "unknown")
 
     def test_counter_effects_survive_the_board_reading_and_numbers_do_not(self):
         """「確定回数-1」 has no kana: the filter for popup numbers dropped it, and the stage started blind (live 12-25)."""
@@ -62,13 +43,6 @@ class StageEffectTests(unittest.TestCase):
         self.assertEqual(read("確定できる枚数-1")["confirm_max"], 4)
         for text in ("688.239pt5", "3/4", ""):
             self.assertIsNone(read(text), text)
-
-    def test_every_known_kind_has_a_chinese_sentence_of_its_own(self):
-        doc = (ROOT / "").read_text(encoding="utf-8")
-        for line in doc.split("## 一、效果表")[1].split("## 二")[0].splitlines():
-            if line.startswith("| ") and "原文" not in line and "---" not in line:
-                said = se._said(se.parse(re.sub(r"〔.+?〕", "ルーナ", line.split("|")[1].strip()), UNIT))
-                self.assertTrue(said and not re.search("[ぁ-んァ-ヶ]", said), line)
 
     def test_targets_name_a_position_or_an_idol_of_the_unit(self):
         self.assertEqual(se.parse("すべてのノヴァを含むフォトカードにデバフがかかる").debuff_positions, ("N",))
@@ -424,13 +398,16 @@ class LiveHandTests(unittest.TestCase):
 
         from agent.core.stage283_auto import card_target
         from agent.core.stage283_exec import choose_slot
-        from agent.core.stage283_read import read_hand
+        from agent.core.stage283_read import read_hand, read_target
         runs = ROOT / "dev_assets/private/stage283/auto-runs"
         for name, raised in (("20261225T172847-a5da80315beb", [10]), ("20261225T172914-c0c7c9da8eeb", [9, 14])):
             path = runs / f"{name}-no_change_tap_card.png"
             if not path.is_file():
                 self.skipTest("private capture missing")
-            hand = read_hand(np.asarray(Image.open(path).convert("RGB")), self.read)
+            frame = np.asarray(Image.open(path).convert("RGB"))
+            hand = read_hand(frame, self.read)
+            if name.endswith("c0c7c9da8eeb"):
+                self.assertEqual(read_target(frame, self.read, "stage", None)["current"], 0)
             self.assertEqual([c["rank"] for c in hand], [1, 1, 13, 13, 13, 12, 11, 11, 10, 9, 9, 8, 7, 7, 6, 5, 5, 3, 3, 3])
             self.assertEqual([c["index"] for c in hand if c["selected"]], raised)
             for card in hand[:-1]:

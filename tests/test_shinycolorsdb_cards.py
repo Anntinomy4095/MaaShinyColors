@@ -292,6 +292,47 @@ class ConvertSyntheticTest(unittest.TestCase):
             conv.convert_card({"enzaId": "x"})
 
 
+class CompleteCardTest(unittest.TestCase):
+    """What the texts say is worth something in the team ratings."""
+
+    @staticmethod
+    def panel(slot, text=None, kind="unknown", **extra):
+        note = [f"active not interpretable: 技能 / {text}"] if text else []
+        return {"id": f"scdb-{slot:02d}", "kind": kind, "effects": {}, "sp_cost": 10, "unsupported": note, **extra}
+
+    def test_several_appeals_and_strongest_buff(self):
+        live = conv._text_live("全観客にVo3倍アピール/Vo最大2倍アピール[注目度が低い程効果UP]/Vocal100%UP[3ターン]", "scdb-01", "縷")
+        self.assertGreater(live["components"]["Vo"], 3)
+        self.assertLess(live["components"]["Vo"], 5)
+        self.assertEqual((live["buff_attribute"], live["buff_amount"], live["buff_turns"]), ("Vo", 1.0, 3))
+        self.assertGreater(live["reach"], 1)
+
+    def test_text_without_an_appeal_stays_unknown(self):
+        raw = {"card_id": "1", "panels": [self.panel(1, "メンタルを20%回復")], "panel_topology": {"x": 1}}
+        self.assertIs(conv.complete_card(raw), raw)
+
+    def test_input_is_not_changed(self):
+        raw = {"card_id": "1", "panels": [self.panel(1, "Vo3倍アピール/Da2倍アピール")], "panel_topology": {"x": 1}}
+        before = copy.deepcopy(raw)
+        done = conv.complete_card(raw)
+        self.assertEqual(raw, before)
+        self.assertEqual(done["panels"][0]["kind"], "live")
+        self.assertEqual(done["panels"][0]["effects"]["components"], {"Vo": 3.0, "Da": 2.0})
+
+    def test_boosted_versions_are_not_extra_cells(self):
+        raw = {"card_id": "1", "panels": [self.panel(1, kind="live", effects={"components": {"Vo": 2}}),
+                                          {**self.panel(1), "id": "scdb-01-mb"}], "panel_topology": {"x": 1}}
+        self.assertEqual([p["id"] for p in conv.complete_card(raw)["panels"]], ["scdb-01"])
+
+    def test_boosted_versions_do_not_hide_the_route(self):
+        """Nine P cards list 「[MB]…+」 on the cell of 「…+」 and had no route at all."""
+        cells = [11, 21, 22, 31, 32, 33, 41, 42, 43, 44]
+        raw = {"card_id": "1", "panels": [self.panel(c) for c in cells] + [{**self.panel(44), "id": "scdb-44-mb"}]}
+        topology = conv.complete_card(raw)["panel_topology"]
+        self.assertTrue(topology["complete"])
+        self.assertIn(["scdb-33", "scdb-44"], [sorted(e) for e in topology["edges"]])
+
+
 class SnapshotTest(unittest.TestCase):
     def test_checksum_drift_refused_and_output_shape(self):
         with tempfile.TemporaryDirectory() as tmp:

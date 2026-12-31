@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
 import re
-import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from agent.core import wing_live_policy as wlp
 from agent.core import wing_skill_catalog as wsk
+from agent.core.file_replace import replace_file
 
 PATH = Path(__file__).resolve().parents[2] / "dev_assets" / "private" / "wing-cache" / "hand-cards.json"
 MAX_ENTRIES = 300
@@ -47,14 +46,7 @@ def _save(entries: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps({"version": 1, "cards": entries}, ensure_ascii=False), encoding="utf-8")
-    for attempt in range(3):
-        try:
-            os.replace(temp, path)
-            return
-        except PermissionError:      # Windows: a scanner may hold the file just written (2026-10-29 replay)
-            if attempt == 2:
-                raise
-            time.sleep(0.05)
+    replace_file(temp, path)
 
 
 def canonical(name: str | None, catalog: Mapping[str, dict] | None) -> str | None:

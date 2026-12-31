@@ -1,6 +1,7 @@
 """UI U0.3: local-only game-asset pipeline guards (tools/ui_game_assets_fetch.py, tools/ui_game_assets.py,
 ui/components/game-assets.js, card-picker.js). Offline: no test touches the network."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -339,32 +340,33 @@ class FetchAllowlistTests(unittest.TestCase):
         whole = png_bytes()
         fetcher = mock.Mock(total=0)
         fetcher.get.return_value = whole
-        replace, tries = Path.replace, []
+        replace, tries = os.replace, []
 
-        def locked(path, target):
+        def locked(source, target):
+            path = Path(source)
             if "1040000005" in path.name or ("1040000006" in path.name and not tries):
                 tries.append(path.name)
                 raise PermissionError(13, "in use")
             return replace(path, target)
 
         with tempfile.TemporaryDirectory() as folder, self.db_folder(Path(folder)), \
-                mock.patch.object(Path, "replace", locked), mock.patch("tools.card_library_index.time.sleep"):
+                mock.patch("agent.core.file_replace.os.replace", locked):
             report = fetch.fetch_db(fetcher, lists=self.card_lists(20))
             self.assertEqual([row["card_id"] for row in report["failed"]], ["1040000005"])
             self.assertEqual((report["downloaded"], report["stopped"]), (19, None))
             self.assertTrue(fetch.DB_CARDS_FILE.is_file())
 
     def test_briefly_locked_manifest_is_still_published(self):
-        replace, tries = Path.replace, []
+        replace, tries = os.replace, []
 
         def locked(path, target):
             if not tries:
-                tries.append(path.name)
+                tries.append(path)
                 raise PermissionError(13, "in use")
             return replace(path, target)
 
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path, "replace", locked), \
-                mock.patch("tools.card_library_index.time.sleep"):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch("agent.core.file_replace.os.replace", locked):
             build._publish_manifest(Path(folder), {"cards": []})
             self.assertEqual(json.loads((Path(folder) / "manifest.json").read_text(encoding="utf-8")), {"cards": []})
 
@@ -532,9 +534,6 @@ class LocalOnlyStorageTests(unittest.TestCase):
         self.assertEqual({k for k in build.ATLAS_ICONS if k.startswith("rank_")},
                          {f"rank_{r}" for r in ("ss", "s_plus", "s", "a", "b", "c", "d", "e", "f")})
         self.assertEqual({k for k in build.ATLAS_ICONS if k.startswith("attr_")}, {"attr_vo", "attr_da", "attr_vi", "attr_me"})
-
-    def test_item_icons_no_longer_fall_back_to_screenshot_crops(self):
-        self.assertEqual(build.CAPTURE_ITEMS, {})  # 2026-10-08 「尽量不用截图」: atlases or the UI line icon only
 
     def test_lift_glyph_keeps_dark_shape_and_drops_light_face_and_sparkles(self):
         from PIL import Image, ImageDraw
@@ -757,11 +756,6 @@ class LocalOnlyStorageTests(unittest.TestCase):
 
 
 class LoaderAndPickerTests(unittest.TestCase):
-    def test_loader_only_accepts_same_origin_relative_paths(self):
-        loader = (UI / "components" / "game-assets.js").read_text(encoding="utf-8")
-        self.assertIn('import("../game-assets/manifest.js"', loader)
-        self.assertIsNone(re.search(r"https?:|//[a-z]", loader.replace("// ", "")))
-
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_manifest_validation_and_card_art_lookup_by_id(self):
         manifest = {

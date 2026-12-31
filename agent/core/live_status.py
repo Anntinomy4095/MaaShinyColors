@@ -19,6 +19,8 @@ from pathlib import Path
 import threading
 import time
 
+from agent.core.file_replace import replace_file
+
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PATH = ROOT / "dev_assets" / "private" / "live-status" / "current.json"
 VERSION = 1
@@ -320,14 +322,7 @@ class LiveStatus:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
             tmp.write_text(data, encoding="utf-8")
-            for attempt in range(3):      # a reader holding the file open on Windows: brief retry, then skip
-                try:
-                    os.replace(tmp, self.path)
-                    break
-                except PermissionError:
-                    if attempt == 2:
-                        raise
-                    time.sleep(0.02)
+            replace_file(tmp, self.path, attempts=3)      # a held file is skipped soon: the next write follows
             self.writes += 1
             self._dirty = False
         except Exception:

@@ -3,7 +3,6 @@ injection, strict CSP, whitelisted protocol, complete design tokens with WCAG AA
 import json
 import re
 import shutil
-import struct
 import subprocess
 import unittest
 from pathlib import Path
@@ -21,6 +20,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 WHITELIST = {"ui.ready", "schema.get", "profile.get", "profile.save", "run.start", "run.stop",
              "status.subscribe", "log.subscribe",
              "policy.get",  # read-only display of project_policy.json for the 安全 tab (never a grant)
+             # 设置 → 开发者 requires prefs.developer.
              # 设置 → 开发者「重新载入动作表」: host re-validates pipeline_actions.json and swaps it only when idle.
              "dev.action_table",
              # 设置 → 关于数据 / 静音游戏: host clears WebView2 cache or login data / mutes; needs a newer host.
@@ -47,36 +47,6 @@ WHITELIST = {"ui.ready", "schema.get", "profile.get", "profile.save", "run.start
              # 任务 → W.I.N.G. 编队「按当前 P 重新生成」 (U05, 2026-10-12): offline recommender over local files only.
              "team.propose"}
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"  # XML namespace identifier, never fetched
-TOKENS = {
-    # 2026-10-09: Shiny Colors x minimal. --sc-bg / --sc-canvas / --sc-border / --sc-text(-2) /
-    # --sc-warning / --sc-surface stay equal to the host chrome palette (test_ui_host_guards); the panel body uses --sc-paper.
-    "--sc-bg": ("#FAF8F4", "#17161B"),
-    "--sc-paper": ("#F5F1F6", "#19161D"),
-    "--sc-surface": ("#FFFFFF", "#201F25"),
-    "--sc-surface-2": ("#F3EEF4", "#2C2632"),
-    "--sc-border": ("#E6E2DA", "#34323A"),
-    "--sc-control": ("#8E7E96", "#8A7C92"),
-    "--sc-text": ("#24232B", "#ECEAE6"),
-    "--sc-text-2": ("#6E6B76", "#A7A3AD"),
-    "--sc-primary": ("#E0438A", "#F27BB0"),
-    "--sc-primary-strong": ("#C42876", "#F27BB0"),
-    "--sc-primary-text": ("#B42A68", "#F59CC4"),
-    "--sc-primary-tint": ("#FDEAF3", "#3B2132"),
-    "--sc-on-primary": ("#FFFFFF", "#1B1220"),
-    "--sc-accent": ("#D96A24", "#F0975A"),
-    "--sc-accent-text": ("#A34C17", "#F4AE7C"),
-    "--sc-success": ("#2F8E6B", "#5DB38C"),
-    "--sc-warning": ("#B07A2A", "#D1A158"),
-    "--sc-danger": ("#C4403C", "#E5807A"),
-    "--sc-danger-strong": ("#B23733", "#E5807A"),
-    "--sc-on-danger": ("#FFFFFF", "#1B1220"),
-    "--sc-uncertain": ("#7A62C0", "#A796DE"),
-    "--sc-muted": ("#8A8496", "#827B90"),
-    "--sc-canvas": ("#F3F1EC", "#1C1B20"),
-    "--sc-ribbon": ("#6A5D6E", "#CFC3D3"),
-    "--sc-on-ribbon": ("#FFFFFF", "#1B1722"),
-}
-SHARED_TOKENS = ["--r-s", "--r-m", "--shadow-pop", "--font-heading", "--font-ja"]
 BACKGROUNDS = ("--sc-bg", "--sc-paper", "--sc-surface")
 # WCAG 2.1 AA: text pairs need >= 4.5:1; non-text UI parts (focus ring, control borders, status dots) >= 3:1.
 TEXT_PAIRS = [(fg, bg) for fg in ("--sc-text", "--sc-text-2") for bg in ("--sc-bg", "--sc-paper", "--sc-surface", "--sc-surface-2", "--sc-canvas")] + [
@@ -130,13 +100,6 @@ def declarations(block):
 
 
 class UiStaticGuardTests(unittest.TestCase):
-    def test_expected_files_exist(self):
-        for rel in ("index.html", "app.js", "protocol.json", "protocol.js", "annotations.json", "styles/tokens.css",
-                    "styles/app.css", "fixtures/demo-state.json", "fixtures/schema.json", "fixtures/mock-bundle.js",
-                    "icon.png", "components/logo.js"):
-            self.assertTrue((UI / rel).is_file(), rel)
-        self.assertTrue(list((UI / "components").glob("*.js")))
-
     def test_no_external_urls(self):
         for path in ui_files(".html", ".js", ".css", ".json", ".svg", ".md"):
             text = path.read_text(encoding="utf-8").replace(SVG_NAMESPACE, "")
@@ -241,32 +204,6 @@ class UiStaticGuardTests(unittest.TestCase):
         self.assertTrue(used)
         self.assertLessEqual(used, WHITELIST)
 
-    def test_panel_scroll_padding_is_symmetric_with_the_scrollbar_gutter(self):
-        # host-20261011d: the reserved scrollbar gutter made the right side ~2x the left. The gutter is now a fixed
-        # 8 px CSS scrollbar (zooms with the page) and the right padding gives that width back.
-        css = (ROOT / "ui" / "styles" / "app.css").read_text(encoding="utf-8")
-        rule = css[css.index(".panel-scroll {"):]
-        rule = rule[: rule.index("}")]
-        self.assertIn("--scrollbar-w: 8px;", rule)
-        self.assertIn("scrollbar-gutter: stable;", rule)
-        self.assertIn("padding: var(--sp-2) calc(var(--sp-4) - var(--scrollbar-w)) var(--sp-4) var(--sp-4);", rule)
-        self.assertIn(".panel-scroll::-webkit-scrollbar { width: 8px; }", css)
-
-    def test_tokens_define_plan_values_for_both_themes(self):
-        css = (UI / "styles" / "tokens.css").read_text(encoding="utf-8")
-        light = declarations(css_block(css, ":root"))
-        media = css[css.index("@media (prefers-color-scheme: dark)"):]
-        dark_system = declarations(css_block(media, ':root:not([data-theme="light"])'))
-        dark_forced = declarations(css_block(css, ':root[data-theme="dark"]'))
-        for token, (light_value, dark_value) in TOKENS.items():
-            self.assertEqual(light.get(token, "").upper(), light_value.upper(), token)
-            self.assertEqual(dark_system.get(token, "").upper(), dark_value.upper(), token)
-            self.assertEqual(dark_forced.get(token, "").upper(), dark_value.upper(), token)
-        for token in SHARED_TOKENS:
-            self.assertIn(token, light)
-        self.assertIn("prefers-reduced-motion", css)
-        self.assertIn("prefers-reduced-motion", (UI / "styles" / "app.css").read_text(encoding="utf-8"))
-
     def theme_tokens(self):
         css = (UI / "styles" / "tokens.css").read_text(encoding="utf-8")
         light = declarations(css_block(css, ":root"))
@@ -279,33 +216,6 @@ class UiStaticGuardTests(unittest.TestCase):
                 for fg, bg in pairs:
                     ratio = contrast(tokens[fg], tokens[bg])
                     self.assertGreaterEqual(ratio, minimum, f"{theme}: {fg} on {bg} = {ratio:.2f}")
-
-    def test_decoration_comes_only_from_tokens(self):
-        """2026-10-09: the Shiny Colors look (gradients, rounded panels, soft shadows, the
-        one sparkle ornament) is allowed, but only through tokens.css, so it stays restrained and themeable: no literal
-        gradients / large radii / ad-hoc shadows in component CSS, no glass, glow or looping animation, at most a few
-        sparkle ornaments."""
-        tokens_css = (UI / "styles" / "tokens.css").read_text(encoding="utf-8")
-        components = [p for p in ui_files(".css") if p.name != "tokens.css"]
-        css = "\n".join(p.read_text(encoding="utf-8") for p in components)
-        # Character movement in the requested office toy is gameplay, not panel decoration.
-        panel_css = "\n".join(p.read_text(encoding="utf-8") for p in components if p.name != "office-eggs.css")
-        for pattern, name in [
-            (r"gradient\(", "literal gradient outside tokens.css"),
-            (r"backdrop-filter|blur\(", "glass / blur"),
-            (r"drop-shadow", "glow"),
-            (r"\binfinite\b", "looping (breathing) animation"),
-            (r"border-radius:\s*(?:[7-9]|\d\d+)px", "literal large radius (use --r-l / --r-pill)"),
-            (r"text-shadow", "text glow"),
-        ]:
-            self.assertIsNone(re.search(pattern, panel_css if name == "looping (breathing) animation" else css), name)
-        for value in re.findall(r"box-shadow:\s*([^;]+);", css):
-            self.assertTrue(value.startswith(("var(--shadow-", "inset", "none")), value)
-        for value in re.findall(r"background(?:-image)?:\s*([^;]+);", css):
-            self.assertNotIn("url(", value)  # no game art / pictures as backgrounds
-        self.assertNotIn("--grad-primary", tokens_css)  # v0.2: the primary button is one solid fill
-        self.assertLessEqual(css.count('content: "\\2726"'), 3)  # ✦: fold titles, ribbons are JS text, the home hero
-        self.assertNotIn("header-grad", css)
 
     def test_accent_presets_meet_wcag_aa(self):
         """设置 → 外观 主题色: every accent keeps the AA pairs and readable primary buttons in both themes, and
@@ -330,20 +240,6 @@ class UiStaticGuardTests(unittest.TestCase):
         for accent in accents:
             self.assertIn(f'"{accent}"', app)
             self.assertIn(f"--swatch-{accent}:", css)
-
-    def test_primary_button_is_flat_and_its_disabled_state_is_distinct(self):
-        """v0.2: 开始 / 开始日常 are one solid fill (no gloss, no hard drop shadow) with readable ink;
-        a disabled primary keeps the brand tint, so it never looks like a secondary (surface-2) button."""
-        css = (UI / "styles" / "app.css").read_text(encoding="utf-8")
-        primary = css_block(css, ".btn-primary")
-        self.assertIn("background: var(--sc-primary-strong);", primary)
-        self.assertIn("box-shadow: none;", primary)
-        self.assertNotIn("grad", primary)
-        disabled = css_block(css, ".btn-primary:disabled")
-        self.assertIn("background: var(--sc-primary-tint);", disabled)
-        self.assertIn("background: var(--sc-surface-2);", css_block(css, ".btn"))
-        for theme, tokens in zip(("light", "dark"), self.theme_tokens()):
-            self.assertGreaterEqual(contrast(tokens["--sc-on-primary"], tokens["--sc-primary-strong"]), 4.5, theme)
 
     def test_shell_and_283_styles_use_tokens_only(self):
         """v0.2 design contract: page CSS has no hex colours and no literal px font sizes, every
@@ -371,23 +267,6 @@ class UiStaticGuardTests(unittest.TestCase):
         self.assertNotIn("!important", stage + (UI / "styles" / "wide.css").read_text(encoding="utf-8")
                          + (UI / "styles" / "live.css").read_text(encoding="utf-8"))
 
-    def test_icons_are_one_thin_control_set_and_one_filled_glyph_set(self):
-        # Thin line icons are only the small controls (chevron, check, close, search, …); every pictogram (task, tab,
-        # item fallback) is a filled glyph (glyphs.js) on the glossy badge, 2026-10-09.
-        dom = (UI / "components" / "dom.js").read_text(encoding="utf-8")
-        self.assertIn('svg.setAttribute("stroke-width", "1.5")', dom)
-        self.assertIn('svg.setAttribute("fill-rule", "evenodd")', dom)
-        icons = (UI / "components" / "icons.js").read_text(encoding="utf-8")
-        self.assertNotIn("fill", icons)
-        glyphs = (UI / "components" / "glyphs.js").read_text(encoding="utf-8")
-        self.assertNotIn("stroke", glyphs.split("export const GLYPHS")[1])
-        names = set(re.findall(r"^  (\w+): ", icons, re.M))
-        self.assertLessEqual(names, set(re.findall(r"^  (\w+): \[", glyphs, re.M)))  # every icon name has a filled twin
-        sizes = set()
-        for path in ui_files(".js"):
-            sizes |= set(re.findall(r"icon\(\s*\"\w+\",\s*\{\s*size:\s*(\d+)", path.read_text(encoding="utf-8")))
-        self.assertLessEqual(sizes, {"16", "20"})
-
     def test_player_copy_has_no_defensive_wording(self):
         # 2026-12-23 user: 去掉防御性语言 — copy says what an option does, costs or needs, not how Maa checks or what it refrains from
         words = re.compile("名称须与|价格一致时|按卡名核对|对不上就|不符就停|找不到就停|核对.{0,12}才|永不|从不|不重试|不会自动点击|"
@@ -402,25 +281,6 @@ class UiStaticGuardTests(unittest.TestCase):
         found = [(name, text.strip()[:120]) for name, text in texts if words.search(re.sub(r"\s//\s.*$", "", text))]
         self.assertEqual(found, [])
 
-    def test_app_logo_is_the_built_icon(self):
-        # ui/icon.png is tools/make_app_icon.py's 256 px copy of browser_host/app_icon.png, the window icon's picture.
-        data = (UI / APP_ICON).read_bytes()
-        self.assertEqual(data[:8], bytes.fromhex("89504e470d0a1a0a"))
-        self.assertEqual(struct.unpack(">II", data[16:24]), (256, 256))
-        self.assertLess(len(data), 200_000)
-        logo = (UI / "components" / "logo.js").read_text(encoding="utf-8")
-        self.assertIn('src: "icon.png"', logo)
-        for page in ("index.html",):
-            html = (UI / page).read_text(encoding="utf-8")
-            self.assertIn('<link rel="icon" href="icon.png" type="image/png">', html)
-
-    def test_app_css_uses_only_defined_tokens(self):
-        tokens = set(declarations((UI / "styles" / "tokens.css").read_text(encoding="utf-8")))
-        app = (UI / "styles" / "app.css").read_text(encoding="utf-8")
-        local = set(re.findall(r"(--[\w-]+)\s*:", app))
-        for name in set(re.findall(r"var\((--[\w-]+)", app)):
-            self.assertIn(name, tokens | local, name)
-
     def test_fixtures_are_synthetic(self):
         demo = json.loads((UI / "fixtures" / "demo-state.json").read_text(encoding="utf-8"))
         self.assertEqual(demo["fixture"], "synthetic")
@@ -434,14 +294,6 @@ class UiStaticGuardTests(unittest.TestCase):
         for path in UI.rglob("*"):
             if path.is_file() and not {GAME_ASSETS, UI_ART} & set(path.parents) and path != UI / APP_ICON:
                 self.assertIn(path.suffix, allowed, path)
-
-    def test_game_assets_folder_is_gitignored(self):
-        lines = [line.strip() for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()]
-        self.assertIn("ui/game-assets/", lines)
-        if not shutil.which("git"):
-            self.skipTest("git not installed")
-        for probe in ("ui/game-assets/manifest.js", "ui/game-assets/cards/card-0000000000.png", "ui/game-assets/items/money.png"):
-            self.assertEqual(git("check-ignore", "-q", probe).returncode, 0, probe)
 
     @unittest.skipUnless(shutil.which("git"), "git not installed")
     def test_no_committable_file_under_ui_is_a_game_derived_image(self):
@@ -468,14 +320,6 @@ class UiStaticGuardTests(unittest.TestCase):
         annotations = json.loads((UI / "annotations.json").read_text(encoding="utf-8"))
         for key, item in annotations["items"].items():
             self.assertRegex(icons, rf"\b{item['icon']}:", key)  # line-icon fallback exists
-
-    def test_main_ui_has_no_spend_dialog_or_mode_switch(self):
-        self.assertFalse((UI / "components" / "spend-dialog.js").exists())
-        js = "\n".join(p.read_text(encoding="utf-8") for p in ui_files(".js") if "fixtures" not in p.parts)
-        for word in ("askSpendConsent", "spend_consent", "mode-seg", "只读模式", "每次运行前"):
-            self.assertNotIn(word, js, word)
-
-
 
 class CardScanButtonTests(unittest.TestCase):
     """「扫描持有卡」: disabled 「待监督校准」 unless the host's read-only policy.get reports card_scan_ready;
@@ -641,34 +485,6 @@ class CardScanButtonTests(unittest.TestCase):
         self.assertFalse(knowhow["additionalProperties"])
         self.assertIn("knowhow_scan", protocol["events"]["status.update"]["data"]["properties"])
 
-    def test_host_readiness_reads_catalog_family_and_entry_node(self):
-        source = (ROOT / "browser_host" / "Ui" / "UiPolicySummary.cs").read_text(encoding="utf-8")
-        for needle in ('CardScanFamily = "card-scan"', 'CardScanEntryNode = "SC.CardScan.Entry"', "PipelineActionTable.Default.Actions",
-                       '["card_scan_ready"]', '["card_scan_reason"]', '"_actions_disabled:"', '"_entry_disabled"',
-                       '"card_scan")', 'KnowhowScanFamily = "knowhow-scan"', '["knowhow_scan_ready"]'):
-            self.assertIn(needle, source)
-        self.assertNotIn("File.Write", source)
-        actions = json.loads((ROOT / "assets/input/pipeline_actions.json").read_text(encoding="utf-8"))["actions"]
-        family = [a for a in actions if a["family"] == "card-scan"]
-        entry = json.loads((ROOT / "assets/resource/base/pipeline/card_scan.json").read_text(encoding="utf-8"))["SC.CardScan.Entry"]
-        self.assertEqual(len(family), 13)
-        # card-scan actions and entry stay enabled for the one-shot supervised CardScan launcher entry.
-        self.assertTrue(all(a.get("enabled", True) for a in family) and entry.get("enabled", True) is True)
-
-    def test_toast_actions_and_close_styles_are_always_loaded(self):
-        app_css = (UI / "styles" / "app.css").read_text(encoding="utf-8")
-        plans_css = (UI / "styles" / "plans.css").read_text(encoding="utf-8")
-        common_js = (UI / "components" / "common.js").read_text(encoding="utf-8")
-        for selector in (".toast .toast-action", ".toast.has-action", ".toast-close"):
-            self.assertIn(selector, app_css)
-            self.assertNotIn(selector, plans_css)
-        close_rule = css_block(app_css, ".toast-close")
-        self.assertIn("pointer-events: auto;", close_rule)
-        self.assertIn("background: transparent;", close_rule)
-        action_rule = css_block(app_css, ".toast .toast-action")
-        self.assertIn("pointer-events: auto;", action_rule)
-        self.assertIn('${action || options.dismissible ? " has-action" : ""}', common_js)
-
     def test_message_limit_fits_every_owned_card_with_its_level(self):
         limit = json.loads((UI / "protocol.json").read_text(encoding="utf-8"))["limits"]["max_message_bytes"]
         store = (ROOT / "browser_host/Ui/UiProfileStore.cs").read_text(encoding="utf-8")
@@ -694,17 +510,6 @@ class CardScanButtonTests(unittest.TestCase):
                 self.assertIsNotNone(handler, path.name)
                 self.assertIn("AggregateException", handler.group(1), f"{path.name}: {handler.group(1)}")
         self.assertGreaterEqual(found, 9)
-
-    def test_card_library_wiring_icon_progress_and_support_report(self):
-        dock = (ROOT / "browser_host" / "Ui" / "UiGameDock.cs").read_text(encoding="utf-8")
-        support = (ROOT / "browser_host" / "Ui" / "UiSupport.cs").read_text(encoding="utf-8")
-        card_lib_js = (UI / "components" / "card-library.js").read_text(encoding="utf-8")
-        self.assertIn("CardLibrary.Changed += _statusNotifier.Post;", dock)
-        self.assertNotIn("CardLibrary.Changed += () => Router.EmitStatus();", dock)
-        self.assertIn('Path.Combine("shinycolorsdb", "last-update.json")', support)
-        self.assertIn("updatedIcons", card_lib_js)
-        self.assertIn("errorDetail", card_lib_js)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from agent.core.file_replace import replace_file
+
 ENV_NAME = "MAA_DIAG_SAMPLING"
 DECISION_LIVE_MAX_BYTES = 4 * 1024 * 1024
 
@@ -30,6 +32,6 @@ def rotate_if_large(path, limit=DECISION_LIVE_MAX_BYTES) -> None:
     path = Path(path)
     try:
         if path.is_file() and path.stat().st_size > limit:
-            path.replace(path.with_name(path.name + ".1"))
+            replace_file(path, path.with_name(path.name + ".1"))
     except OSError:
         pass

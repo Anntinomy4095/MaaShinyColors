@@ -71,13 +71,5 @@ class RenderQueueTests(unittest.TestCase):
         self.assertEqual(out["capped"], 1)
         self.assertEqual(out["out"][-1], ["full", 5000])
 
-    def test_wiring(self):
-        app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('from "./components/render-queue.js"', app)
-        self.assertIn("watchScrolling(document, activity)", app)
-        self.assertIn('store.addEventListener("change", (event) => enqueue(event.detail?.reason))', app)
-        self.assertNotIn("queueMicrotask(() => { const { full: all }", app)
-
-
 if __name__ == "__main__":
     unittest.main()

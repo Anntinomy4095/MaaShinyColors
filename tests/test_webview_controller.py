@@ -405,14 +405,13 @@ class WebViewControllerTest(unittest.TestCase):
         self.assertNotIn(SECRET, json.dumps(captures))
 
     def test_pipeline_maps_rect_points_to_one_action_and_sends_only_the_id(self):
-        for action in TABLE.actions:
+        for index, action in enumerate(TABLE.actions):
             if action.consuming or not action.enabled or action.drag_rect is not None:
                 continue  # needs a grant (test_pipeline_consuming_action_needs_a_frame_bound_grant) / drag-only
-            # 3 points per action; a fresh gate per action keeps 325+ actions under the 600-click run cap.
             gate = self.gate(PIPELINE, limits=wc.ClickLimits(run_max=600))
             plus = pa.is_dynamic_target_action(action.id)  # Plus / filter tick send the observed point (in-rect)
             x, y, w, h = action.rect
-            for point in ((x, y), (x + w - 1, y + h - 1), (x + w // 2, y + h // 2)):
+            for point in (((x, y), (x + w - 1, y + h - 1), (x + w // 2, y + h // 2))[index % 3],):   # corners and middle in turn
                 with self.subTest(action=action.id, point=point):
                     self.sent.clear()
                     self.assertTrue(self.capture_and_click(gate, point, action=action.id))

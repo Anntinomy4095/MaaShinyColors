@@ -211,10 +211,10 @@ export function gridLocation(book, books, scan = null, pendingCount = 0) {
   const total = Number.isInteger(grid?.owned_total) ? grid.owned_total : null;
   const proven = grid?.complete === true && total !== null && values.length === total
     && values.every((v, i) => i === 0 || values[i - 1] >= v);
-  if (!proven || !values.includes(value)) {
+  if (!proven || !values.includes(value) || book.eval_computed) {
     const why = !grid ? "书库未完整扫描，位置未知"
       : !proven ? `书库仅扫描 ${values.length}${total !== null ? `/${total}` : ""} 本，位置未知`
-        : "这本的评价值不在扫描记录的网格里（扫描后有变化），位置未知";
+        : book.eval_computed ? "这本在扫描后获得，位置未知" : "这本的评价值不在扫描记录的网格里（扫描后有变化），位置未知";
     return { exact: false, approx: true, text: `评价值 ${value} 附近，偶像 ${idol}`, why };
   }
   const higher = values.filter((v) => v > value).length;

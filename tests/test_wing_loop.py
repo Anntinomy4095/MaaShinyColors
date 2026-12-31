@@ -114,10 +114,38 @@ class NextRunTests(unittest.TestCase):
         self.assertEqual(ws.next_run_verdict(home_result(), no_library, **ok), (False, "books_unread"))
         self.assertEqual(ws.next_run_verdict(home_result(), after, stop=True, **ok), (False, "stop_requested"))
 
+    def test_the_scan_report_keeps_what_target_hits_need(self):
+        # 2026-12-31: the KnowhowScan report dropped ``needs``, so a live loop never stopped on a filled wanted entry
+        from agent.core.knowhow_scan_actions import keep_summary
+
+        result = scan_result(fills=True)
+        report = result["tasks"][0]["reports"][0]
+        report["keep"] = keep_summary(report["keep"])
+        self.assertEqual(ws.next_run_verdict(home_result(), ws.knowhow_after_summary(result), remaining_s=10, min_s=1),
+                         (False, "target_hit"))
+
+    def test_books_read_on_the_settlement_page_replace_the_library_visit(self):
+        keep = scan_result()["tasks"][0]["reports"][0]["keep"]
+
+        def home(**reward):
+            out = home_result()
+            out["tasks"][0]["reports"][0]["knowhow_reward"] = {"books": 3, "stored": True, "keep": dict(keep, **reward.pop("keep", {})),
+                                                               **reward}
+            return out["tasks"][0]
+
+        after = ws.knowhow_from_reward(home(keep={"locked": [0], "queue": [0]}))
+        self.assertEqual(ws.knowhow_after_report(after), {"status": "succeeded", "outcome": "reward_read", "read": True, "new": 3,
+                                                          "hits": 0, "locked": 1, "sold": 0, "money": None, "lock_uncertain": False})
+        self.assertEqual(ws.next_run_verdict(home_result(), after, remaining_s=10, min_s=1), (True, None))
+        unsure = ws.knowhow_from_reward(home(keep={"uncertain": 1}))
+        self.assertEqual(ws.next_run_verdict(home_result(), unsure, remaining_s=10, min_s=1), (False, "keep_uncertain"))
+        self.assertIsNone(ws.knowhow_from_reward(home(stored=False)))      # a partial book: the library read follows
+        self.assertIsNone(ws.knowhow_from_reward(home_result()["tasks"][0]))
+
     def test_panel_report_is_counts_only(self):
         report = ws.knowhow_after_report(ws.knowhow_after_summary(scan_result(fills=True)))
         self.assertEqual(report, {"status": "succeeded", "outcome": "newest_read", "read": True, "new": 1, "hits": 1,
-                                  "locked": 0, "lock_uncertain": False})
+                                  "locked": 0, "sold": 0, "money": None, "lock_uncertain": False})
         self.assertEqual(ws.knowhow_after_report(None)["read"], False)
         flat = json.dumps(report, ensure_ascii=False)
         self.assertNotIn("浅倉透", flat)                                   # names stay in the run summary

@@ -196,8 +196,8 @@
             "id": "shop-result-close",
             "family": "shop-money",
             "consuming": false,
-            "rect": [557, 457, 83, 24],
-            "source": "native/shop_result/close.png [557,457,167,80] (交換結果 閉じる); clipped to y<481 (popup-reward-ok) and x<640 (training-result-close)",
+            "rect": [557, 464, 83, 17],
+            "source": "native/shop_result/close.png [557,457,167,80] (交換結果 閉じる; 7 px lower when a long item name takes two lines); clipped to y>=464, y<481 (popup-reward-ok) and x<640 (training-result-close)",
             "nodes": ["SC.Shop.Result.Close"]
         },
         {
@@ -2157,6 +2157,15 @@
             "nodes": ["SC.KnowhowScan.List.OpenSort"]
         },
         {
+            "id": "knowhow-sort-direction",
+            "family": "knowhow-scan",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 114, 84, 32],
+            "source": "direction button ▼降順/▲昇順 (native 1280x720: button x 1138-1237 y 104-146; the same button as training-list-direction-toggle); ノウハウブック一覧 frame 2026-12-31 ▲昇順 504/600",
+            "nodes": ["SC.KnowhowScan.List.Descending"]
+        },
+        {
             "id": "knowhow-sort-key-default",
             "family": "knowhow-scan",
             "consuming": false,
@@ -3365,6 +3374,15 @@
             "nodes": ["SC.WeeklyProduce.Picker.Decide"]
         },
         {
+            "id": "weekly-auto-picker-desc",
+            "family": "weekly-auto",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 114, 84, 32],
+            "source": "direction button ▼降順/▲昇順 (native 1280x720: button x 1138-1237 y 104-146; the same button as training-list-direction-toggle); book picker, once per opened picker when it reads 昇順",
+            "nodes": ["SC.WeeklyProduce.Picker.Descending"]
+        },
+        {
             "id": "weekly-auto-picker-filter-open",
             "family": "weekly-auto",
             "consuming": false,
@@ -4452,8 +4470,8 @@
             "family": "wing-nav",
             "consuming": false,
             "enabled": true,
-            "rect": [580, 648, 40, 24],
-            "source": "wing_nav.TARGETS[skip_one] (demo 2: the player taps through the morning conversation on the text box; empty desk on the Hub); one tap per frame, never on the way into a Live; RunOptions.skip_taps only, supervised live check pending",
+            "rect": [620, 648, 18, 24],
+            "source": "wing_nav.TARGETS[skip_one] (demo 2: the player taps through the morning conversation on the text box; empty desk on the Hub); one tap per frame, never on the way into a Live; RunOptions.skip_taps only; right of 売却 on 獲得報酬 since 2026-12-31, new position not run live yet",
             "nodes": ["SC.Wing.Click.AffectionSurge.skip_one", "SC.Wing.Click.AuditionTab.skip_one", "SC.Wing.Click.Choice.skip_one", "SC.Wing.Click.CommuFastForwardOff.skip_one", "SC.Wing.Click.CommuSkip.skip_one", "SC.Wing.Click.Hub.skip_one", "SC.Wing.Click.Loop.skip_one", "SC.Wing.Click.MemoryLevelUp.skip_one", "SC.Wing.Click.NoticeNext.skip_one", "SC.Wing.Click.PassCommu.skip_one", "SC.Wing.Click.RankPyramid.skip_one", "SC.Wing.Click.RankUpCommu.skip_one", "SC.Wing.Click.ReporterChoice.skip_one", "SC.Wing.Click.ReporterCommu.skip_one", "SC.Wing.Click.RestConfirm.skip_one", "SC.Wing.Click.Schedule.skip_one", "SC.Wing.Click.SeasonEndCommu.skip_one", "SC.Wing.Click.WingQualified.skip_one"]
         },
         {
@@ -4731,7 +4749,7 @@
             "family": "wing-skill",
             "consuming": false,
             "enabled": true,
-            "rect": [468, 505, 138, 45],
+            "rect": [475, 546, 130, 14],
             "source": "wing_nav.TARGETS[learn_cancel] (W.I.N.G. demo recordings, native 1280x720; clean before/after click pair)",
             "nodes": ["SC.Wing.Click.LearnConfirm.learn_cancel"]
         },
@@ -5492,6 +5510,15 @@
             "nodes": ["SC.Wing.Click.BookPicker.halo_picker_decide"]
         },
         {
+            "id": "wing-halo-picker-desc",
+            "family": "wing-halo",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 114, 84, 32],
+            "source": "wing_nav.TARGETS[halo_picker_desc] (direction button ▼降順/▲昇順 (native 1280x720: button x 1138-1237 y 104-146; the same button as training-list-direction-toggle); book picker, only while it reads 昇順)",
+            "nodes": ["SC.Wing.Click.BookPicker.halo_picker_desc"]
+        },
+        {
             "id": "wing-halo-book-filter-open",
             "family": "wing-halo",
             "consuming": false,
@@ -5589,7 +5616,7 @@
             "consuming": false,
             "enabled": true,
             "rect": [1043, 614, 30, 27],
-            "source": "wing_nav.TARGETS[trust_level_max_next] (full-screen trust Lv.10, advance arrow visible in all three 2026-11-30 reward follow-up frames; offline replay, one non-consuming advance per Produce)",
+            "source": "wing_nav.TARGETS[trust_level_max_next] (full-screen trust Lv.10, advance arrow visible in all three 2026-11-30 reward follow-up frames; offline replay; one non-consuming advance per level, repeated once when the same level page is still there after 4 s, issue 2026-12-28)",
             "nodes": ["SC.Wing.Click.TrustLevelMax.trust_level_max_next"]
         },
         {
@@ -5650,10 +5677,56 @@
             "id": "wing-reward-book-protect",
             "family": "wing-end",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [285, 650, 135, 36],
-            "source": "wing_nav.TARGETS[reward_book_protect] (W.I.N.G. demo recordings, native 1280x720; UNVERIFIED: Agent gate refuses); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[reward_book_protect] (W.I.N.G. demo recordings, native 1280x720; clean before/after click pair)",
             "nodes": ["SC.Wing.Click.Reward.reward_book_protect", "SC.Wing.Click.RewardDetail.reward_book_protect"]
+        },
+        {
+            "id": "wing-reward-detail-scroll",
+            "family": "wing-end",
+            "consuming": false,
+            "enabled": true,
+            "rect": [300, 340, 200, 30],
+            "wheel": -60,
+            "source": "wing_nav.TARGETS[reward_detail_scroll] (native 1280x720 frame 20261231 of the 獲得報酬 page: name / effect column of the detail list, no button in it, 保護 / 売却 lie below y 645; same list and wheel size as knowhow-detail-scroll-down)",
+            "nodes": ["SC.Wing.Click.Reward.reward_detail_scroll", "SC.Wing.Click.RewardDetail.reward_detail_scroll"]
+        },
+        {
+            "id": "wing-reward-book-sell",
+            "family": "wing-end",
+            "consuming": false,
+            "enabled": true,
+            "rect": [465, 650, 135, 36],
+            "source": "wing_nav.TARGETS[reward_book_sell] (native 1280x720 frames 20261231 reward-sell-confirm / reward-sell-result: 売却 -> 売却確認 -> 売却結果, one book sold live for 31 マニー; 自动卖书 only, one planned book at a time)",
+            "nodes": ["SC.Wing.Click.Reward.reward_book_sell", "SC.Wing.Click.RewardDetail.reward_book_sell"]
+        },
+        {
+            "id": "wing-reward-sell-ok",
+            "family": "wing-end",
+            "consuming": false,
+            "enabled": true,
+            "rect": [675, 612, 130, 48],
+            "source": "wing_nav.TARGETS[reward_sell_ok] (native 1280x720 frames 20261231 reward-sell-confirm / reward-sell-result: 売却 -> 売却確認 -> 売却結果, one book sold live for 31 マニー; 自动卖书 only, one planned book at a time)",
+            "nodes": ["SC.Wing.Click.RewardSellConfirm.reward_sell_ok"]
+        },
+        {
+            "id": "wing-reward-sell-cancel",
+            "family": "wing-end",
+            "consuming": false,
+            "enabled": true,
+            "rect": [475, 612, 130, 48],
+            "source": "wing_nav.TARGETS[reward_sell_cancel] (native 1280x720 frames 20261231 reward-sell-confirm / reward-sell-result: 売却 -> 売却確認 -> 売却結果, one book sold live for 31 マニー; 自动卖书 only, one planned book at a time; キャンセル from the frame, not pressed live)",
+            "nodes": ["SC.Wing.Click.RewardSellConfirm.reward_sell_cancel"]
+        },
+        {
+            "id": "wing-reward-sell-close",
+            "family": "wing-end",
+            "consuming": false,
+            "enabled": true,
+            "rect": [585, 418, 110, 45],
+            "source": "wing_nav.TARGETS[reward_sell_close] (native 1280x720 frames 20261231 reward-sell-confirm / reward-sell-result: 売却 -> 売却確認 -> 売却結果, one book sold live for 31 マニー; 自动卖书 only, one planned book at a time)",
+            "nodes": ["SC.Wing.Click.RewardSellResult.reward_sell_close"]
         },
         {
             "id": "wing-reward-reroll",
@@ -5759,7 +5832,7 @@
             "family": "wing-skill",
             "consuming": false,
             "enabled": true,
-            "rect": [670, 498, 140, 55],
+            "rect": [680, 546, 120, 14],
             "source": "wing_nav.TARGETS[learn_ok] (W.I.N.G. demo recordings, native 1280x720; clean before/after click pair)",
             "nodes": ["SC.Wing.Click.LearnConfirm.learn_ok"]
         },
@@ -6727,6 +6800,24 @@
             "nodes": ["SC.Wing.Click.Review.skill_node_small_c12_r12"]
         },
         {
+            "id": "wing-skill-node-small-c10-r00",
+            "family": "wing-skill",
+            "consuming": false,
+            "enabled": true,
+            "rect": [798, 43, 32, 22],
+            "source": "wing_sp_view.node_rect (small lattice 58.5x33.75; supervised live 2026-10-14: 43 labels on the lattice, a node tap under the info-bar area opened that node's info)",
+            "nodes": ["SC.Wing.Click.Review.skill_node_small_c10_r00"]
+        },
+        {
+            "id": "wing-skill-node-small-c11-r01",
+            "family": "wing-skill",
+            "consuming": false,
+            "enabled": true,
+            "rect": [857, 76, 32, 22],
+            "source": "wing_sp_view.node_rect (small lattice 58.5x33.75; supervised live 2026-10-14: 43 labels on the lattice, a node tap under the info-bar area opened that node's info)",
+            "nodes": ["SC.Wing.Click.Review.skill_node_small_c11_r01"]
+        },
+        {
             "id": "wing-unit-page-prev",
             "family": "wing-setup",
             "consuming": false,
@@ -6991,189 +7082,189 @@
             "id": "wing-picker-tile-b-r1c1",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [301, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c1] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c1] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c1"]
         },
         {
             "id": "wing-picker-tile-b-r1c2",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [439, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c2] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c2] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c2"]
         },
         {
             "id": "wing-picker-tile-b-r1c3",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [577, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c3] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c3] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c3"]
         },
         {
             "id": "wing-picker-tile-b-r1c4",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [715, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c4] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c4] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c4"]
         },
         {
             "id": "wing-picker-tile-b-r1c5",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [853, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c5] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c5] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c5"]
         },
         {
             "id": "wing-picker-tile-b-r1c6",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [991, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c6] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c6] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c6"]
         },
         {
             "id": "wing-picker-tile-b-r1c7",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [1129, 266, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r1c7] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r1c7] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r1c7"]
         },
         {
             "id": "wing-picker-tile-b-r2c1",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [301, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c1] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c1] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c1"]
         },
         {
             "id": "wing-picker-tile-b-r2c2",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [439, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c2] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c2] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c2"]
         },
         {
             "id": "wing-picker-tile-b-r2c3",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [577, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c3] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c3] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c3"]
         },
         {
             "id": "wing-picker-tile-b-r2c4",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [715, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c4] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c4] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c4"]
         },
         {
             "id": "wing-picker-tile-b-r2c5",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [853, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c5] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c5] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c5"]
         },
         {
             "id": "wing-picker-tile-b-r2c6",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [991, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c6] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c6] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c6"]
         },
         {
             "id": "wing-picker-tile-b-r2c7",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [1129, 420, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r2c7] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r2c7] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r2c7"]
         },
         {
             "id": "wing-picker-tile-b-r3c1",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [301, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c1] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c1] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c1"]
         },
         {
             "id": "wing-picker-tile-b-r3c2",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [439, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c2] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c2] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c2"]
         },
         {
             "id": "wing-picker-tile-b-r3c3",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [577, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c3] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c3] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c3"]
         },
         {
             "id": "wing-picker-tile-b-r3c4",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [715, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c4] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c4] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c4"]
         },
         {
             "id": "wing-picker-tile-b-r3c5",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [853, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c5] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c5] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c5"]
         },
         {
             "id": "wing-picker-tile-b-r3c6",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [991, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c6] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c6] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c6"]
         },
         {
             "id": "wing-picker-tile-b-r3c7",
             "family": "wing-setup",
             "consuming": false,
-            "enabled": false,
+            "enabled": true,
             "rect": [1129, 574, 40, 40],
-            "source": "wing_nav.TARGETS[picker_tile_b_r3c7] (picker grid geometry of captures-20261011-164549Z / card_inventory idol_list; UNVERIFIED: Agent gate refuses; enable with tools/wing_picker_enable.py after a supervised live check); disabled 2026-10-11 until verified live",
+            "source": "wing_nav.TARGETS[picker_tile_b_r3c7] (live-verified: live 20261231 サポートアイドル編成 frame offset 224 (list end) prove: rect inside tile, 19 of 21 tiles accepted, r3c6 / r3c7 empty places of the same grid; assets/input/wing_picker_verified.json)",
             "nodes": ["SC.Wing.Click.IdolPicker.picker_tile_b_r3c7"]
         },
         {
@@ -7476,6 +7567,15 @@
             "rect": [761, 421, 125, 42],
             "source": "wing_nav.TARGETS[picker_sort_key_r3c3] (picker 並び替え, agent/core/picker_sort.py; RunOptions.picker_sort only; captures-20261011-164549Z #143 (827,435) -> #145 pink r3c2 -> r3c3 (clean pair))",
             "nodes": ["SC.Wing.Click.PickerSort.picker_sort_key_r3c3"]
+        },
+        {
+            "id": "wing-picker-direction-desc",
+            "family": "wing-setup",
+            "consuming": false,
+            "enabled": true,
+            "rect": [1152, 114, 84, 32],
+            "source": "wing_nav.TARGETS[picker_direction_desc] (live-verified: same button as training-list-direction-toggle (live tap pairs, shared list header); the button is inside the rect on the サポートアイドル編成 frame of 2026-12-31; assets/input/wing_picker_verified.json)",
+            "nodes": ["SC.Wing.Click.IdolPicker.picker_direction_desc"]
         },
         {
             "id": "wing-picker-sort-apply",

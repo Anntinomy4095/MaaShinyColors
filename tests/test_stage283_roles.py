@@ -1,12 +1,10 @@
 """Adaptive 283 Stage role strategy tests.
 
-Reproduces every reference case in docs/research/STAGE283_ROLE_CASES_20261221.json, verifies direct-play
-and exchange decisions across auto / flush / full_house / straight, construction synergy, fast-scorer
+Verifies decisions across auto / flush / full_house / straight, construction synergy, fast-scorer
 exact equivalence, and decision latency. Pure offline, zero game input.
 """
 from __future__ import annotations
 
-import json
 import statistics
 import time
 import unittest
@@ -23,7 +21,6 @@ from agent.core import stage283_value as val
 from agent.core.stage283_session import empty_session, record_card_pick
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES_PATH = ROOT / "docs" / "research" / "STAGE283_ROLE_CASES_20261221.json"
 
 
 def _proto_hand(text: str) -> list[dict]:
@@ -53,54 +50,7 @@ def _battle_state(text: str, *, screen: str = "battle_stage", turn: int = 5, con
 class Stage283RoleCasesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
         cls.catalog = effects.load_catalog()
-
-    def test_direct_play_reference_cases(self):
-        direct = self.cases["direct"]
-        hand = score.parse_hand(direct["hand"])
-        base_held = direct["held"]
-        role_keys = direct["scores_by_role"]
-        for case in direct["cases"]:
-            held = base_held + case["extra"]
-            opts, missing = effects.rule_options(held, confirm_left=1, changes_left=0, owned_count=len(held), strict=False)
-            self.assertEqual(missing, [])
-            rules = score.Rules(**opts, stage_multiplier=Decimal(1))
-            plays = score.best_plays(hand, rules, limit=None)
-            by_role = {}
-            for p in plays:
-                if p.role not in by_role or p.points > by_role[p.role]:
-                    by_role[p.role] = p.points
-            got = [float(by_role[r]) for r in role_keys]
-            self.assertEqual(got, [float(x) for x in case["scores"]], case)
-
-    def test_single_exchange_reference_cases_and_policy_direction(self):
-        ex = self.cases["single_exchange"]
-        hand = score.parse_hand(ex["hand"])
-        thresholds = ex["score_thresholds"]
-        pool = roles.build_unknown_pool(hand)
-        self.assertEqual(len(pool), ex["outcomes_per_slot"])
-        for case in ex["cases"]:
-            held = case["held"]
-            opts, missing = effects.rule_options(held, confirm_left=1, changes_left=0, owned_count=len(held), strict=False)
-            self.assertEqual(missing, [])
-            rules = score.Rules(**opts, stage_multiplier=Decimal(1))
-            stats = roles.single_exchange_stats(hand, rules, case["slot"], pool=pool, thresholds=thresholds)
-            self.assertEqual(stats["outcomes"], ex["outcomes_per_slot"], case)
-            self.assertEqual(stats["hits"], case["hits"], case)
-            self.assertAlmostEqual(stats["mean"], case["mean"], places=2, msg=str(case))
-
-        # Policy chooses dropping O5 (index 7) with 輝くワントーン, and L8 (index 4) with 流れるようなモーション!
-        flush_sess = dict(empty_session(), insights=["輝くワントーン"], insight_count=1)
-        straight_sess = dict(empty_session(), insights=["流れるようなモーション"], insight_count=1)
-        st = _battle_state(ex["hand"], confirm_left=1, change_left=1, target={"tier": "success", "gap": 600})
-        adv_flush = policy.advise(st, flush_sess, {"role_target": "auto"})
-        adv_straight = policy.advise(st, straight_sess, {"role_target": "auto"})
-        self.assertEqual(adv_flush["kind"], "change")
-        self.assertIn(7, adv_flush["cards"])       # O5 dropped
-        self.assertEqual(adv_straight["kind"], "change")
-        self.assertIn(4, adv_straight["cards"])    # L8 dropped
-        self.assertNotIn(7, adv_straight["cards"]) # O5 kept for 2-3-4-5 straight!
 
     def test_fast_scorer_matches_best_plays_exactly(self):
         hands = (

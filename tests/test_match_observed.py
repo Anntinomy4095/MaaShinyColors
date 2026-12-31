@@ -143,16 +143,6 @@ class ObservedPlannerTests(unittest.TestCase):
         self.assertEqual(tuple(result.box), (575, 487, 20, 16))
         context.override_pipeline.assert_not_called()
 
-    def test_legacy_planner_returns_its_verified_fixed_plus_box(self):
-        from agent.core.match_custom import MatchRuntime, MatchPlanRecognition
-        runtime = MatchRuntime()
-        runtime.run = mt.MatchRun(mt.MatchConfig(stage="A1-S5", sample_only=False), runtime.log)
-        runtime.plan = Mock(return_value=True)
-        argv = SimpleNamespace(image=None, roi=(0, 0, 1280, 720),
-                               custom_recognition_param='{"step":"plus","slot":3}')
-        result = MatchPlanRecognition(runtime, "plan").analyze(None, argv)
-        self.assertEqual(tuple(result.box), tuple(mt.SLOT_PLUS[3]))
-
     def test_dynamic_hold_partial_target_and_minus_overshoot_recovery(self):
         from agent.core.match_observed import hold_ms_for, MAX_MINUS_TAPS
 
@@ -229,13 +219,6 @@ class ObservedPlannerTests(unittest.TestCase):
             result = MatchPlanRecognition(runtime, "plan").analyze(SimpleNamespace(), argv)
         self.assertEqual(tuple(result.box), (417, 486, 22, 16))
 
-    def test_skip_list_latest_planner_inherits_minus_and_hold_rate_defaults(self):
-        from agent.core import match_latest as ml
-        planner = ml.SkipListLatestPlanner(mt.MatchConfig(stage="latest", count=10, count_mode="fixed", sample_only=False))
-        self.assertIsNone(planner.hold_rate_ms)
-        self.assertEqual(planner.minus_taps, 0)
-
-
 class MatchReviewTests(unittest.TestCase):
     def runtime(self):
         from agent.core.match_custom import MatchRuntime
@@ -289,7 +272,6 @@ class MatchReviewTests(unittest.TestCase):
                 runtime.started(runtime.run)
                 self.assertFalse(runtime.run.finished)
                 self.assertEqual("unresolved_skip_batches_1" in runtime.run.notes, unresolved)
-
 
 
 @unittest.skipUnless(maa_ready(*NATIVE_PAGES), "需要 Maa、OCR 模型及 10-11 原生 Match 滚动帧")

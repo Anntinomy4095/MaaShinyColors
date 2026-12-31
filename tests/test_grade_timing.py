@@ -2,7 +2,6 @@
 runtime hook, the config node and the offline report helpers. Synthetic frames only; no input."""
 import dataclasses
 import datetime as dt
-import json
 import shutil
 import unittest
 from pathlib import Path
@@ -11,10 +10,18 @@ import numpy as np
 
 from agent.core import grade_task as gt
 from agent.core import grade_timing
-from agent.core import task_common as tc
 from agent.core import wing_live_timing as wlt
 from agent.core.grade_live import LivePlay
 from tools import appeal_timing_report as report
+import json
+import tempfile
+from unittest.mock import Mock
+from agent.core.grade_custom import GradeRuntime
+from types import SimpleNamespace
+from agent.core import task_common as tc
+from agent.core.run_control import RunControl
+from tools import run_tasks as launcher
+from tests.test_task_launcher import FakeTasker
 
 ROOT = Path(__file__).resolve().parent.parent
 WIDE = (("Normal", 543, 716), ("Good", 717, 803), ("Perfect", 804, 890))
@@ -262,14 +269,6 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gt.GradeConfig.from_params({"live_timed_click": bad})
 
-    def test_pipeline_config_node_enables_timing_for_daily_runs(self):
-        from agent.core import grade_custom
-        nodes = json.loads((ROOT / "assets/resource/base/pipeline/grade.json").read_text(encoding="utf-8"))
-        self.assertEqual(nodes["SC.Grade.Config.Timing"]["attach"], {"live_timed_click": True})
-        self.assertIn("SC.Grade.Config.Timing", nodes["SC.Grade.Entry"]["custom_action_param"]["config_nodes"])
-        self.assertIn("SC.Grade.Config.Timing", grade_custom.CONFIG_NODES)
-
-
 class ReportHelperTests(unittest.TestCase):
     def reading(self, *candidates, confetti=False):
         return {"candidates": list(candidates), "perfect_confetti": confetti}
@@ -289,5 +288,132 @@ class ReportHelperTests(unittest.TestCase):
         self.assertEqual(report.stop_error_ms(847, 847, 970), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
+# Grade 参加ユニット numeric misses must retry on the same page without navigating or granting input
+
+
+class GradeUnitRetryTests(unittest.TestCase):
+    def runtime(self):
+        directory = tempfile.TemporaryDirectory(dir=ROOT / "dev_assets/private")
+        self.addCleanup(directory.cleanup)
+        runtime = GradeRuntime(log_root=directory.name)
+        runtime.run = gt.GradeRun(gt.GradeConfig(), runtime.log)
+        runtime.run.phase = "difficulty_tapped"
+        runtime.run.rights = (18, 20)
+        runtime.authority = Mock(can_spend=Mock(return_value=True), authorize=Mock(return_value=None))
+        runtime.vision = lambda context: Mock(text=Mock(side_effect=["参加ユニット(Normal)",
+                                                                    gt.NO_RETURN + gt.ONE_RIGHT, "21801"]))
+        return runtime
+
+    def test_transient_numeric_miss_waits_then_grants_only_after_fresh_rights(self):
+        runtime = self.runtime()
+        runtime.rights = Mock(side_effect=[(None, None), ("18/20", (18, 20))])
+        self.assertFalse(runtime.check_unit(None, object()))
+        self.assertEqual(runtime.run.phase, "difficulty_tapped")
+        self.assertTrue(runtime.extra_state("unit_wait", None, None, {}))
+        self.assertFalse(runtime.extra_state("unit_cancel", None, None, {}))
+        runtime.authority.authorize.assert_not_called()
+        self.assertEqual(runtime.log.events(), [])
+        self.assertTrue(runtime.check_unit(None, object()))
+        self.assertEqual(runtime.run.phase, "tension_tapped")
+        self.assertFalse(runtime.extra_state("unit_wait", None, None, {}))
+        runtime.authority.authorize.assert_called_once()
+
+    def test_persistent_miss_uses_existing_bound_then_cancels_without_grant(self):
+        runtime = self.runtime()
+        runtime.rights = Mock(return_value=(None, None))
+        for _ in range(gt.MAX_UNREADABLE_FRAMES):
+            self.assertFalse(runtime.check_unit(None, object()))
+            self.assertTrue(runtime.extra_state("unit_wait", None, None, {}))
+        self.assertFalse(runtime.check_unit(None, object()))
+        self.assertFalse(runtime.extra_state("unit_wait", None, None, {}))
+        self.assertTrue(runtime.extra_state("unit_cancel", None, None, {}))
+        self.assertEqual(runtime.run.outcome, "unit_mismatch")
+        self.assertIn("rights_unreadable", runtime.run.notes)
+        runtime.authority.authorize.assert_not_called()
+
+    def test_pipeline_wait_precedes_back_and_has_no_input(self):
+        nodes = json.loads((ROOT / "assets/resource/base/pipeline/grade.json").read_text(encoding="utf-8"))
+        successors = nodes["SC.Grade.Main"]["next"]
+        self.assertLess(successors.index("[JumpBack]SC.Grade.Unit.Confirm"),
+                        successors.index("[JumpBack]SC.Grade.Unit.Wait"))
+        self.assertLess(successors.index("[JumpBack]SC.Grade.Unit.Wait"),
+                        successors.index("[JumpBack]SC.Grade.Unit.Back"))
+        wait = nodes["SC.Grade.Unit.Wait"]
+        self.assertNotIn("action", wait)
+        self.assertEqual(wait["all_of"], ["SC.Grade.Unit.Guard", "SC.Grade.State.UnitWait"])
+
+    def test_live_start_grant_refusal_is_not_reported_as_wrong_team(self):
+        runtime = self.runtime()
+        runtime.run.phase = "tension_decided"
+        runtime.run.confirm_rejected = ["spend_grant_refused:该消费动作本次运行授权已用尽"]
+        self.assertTrue(runtime.extra_state("tension_hold", None, None, {}))
+        self.assertEqual(runtime.run.outcome, "spend_refused")
+
+
+# Daily Grade batching, the shared rights plan, and manual takeover at the launcher boundary
+NOW = dt.datetime(2026, 10, 12, 8, tzinfo=dt.timezone.utc)
+
+
+class FesBatchLauncherTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=ROOT / "dev_assets/private")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+    def config(self, live="开启", mode="グレードフェス"):
+        return {"preset": None, "tasks": [
+            {"name": "GradeFes", "option": {"Grade每日次数": "3", "Grade自动演出": live, "Grade模式": mode}},
+            {"name": "MatchSkip", "option": {}}],
+            "allow_spend": ["grade-tension-confirm", "match-skip-confirm"]}
+    def test_completed_life_reduces_batch_and_match_reservation(self):
+        log = tc.JsonlLog("grade", self.root, lambda: NOW)
+        log.append({"event": "intent", "mode": "grade", "stage": gt.LIVE_STAGE, "rights_before": [20,20]})
+        log.append({"event": "verified", "mode": "grade", "rights_after": [19,20]})
+        config = self.config()
+        plans = launcher.plan_tasks(launcher.load_interface(), config)
+        batched, progress = launcher.grade_batch_plan(plans, {"grade": {"log_root": self.root, "now": lambda: NOW}})
+        # 2026-10-28: the count is per run (grade_task.per_run_config): 1 played today + 3 this run
+        self.assertEqual((progress.target, progress.completed, progress.planned_runs), (4,1,3))
+        self.assertEqual(batched[0].pipeline_override["SC.Grade.Unit.Confirm"]["max_hit"], 6)
+        allocation = launcher.fes_preflight(batched, config["allow_spend"], (19,20), grade_progress=progress)
+        self.assertEqual((allocation.grade, allocation.match, allocation.total), (3,16,19))
+    def test_no_click_cap_unless_one_is_named_explicitly(self):
+        config = self.config()
+        self.assertIsNone(launcher.task_click_cap(config, "GradeFes"))
+        config["task_max_clicks"] = {"GradeFes": 50}
+        self.assertEqual(launcher.task_click_cap(config, "GradeFes"), 50)
+        config.pop("task_max_clicks")
+        actual = launcher.sequence_run_config(config)
+        self.assertNotIn("task_max_clicks", actual)
+        self.assertNotIn("max_clicks", actual)
+    def test_manual_mode_reserves_only_one_life(self):
+        config=self.config("关闭")
+        plans, progress=launcher.grade_batch_plan(launcher.plan_tasks(launcher.load_interface(),config),
+                                                {"grade":{"log_root":self.root,"now":lambda:NOW}})
+        allocation=launcher.fes_preflight(plans,config["allow_spend"],(20,20),grade_progress=progress)
+        self.assertEqual((allocation.grade,launcher.task_click_cap(config,"GradeFes")),(1,None))
+
+    def test_five_lives_are_not_cut_to_three_by_hidden_defaults(self):
+        config = self.config()
+        config["tasks"][0]["option"]["Grade每日次数"] = "5"
+        plans, progress = launcher.grade_batch_plan(launcher.plan_tasks(launcher.load_interface(), config),
+            {"grade": {"log_root": self.root, "now": lambda: NOW}})
+        self.assertEqual(progress.planned_runs, 5)
+        self.assertIsNone(launcher.task_click_cap(config, "GradeFes"))
+        allocation = launcher.fes_preflight(plans, config["allow_spend"], (20,20), grade_progress=progress)
+        self.assertEqual((allocation.grade, allocation.match), (5,15))
+    def test_takeover_stops_following_task_with_or_without_run_control(self):
+        for controlled in (False,True):
+            with self.subTest(controlled=controlled):
+                control=RunControl() if controlled else None
+                if control: self.addCleanup(control.close)
+                tasker=FakeTasker({"SC.A.Entry":"fail","SC.B.Entry":"ok"})
+                reports=[]
+                def drain():
+                    result=list(reports); reports.clear(); return result
+                def finish(plan): reports.append({"kind":"grade","status":"takeover","takeover_required":True})
+                plans=[launcher.TaskPlan("A","SC.A.Entry",{}),launcher.TaskPlan("B","SC.B.Entry",{})]
+                result=launcher.execute_plan(plans,tasker,sink=SimpleNamespace(drain=drain),
+                                            after_task=finish,control=control)
+                self.assertEqual([r["status"] for r in result],["takeover","skipped"])
+                self.assertEqual([entry for entry,_ in tasker.posted],["SC.A.Entry"])
+                if control: self.assertEqual(control.reason,"manual_takeover")

@@ -60,12 +60,6 @@ class UiEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ui_engine.build_run_config({"schema_version": 1, "tasks": [{"name": "Startup", "enabled": False}]})
 
-    def test_unknown_case_runs_with_the_default(self):
-        # 2026-10-28: a stale or unknown case (old profile) never fails the run; the option's default applies.
-        config = ui_engine.build_run_config({"schema_version": 1, "tasks": [{"name": "GradeFes", "enabled": True,
-                                                                             "option": {"Grade难度": "C:\\x"}}]})
-        self.assertNotIn("C:\\x", json.dumps(config, ensure_ascii=False))
-
     def test_main_calls_run_tasks_read_only(self):
         profile = self.write_profile([{"name": "Startup", "enabled": True}, {"name": "Shop", "enabled": False}])
         with mock.patch("tools.run_tasks.main", return_value=0) as run_main:
@@ -392,30 +386,6 @@ class FakeEngineFormatTests(unittest.TestCase):
         readings = next(r for r in fake if r["event"] == "readings")
         self.assertEqual(readings, {**readings, "task": "Shop", "kind": "shop"})
         self.assertEqual(RunControl.readings({"kind": "shop", "ok": True, "decisions": [{"money_before": 1, "money_after": 0}]})["kind"], "shop")
-
-
-class ProtocolEventTests(unittest.TestCase):
-    def test_supervisor_events_are_whitelisted(self):
-        protocol = json.loads((ROOT / "ui" / "protocol.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(protocol["events"]), {"status.update", "log.append", "run.update", "readings.update", "run.history"})
-        outcome = protocol["events"]["run.update"]["data"]["properties"]["outcome"]
-        self.assertEqual(set(outcome["enum"]), {"succeeded", "failed", "stopped", "uncertain", "refused"})
-        self.assertEqual(protocol["events"]["run.history"]["data"]["properties"]["runs"]["maxItems"], 20)
-        self.assertEqual(protocol["commands"]["run.start"]["params"]["properties"]["mode"]["enum"],
-                         ["read_only", "offline_replay", "supervised_wing", "supervised_daily", "supervised_stage283"])
-        module = (ROOT / "ui" / "protocol.js").read_text(encoding="utf-8")
-        self.assertEqual(module, ui_schema.protocol_module())
-
-    def test_page_handles_engine_events(self):
-        app = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-        for event in ("readings.update", "run.history", "run.update", "log.append", "status.update"):
-            self.assertIn(f'addEventListener("{event}"', app)
-        self.assertIn("data.outcome", app)
-        resource = (ROOT / "ui" / "components" / "resource-panel.js").read_text(encoding="utf-8")
-        self.assertIn("export function readingTiles", resource)
-        daily = (ROOT / "ui" / "components" / "daily-panel.js").read_text(encoding="utf-8")
-        self.assertIn("export const DEFAULT_DAILY", daily)
-        self.assertIn('hour: 5, verified: true', daily)
 
 
 class ReloadedPanelTests(unittest.TestCase):

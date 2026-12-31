@@ -30,6 +30,14 @@ class RankingDeadline:
     minute: int
 
 
+AREA_NAME = re.compile(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)")
+PERCENT = re.compile(r"達成率(100|[0-9]{1,2})%?")
+
+
+def _is_area_header(text):
+    return text == "エリアEXHard" or AREA_NAME.fullmatch(text or "") is not None
+
+
 def parse_ranking_deadline(text):
     """Month/day and time only: never invent a year or a reset boundary."""
     if not isinstance(text, str):
@@ -89,17 +97,17 @@ def read_main(vision, image, observed_at, rights_text=None):
     if not vision.hit("SC.Nav.MatchMain.Guard", image):
         return None
     tc.require(type(observed_at) in (float, int) and math.isfinite(observed_at), "Match 采样时间无效")
-    text = rights_text if rights_text is not None else vision.number(image, mt.RIGHTS_FIELD, "light", mt.RIGHTS_PATTERN)
+    text = rights_text if rights_text is not None else tc.rights_text(vision, image, mt.RIGHTS_FIELD, mt.RIGHTS_PATTERN)
     rights = tc.ratio(text)
     if rights is not None and rights[1] != mt.RIGHTS_MAXIMUM:
         rights = None
-    ranking_raw = vision.text(image, DEADLINE_BOX, 0.75)
+    ranking_raw = tc.text_as(vision, image, DEADLINE_BOX, parse_ranking_deadline, 0.75)
     areas = []
     for row in range(VISIBLE_ROWS):
-        header = vision.text(image, _shift(AREA_HEADER, row), 0.75)
-        achievement = vision.text(image, _shift(AREA_PERCENT, row), 0.75)
-        name = re.fullmatch(r"エリア([1-9][0-9]?)(Normal|Hard|VeryHard)", header or "")
-        percent = re.fullmatch(r"達成率(100|[0-9]{1,2})%?", achievement or "")
+        header = tc.text_as(vision, image, _shift(AREA_HEADER, row), _is_area_header, 0.75)
+        achievement = tc.text_as(vision, image, _shift(AREA_PERCENT, row), PERCENT.fullmatch, 0.75)
+        name = AREA_NAME.fullmatch(header or "")
+        percent = PERCENT.fullmatch(achievement or "")
         area, difficulty = (int(name[1]), name[2]) if name else (None, None)
         if header == "エリアEXHard":
             area, difficulty = mst.EX_AREA, "Hard"

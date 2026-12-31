@@ -222,19 +222,6 @@ class PlayDecisionTests(unittest.TestCase):
         self.assertEqual((play.phase, play.reason, play.consumed), ("ended", "retries_used", 0))
         self.assertEqual(play.summary()["losses"], 4)
 
-    def test_retry_node_bound_in_pipeline_and_action_table(self):
-        nodes = json.loads((ROOT / "assets/resource/base/pipeline/match.json").read_text(encoding="utf-8"))
-        table = json.loads((ROOT / "assets/input/pipeline_actions.json").read_text(encoding="utf-8"))
-        nxt = nodes["SC.Match.Main"]["next"]
-        self.assertLess(nxt.index("[JumpBack]SC.Match.Play.Retry"), nxt.index("[JumpBack]SC.Match.Play.AreaSelect"))
-        node = nodes["SC.Match.Play.Retry"]
-        self.assertEqual(node["all_of"], ["SC.Match.Play.Want.Retry", "SC.Match.Play.Result.Guard"])
-        action = next(a for a in table["actions"] if a["id"] == "match-play-retry")
-        self.assertFalse(action["consuming"])
-        self.assertEqual(action["family"], "match-fes")
-        self.assertEqual(action["rect"], node["target"])
-        self.assertIn("SC.Match.Play.Retry", action["nodes"])
-
     def test_a_result_or_lose_notice_left_from_before_is_left_first(self):
         play = self.play()
         self.assertEqual(self.kinds(play, [page("lose_notice"), page("result"), main(1, 2)]),

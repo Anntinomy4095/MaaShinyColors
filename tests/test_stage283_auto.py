@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 from agent.core import stage283_auto as auto
 from agent.core import stage283_policy as policy
@@ -328,12 +329,6 @@ class BattleTests(unittest.TestCase):
         # not below the EXP reserve
         decision, _ = settle(board("最初の手札が、裏向きで配られる", 240, 100, 1.0))
         self.assertEqual(decision["action"], "start_stage")
-
-    def test_queued_taps_stop_when_the_turn_changes(self):
-        decision, memory = settle(battle_state())
-        self.assertTrue(decision["expect"]["batch"])
-        decision, memory = step(battle_state(turn=2, confirm=4, t=1.0), memory)
-        self.assertNotEqual(decision.get("action"), "tap_card")
 
     def test_new_turn_supersedes_the_queue_and_plans_from_the_new_hand(self):
         decision, memory = settle(battle_state())
@@ -1456,6 +1451,70 @@ class BoardAndEntryTests(unittest.TestCase):
         slot = ex.choose_slot(decision["action"], decision["targets"][0])
         self.assertIsNotNone(slot)
         self.assertEqual(slot.id, "stage283-end-group2")
+
+
+class SelectionMarkTests(unittest.TestCase):
+    """The chosen lesson / plan / 営業 is read from its tick or frame line. Labels and artwork may be pink themselves."""
+
+    PINK = (240, 60, 130)
+
+    def page(self, texts, painted):
+        import numpy as np
+        from agent.core import stage283_auto_read as ar
+
+        frame = np.full((720, 1280, 3), 235, np.uint8)
+        for x0, y0, x1, y1 in painted:
+            frame[y0:y1, x0:x1] = self.PINK
+        with mock.patch.object(ar, "text", lambda _read, _frame, box, *_a, **_k: texts.get(tuple(box), "")):
+            return ar.read_targets(frame, lambda _crop: [], {"screen": texts["screen"]})
+
+    def test_a_pink_label_is_not_the_chosen_lesson(self):
+        from agent.core import stage283_auto_read as ar
+
+        texts = {"screen": "week_board", ar.BOX_BOARD_TITLE: "レッスン", ar.BOX_BOARD_CENTRE: "レッスン開始",
+                 **{(b[0] + 5, b[1] + 25, b[2] - 5, b[3] - 5): a + "." for a, b in ar.LESSON_TABS.items()}}
+        labels = [(b[0] + 50, b[1] + 40, b[0] + 120, b[1] + 70) for b in ar.LESSON_TABS.values()]
+        for attr, box in ar.LESSON_TICKS.items():
+            targets = self.page(texts, [*labels, box])
+            self.assertEqual(targets["selected"], attr)
+            decision, _ = settle({"screen": "week_board", "t": 1.0, "targets": targets}, options={"main_attr": attr})
+            self.assertEqual(decision["action"], "start_lesson", attr)
+        self.assertIsNone(self.page(texts, labels)["selected"])                    # no tick yet: nothing is chosen
+        unread = {k: v for k, v in texts.items() if v != "Vi."}                     # one label unread: the tick is enough
+        self.assertEqual(self.page(unread, [ar.LESSON_TICKS["Da"]])["selected"], "Da")
+        self.assertNotIn("tab_Da", self.page(unread, [])["buttons"])
+
+    def test_pink_artwork_is_not_the_chosen_plan_or_eigyo(self):
+        from agent.core import stage283_auto_read as ar
+
+        plans = {"screen": "week_board", ar.BOX_BOARD_TITLE: "予定を選択",
+                 **{ar.PLAN_LABELS[k]: ar.PLAN_TEXT[k] for k in ar.PLAN_CARDS}}
+        art = [(b[0] + 20, 220, b[2] - 20, 320) for b in ar.PLAN_CARDS.values()]
+        for key, box in ar.PLAN_TICKS.items():
+            self.assertEqual(self.page(plans, [*art, box])["selected"], key)
+        art = [(b[0] + 30, 190, b[2] - 30, 470) for b in ar.EIGYO_CARDS]           # the idol is drawn on every card
+        for index, box in enumerate(ar.EIGYO_FRAMES):
+            targets = self.page({"screen": "unknown", ar.BOX_EIGYO_TITLE: "営業を決めましょう"}, [*art, box])
+            self.assertEqual((targets["selected"], [c["selected"] for c in targets["eigyo"]]), (index, [i == index for i in range(3)]))
+
+    def test_the_marks_on_real_pages(self):
+        import numpy as np
+        from PIL import Image
+        from agent.core import stage283_auto_read as ar
+
+        run = ROOT / "dev_assets" / "private" / "work" / "live023-1231" / "s283" / "frames"
+        issue = ROOT / "dev_assets" / "private" / "issue-frames" / "20261231-173438"
+        eigyo = dict(enumerate(ar.EIGYO_FRAMES))
+        cases = [(issue / "lesson-da.png", ar.LESSON_TICKS, "Da"), (run / "102227-483.png", ar.LESSON_TICKS, "Vo"),
+                 (run / "102523-953.png", ar.PLAN_TICKS, "add"), (run / "103533-526.png", ar.PLAN_TICKS, "delete"),
+                 (run / "102525-922.png", ar.PLAN_TICKS, "eigyo"), (run / "103220-006.png", ar.PLAN_TICKS, "rest"),
+                 (run / "102531-491.png", eigyo, 0), (run / "102535-386.png", eigyo, 2)]
+        cases = [c for c in cases if c[0].is_file()]
+        if not cases:
+            self.skipTest("private 283 Stage frames are not available")
+        for path, marks, expected in cases:
+            with Image.open(path) as image:
+                self.assertEqual(ar.chosen_one(np.asarray(image.convert("RGB")), marks), expected, path.name)
 
 
 # ---------------------------------------------------------------- offline replay

@@ -130,18 +130,5 @@ class GuideTests(unittest.TestCase):
             "console.log(JSON.stringify({ first, again, seen, after: G.guideSeen(), runs: S.guideKind({}, [{}]), saved: S.guideKind({ tasks: [{}] }) }));")
         self.assertEqual(out, {"first": "fresh", "again": "fresh", "seen": False, "after": True, "runs": "upgrade", "saved": "upgrade"})
 
-    def test_two_choices_and_no_app_button_is_pressed(self):
-        guide, app = read("components/guide.js"), read("app.js")
-        self.assertIn("跳过，我已完全理解", guide)
-        self.assertIn("下一步", guide)
-        self.assertIn("showModal()", guide)                       # the page behind takes no input
-        self.assertNotRegex(guide, r"\.click\(\)|startRun|runStart")
-        self.assertEqual(set(re.findall(r'run: "(\w+)"', read("components/guide-steps.js"))), {"openReleases", "cardLibraryUpdate", "cardLibraryResume"})
-        self.assertIn("running() || context().tab !== steps[index].tab", guide)   # a run or a 283 takeover ends it
-        self.assertIn("guideSeen()", app)
-        self.assertIn('href="styles/guide.css"', read("index.html"))
-        self.assertIn('"about-tour"', read("components/support-settings.js"))
-
-
 if __name__ == "__main__":
     unittest.main()

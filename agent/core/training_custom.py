@@ -92,8 +92,9 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
     def read_order(self, context, image):
         vision = self.vision(context)
-        texts = {name: vision.text(image, list(box), 0.75) for name, box in
-                 (("sort", ts.SORT_BOX), ("direction", ts.DIRECTION_BOX), ("filter", ts.FILTER_BOX))}
+        texts = {name: tc.text_as(vision, image, list(box), known, 0.75) for name, box, known in
+                 (("sort", ts.SORT_BOX, ts.is_sort), ("direction", ts.DIRECTION_BOX, ts.is_direction),
+                  ("filter", ts.FILTER_BOX, ts.is_filter))}
         allow = bool(self.run.config.card_id) and ts.filter_wired(self.table())
         order, reasons = ts.parse_order(texts["sort"], texts["direction"], texts["filter"], allow_filter=allow)
         return texts, order, reasons
@@ -912,7 +913,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
         digest = tc.image_digest(image)
         if run.identity_frame is not None and run.identity_frame[0] == digest:
             return list(run.identity_frame[1])
-        name = self.vision(context).text(image, tt.CARD_NAME_BOX, tt.CARD_NAME_THRESHOLD)
+        name = tc.text_as(self.vision(context), image, tt.CARD_NAME_BOX, tt.is_card_name, tt.CARD_NAME_THRESHOLD)
         reasons = tt.identity_reasons(run.config, name, run.target_name, self.other_names(run.target_id))
         if (reasons == ["identity_mismatch"] and run.target_id
                 and not getattr(run, "require_exact_target_name", False)):
@@ -971,7 +972,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
         the target. Requires the bright S badge and a 「【title】name」 line; the card id is bound when exactly one DB
         card has that name. True = hold/stop on this frame (unreadable / not an S card), False = bound, continue."""
         run = self.run
-        name = self.vision(context).text(image, tt.CARD_NAME_BOX, tt.CARD_NAME_THRESHOLD)
+        name = tc.text_as(self.vision(context), image, tt.CARD_NAME_BOX, tt.is_card_name, tt.CARD_NAME_THRESHOLD)
         reasons = tt.default_name_reasons(name)
         if not reasons and not ts.detail_s_badge(image[:, :, ::-1]):
             reasons = ["detail_not_s_card"]
@@ -1042,7 +1043,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
     def count(self, context, image, row):
         """Selected count of one material row (the number between - and +), None when not a clean integer."""
-        text = self.vision(context).text(image, tt.ROW_COUNT_BOXES[row])
+        text = tc.text_as(self.vision(context), image, tt.ROW_COUNT_BOXES[row], tc.to_int)
         return int(text) if text and text.isdigit() else None
 
     def preview(self, context, image):
@@ -1051,7 +1052,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
         獲得Exp check excludes it)."""
         run = self.run
         texts, fields = self.read(context, image, "One")
-        exp = self.vision(context).text(image, tt.EXP_GAIN_BOX)
+        exp = tc.text_as(self.vision(context), image, tt.EXP_GAIN_BOX, tc.to_int)
         exp = exp if exp and exp.isdigit() else None
         fields = dict(fields, exp_gain=tc.to_int(exp), layout=getattr(run, "ticket_layout", "lv50"))
         texts = dict(texts, exp_gain=exp)
@@ -1111,7 +1112,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if not reasons and self.material_reasons(context, image):
                 # The dialog shell is shown but the sole-material proof (chosen ticket x count only) is missing: wait a
                 # few frames (fade-in), then cancel; never confirm.
-                if run.unreadable < tt.MAX_UNREADABLE_FRAMES:
+                if run.unreadable < tt.PROOF_FRAMES:
                     run.unreadable += 1
                     return False
                 reasons = [f"material_not_sole_{run.config.ticket}_x{run.config.quantity}"]
@@ -1146,7 +1147,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if row != p.get("row", tt.ticket_row(tt.TICKET, layout)):
                 return False      # the plus node of another material row
             run.ticket_layout = layout
-            label = self.vision(context).text(image, tt.ROW_LABEL_BOXES[row])
+            label = tc.text_as(self.vision(context), image, tt.ROW_LABEL_BOXES[row], tt.is_ticket_label)
             if label != tt.TICKETS[run.config.ticket]["label"]:
                 run.note({"stage": "Zero", "row": row, "label": label})
                 return self._unreadable(run, "ticket_label")
@@ -1197,7 +1198,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if reasons == ["ocr_unreadable"]:
                 return self._unreadable(run, "One")
             if reasons:
-                if run.unreadable < tt.MAX_UNREADABLE_FRAMES:
+                if run.unreadable < tt.PROOF_FRAMES:
                     run.unreadable += 1                  # count/EXP may still animate after the last tap
                     return False
                 run.finish("baseline_mismatch", *reasons)
@@ -1233,10 +1234,8 @@ class TrainingRuntime(task_custom.TaskRuntime):
         pixels = np.asarray(image)
         if any(float(pixels[y:y + h, x:x + w].std()) > tt.CONFIRM_FLANK_MAX_STD for x, y, w, h in tt.CONFIRM_FLANKS):
             reasons.append("more_than_one_material")
-        text = vision.text(image, tt.CONFIRM_QUANTITY_BOX, tt.CONFIRM_QUANTITY_THRESHOLD)
-        norm_qty = (text or "").lower().replace("×", "x").replace("*", "x")
-        norm_qty = norm_qty.translate(str.maketrans("lI|Oo", "11100"))
-        if norm_qty != f"x{run.config.quantity}":
+        text = tc.text_as(vision, image, tt.CONFIRM_QUANTITY_BOX, tt.confirm_quantity, tt.CONFIRM_QUANTITY_THRESHOLD)
+        if tt.confirm_quantity(text) != f"x{run.config.quantity}":
             reasons.append(f"quantity:{text}")
         return reasons
 
@@ -1253,7 +1252,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             reasons.append("spend_not_enabled")
         run.note({"stage": "Confirm", "ocr": texts, "reasons": reasons})
         if (reasons and set(reasons) <= {"level_unreadable", "card_name_unreadable", *material}
-                and run.unreadable < tt.MAX_UNREADABLE_FRAMES):
+                and run.unreadable < tt.PROOF_FRAMES):
             run.unreadable += 1
             return False
         if reasons:
@@ -1275,7 +1274,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
 
     def result_title(self, context, image):
         """(title text, kind) of the result dialog by fixed-box OCR; kind None when not an accepted title."""
-        text = self.vision(context).text(image, tt.RESULT_TITLE_BOX, 0.75)
+        text = tc.text_as(self.vision(context), image, tt.RESULT_TITLE_BOX, tt.result_kind, 0.75)
         return text, tt.result_kind(text)
 
     def check_result(self, context, image):
@@ -1293,7 +1292,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
             if kind is None:
                 run.note({"stage": "Result", "title": title})
                 run.unreadable += 1
-                if run.unreadable > tt.MAX_UNREADABLE_FRAMES:
+                if run.unreadable > tt.PROOF_FRAMES:
                     if run.phase == "awaiting_result":
                         self._log({"event": "uncertain", **(run.intent or {}), "reason": "unknown_result_title",
                                    "title": title})
@@ -1323,7 +1322,7 @@ class TrainingRuntime(task_custom.TaskRuntime):
         quantity = (run.intent or {}).get("quantity", run.config.quantity)
         reasons = tt.after_reasons(run.baseline, fields, quantity) + self.identity(context, image)
         run.note({"stage": "After", "ocr": texts, "reasons": reasons})
-        if reasons and run.unreadable < tt.MAX_UNREADABLE_FRAMES:
+        if reasons and run.unreadable < tt.PROOF_FRAMES:
             run.unreadable += 1  # numbers may still animate; the Hold node waits for another frame
             return False
         if reasons:

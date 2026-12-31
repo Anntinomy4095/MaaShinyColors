@@ -3,7 +3,6 @@
 参加ユニット -> 「フェスユニット編成」 -> verify the tab page -> select and verify 「N/20」 -> ← -> 参加ユニット.
 当前编队 (unit 0) never opens the page. The new tap actions start disabled.
 """
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,22 +43,6 @@ class PipelineContractTests(unittest.TestCase):
             self.assertEqual(self.table.get(action_id).nodes, (node,))
         for n in range(1, 11):
             self.assertEqual(self.table.get(f"grade-unit-edit-tab-{n}").nodes, (f"SC.Grade.UnitEdit.Tab{n}",))
-
-    def test_back_reuses_the_enabled_nav_back_action(self):
-        back = self.table.get("nav-back")
-        self.assertTrue(back.enabled)
-        self.assertIn("SC.Grade.UnitEdit.Back", back.nodes)
-        self.assertEqual(self.nodes["SC.Grade.UnitEdit.Back"]["target"], list(back.rect))
-
-    def test_click_targets_lie_inside_their_action_rects(self):
-        pairs = {"SC.Grade.Unit.EditOpen": "grade-unit-edit-open", **PAGE_ACTIONS,
-                 **{f"SC.Grade.UnitEdit.Tab{n}": f"grade-unit-edit-tab-{n}" for n in range(1, 11)}}
-        for node, action_id in pairs.items():
-            target, rect = self.nodes[node]["target"], self.table.get(action_id).rect
-            self.assertEqual(target, list(rect), node)
-            self.assertFalse(self.nodes[node]["enabled"], node)
-            self.assertEqual(self.nodes[node]["action"], "Click")
-            self.assertIn("SC.Grade.Abort", self.nodes[node]["on_error"])
 
     def test_every_tap_node_needs_the_page_guard_and_its_own_check(self):
         guard = {"SC.Grade.Unit.EditOpen": "SC.Grade.Unit.Guard"}
@@ -105,7 +88,7 @@ class RuntimeFlowTests(unittest.TestCase):
                 return self.page["first_tab"]
             return unit_texts[0] if list(box) == gt.TEXT_BOXES["unit_title"] else unit_texts[1]
 
-        runtime.vision = lambda context: Mock(text=text)
+        runtime.vision = lambda context: Mock(other_texts=None, text=text)
         return runtime
 
     def show(self, number):
@@ -276,13 +259,6 @@ class RuntimeFlowTests(unittest.TestCase):
         self.assertTrue(runtime.extra_state("unit_cancel", None, None, {}))
         self.assertEqual(runtime.run.outcome, "unit_choice_not_enabled")
         runtime.authority.authorize.assert_not_called()
-
-    def test_real_table_has_the_actions_disabled_today(self):
-        table = pa.default_table()
-        self.assertEqual(set(GradeRuntime.UNIT_EDIT_ACTIONS), {"nav-back", *NEW_ACTIONS})
-        self.assertTrue(table.get("nav-back").enabled)
-        self.assertFalse(GradeRuntime.unit_edit_enabled(self.runtime(9)))
-
 
 def frames_present():
     return all(f.is_file() for f in (UNIT10, UNIT9, FES_TOP, UNIT_PAGE))

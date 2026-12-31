@@ -734,9 +734,16 @@ def _decide_by_score(state: ws.WingState, strategy: Strategy, goal: str, params:
                               reasons=("target_met", f"limited_{(ctx.get('special') or {}).get('id')}"), plan=plan,
                               pre_actions=_spend_sp(state))
     # user rule: primary at its cap with SP left -> raise the cap on the panel first, then re-score
-    best_primary = max((o for o in state.options if o.kind == "lesson" and o.available and o.attribute == primary
-                        and primary in o.preview), key=lambda o: (o.preview[primary], o.id), default=None)
-    if best_primary is not None and _at_cap(state, primary, best_primary, params) and state.sp is not None             and state.sp >= params["cap_spend_min_sp"]:
+    # (the game shows no gain on a lesson of a stat that is at its cap: the scorer's own estimate counts then; a chosen
+    # audition spends SP first anyway)
+    best_primary = max((o for o in state.options if o.kind == "lesson" and o.available and o.attribute == primary),
+                       key=lambda o: (o.preview.get(primary, 0), o.id), default=None)
+    lost = result.choice.kind != "audition" and best_primary is not None and not best_primary.preview \
+        and best_primary.id in by_id \
+        and by_id[best_primary.id].terms.get("cap_overflow", 0) < 0
+    if best_primary is not None and (lost or primary in best_primary.preview
+                                     and _at_cap(state, primary, best_primary, params)) \
+            and state.sp is not None and state.sp >= params["cap_spend_min_sp"]:
         return WeeklyDecision("spend_sp", "primary_at_cap_spend_sp_first", attribute=primary,
                               reasons=_cap_reasons(state, (primary,), None, params) + (f"sp_{state.sp}",),
                               plan=plan, pre_actions=("spend_sp",))

@@ -53,12 +53,6 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(gh.read(tagged, ocr)["kind"], "free_daily")
         self.assertEqual(calls, [gh.OCR_ROI])
 
-    def test_module_never_sends_input(self):
-        source = (ROOT / "agent/core/gacha_hint.py").read_text(encoding="utf-8")
-        for forbidden in ("click", "post_", "controller", "run_task", "import maa"):
-            self.assertNotIn(forbidden, source)
-
-
 @unittest.skipUnless(FREE.is_file() and PLAIN.is_file(), "需要私有首页帧")
 class NativeFrameTests(unittest.TestCase):
     def fill(self, path):

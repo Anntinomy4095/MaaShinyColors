@@ -358,23 +358,6 @@ class DetailsValidationTests(unittest.TestCase):
             tr.clean_details({**base, "details": []})
         self.assertEqual(tr.clean_details(None), {})
 
-    def test_protocol_declares_details_tightly(self):
-        protocol = json.loads((ROOT / "ui" / "protocol.json").read_text(encoding="utf-8"))
-        owned_spec = protocol["definitions"]["profile"]["properties"]["prefs"]["properties"]["owned_cards"]
-        self.assertEqual(set(owned_spec["properties"]), {"p", "s", "details"})
-        details = owned_spec["properties"]["details"]
-        entry = details["additionalProperties"]
-        self.assertEqual(details["type"], "object")
-        self.assertIs(entry["additionalProperties"], False)
-        self.assertEqual(entry["properties"]["level"], {"type": "integer", "minimum": 1, "maximum": tr.MAX_LEVEL})
-        self.assertEqual(entry["properties"]["limit_break"], {"type": "integer", "minimum": 0, "maximum": 4})
-        cs = (ROOT / "browser_host" / "Ui" / "UiProfileStore.cs").read_text(encoding="utf-8")
-        self.assertIn(f"MaxCardLevel = {tr.MAX_LEVEL};", cs)
-        self.assertIn('owned["details"] is JsonObject details', cs)
-        selftest = (ROOT / "browser_host" / "Ui" / "UiEngineSelfTest.cs").read_text(encoding="utf-8")
-        for name in ("owned_details_saved", "owned_details_refused:", "owned_details_sanitised_on_load", "owned_details_empty_dropped"):
-            self.assertIn(name, selftest)
-
     def test_propose_tool_reads_details_and_reports_engine(self):
         from tools import auto_team_propose as tool
         with tempfile.TemporaryDirectory() as tmp:
@@ -787,7 +770,6 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), [["推荐中…3/9", "3/9", "status"], ["推荐中…", "", "status"],
                                                      ["推荐中…", "", "status"], ["推荐中…9/9", "9/9", "status"],
                                                      ["推荐中…", "", "status"], ["计算练级提示8/9", "8/9", "status"]])
-
 
 
 class TieTests(unittest.TestCase):

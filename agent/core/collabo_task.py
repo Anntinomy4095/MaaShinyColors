@@ -299,7 +299,7 @@ def plus_lit(image):
 
 
 # ---------------------------------------------------------------- reading
-class Reader:
+class Reader(tc.FixedReads):
     """Fixed-box OCR and pixel reads through the task Vision (``task_custom.Vision``)."""
 
     def __init__(self, vision):
@@ -346,7 +346,7 @@ class Reader:
 
     def event(self, image, stages):
         """``full``: {stage: 満員御礼 shown} for each of ``stages`` (the target, then the backup if any)."""
-        return {"pass": pass_count(image), "deadline": parse_deadline(self.text(image, EVENT_DEADLINE)),
+        return {"pass": pass_count(image), "deadline": self.read(image, EVENT_DEADLINE, parse_deadline),
                 "full": {stage: "満員" in self.text(image, STAGE_FULL[stage]) for stage in stages},
                 "percent": self.text(image, STAGE_PERCENT[stages[0]]),
                 "recovery": self.text(image, EVENT_RECOVERY)}
@@ -358,11 +358,11 @@ class Reader:
 
     def difficulty(self, image):
         return {"stage": self.text(image, DIFF_STAGE), "ok": "OK" in self.text(image, HARD_OK),
-                "level": parse_level(self.text(image, HARD_LEVEL)), "plus": plus_lit(image)}
+                "level": self.read(image, HARD_LEVEL, parse_level), "plus": plus_lit(image)}
 
     def unit(self, image):
         empty = sum(bool(re.search(r"タッチ|編成|未設定", self.text(image, box, 0.3))) for box in UNIT_SLOTS)
-        return {"shown": parse_unit(self.text(image, UNIT_NAME)), "empty": empty}
+        return {"shown": self.read(image, UNIT_NAME, parse_unit), "empty": empty}
 
     def tension(self, image):
         button = self.text(image, TENSION_BUTTON)
@@ -370,13 +370,13 @@ class Reader:
 
     def battle(self, image):
         prompt = self.text(image, BATTLE_PROMPT)
-        return {"turn": parse_turn(self.text(image, BATTLE_TURN)), "prompt": prompt,
+        return {"turn": self.read(image, BATTLE_TURN, parse_turn), "prompt": prompt,
                 "skills": bool(re.search(r"PLUS|LINK", self.text(image, SKILL_BAR))
                                or re.search(r"担当|Leader", self.text(image, SKILL_ROLES))), "own": own_row(image)}
 
     def report(self, image):
-        return {"level": parse_level(self.text(image, REPORT_LEVEL)), "clear": parse_points(self.text(image, REPORT_CLEAR)),
-                "score": parse_points(self.text(image, REPORT_SCORE))}
+        return {"level": self.read(image, REPORT_LEVEL, parse_level), "clear": self.read(image, REPORT_CLEAR, parse_points),
+                "score": self.read(image, REPORT_SCORE, parse_points)}
 
 
 # ---------------------------------------------------------------- the run

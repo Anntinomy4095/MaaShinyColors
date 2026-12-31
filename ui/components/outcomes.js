@@ -363,6 +363,7 @@ export const WING_OUTCOME_TEXT = {
   team_edit_confirm_repeat: "同一偶像确认框又出现，已停止；未消耗；请在游戏里核对编队",
   team_edit_confirm_unexpected: "换卡时出现没见过的确认框，已停止；未消耗；请在游戏里核对编队",
   team_edit_no_step: "换卡无法继续，已停止；未消耗；请在游戏里核对编队",
+  sp_learn_ok_layout_unmeasured: "习得确认框的 OK 不在已知位置，已停止；在游戏里学完或取消后点开始续跑",
   sp_learn_unconfirmed: "学技能结果未确认，已停止；在游戏里核对后点开始续跑",
   unknown_page_no_exit: "停在未识别的页面，返回没有生效，已停止；请回到育成画面后再开始",
   abandon_dialog_not_automated: "出现放弃育成的确认框，Maa 不处理；请在游戏里选择",
@@ -532,6 +533,8 @@ const WING_RUNTIME_TEXT = {
   reward_item_unconfirmed: "点了报酬里的ノウハウブック但没选中，已停止；请在游戏里手动查看报酬",
   reward_protect_unconfirmed: "点了保護但没确认生效，已停止；请在游戏里核对该书是否已保护",
   reward_reroll_unconfirmed: "再抽選的结果不确定（体力可能已消耗），已停止；请在游戏里核对体力和报酬",
+  reward_sell_unconfirmed: "点了売却的 OK 但没看到结果，已停止；请在游戏里核对这本书是否已卖出",
+  sell_dialog_unplanned: "报酬页出现了不是 Maa 打开的卖书窗口，已停止；请在游戏里处理后点开始",
   team_edit_done_slot_vacated: "换卡后已换好的位置变成空位，已停止；未消耗；请在游戏里核对编队",
   picker_offset_unread: "选卡列表的滚动位置读不清，已停止；未消耗",
 };

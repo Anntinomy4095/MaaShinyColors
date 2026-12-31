@@ -282,5 +282,28 @@ assert.deepEqual(Object.keys(readMotionOverrides(storage)),['mano']);
 """)
 
 
-if __name__ == "__main__":
-    unittest.main()
+# 小剧场作者目录；只导入公开作者动作数据，不加载原生资源。
+@unittest.skipUnless(shutil.which("node"), "Node.js is required")
+class OfficeTheaterTests(unittest.TestCase):
+    def run_node(self, body):
+        result = subprocess.run(
+            [shutil.which("node"), "--input-type=module", "-e", """
+import assert from 'node:assert/strict';
+import {THEATER_IDOLS,THEATER_SCENES,findTheaterScene,scenesForIdol,
+  theaterIdolName,loadTheaterScene} from './ui/components/office-theater.js';
+""" + body], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_module_urls_and_dynamic_load_return_author_scene(self):
+        self.run_node("""
+for(const scene of THEATER_SCENES) {
+  const version=scene.id==='q-theater'?'2':'1';
+  const filename=scene.id==='q-theater'?'q-theater':`q-${scene.id}`;
+  assert.equal(scene.module,`../assets/office-scenes/${filename}.js?v=${version}`);
+}
+const expected=(await import('./ui/assets/office-scenes/q-mimic.js?v=1')).default;
+assert.equal(await loadTheaterScene('mimic'),expected);
+assert.ok(expected.actors[0].segments.length>0);
+await assert.rejects(loadTheaterScene('missing'),/找不到小剧场：missing/);
+""")

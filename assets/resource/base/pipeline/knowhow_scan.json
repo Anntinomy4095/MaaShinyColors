@@ -86,6 +86,41 @@
             "SC.KnowhowScan.Sent.Sort"
         ]
     },
+    "SC.KnowhowScan.Want.ListDescending": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.KnowhowScan.Want",
+        "custom_recognition_param": {
+            "want": "flip_direction",
+            "peek": true
+        }
+    },
+    "SC.KnowhowScan.List.Descending": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.KnowhowScan.Want.ListDescending",
+            "SC.KnowhowScan.List.Guard"
+        ],
+        "pre_delay": 0,
+        "post_delay": 600,
+        "max_hit": 2,
+        "focus": {
+            "Node.Action.Starting": "书库：当前是昇順，切回降順"
+        },
+        "action": "Click",
+        "target": [
+            1152,
+            114,
+            84,
+            32
+        ],
+        "on_error": [
+            "SC.KnowhowScan.Retry"
+        ],
+        "next": [
+            "SC.KnowhowScan.Sent.List"
+        ]
+    },
     "SC.KnowhowScan.Want.SortPickEval": {
         "recognition": "Custom",
         "custom_recognition": "SC.KnowhowScan.Want",
@@ -2656,6 +2691,7 @@
             "[JumpBack]SC.Popup.CloseKnown",
             "[JumpBack]SC.Loading.Wait",
             "[JumpBack]SC.KnowhowScan.List.OpenSort",
+            "[JumpBack]SC.KnowhowScan.List.Descending",
             "[JumpBack]SC.KnowhowScan.Sort.PickEval",
             "[JumpBack]SC.KnowhowScan.Sort.PickDefault",
             "[JumpBack]SC.KnowhowScan.Sort.PickDate",

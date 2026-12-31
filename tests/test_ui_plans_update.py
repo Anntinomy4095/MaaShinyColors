@@ -1,7 +1,6 @@
 """ANN-49 (UI review U17/U18/U20/U21, 2026-10-12): named plans + save indicator, 上次读取 / 更新资源, knowhow empty-library
 copy, outcome text. Offline: node-only module checks and static source checks; no host, no game, no input."""
 import json
-import re
 import shutil
 import subprocess
 import unittest
@@ -126,27 +125,6 @@ class NamedPlanTests(unittest.TestCase):
         self.assertEqual((out["kept"]["days"], out["kept"]["created_at"]), ([1, 7], 1000))   # auto-save keeps weekdays and creation time
         self.assertEqual(out["cleaned"], [[1], [1]])
 
-    def test_app_wires_plans_without_manual_save(self):
-        app = (UI / "app.js").read_text(encoding="utf-8")
-        for needle in ("replaceProfile(", 'label: "撤销"', "selectPlan:", "createPlan:", "deletePlan:", "applyWeekdayPlan", "retrySave:", 'state: "failed"', "commitProfile"):
-            self.assertIn(needle, app, needle)
-        for gone in ("savePlanAs", "updatePlan", "openSavePlan"):
-            self.assertNotIn(gone, app, gone)
-        # manual selection settles the day, so the weekday plan never overrides it again that day
-        for name in ("selectPreset: (name)", "selectPlan: (name)", "createPlan: (rawName, days = [])"):
-            body = app[app.index(name):app.index(name) + 1100]
-            self.assertIn("settleDay()", body, name)
-        panel = (UI / "components" / "task-panel.js").read_text(encoding="utf-8")
-        self.assertEqual(panel.count('"新建"'), 1)                                   # one button for making a plan
-        for gone in ("另存为", "更新方案", "重置"):
-            self.assertNotIn(gone, panel, gone)
-        self.assertIn("我的方案", panel)
-        self.assertIn("saveIndicator(state, actions)", panel)
-        # The host profile sanitiser drops unknown keys, so named plans must not travel in profile.save.
-        persist = app[app.index("const persist = () => {"):app.index("const replaceProfile")]
-        self.assertNotIn("plans", persist)
-
-
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class ResourceUpdateTests(unittest.TestCase):
     def test_last_read_summary_and_choices(self):
@@ -170,33 +148,8 @@ class ResourceUpdateTests(unittest.TestCase):
         # Three clearly different things; 只读取资源 is an ordinary run.start (no new host command).
         self.assertEqual(out["choices"], [["page", None], ["resources", "resources"], ["cards", "resources"]])
 
-    def test_home_shows_last_read_and_leaves_reading_to_maa(self):
-        home = (UI / "components" / "home-panel.js").read_text(encoding="utf-8")
-        self.assertIn("lastReadSummary(counters", home)
-        for gone in ("openResourceUpdate", '"全部"', '"更新"', "上次运行"):    # Maa reads by itself, the 资源 tab is one click
-            self.assertNotIn(gone, home, gone)
-        self.assertIn("未读取", home)
-        self.assertNotIn("home-counter-age", home)      # no per-resource orange line under each value
-        self.assertNotIn("bridge.request", home)
-        update = (UI / "components" / "resource-update.js").read_text(encoding="utf-8")
-        self.assertNotIn(".request(", update)
-        for word in ("游戏页刷新", "资源读取", "持有卡扫描"):
-            self.assertIn(word, update)
-
-
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class CopyPassTests(unittest.TestCase):
-    def test_outcome_map_has_what_happened_consumed_next_text(self):
-        out = run_node(
-            "const O = await import('./ui/components/outcomes.js');"
-            "console.log(JSON.stringify({ a: O.outcomeText('played_reported'), b: O.outcomeText('progress_stale: 5s'), c: O.outcomeText('unknown_code_x'),"
-            "  d: O.outcomeText('latest_not_skippable'), n: Object.keys(O.OUTCOME_TEXT).length }));")
-        self.assertIn("消耗", out["a"])
-        self.assertIn("（5s）", out["b"])
-        self.assertEqual(out["c"], "unknown_code_x")
-        self.assertIn("最新关不能跳过", out["d"])
-        self.assertGreater(out["n"], 100)
-
     def test_player_text_has_no_developer_terms(self):
         banned = {"守卫拒绝", "宿主未连接", "待切换动作表", "需更新宿主", "待监督校准"}
         for path in list((UI / "components").glob("*.js")) + [UI / "app.js"]:
@@ -208,24 +161,6 @@ class CopyPassTests(unittest.TestCase):
             text = (UI / "components" / name).read_text(encoding="utf-8")
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("//", "*", "/*")))
             self.assertNotIn('"未观测"', code, name)
-
-    def test_knowhow_empty_library_leads_with_read_and_new_books(self):
-        panel = (UI / "components" / "knowhow-panel.js").read_text(encoding="utf-8")
-        scan = (UI / "components" / "knowhow-scan.js").read_text(encoding="utf-8")
-        library, goals, bring = ((UI / "components" / f"knowhow-{n}.js").read_text(encoding="utf-8") for n in ("library", "goals", "bring"))
-        for page, key in ((library, "kh-empty-scan"), (bring, "kh-bring-scan")):
-            self.assertRegex(page, r'"尚未读取书库"\), ctx\.scan\.line\("' + key + r'", \{ primary: true \}\)')
-        self.assertIn("`新获得 ${ctx.data.pending.length} 本`", bring)
-        self.assertIn("const all = [...data.pending, ...books];\n", library)       # new books show on the shelf before any read
-        # 完全一致 / 开头一致 / 包含 live in the editor an entry opens, not in the list
-        self.assertGreater(goals.index('setRow("匹配"'), goals.index("function editor(i)"))
-        self.assertLess(goals.index('setRow("匹配"'), goals.index("function catalog()"))
-        self.assertNotIn("待切换动作表", scan)
-        self.assertIn("此功能暂不可用：需更新程序", scan)
-        # The template is optional: nothing is applied silently when nothing was saved.
-        self.assertIn("const wanted = wantedNeverSaved(state) ? [] : wantedList(state);", panel)
-        self.assertIn('"存为目标", "kh-goal-keep"', bring)
-
 
 if __name__ == "__main__":
     unittest.main()

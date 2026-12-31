@@ -148,6 +148,14 @@ def audition_hand(projection: GrowthProjection, active: tuple[CardFeatures, ...]
     return sum(scores) / len(scores)
 
 
+def audition_strength(projection: GrowthProjection, active: tuple[CardFeatures, ...], strategy: str) -> float:
+    """The uncapped audition deck times the learned passives: orders teams whose rating is the same. 2026-12-31: a
+    strong account's best teams all fill the rating's lines, and which of five cards sits in the Guest was then left to
+    the quick estimate."""
+    buff = passive_buffs(projection.skill_plan.passives, _attrs(strategy))
+    return audition_hand(projection, active, strategy, cap=False) * (1 + sum(buff.values()) / len(buff))
+
+
 def growth_readiness(projection: GrowthProjection, strategy: str,
                      active: tuple[CardFeatures, ...] | None = None) -> float:
     """Estimated readiness, not a probability; SP and unnecessary caps saturate. With the team's ``active`` supports
@@ -511,7 +519,7 @@ def evaluate_team(candidate: TeamCandidate, scenarios: tuple[Scenario, ...], cfg
     else:
         rating = ready
     return {"candidate": candidate, "strategy": strategy, "rating": rating, "readiness": ready, "battle": profile,
-            "deck": audition_hand(candidate.projection, candidate.active, candidate.strategy, cap=False)}
+            "deck": audition_strength(candidate.projection, candidate.active, candidate.strategy)}
 
 
 # 回体 = recovery in the build's own lesson room (or by unit members); 省体 = 体力サポート's random discount.

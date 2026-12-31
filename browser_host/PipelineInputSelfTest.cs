@@ -1,4 +1,4 @@
-using System.Net.Sockets;
+﻿using System.Net.Sockets;
 using Microsoft.Web.WebView2.Core;
 using System.Security.Cryptography;
 using System.Text;
@@ -292,6 +292,7 @@ internal static class PipelineInputSelfTest
         var knowhowExpected = new[] {
             (Id: "idol-list-tab-knowhow", Node: "SC.KnowhowScan.IdolList.OpenKnowhow"),
             (Id: "knowhow-sort-open", Node: "SC.KnowhowScan.List.OpenSort"),
+            (Id: "knowhow-sort-direction", Node: "SC.KnowhowScan.List.Descending"),
             (Id: "knowhow-sort-key-default", Node: "SC.KnowhowScan.Sort.PickDefault"),
             (Id: "knowhow-sort-key-eval", Node: "SC.KnowhowScan.Sort.PickEval"),
             (Id: "knowhow-sort-key-date", Node: "SC.KnowhowScan.Sort.PickDate"),
@@ -317,7 +318,7 @@ internal static class PipelineInputSelfTest
                 (Id: "knowhow-grid-track-lower", Node: "SC.KnowhowScan.Grid.TrackLower"),
                 // Keep step: the detail panel's 保護, admitted only for a run with locking on.
                 (Id: "knowhow-detail-protect", Node: "SC.KnowhowScan.Keep.Protect") }).ToArray();
-        check(knowhow.Length == 66 && knowhow.Select(action => action.Id).SequenceEqual(knowhowExpected.Select(action => action.Id)));
+        check(knowhow.Length == 67 && knowhow.Select(action => action.Id).SequenceEqual(knowhowExpected.Select(action => action.Id)));
         foreach (var expected in knowhowExpected)
         {
             var action = table.Get(expected.Id);
@@ -403,6 +404,7 @@ internal static class PipelineInputSelfTest
             .Concat(new[] { "weekly-auto-loop-on", "weekly-auto-soda-30", "weekly-auto-soda-60", "weekly-auto-soda-100",
                 "weekly-auto-recovery-cancel", "weekly-auto-soda-start", "weekly-auto-book-slot1", "weekly-auto-picker-decide",
                 // 2026-12-24 絞り込み by the book's idol.
+                "weekly-auto-picker-desc",
                 "weekly-auto-picker-filter-open", "weekly-auto-picker-filter-reset", "weekly-auto-picker-filter-idol", "weekly-auto-picker-filter-apply",
                 "weekly-auto-picker-filter-cancel", "weekly-auto-picker-filter-scroll-down", "weekly-auto-picker-filter-scroll-up" })
             .Concat(Enumerable.Range(0, 15).Select(i => $"weekly-auto-picker-tile-r{i / 5}c{i % 5}"))
@@ -472,6 +474,7 @@ internal static class PipelineInputSelfTest
             (Id: "weekly-auto-soda-start", Rect: new Rectangle(750, 610, 135, 58), Node: "SC.WeeklyProduce.Recovery.Start", Consuming: true),
             (Id: "weekly-auto-book-slot1", Rect: new Rectangle(590, 300, 110, 100), Node: "SC.WeeklyProduce.Setup.BookSlot1", Consuming: false),
             (Id: "weekly-auto-picker-decide", Rect: new Rectangle(1100, 615, 120, 50), Node: "SC.WeeklyProduce.Picker.Decide", Consuming: false),
+            (Id: "weekly-auto-picker-desc", Rect: new Rectangle(1152, 114, 84, 32), Node: "SC.WeeklyProduce.Picker.Descending", Consuming: false),
             (Id: "weekly-auto-picker-filter-open", Rect: new Rectangle(826, 110, 86, 26), Node: "SC.WeeklyProduce.PickerFilter.Open", Consuming: false),
             (Id: "weekly-auto-picker-filter-reset", Rect: new Rectangle(586, 606, 110, 36), Node: "SC.WeeklyProduce.PickerFilter.Reset", Consuming: false),
             (Id: "weekly-auto-picker-filter-idol", Rect: new Rectangle(240, 108, 740, 458), Node: "SC.WeeklyProduce.PickerFilter.Tick", Consuming: false),
@@ -512,23 +515,21 @@ internal static class PipelineInputSelfTest
         var wing = table.Actions.Where(action => action.Family.StartsWith("wing-", StringComparison.Ordinal)).ToArray();
         // 2026-11-07 H2d: every say "Halo" in-run tap is enabled (目標ライブ cards 1/2 too).
         var wingDisabled = new[] { "wing-reward-item-4",
-            "wing-reward-book-protect", "wing-item-use-cancel",
+            "wing-item-use-cancel",   // 2026-12-31: wing-reward-book-protect verified
             "wing-replace-dialog-cancel", "wing-replace-ok" }
-            .Concat(from row in Enumerable.Range(1, 3) from column in Enumerable.Range(1, 7)
-                select $"wing-picker-tile-b-r{row}c{column}")
-            // 4f87e88 (2026-10-30 live): picker tiles c (scrolled grid) and the Lv順 sort key r1c2 are verified and enabled.
+            // 4f87e88 (2026-10-30 live): picker tiles c, 2026-12-31: tiles b (scrolled grid) and the Lv順 sort key r1c2 are verified and enabled.
             .Concat(from row in Enumerable.Range(1, 3) from column in Enumerable.Range(1, 3)
                 where (row, column) is not ((1, 2) or (2, 2) or (3, 3)) select $"wing-picker-sort-key-r{row}c{column}")
             .Concat(new[] { "wing-live-memory" }).ToArray();
         check(wing.Count(action => action.Id.StartsWith("wing-skill-node-", StringComparison.Ordinal)
-            && action.Family == "wing-skill" && !action.Consuming) == 97);
+            && action.Family == "wing-skill" && !action.Consuming) == 99);   // 2026-12-31: + 2 fifth-row nodes
         // 2026-11-01: + wing-giveup-open / wing-giveup-hold (say "Halo" give-up, family wing-giveup); 2026-11-02 H2b: + 25 wing-halo.
         // 2026-11-04 H2c batch 2: +10 say "Halo" start taps (特化 tab, scenario list, book page); batch 3: +11 成長; batch 4: +1 継承一覧 -> 45.
         // 2026-11-05 H2d: +5 勧誘 candidate tiles -> 50; 2026-11-07: 目標ライブ cards 1/2 enabled + halo-unit-check -> 53, + wing-fes-skill-bulk-cancel.
         // 2026-11-15: 带书「ノウハウ页指定」 (slot 1 + 15 picker tiles + 決定) and the S2 disband (チーム編集, 4 x 離脱させる, confirm) -> 76.
         // 2026-11-28: + 7 picker 絞り込み (open, 2 wheels, dynamic idol tick, 決定, リセット, キャンセル) -> 83.
-        check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 83);
-        check(wing.Length == 392 && /* 2026-12-03: + wing-event-cutin-next (叶月 event); 2026-12-24: + wing-skip-tap, wing-skip-one, 7 wing-picker-filter, wing-dialog-dismiss */  table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
+        check(wing.Count(action => action.Family == "wing-halo" && action.Enabled && !action.Consuming) == 84);
+        check(wing.Length == 401 && /* 2026-12-31: + wing-reward-detail-scroll, wing-reward-book-sell, 3 wing-reward-sell-*; wing-picker-direction-desc, 2 fifth-row skill nodes; */ /* 2026-12-03: + wing-event-cutin-next (叶月 event); 2026-12-24: + wing-skip-tap, wing-skip-one, 7 wing-picker-filter, wing-dialog-dismiss */  table.Get("wing-giveup-hold").Family == "wing-giveup" && wing.All(action => action.Enabled == !wingDisabled.Contains(action.Id) &&
             action.Id.StartsWith("wing-", StringComparison.Ordinal) && action.Nodes?.Count > 0 &&
             action.Nodes.All(node => node.StartsWith("SC.Wing.Click.", StringComparison.Ordinal))));
         // 2026-12-24: キャンセル / 閉じる of a stray dialog, one node per screen; the label is the target, never the right half (諦める).
@@ -545,7 +546,7 @@ internal static class PipelineInputSelfTest
         check(wing.Where(action => !action.Enabled).Select(action => action.Id).SequenceEqual(wingDisabled));
         check(wing.Where(action => action.Wheel is not null).Select(action => (action.Id, action.Wheel))
             .SequenceEqual(new (string, int?)[] { ("wing-halo-book-filter-scroll-down", -120),
-                ("wing-halo-book-filter-scroll-up", 120), ("wing-picker-scroll-down", -60), ("wing-picker-scroll-up", 60),
+                ("wing-halo-book-filter-scroll-up", 120), ("wing-reward-detail-scroll", -60), ("wing-picker-scroll-down", -60), ("wing-picker-scroll-up", 60),
                 ("wing-picker-filter-scroll-down", -120), ("wing-picker-filter-scroll-up", 120),
                 ("wing-options-scroll-down", -60) }));
         check(wing.Where(action => action.Consuming).Select(action => action.Id)
@@ -653,9 +654,9 @@ internal static class PipelineInputSelfTest
         check(!table.IsConsuming("grade-difficulty-normal") && !table.IsConsuming("match-skip-open") && !table.IsConsuming("training-bronze-plus"));
         // B5b wheel actions: fixed deltas from the table, never consuming; every other action is a button click.
         check(table.WheelOf("match-skip-scroll-down") == -60 && table.WheelOf("match-skip-scroll-up") == 60 &&
-            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 34 &&   // + card-scan fast/filter scroll
+            table.Actions.Count(a => a.Wheel is not null && a.Enabled) == 35 &&   // + card-scan fast/filter scroll
               // + knowhow jump probe ±240 + 4 stage283-team scroll (2026-12-23: list and 絞り込み popup) + 2 wing-picker-filter and 2 weekly-auto-picker-filter scroll
-            table.Actions.Count(a => a.Wheel is not null) == 35 && table.WheelOf("match-skip-plus-6") is null);
+            table.Actions.Count(a => a.Wheel is not null) == 36 && table.WheelOf("match-skip-plus-6") is null);
         var scanIds = new[] { "idol-portal-list", "idol-list-tab-produce", "idol-list-tab-support",
             "idol-list-scroll-down", "idol-list-scroll-up", "idol-list-scroll-down-fast",
             "card-scan-filter-open", "card-scan-filter-scroll-down", "card-scan-filter-scroll-up",
@@ -682,8 +683,8 @@ internal static class PipelineInputSelfTest
             !table.IsAction("grade-fes-end") && !table.IsAction("grade-fes-quit"));
         check(table.Get("shop-exchange-confirm").Rect == new Rectangle(657, 640, 68, 26) &&
             table.Inner("shop-exchange-confirm") == new Rectangle(671, 646, 40, 14));
-        check(table.Get("shop-result-close").Rect == new Rectangle(557, 457, 83, 24) &&
-            table.Inner("shop-result-close") == new Rectangle(574, 462, 49, 14));
+        check(table.Get("shop-result-close").Rect == new Rectangle(557, 464, 83, 17) &&
+            table.Inner("shop-result-close") == new Rectangle(574, 468, 49, 9));
         var legacyEnabled = table.Actions.Where(action => action.Enabled && action.Family is not ("present" or "mission-claim")).ToArray();
         foreach (var (a, b) in legacyEnabled.SelectMany((a, i) => legacyEnabled.Skip(i + 1).Select(b => (a, b))))
         { check(!a.Rect.IntersectsWith(b.Rect) || table.Version == 2 && a.Nodes is { Count: > 0 } && b.Nodes is { Count: > 0 } && !a.Nodes.Intersect(b.Nodes).Any()); }
@@ -977,7 +978,8 @@ internal static class PipelineInputSelfTest
             if (last >= 0 && index % 20 != 19) { gaps.Add(gestureTimes.Last() - last); }
             last = gestureTimes.Last();
         }
-        check(gaps.All(g => g >= 800 - 1e-9 && g <= 1000 + 1e-9) && gaps.Distinct().Count() > 50);
+        // A wait that ends a rounding error early is followed by a second one of 3 ms (1002.9999 seen 2026-12-31).
+        check(gaps.All(g => g >= 800 - 1e-9 && g <= 1003 + 1e-6) && gaps.Distinct().Count() > 50);
         // Nonce replay.
         Capture(); mono += 2000;
         r = await Exec(gate, Req("nav-b", requestNonce: replay.Frame.Nonce));

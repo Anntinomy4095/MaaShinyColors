@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
-import time
 from typing import Any, Iterable
+
+from agent.core.file_replace import replace_file
 
 INDEX_NAME = "library-index.json"
 INDEX_VERSION = 1
@@ -18,16 +19,8 @@ FILE_FIELDS = ("uuid", "hash", "file", "size", "mtime", "sha256")
 
 
 def publish(source: Path, target: Path) -> None:
-    # Windows may briefly hold a newly written file/directory for antivirus indexing.
-    # Only retry the atomic rename; no network request or card conversion is repeated.
-    for attempt in range(5):
-        try:
-            source.replace(target)
-            return
-        except PermissionError:
-            if attempt == 4:
-                raise
-            time.sleep(0.1 * (attempt + 1))
+    # Only the atomic rename is retried; no network request or card conversion is repeated.
+    replace_file(source, target)
 
 
 def load(root: Path) -> dict[str, Any]:

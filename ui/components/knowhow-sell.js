@@ -8,6 +8,7 @@ export const SELL_STRATEGIES = ["useless_only", "keep3", "keep1"];
 export const SELL_STRATEGY_LABEL = { useless_only: "只卖没用的", keep3: "库存够 3 本", keep1: "库存有 1 本" };
 const COPIES = { useless_only: null, keep3: 3, keep1: 1 };
 const LOCK_BELOW = 3;
+const UNSURE_COPIES = 3;
 const HEAD_KEEP_TIER = 2;
 const HEAD = /^((?:Vocal|Dance|Visual|メンタル)(?:UP|上限UP))(\+{0,3})$/;
 // knowhow_keep._LOW: + NON_TRANSFERABLE, without the trailing tier.
@@ -79,7 +80,7 @@ export function judge(book, wanted, pool, strategy, countsOk) {
     } else if (!isLowValue(row.name)) others.push(row);
   }
   const needs = [...best.values()];
-  const unique = others.filter((r) => !countsOk || pool.copies(r.name, r.level ?? 0) < 1);
+  const unique = others.filter((r) => pool.copies(r.name, r.level ?? 0) < (countsOk || r.level === 1 ? 1 : UNSURE_COPIES));
   const copies = countsOk ? COPIES[strategy] : null;
   let reason = null;
   if (!needs.length && !near && !unique.length) reason = "useless";

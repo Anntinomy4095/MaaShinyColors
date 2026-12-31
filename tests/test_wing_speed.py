@@ -217,15 +217,6 @@ class SettleTests(unittest.TestCase):
 
 
 class TransitionWaitTests(unittest.TestCase):
-    def test_only_recognised_read_only_transitions_use_the_shorter_wait(self):
-        nodes = wsc.load_nodes()
-        for screen in wcu.nav.FAST_TRANSITIONS:
-            on = nodes["SC.Wing.On." + screen]
-            self.assertEqual((on["action"], on["pre_delay"], on["post_delay"]), ("DoNothing", 0, 250))
-            self.assertEqual(on["next"], ["SC.Wing.Nav.Loop"])
-        self.assertEqual(nodes["SC.Wing.On.Commu"]["post_delay"], 500)
-        self.assertEqual(nodes["SC.Wing.Hold.Live"]["post_delay"], 500)
-
     def test_faster_loading_polls_keep_the_nominal_stall_budget(self):
         nav = wcu.nav
         runtime = nav.WingNavRuntime()

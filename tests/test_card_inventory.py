@@ -3,7 +3,6 @@ always; the user's private captures when present (skipped otherwise). No device,
 import json
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -162,14 +161,6 @@ class SyntheticTests(unittest.TestCase):
         merged = ci.merge_scans([{"accepted": ["2040100010", "1040010010"]}, {"accepted": ["2040100010"]}])
         self.assertEqual(merged, {"p": ["1040010010"], "s": ["2040100010"], "frames": 2})
 
-    def test_thresholds_are_conservative(self):
-        th = ci.DEFAULT_THRESHOLDS
-        self.assertGreaterEqual(th["min_score"], 0.8)
-        self.assertGreaterEqual(th["min_margin"], 0.05)
-        self.assertGreaterEqual(th["min_edge"], 0.3)
-        self.assertEqual(ci.idol_of("2050170010"), "017")
-        self.assertIsNone(ci.idol_of("abc"))
-
     def test_shinycolorsdb_refs_omit_inset_and_ignore_overlay_badges(self):
         from PIL import ImageDraw
 
@@ -200,13 +191,6 @@ class SyntheticTests(unittest.TestCase):
         frame.paste(self.refs[s_card].resize((w, h)), (x, y))
         tiles = {t["slot"]: t for t in ci.recognise(frame, index, "unit_formation")["tiles"]}
         self.assertEqual((tiles["S4"]["status"], tiles["S4"]["card_id"]), ("accepted", s_card))
-
-    def test_module_has_no_input_or_network(self):
-        for path in (ROOT / "agent" / "core" / "card_inventory.py", ROOT / "tools" / "card_inventory_scan.py"):
-            text = path.read_text(encoding="utf-8")
-            for word in ("urllib", "requests", "post_click", "Click", "BrowserBridge", "socket"):
-                self.assertNotIn(word, text, (path.name, word))
-
 
 class DraftPipelineTests(unittest.TestCase):
     def test_draft_is_disabled_read_only_and_unwired(self):

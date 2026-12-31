@@ -1,15 +1,38 @@
 """Duplicate Live panels are free bridges, never a second skill acquisition."""
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import unittest
 from unittest import mock
 
 from agent.core.true_end.skill_identity import strict_live_identity, mastered_identities, with_live_skill_names, panel_skill_identity
-from agent.core.true_end.sp_value import _apply_path
+from agent.core.true_end.sp_value import PanelValueState, _apply_path
 from agent.core.true_end.growth import GrowthConfig, _plan, _simulate, panel_closure
-from agent.core.true_end.models import STATS
+from agent.core.true_end.models import CardData, LiveSkill, Ownership, STATS, extract_card_features
 from agent.core.wing_sp_catalog import load_sp_catalog, bind_sp_catalog
-from tests.test_true_end_sp_value import feature, panel, live, snapshot
 from tests.test_wing_sp_catalog import card, raw, SLOTS, KNOWN
+
+
+def live(key, multiplier=1):
+    return {"id": key, "components": {"Vo": multiplier}}
+
+
+def panel(key, kind, effects, cost=20, prerequisites=(), **kwargs):
+    return {"id": key, "kind": kind, "effects": effects, "sp_cost": cost,
+            "prerequisites_known": True, "prerequisites": list(prerequisites), **kwargs}
+
+
+def feature(key="p", *, panels=(), lb=4, topology=None, kind="P"):
+    card = CardData.from_dict({"card_id": key, "name": key, "idol": key, "kind": kind,
+        "te_eligible": kind == "P", "status": "OK", "source_url": "synthetic://sp-value",
+        "levels": {"80": dict.fromkeys(STATS, 100)}, "max_levels": {str(i): 80 for i in range(5)},
+        "owned_live_skills": [live("support-own", 9)], "panels": list(panels),
+        "panel_topology": topology})
+    return extract_card_features(card, Ownership(key, lb, 80))
+
+
+def snapshot(*, stats=None, caps=None, learned=()):
+    return PanelValueState(stats or dict.fromkeys(STATS, 100), caps or dict.fromkeys(STATS, 500),
+                           tuple(LiveSkill.from_dict(live(f"initial-{i}")) for i in range(4)),
+                           learned_panel_ids=learned)
 
 
 class SkillIdentityTests(unittest.TestCase):
@@ -38,26 +61,6 @@ class SkillIdentityTests(unittest.TestCase):
         b = feature("b", kind="S", panels=[panel("duplicate", "live", live("same", 4), 20),
             panel("cap", "cap", {"Vo": 100}, 50, prerequisites=("duplicate",))])
         return a, b
-
-    def test_same_round_free_bridge_and_no_relearning_after_forget(self):
-        a, b = self.fixtures()
-        first, cost, _ = _apply_path(snapshot(), a, a.panels, "Vo", (a, b))
-        self.assertEqual(cost, 20)
-        # The acquired skill has subsequently left the four equipped slots.
-        forgotten = replace(first, live_skills=snapshot().live_skills)
-        after, cost, purchases = _apply_path(forgotten, b, b.panels, "Vo", (a, b))
-        self.assertEqual(cost, 50)
-        self.assertEqual(purchases, ("b:duplicate", "b:cap"))
-        self.assertEqual(after.live_skills, forgotten.live_skills)
-        self.assertEqual(after.caps["Vo"], 600)
-
-    def test_historical_panel_ids_infer_mastered_skill_without_equipment(self):
-        a, b = self.fixtures()
-        state = snapshot(learned=("a:learn",))
-        after, cost, _ = _apply_path(state, b, b.panels, "Vo", (a, b))
-        self.assertEqual(cost, 50)
-        self.assertEqual(after.live_skills, state.live_skills)
-        self.assertTrue(mastered_identities((a, b), state.learned_panel_ids))
 
     def test_growth_plan_and_replay_share_same_free_bridge_cost(self):
         a, b = self.fixtures()

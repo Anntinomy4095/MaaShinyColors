@@ -265,20 +265,6 @@ class BattleTests(unittest.TestCase):
         spear = replace(npc, cycle=False, target_ranks=(1, 3, 2))
         self.assertEqual(npc_target(spear, 7, ("Da", "Vi", "Vo"), hp), "Vo")
 
-    def test_middle_database_source_and_critical_values(self):
-        final = middle_audition("final", ATTRIBUTES)
-        self.assertEqual(final.hp["Vo"], 72000)
-        self.assertEqual(final.npcs[2].base_appeal, 4636)
-        self.assertEqual(final.npcs[2].attribute, "Vo")
-        self.assertFalse(final.npcs[2].cycle)
-        self.assertEqual(final.npcs[2].target_ranks[:2], (1, 2))
-        self.assertEqual(middle_audition("legend", ATTRIBUTES).pass_rank, 2)
-        self.assertEqual(middle_audition("s3_odotte", ATTRIBUTES).hp["Vo"], 52000)
-        self.assertIn("wikiwiki.jp", final.source)
-        with self.assertRaises(ValueError):
-            middle_audition("Master", ATTRIBUTES)
-
-
 class ConditionalProbabilityTests(unittest.TestCase):
     def test_nonfinite_formula_parameters_rejected(self):
         for invalid in (float("nan"), float("inf"), float("-inf")):

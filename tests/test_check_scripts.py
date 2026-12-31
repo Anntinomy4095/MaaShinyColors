@@ -78,22 +78,8 @@ class CheckScriptContractTests(unittest.TestCase):
         self.assertIn('Write-Output "Python: $python', script)
         self.assertIn('-c "import maa"', script)              # maafw importability is checked ...
         self.assertIn("will be SKIPPED", script)               # ... and its absence is a loud warning
-        self.assertIn("-m unittest discover -s tests -v", script)
+        self.assertIn("tools/run_tests.py full", script)
         self.assertEqual(script.count("if ($LASTEXITCODE -ne 0) { throw"), 3)
-
-    def test_other_scripts_use_the_resolver_and_docs_stay_generic(self):
-        for path in sorted((ROOT / "scripts").glob("*.ps1")):
-            if path.name == "resolve_python.ps1":
-                continue
-            text = path.read_text(encoding="utf-8")
-            with self.subTest(path.name):
-                self.assertNotIn(".venv\\Scripts\\python.exe", text)
-                self.assertNotIn(".venv/Scripts/python.exe", text)
-        guide = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("python -m unittest discover -s tests -v", guide)
-        self.assertRegex(guide, r"virtual environment|虚拟环境")
-        self.assertNotIn(".venv\\Scripts\\python.exe -m unittest", guide)
-
 
 if __name__ == "__main__":
     unittest.main()

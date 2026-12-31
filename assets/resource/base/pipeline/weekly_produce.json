@@ -158,6 +158,7 @@
             "SC.WeeklyProduce.Setup.PresetSet1",
             "SC.WeeklyProduce.Setup.PresetSet2",
             "SC.WeeklyProduce.Setup.BookPreset",
+            "SC.WeeklyProduce.Picker.Descending",
             "SC.WeeklyProduce.PickerFilter.Open",
             "SC.WeeklyProduce.PickerFilter.Reset",
             "SC.WeeklyProduce.PickerFilter.Tick",
@@ -2507,6 +2508,41 @@
             "SC.WeeklyProduce.Anchor.KnowhowTitle",
             "SC.WeeklyProduce.Anchor.PickerCount"
         ]
+    },
+    "SC.WeeklyProduce.Want.PickerDesc": {
+        "recognition": "Custom",
+        "custom_recognition": "SC.WeeklyProduce.Check",
+        "custom_recognition_param": {
+            "stage": "picker_desc"
+        }
+    },
+    "SC.WeeklyProduce.Picker.Descending": {
+        "enabled": false,
+        "recognition": "And",
+        "all_of": [
+            "SC.WeeklyProduce.Want.PickerDesc",
+            "SC.WeeklyProduce.Picker.Guard"
+        ],
+        "action": "Click",
+        "target": [
+            1152,
+            114,
+            84,
+            32
+        ],
+        "pre_delay": 0,
+        "post_delay": 700,
+        "max_hit": 4,
+        "timeout": 30000,
+        "next": [
+            "SC.WeeklyProduce.After.Setup"
+        ],
+        "on_error": [
+            "SC.WeeklyProduce.Abort"
+        ],
+        "focus": {
+            "Node.Action.Starting": "选书：当前是昇順，切回降順。"
+        }
     },
     "SC.WeeklyProduce.Anchor.PickerFilterTitle": {
         "recognition": "OCR",

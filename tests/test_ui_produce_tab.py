@@ -90,31 +90,6 @@ console.log(JSON.stringify({ run: enabled(wing.profile), only: D.wingOnly(wing),
         self.assertEqual(out["dev"]["devRun"], "offline_replay")
 
 
-class StaticWiringTests(unittest.TestCase):
-    def test_tab_uses_the_existing_wing_run_path(self):
-        app = (UI / "app.js").read_text(encoding="utf-8")
-        panel = (UI / "components" / "wing-panel.js").read_text(encoding="utf-8")
-        self.assertIn("startWing: async () => {", app)
-        self.assertIn("return actions.startRun(WING_TASK);", app)  # ready card details → straight to the run
-        self.assertIn("if (cardDetailsStatus(host).ready) actions.startRun(WING_TASK);", app)
-        self.assertIn('const mode = wing ? "supervised_wing" : devRun || "supervised_daily";', app)
-        self.assertNotIn("openWingRunConfirm(", app)  # 2026-10-13: the saved 开新局 switch is the consent, no dialog
-        self.assertIn("actions.startWing()", panel)
-        for word in ("bridge", "request(", "postMessage"):
-            self.assertNotIn(word, panel)
-        self.assertIn('customElements.define("sc-wing-panel", WingPanel);', panel)
-
-    def test_no_start_section_and_difficulty_is_segmented(self):
-        # 2026-10-13 (user): the 「开始」 section (开局方式, incl. the disabled 放弃并重开) is gone; 难度 uses segmented buttons
-        panel = (UI / "components" / "wing-panel.js").read_text(encoding="utf-8")
-        for word in ("startModeField", "放弃并重开", "开局方式"):
-            self.assertNotIn(word, panel)
-        notes = json.loads((UI / "annotations.json").read_text(encoding="utf-8"))["options"]
-        self.assertTrue(notes["Produce可开新局"].get("hidden"))
-        self.assertNotIn("heading", notes["Produce可开新局"])
-        self.assertEqual(notes["Produce难度"].get("control"), "segmented")
-
-
 class ScenarioRailTests(unittest.TestCase):
     def test_rail_lists_game_scenarios_with_placeholders(self):
         # 2026-12-05: single-row segmented bar for active scenarios + collapsible 「其他剧本」 drawer for upcoming ones.

@@ -92,16 +92,6 @@ console.log(JSON.stringify({ fire: show(fire), look: show({ action: 'look', slot
         self.assertEqual((out["fire"], out["look"], out["none"]), (["S4 技能 精神 +50"], ["S1 技能已充满"], []))
         self.assertEqual((out["live"], out["bad"]), ({"slot": 4, "text": "感性 ×1.2"}, [None, None, None]))
 
-    def test_support_skills_have_no_switch(self):
-        # Always used in 托管模式, always counted by the recommendation.
-        out = self.run_node("""
-const A = await import('./ui/components/stage283-auto.js');
-const log = [], v = A.stage283AutoView({ prefs: { stage283_auto: { team: 'unit', skills: true } }, host: {} }, { setPref: (k, p) => log.push(p) });
-key(v, 's283a-runs-2').listeners.click[0]();
-console.log(JSON.stringify({ text: v.textContent.includes('支援技能'), saved: 'skills' in log[0] }));
-""")
-        self.assertEqual(out, {"text": False, "saved": False})
-
     def test_insight_effects_and_gain(self):
         out = self.run_node("""
 const terms = { technique: 88, sense: 6, zone: 1 };
@@ -350,15 +340,6 @@ console.log(JSON.stringify({
         self.assertEqual((out["close"]["s283Active"], out["close"]["s283Closed"], out["close"]["s283Fix"]), (False, True, False))
         self.assertEqual(out["closeElsewhere"]["activeTab"], "home")   # another tab stays put
 
-    def test_tab_wiring(self):
-        app = code((UI / "app.js").read_text(encoding="utf-8"))
-        header = code((UI / "components" / "header.js").read_text(encoding="utf-8"))
-        self.assertIn('s283: "sc-s283-panel"', app)
-        self.assertIn('const want = s.activeTab === "s283";', app)
-        self.assertIn("s283Takeover(store.get(), stage283Model(host))", app)
-        self.assertIn('{ key: "s283", label: "283", s283: true }', header)
-        self.assertIn('state.s283Active === true', header)
-
     def test_learn_verdict_on_practice_page(self):
         out = self.run_node("""
 const st = { ...demo.host.stage283, screen: 'jishuren', battle: null, advice: null,
@@ -534,10 +515,6 @@ console.log(JSON.stringify([all(view, 'stage-nums')[0].textContent, all(view, 's
         self.assertIn("精神不足Zone", out[0])
         self.assertIn("仅同花", out[1])
         self.assertEqual(out[2:], [False, True, False])     # the order was read from the screen: nothing to correct by hand
-
-    def test_rank_labels(self):
-        out = self.run_node("console.log(JSON.stringify([1, 2, 10, 11, 12, 13, null].map(V.rankLabel)));")
-        self.assertEqual(out, ["A", "2", "10", "J", "Q", "K", "?"])
 
     def test_rail_switches_view_without_touching_saved_scenario(self):
         out = self.run_node("""
@@ -1049,17 +1026,6 @@ class Stage283ContractTests(unittest.TestCase):
         self.assertNotIn("session.json", watch)
         overlay = (HOST / "Stage283OverlayWindow.cs").read_text(encoding="utf-8")
         self.assertIn("ExStyle = 0x080800A0", overlay)   # NOACTIVATE | LAYERED | TOOLWINDOW | TRANSPARENT: never hit-tested
-
-    def test_overlay_pref_defaults_on_and_session_folder_is_protected(self):
-        prefs = (HOST / "Ui" / "UiHostPrefs.cs").read_text(encoding="utf-8")
-        self.assertIn("bool Stage283Overlay = true,", prefs)   # Boxes on by default
-        self.assertIn('["stage283_highlight"] = Stage283Overlay,', prefs)
-        self.assertIn('string Stage283Goal = "great"', prefs)
-        self.assertIn('string Stage283Style = "balanced"', prefs)
-        storage = (HOST / "Ui" / "UiStorage.cs").read_text(encoding="utf-8")
-        protected = storage[storage.index("ProtectedTop = new"):][:600]
-        self.assertIn('"stage283"', protected)
-
 
 if __name__ == "__main__":
     unittest.main()

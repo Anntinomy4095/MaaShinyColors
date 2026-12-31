@@ -126,7 +126,7 @@
     "Produce报酬后OK": {"label": "读取后确认", "keep_cases": {"Yes": "读取不完整时停在「獲得報酬」页", "No": "停在「獲得報酬」页，由你处理后按 OK"}},
     "Produce自动锁书": {"label": "自动锁定新书"},
     "Produce自动卖书": {"label": "自动卖书"},
-    "Produce卖书策略": {"label": "卖书策略", "under": "Produce自动卖书", "control": "segmented", "cases": {"只卖没用的书": "只卖没用的", "库存够3本就卖": "库存≥3", "库存有1本就卖": "库存≥1"}, "case_notes": {"只卖没用的书": "没有想要的条目，其余条目书库里都有同等或更高 Lv。", "库存够3本就卖": "想要的条目书库里已有 3 本同等或更高 Lv，其余条目同上。", "库存有1本就卖": "想要的条目书库里已有 1 本同等或更高 Lv，其余条目同上。"}},
+    "Produce卖书策略": {"label": "卖书策略", "under": "Produce自动卖书", "control": "segmented", "cases": {"只卖没用的书": "只卖没用的", "库存够3本就卖": "库存≥3", "库存有1本就卖": "库存≥1"}, "case_notes": {"只卖没用的书": "没有想要的条目，其余条目是 Lv1 或书库里已有同等 Lv。", "库存够3本就卖": "想要的条目书库里已有 3 本同等或更高 Lv，其余条目同上。", "库存有1本就卖": "想要的条目书库里已有 1 本同等或更高 Lv，其余条目同上。"}},
     "Produce上限余量": {"show_when": {"Produce剧本": "W.I.N.G."}, "label": "上限学习阈值", "control": "segmented"},
     "Produce约定": {"show_when": {"Produce剧本": "W.I.N.G."}, "label": "约定处理", "control": "segmented", "cases": {"中立": "中立", "优先守约": "优先履约"}, "case_notes": {"中立": "约定的课程略微优先。", "优先守约": "约定的课程优先于其他课程与营业。"}},
     "Produce试镜出牌": {"show_when": {"Produce剧本": "W.I.N.G."}, "label": "出牌方式", "heading": "试镜", "control": "segmented", "cases": {"自研策略": "工具策略", "游戏 Auto": "游戏 Auto"}, "case_notes": {"自研策略": "每场试镜由 Maa 逐手出牌。", "游戏 Auto": "普通试镜在预计合格率达到门槛（默认 97%）时交给游戏 Auto，准决赛与决赛由 Maa 出牌。"}},

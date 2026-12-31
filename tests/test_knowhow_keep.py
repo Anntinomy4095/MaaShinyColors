@@ -153,9 +153,25 @@ class KeepDecisionTest(unittest.TestCase):
         self.assertEqual(self.plan([rare], [lower], kk.KeepSettings(sell=True))["verdicts"][0]["action"], "keep")
         held = book("【k】大崎甜花", [("Leader適正◯", 5)])
         self.assertEqual(self.plan([rare], [held], kk.KeepSettings(sell=True))["verdicts"][0]["action"], "sell")
-        # without a verified 所持数 the library proves nothing
-        self.assertEqual(self.plan([rare], [held], kk.KeepSettings(sell=True), owned_now=None)["verdicts"][0]["reason"],
-                         "unique")
+        # without a verified 所持数 one recorded copy may be gone: three are asked for
+        few = self.plan([rare], [held], kk.KeepSettings(sell=True), owned_now=None)["verdicts"][0]
+        self.assertEqual((few["action"], few["text"]), ("keep", "库存不足 3 本：Leader適正◯ Lv5"))
+        three = book("【k】大崎甜花", [("Leader適正◯", 5)], count=3)
+        self.assertEqual(self.plan([rare], [three], kk.KeepSettings(sell=True), owned_now=None)["verdicts"][0]["action"], "sell")
+
+    def test_lv1_rows_do_not_keep_a_book(self):
+        """A Lv1 entry is of no use, unless it is wanted or its name was never seen before."""
+        name = "基礎能力値UP(+3%)(W.I.N.G.)"
+        new = book("【縷】幽谷霧子", [("メンタルUP", 1), ("ファンの声援", 4), ("WING優勝", 1), (name, 1)])
+        sell = kk.KeepSettings(sell=True)
+        seen = book("【k】大崎甜花", [(name, 4)])
+        for owned_now in (2, None):
+            self.assertEqual(self.plan([new], [seen], sell, owned_now=owned_now)["verdicts"][0]["action"], "sell")
+        self.assertEqual(self.plan([new], [], sell)["verdicts"][0]["reason"], "unique")
+        higher = book("【縷】幽谷霧子", [("ファンの声援", 4), (name, 5)])
+        self.assertEqual(self.plan([higher], [seen], sell)["verdicts"][0]["reason"], "unique")
+        wanted = book("【m】杜野凛世", [("アピールUP(思い出高)", 1)])
+        self.assertEqual(self.plan([wanted], [wanted], sell)["verdicts"][0]["action"], "keep")
 
     def test_count_strategy_also_needs_other_rows_covered(self):
         mixed = book("【l】桑山千雪", [("施設効率相談+", 4), ("スタートダッシュ", 5)])
@@ -166,7 +182,7 @@ class KeepDecisionTest(unittest.TestCase):
         out = self.plan([mixed], [both], kk.KeepSettings(sell=True, strategy="keep3"))
         self.assertEqual(out["verdicts"][0]["action"], "sell")
 
-    def test_library_sync_gates_selling(self):
+    def test_library_sync_decides_whether_counts_match(self):
         held = book("【k】大崎甜花", [("Leader適正◯", 5)])
         rare = book("【j】大崎甘奈", [("VocalUP", 1), ("Leader適正◯", 5)])
         inv = inventory(held, rare, JUNK)
@@ -179,8 +195,7 @@ class KeepDecisionTest(unittest.TestCase):
                                     kk.KeepSettings(sell=True, lock=True), sync={"state": state, "owned_now": 2})
             self.assertFalse(out["synced"] or out["counts_ok"], state)
             self.assertEqual([(v["action"], v["reason"]) for v in out["verdicts"]],
-                             [("lock", "scarce"), ("keep", "unsynced")], state)
-            self.assertEqual(out["verdicts"][1]["text"], "书库与所持数不一致")
+                             [("lock", "scarce"), ("sell", "useless")], state)
         # the sync's owned_now replaces the argument
         out = kk.plan_new_books([JUNK], inv, WANTED, kk.KeepSettings(sell=True), owned_now=owned(inv),
                                 sync={"state": "up_to_date", "owned_now": 99})

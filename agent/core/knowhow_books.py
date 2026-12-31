@@ -412,6 +412,9 @@ def _like(a: str, b: str, ratio: float = 0.85) -> bool:
     return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= ratio
 
 
+PENDING_UNMATCHED = "pending.unmatched"
+
+
 def _row_like(part: str, name: str) -> bool:
     """A 獲得報酬 row reading and a scanned row name: equal, or sharing a run of at least 5 characters (the pane cuts
     long names: 「おもいッきりア今る」 is 「今がキラキラ!おもいッきりアイドル!O」, live 2026-11-15)."""
@@ -477,6 +480,18 @@ class KnowhowInventory:
 
     def add_pending(self, book: KnowhowBookRecord) -> None:
         self.pending.append(book)
+
+    def settle_pending(self) -> int:
+        """After a finished library read (all books, or as many of the newest as were pending): what is still unmatched
+        will not match later either (sold, or read too poorly). It stays on record but no longer asks for another read."""
+        old = [p for p in self.pending if PENDING_UNMATCHED not in p.unknowns]
+        self.pending = [p if PENDING_UNMATCHED in p.unknowns else dataclasses.replace(
+            p, unknowns=(*p.unknowns, PENDING_UNMATCHED)) for p in self.pending]
+        return len(old)
+
+    @property
+    def open_pending(self) -> int:
+        return sum(PENDING_UNMATCHED not in p.unknowns for p in self.pending)
 
     def reconcile_pending(self, candidates: Iterable[str] | None = None) -> list[tuple[KnowhowBookRecord, str]]:
         """Resolve produce-end partial books whose (name, Lv) multiset equals exactly one scanned book. With
@@ -1828,12 +1843,36 @@ def book_from_reward(book: Mapping[str, Any], *, frame: str | None = None,
     until a K-series scan reconciles it."""
     if not isinstance(book, Mapping) or not book.get("title"):
         return None
-    unknowns = ["knowhow_count", "eval_value"] + (["rows.partial"] if book.get("rows_partial") else [])
-    rec = KnowhowBookRecord.from_dict({"title": book.get("title"), "idol": book.get("idol"), "stats": book.get("stats"),
+    unknowns = (["knowhow_count"] if book.get("knowhow_count") is None else []) + ["eval_value"] + (
+        ["rows.partial"] if book.get("rows_partial") else [])
+    rec = KnowhowBookRecord.from_dict({"knowhow_count": book.get("knowhow_count"), "title": book.get("title"), "idol": book.get("idol"), "stats": book.get("stats"),
                                        "rows": book.get("rows") or (), "protected": book.get("protected"),
                                        "source": "produce_end", "frames": [frame] if frame else [],
                                        "unknowns": unknowns, "first_seen": seen_at, "last_seen": seen_at})
     return rec if rec.rows else None
+
+
+def store_reward_books(inv: "KnowhowInventory", books: Iterable[Mapping[str, Any]], *,
+                       now: _dt.datetime) -> list[KnowhowBookRecord]:
+    """The whole books of one Produce, read on the 獲得報酬 page, as new physical copies in acquisition order: count,
+    the top-up list with the tile key the library will show (JST date, Lv5 entries, ノウハウ数) and the counts seen last
+    all move together, so a later library read continues after them. Nothing is stored unless every book is whole."""
+    stamp = now.astimezone(_dt.timezone.utc).isoformat(timespec="seconds")
+    date = now.astimezone(_dt.timezone(_dt.timedelta(hours=9))).date().isoformat()
+    records = [KnowhowBookRecord.from_dict({**raw, "source": "produce_end", "count": 1, "first_seen": stamp,
+                                            "last_seen": stamp}) for raw in books]
+    if not records or not all(r.complete for r in records):
+        return []
+    for rec in records:
+        inv.upsert(rec, duplicate=True)
+        inv.recent.append({"fp": rec.fingerprint, "date": date, "at": stamp,
+                           "signature": [date, sum((r.level or 0) >= 5 for r in rec.rows), len(rec.rows)]})
+    inv.recent = clean_recent(inv.recent)
+    if inv.owned_total is not None:
+        inv.owned_total += len(records)
+    if inv.owned_seen:
+        inv.owned_seen = _clean_owned_seen({**inv.owned_seen, "owned": inv.owned_seen["owned"] + len(records)})
+    return records
 
 
 def ingest_reward_books(inv: "KnowhowInventory", books: Iterable[Mapping[str, Any]], *,
@@ -1868,6 +1907,22 @@ def canonical_rows(books: list[dict]) -> int:
     return renamed
 
 
+def computed_values(books: list[dict]) -> int:
+    """評価値 for the panel where the library scan has none (a book read on 獲得報酬 or in 獲得順): the sum of its entries'
+    points (knowhow_rating), marked ``eval_computed``. The private inventory keeps only values the game showed."""
+    from agent.core import knowhow_rating as kr   # lazy: knowhow_rating imports this module
+
+    points, filled = None, 0
+    for book in books:
+        if book.get("eval_value") is None and book.get("complete"):
+            points = kr.learn(books) if points is None else points
+            value = kr.rate(book.get("rows"), points)
+            if value is not None:
+                book["eval_value"], book["eval_computed"] = value, True
+                filled += 1
+    return filled
+
+
 def ui_payload(inv: KnowhowInventory, catalog: Sequence[CatalogEntry] | None = None) -> dict:
     """What ui/game-assets/knowhow.js carries: books, produce-end books awaiting reconcile (``pending_books``),
     non-generic catalogue names and scan status incl. the 評価値 grid coverage (``scan.grid``; location hints in the
@@ -1878,6 +1933,7 @@ def ui_payload(inv: KnowhowInventory, catalog: Sequence[CatalogEntry] | None = N
     grid = clean_grid(inv.grid)
     shown, pending = [b.to_dict() for b in books], [b.to_dict() for b in inv.pending]
     canonical_rows(shown + pending)
+    computed_values(shown)
     from agent.core import knowhow_scan as ks      # imports this module; the UI shows the same state the sell check uses
     return {"version": 1, "generated_by": "agent/core/knowhow_books.py",
             "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -1923,7 +1979,7 @@ __all__ = [
     "GENERIC_CATALOG", "CatalogEntry", "WantedItem", "KnowhowRow", "KnowhowBookRecord", "KnowhowInventory",
     "normalize_name", "clean_name", "clean_wanted", "build_catalog", "load_private_catalog", "load_wanted_from_profile",
     "analyze", "default_score", "parse_picker_tiles", "parse_detail_panel", "merge_detail_pages", "classify_knowhow_screen",
-    "book_from_detail", "book_from_produce_end", "save_inventory", "load_inventory", "export_ui_module", "ui_payload",
+    "book_from_detail", "book_from_produce_end", "store_reward_books", "save_inventory", "load_inventory", "export_ui_module", "ui_payload",
     "clean_grid", "parse_list_tiles", "record_removed",
 ]
 

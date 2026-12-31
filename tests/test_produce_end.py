@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from agent.core import produce_end as pe
+from tools import run_tasks, ui_schema
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -279,13 +280,6 @@ class GateTests(unittest.TestCase):
         self.assertEqual(pe.end_screen_gate("FesBirthConfirm", [], dialog=True, readings={"sp_lost": 0},
                                             config=cfg)["action"], "continue")
 
-    def test_module_has_no_input_path(self):
-        source = (ROOT / "agent/core/produce_end.py").read_text(encoding="utf-8")
-        for forbidden in ("post_click", "controller", "SendInput", "context.run", "import maa", "click("):
-            self.assertNotIn(forbidden, source)
-        nav = (ROOT / "agent/core/wing_nav.py").read_text(encoding="utf-8")
-        self.assertNotRegex(nav, r"(売却|移籍|削除)_?(ok|confirm)")
-
     def test_trust_level_max_resumes_settlement_without_losing_reward_or_repeating_click(self):
         import json
         from agent.core import wing_nav as nav
@@ -352,6 +346,10 @@ class GateTests(unittest.TestCase):
             self.assertEqual(rt.act("TrustLevelMax", decision), (True, "sent"))
             for stale in (None, level, level + 2):
                 self.assertFalse(rt.next_trust_level(stale))
+        # The tap did not advance the page (issue 2026-12-28): the same level is tapped once more, then it stops.
+        again = rt.decide("TrustLevelMax", {"trust_level": 3})
+        self.assertEqual(again.intent, "trust_level_max_next")
+        self.assertEqual(rt.act("TrustLevelMax", again), (True, "sent"))
         self.assertEqual(rt.decide("TrustLevelMax", {"trust_level": 3}).reason, "trust_level_max_unconfirmed")
 
     def test_trust_level_up_records_parsed_level_without_hardcoding_ten(self):
@@ -379,12 +377,6 @@ class UiStaticTests(unittest.TestCase):
         for label in labels:
             for word in ("删除", "移籍", "売却", "解放", "delete", "release"):
                 self.assertNotIn(word, label)
-
-    def test_protocol_unchanged_notify_is_free_form(self):
-        proto = json.loads((ROOT / "ui/protocol.json").read_text(encoding="utf-8"))
-        notify = proto["definitions"]["profile"]["properties"]["prefs"]["properties"]["notify"]
-        self.assertEqual(notify["additionalProperties"], {"type": "boolean"})
-
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class UiHelperTests(unittest.TestCase):
@@ -527,5 +519,82 @@ class FinalResultTests(unittest.TestCase):
         self.assertIsNone(pe.EndCollector("wing").summary().wing_won)
 
 
-if __name__ == "__main__":
-    unittest.main()
+# 周常 split out of W.I.N.G. T.E.: saved UI profiles with 「Produce目标」=「周常」 move to the separate
+
+
+def legacy_profile(enabled=True, removed=()):
+    return {"schema_version": 1, "preset": None, "removed_tasks": list(removed), "tasks": [
+        {"name": "Shop", "enabled": True, "option": {}},
+        {"name": "AutoProduce", "enabled": enabled, "option": {"Produce目标": "周常", "Produce难度": "Middle",
+                                                                "Produce休息阈值": "25%", "ProduceP道具": "手帐+羁绊"}},
+        {"name": "Business", "enabled": True, "option": {}},
+    ]}
+
+
+class MigrationPythonTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = ui_schema.export_schema()
+
+    def test_weekly_goal_moves_to_the_separate_task(self):
+        out = ui_schema.migrate_legacy_profile(self.schema, legacy_profile())
+        names = [t["name"] for t in out["tasks"]]
+        self.assertEqual(names, ["Shop", "AutoProduce", "WeeklyProduce", "Business"])
+        auto, weekly = out["tasks"][1], out["tasks"][2]
+        self.assertFalse(auto["enabled"])
+        self.assertNotIn("Produce目标", auto["option"])                       # -> default True End
+        self.assertEqual((auto["option"]["Produce休息阈值"], auto["option"]["ProduceP道具"]), ("20%", "不带"))
+        self.assertEqual(weekly, {"name": "WeeklyProduce", "enabled": True, "option": {}})
+        self.assertEqual(out["removed_tasks"], [])
+
+    def test_unchecked_or_removed_entries_stay_so(self):
+        out = ui_schema.migrate_legacy_profile(self.schema, legacy_profile(enabled=False))
+        self.assertFalse(out["tasks"][2]["enabled"])
+        out = ui_schema.migrate_legacy_profile(self.schema, legacy_profile(removed=["AutoProduce"]))
+        self.assertEqual(out["removed_tasks"], ["AutoProduce", "WeeklyProduce"])
+
+    def test_migrated_profile_runs_and_never_starts_weekly_input(self):
+        config = ui_schema.profile_to_run_config(self.schema, legacy_profile())
+        by_name = {t["name"]: t for t in config["tasks"]}
+        self.assertFalse(by_name["AutoProduce"]["enabled"])
+        self.assertTrue(by_name["WeeklyProduce"]["enabled"])
+        # Shop's default plus the weekly Auto start: since 2026-11-21 ticking WeeklyProduce is the stamina consent
+        self.assertEqual(config.get("allow_spend"), ["shop-exchange-confirm", "weekly-auto-start"])
+        plans = run_tasks.plan_tasks(run_tasks.load_interface(), config)
+        weekly = next(p for p in plans if p.name == "WeeklyProduce")
+        self.assertEqual(weekly.entry, "SC.WeeklyProduce.Entry")              # official Auto; every click disabled
+
+    def test_current_profiles_are_unchanged(self):
+        current = {"schema_version": 1, "preset": None, "removed_tasks": [], "tasks": [
+            {"name": "AutoProduce", "enabled": True, "option": {"Produce目标": "True End", "Produce休息阈值": "10%"}}]}
+        self.assertEqual(ui_schema.migrate_legacy_profile(self.schema, current), current)
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class MigrationJsTests(unittest.TestCase):
+    def test_js_matches_python_and_sanitize_keeps_the_result(self):
+        cases = {"on": legacy_profile(), "off": legacy_profile(enabled=False),
+                 "removed": legacy_profile(removed=["AutoProduce"])}
+        script = ("import { migrateLegacyProfile, sanitizeProfile } from './ui/components/store.js';"
+                  "import { readFileSync } from 'node:fs';"
+                  "const schema = JSON.parse(readFileSync('ui/fixtures/schema.json', 'utf8'));"
+                  f"const cases = {json.dumps(cases, ensure_ascii=False)};"
+                  "const out = {};"
+                  "for (const [k, p] of Object.entries(cases)) { const s = sanitizeProfile(schema, p, null);"
+                  " out[k] = { migrated: migrateLegacyProfile(schema, p),"
+                  "  sanitized: s.tasks.filter((t) => ['AutoProduce', 'WeeklyProduce'].includes(t.name))"
+                  "   .map((t) => [t.name, t.enabled, t.option['Produce目标'] ?? null, t.option['Produce休息阈值'] ?? null]),"
+                  "  removed: s.removed_tasks }; }"
+                  "console.log(JSON.stringify(out));")
+        result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True,
+                                encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        schema = ui_schema.export_schema()
+        for key, profile in cases.items():
+            with self.subTest(key):
+                self.assertEqual(out[key]["migrated"], ui_schema.migrate_legacy_profile(schema, profile))
+        self.assertEqual(out["on"]["sanitized"], [["AutoProduce", False, "True End", "20%"],
+                                                  ["WeeklyProduce", True, None, None]])
+        self.assertEqual(out["off"]["sanitized"][1], ["WeeklyProduce", False, None, None])
+        self.assertIn("WeeklyProduce", out["removed"]["removed"])

@@ -524,7 +524,7 @@ STOP_TEXT = (
     ("team_edit_scroll_unsettled", "选卡列表未稳定"), ("team_edit_scroll_budget", "已达选卡翻页上限"),
     ("team_edit_observation_timeout", "编队画面未稳定"), ("team_edit_lost_page", "换卡期间离开编队页"),
     ("team_edit_not_allowed", "自动编队动作未放行"), ("team_edit_", "自动编队暂停"),
-    ("begin:team_rejected", "无法生成 283 推荐编队"), ("begin", "启动参数无效"), ("not_home", "不在首页或 283ステージ"),
+    ("begin:team_rejected", "无法生成 283 推荐编队"), ("begin", "启动参数无效"), ("not_home", "不在首页或 283ステージ"), ("team_only", "仅编队，已停止"),
     ("target_outside_canvas", "目标越界"), ("input_disabled", "未开启输入"), ("stop", "已停止"),
 )
 

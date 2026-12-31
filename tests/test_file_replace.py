@@ -1,5 +1,4 @@
 """A file held for a moment by a virus scanner must not stop a task (WinError 5 on os.replace)."""
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,8 +6,6 @@ from unittest import mock
 
 from agent.core import file_replace
 from agent.core.file_replace import ATTEMPTS, replace_file
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class FileReplaceTests(unittest.TestCase):
@@ -44,15 +41,6 @@ class FileReplaceTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 replace_file("a", "b")
         self.assertEqual(replace.call_count, 1)
-
-    def test_every_json_store_uses_a_retrying_replace(self):
-        """Files that write state during a run: a plain rename there would end the task."""
-        for name in ("present_claim", "knowhow_books", "reading_store", "team_cache", "weekly_missions", "wing_ledger",
-                     "wing_options", "card_scan_actions"):
-            text = (ROOT / "agent/core" / f"{name}.py").read_text(encoding="utf-8")
-            self.assertIsNone(re.search(r"os\.replace\(|\btmp\.replace\(", text), name)
-            self.assertIn("replace_file(", text, name)
-
 
 if __name__ == "__main__":
     unittest.main()

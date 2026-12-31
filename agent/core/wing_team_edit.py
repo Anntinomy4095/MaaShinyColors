@@ -19,7 +19,8 @@ surveys every wanted support card (seen on a tile Maa may tap) before the first 
 read-only, bounded wheel scan (``picker_step``) and a card is tapped through one of three fixed rect phases that fits
 the grid offset read on that frame. Sorting (RunOptions.picker_sort, default off, サポート picker only): before the scan
 of a visit Maa may change the sort key once to the main attribute of the wanted cards (``agent/core/picker_sort.py``,
-``sort_step`` / ``sort_popup_step`` / ``sort_verify``); never the direction. Filtering (RunOptions.picker_filter, both
+``sort_step`` / ``sort_popup_step`` / ``sort_verify``); a list left in ▲昇順 is switched to ▼降順 once
+(``direction_step``). Filtering (RunOptions.picker_filter, both
 pickers): cards not all on the first screen -> 絞り込み by their idols (``filter_step``, popup rules of
 ``stage283_filter``), so the scan covers those idols' cards only. The filter stays on in the game. Targets beyond the four recorded
 tiles stay disabled until ``assets/input/wing_picker_verified.json`` lists them (tools/wing_picker_enable.py). A
@@ -89,6 +90,10 @@ TILE_INTENTS = tuple(tile_intent(r, c, ph) for ph, (_, _, rows) in PHASES.items(
 # -> disabled until assets/input/wing_picker_verified.json lists them (tools/wing_picker_enable.py).
 SORT_OPEN_INTENT = "picker_sort_open"
 SORT_APPLY_INTENT = "picker_sort_apply"
+# ▲昇順 -> ▼降順 (2026-12-31 live: the training task had left the shared list in Lv順 ▲昇順, so every Lv80 card sat at the
+# end of the list). The same button as training-list-direction-toggle / halo_picker_desc; tapped once per run at most.
+DIRECTION_INTENT = "picker_direction_desc"
+DIRECTION_RECT = (1152, 114, 84, 32)
 # Auto 自动编队 (RunOptions.edit_only, 2026-10-30): 「Lv順」 ▼降順 instead of the attribute plan. Live: 413 S cards in
 # デフォルト order put the wanted idol-20/25 cards past 30 wheel steps; under Lv順 the four Lv80 picks are in the first
 # 45 tiles and the Lv75 guest near tile 55.
@@ -106,7 +111,9 @@ SORT_RECORDED = {SORT_OPEN_INTENT: "captures-20261011-164549Z #112 (1045,141) ->
                  sort_key_intent(2, 2): "captures-20261011-164549Z #120 (637,355) -> #121 pink r2c1 -> r2c2 (clean pair)",
                  sort_key_intent(3, 3): "captures-20261011-164549Z #143 (827,435) -> #145 pink r3c2 -> r3c3 (clean pair)",
                  SORT_APPLY_INTENT: "captures-20261011-164549Z #122 (652,532) -> #123 header Dance順 (clean pair; also "
-                                    "#145->#147, #156->#158, #161->#162)"}
+                                    "#145->#147, #156->#158, #161->#162)",
+                 DIRECTION_INTENT: "same button as training-list-direction-toggle (live tap pairs, shared list header); "
+                                   "the button is inside the rect on the サポートアイドル編成 frame of 2026-12-31"}
 # 絞り込み by idol: the popup of the training list, the 283 pickers and the 带书 picker (same rects).
 FILTER_INTENTS = {"open": "picker_filter_open", "reset": "picker_filter_reset", "tick": "picker_filter_idol",
                   "apply": "picker_filter_apply", "cancel": "picker_filter_cancel", "down": "picker_filter_scroll_down",
@@ -116,7 +123,7 @@ FILTER_RECTS = {"open": (826, 110, 86, 26), "reset": (586, 606, 110, 36), "tick"
                 "up": (1060, 300, 30, 40)}
 FILTER_WHEEL = {FILTER_INTENTS["down"]: -120, FILTER_INTENTS["up"]: 120}
 FILTER_WAITS = 8                 # frames the filtered list may take to show 絞り込みON and settle
-PICKER_INTENTS = TILE_INTENTS + tuple(SCROLL_INTENTS.values()) + (SORT_OPEN_INTENT,)
+PICKER_INTENTS = TILE_INTENTS + tuple(SCROLL_INTENTS.values()) + (SORT_OPEN_INTENT, DIRECTION_INTENT)
 
 
 def load_verified(path: Path | None = None) -> dict[str, str]:
@@ -299,7 +306,9 @@ def next_slot(cards: Mapping[str, Any] | None, expected: Mapping[str, str], done
         return None
 
     # The first wrong slot in EDIT_ORDER whose wanted idol is not elsewhere in the unit (e.g. a new S card of the idol
-    # that is the old P: replace the P first); when every wrong slot clashes, stop.
+    # that is the old P: replace the P first). When every wrong slot clashes (2026-12-31 live: S2 and the guest held each
+    # other's card) the first one is picked anyway: the game swaps the two cards (283 Stage S07, S1/S2) or asks once and
+    # empties the other slot (IdolPickerConfirm), which still has to change and is read and filled afterwards.
     slot = next((s for s in wrong if clash(s) is None), wrong[0])
     card = expected[slot]
     if slot in done:
@@ -307,7 +316,7 @@ def next_slot(cards: Mapping[str, Any] | None, expected: Mapping[str, str], done
     if len(done) >= MAX_EDITS:
         return {"action": "stop", "reason": "team_edit_budget", "edits": len(done)}
     other = clash(slot)
-    if other is not None:
+    if other is not None and (other in done or other not in wrong):
         return {"action": "stop", "reason": "team_edit_idol_in_other_slot", "slot": slot, "other": other, "card": card}
     todo = {s: expected[s] for s in wrong if s not in done}
     return {"action": "edit", "slot": slot, "card": card, "states": states, "todo": todo}
@@ -552,6 +561,34 @@ def new_sort_state() -> dict:
     """Run-level sort state of the サポート picker (kept across visits: the game saves the sort)."""
     return {"phase": None, "want": None, "cell": None, "changes": 0, "visit_changes": {}, "original": None,
             "current": None, "waits": 0}
+
+
+def direction_step(sort: dict, visit: dict, reading: Mapping[str, Any], wanted, verified=None) -> dict | None:
+    """The サポート picker is read from high to low: a list left in ▲昇順 is switched once, before the scan of a visit.
+    {"action": "tap"} | {"action": "wait"} until the ▼降順 list stands still on two frames | None = scan. A header that
+    does not change after the tap leaves the scan on the order shown (every order is scanned to its end)."""
+    from agent.core import picker_sort as ps
+    verified = VERIFIED_INTENTS if verified is None else verified
+    way = getattr(ps.header_from(reading.get("picker_header")), "direction", None)
+    settled = reading.get("picker_offset") is not None and reading.get("picker_scrollbar") != "loading"
+    if sort.get("direction") == "sent":
+        sig = _signature(reading) if way == "desc" and settled else None
+        if sig is not None and sort.get("direction_sig") == sig:
+            sort.update(direction="done", waits=0)
+            return None
+        sort["direction_sig"], sort["waits"] = sig, sort["waits"] + 1
+        if sort["waits"] <= SORT_WAITS:
+            return {"action": "wait", "reason": "picker_direction_applying"}
+        sort.update(direction="failed", waits=0)
+        return None
+    if sort.get("direction") or way != "asc" or not settled or visit["scrolls"] or visit["pending"] is not None \
+            or DIRECTION_INTENT not in verified:
+        return None
+    if all(find_tile(reading.get("picker_tiles"), reading["picker_offset"], None, str(card), verified).get("verified")
+           is True for card in wanted):
+        return None                     # every wanted card is already on this screen
+    sort.update(direction="sent", direction_sig=None, waits=0)
+    return {"action": "tap", "intent": DIRECTION_INTENT}
 
 
 def sort_step(sort: dict, visit: dict, reading: Mapping[str, Any], card: str, remaining, attributes,

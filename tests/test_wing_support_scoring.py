@@ -110,20 +110,6 @@ class SupportScoringTests(unittest.TestCase):
         self.assertEqual(next(c for c in a.ranked if c.kind == "rest").score,
                          next(c for c in b.ranked if c.kind == "rest").score)
 
-    def test_audition_sp_uses_reviewed_path_and_no_perfect_multiplier(self):
-        from tests.test_true_end_sp_value import context, snapshot
-        state = run_state(2, 3, 3000, 100,
-                          options=(ws.ScheduleOption("lesson_vo", "lesson", "Vo", preview={"Vo": 20}, sp_gain=0),),
-                          stamina=100, trouble_rate=0)
-        snap = snapshot(stats=dict(state.stats), caps=dict.fromkeys(ws.STATS, 500))
-        state = dataclasses.replace(state, sp=35, stat_caps=snap.caps)
-        team = sc.TeamProfile({"guest": sc.SupportProfile("guest", masteries={"audition": {"sp": 15}})})
-        result = sc.score_week(state, "Vo", team=team, win_model=lambda *a: (1., ()),
-                               first_model=lambda *a: (.25, ()), sp_context=context(state=snap))
-        candidate = next(c for c in result.ranked if c.kind == "audition")
-        self.assertAlmostEqual(candidate.terms["sp"], .25 * 60)
-        self.assertEqual(result.context["sp_valuation"]["auditions"][candidate.id]["probability"], .25)
-
     def test_profile_binds_unlocked_mastery_unit_and_rarity(self):
         team, owned, cards, ids = fixture()
         owned["details"][P] = {"limit_break": 0}

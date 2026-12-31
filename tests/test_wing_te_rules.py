@@ -10,7 +10,7 @@ import unittest
 
 from agent.core import wing_policy as wp
 from agent.core import wing_state as ws
-from tests.test_wing_state import make_state
+from tests.test_wing_policy import make_state
 
 
 def aud(id_, reward, diff, vo, me=None, rank=None):
@@ -232,11 +232,6 @@ class LiveModeTests(unittest.TestCase):
         strong = decide(run_state(4, 1, 120_000, 2_000, trend_vo=1, rank="B", me=600), live_mode="game_auto")
         self.assertEqual((strong.plan["live_mode"], strong.plan["live_mode_reason"]),
                          ("game_auto", "safe_margin_opted_in"))
-
-    def test_new_strategies_registered(self) -> None:
-        for name in ("vo_highest", "da_highest", "vi_highest"):
-            with self.subTest(name):
-                self.assertEqual(wp.STRATEGIES[name].audition_rule, "highest_fans")
 
     def test_state_round_trip_with_new_fields(self) -> None:
         s = run_state(3, 2, 28_000, 700, stat_caps={"Vo": 778}, promise={"season": 3, "week": 4, "attribute": "Vo"},

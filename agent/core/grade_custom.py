@@ -109,7 +109,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
                        + ("_with_uncertain" if state.uncertain else ""))
 
     def rights(self, context, image, where):
-        text = self.vision(context).number(image, gt.RIGHTS_FIELDS[where], "light", gt.RIGHTS_PATTERN)
+        text = tc.rights_text(self.vision(context), image, gt.RIGHTS_FIELDS[where], gt.RIGHTS_PATTERN)
         return text, tc.ratio(text)
 
     def back_disabled(self, context, image):
@@ -118,8 +118,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
 
     def unit_texts(self, context, image):
         vision = self.vision(context)
-        title = vision.text(image, gt.TEXT_BOXES["unit_title"])
-        notice = vision.text(image, gt.TEXT_BOXES["unit_notice"])
+        title = tc.text_as(vision, image, gt.TEXT_BOXES["unit_title"], gt.is_unit_title)
+        notice = tc.text_as(vision, image, gt.TEXT_BOXES["unit_notice"], gt.is_unit_notice)
         text, rights = self.rights(context, image, "unit")
         return title, notice, text, rights
 
@@ -359,8 +359,8 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             if wanted != run.config.difficulty:
                 return False  # another difficulty node; only the configured one may match
             vision = self.vision(context)
-            title = vision.text(image, gt.TEXT_BOXES["difficulty_title"])
-            prompt = vision.text(image, gt.TEXT_BOXES["difficulty_prompt"])
+            title = tc.text_as(vision, image, gt.TEXT_BOXES["difficulty_title"], gt.is_difficulty_title)
+            prompt = tc.text_as(vision, image, gt.TEXT_BOXES["difficulty_prompt"], gt.prompt_cost)
             text, rights = self.rights(context, image, "difficulty")
             box = gt.checkbox_state(image)
             reasons = gt.difficulty_reasons(run.config, wanted, title, prompt, rights, run.rights, checkbox=box)
@@ -442,13 +442,14 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         if wanted != (run.config.difficulty if node_layout == 4 else gt.rehearsal_fallback(run.config.difficulty)):
             return False
         vision = self.vision(context)
-        layout = gt.rehearsal_layout(vision.text(image, gt.REHEARSAL_BUTTON_BOXES_4["Very Hard"]))
+        layout = gt.rehearsal_layout(tc.text_as(vision, image, gt.REHEARSAL_BUTTON_BOXES_4["Very Hard"],
+                                                  gt.parse_rehearsal_button))
         if layout != node_layout:
             return False
-        title = vision.text(image, gt.TEXT_BOXES["difficulty_title"])
-        prompt = vision.text(image, gt.TEXT_BOXES["difficulty_prompt"])
+        title = tc.text_as(vision, image, gt.TEXT_BOXES["difficulty_title"], gt.is_difficulty_title)
+        prompt = tc.text_as(vision, image, gt.TEXT_BOXES["difficulty_prompt"], gt.prompt_cost)
         boxes = gt.REHEARSAL_BUTTON_BOXES_4 if layout == 4 else gt.REHEARSAL_BUTTON_BOXES
-        button_label = vision.text(image, boxes[wanted])
+        button_label = tc.text_as(vision, image, boxes[wanted], gt.parse_rehearsal_button)
         text, rights = self.rights(context, image, "difficulty")
         box = gt.checkbox_state(image)
         run.spend_override = (gt.REHEARSAL_SPEND_ACTIONS_4 if layout == 4 else gt.REHEARSAL_SPEND_ACTIONS)[wanted]
@@ -673,7 +674,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
         if run.unit_edit != "open_sent":
             return stop("unit_edit_page_unexpected:" + str(run.unit_edit))
         vision = self.vision(context)
-        shown_text = vision.text(image, gt.UNIT_EDIT_BOXES["shown"])
+        shown_text = tc.text_as(vision, image, gt.UNIT_EDIT_BOXES["shown"], gt.parse_unit_edit)
         shown = gt.parse_unit_edit(shown_text)
         if shown is None:
             run.unit_edit_unread += 1
@@ -687,7 +688,7 @@ class GradeRuntime(LiveMixin, task_custom.TaskRuntime):
             run.unit_edit_next = ("back",)
             return False
         if run.unit_edit_taps["tab"] == 0:
-            page = gt.parse_unit_page(vision.text(image, gt.UNIT_EDIT_BOXES["first_tab"]))
+            page = gt.parse_unit_page(tc.text_as(vision, image, gt.UNIT_EDIT_BOXES["first_tab"], gt.parse_unit_page))
             want_page, slot = divmod(want - 1, gt.UNIT_TABS)
             if page == want_page:
                 run.unit_edit_frames = 0

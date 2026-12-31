@@ -16,7 +16,7 @@ from agent.core.team_slot_rules import identity  # noqa: E402
 from agent.core.true_end.models import Ownership  # noqa: E402
 from agent.core.true_end.team_v2 import search  # noqa: E402
 from agent.core.true_end.team_v2_cores import merge_cores, shortlist_from_cores  # noqa: E402
-from test_team_v2_constraints import AKANE, HAZUKI, P, S, box, card  # noqa: E402
+from test_team_v2_constraints import AKANE, P, box, card
 
 
 class CoreTests(unittest.TestCase):

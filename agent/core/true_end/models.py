@@ -67,6 +67,7 @@ class LiveSkill:
     # "Excellent N倍アピール" (DB effect attribute "excellent"): one appeal of N times on the targeted judge's
     # attribute that always counts as Excellent.  0 = none. (Excellent appeal, 2026-10-07).
     excellent: float = 0
+    reach: float = 1.0          # > 1: a 「全観客に」 appeal (team ratings only; an audition is played on one judge)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> LiveSkill:
@@ -85,7 +86,8 @@ class LiveSkill:
                    integer(value.get("unlock_level", 1), "unlock_level", minimum=1),
                    buff_attr, number(value.get("buff_amount", 0), "buff_amount"),
                    integer(value.get("buff_turns", 0), "buff_turns"), heal,
-                   tuple(value.get("unsupported", ())), excellent)
+                   tuple(value.get("unsupported", ())), excellent,
+                   number(value.get("reach", 1.0), "reach"))
 
 
 @dataclass(frozen=True)
