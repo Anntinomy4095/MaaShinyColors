@@ -77,6 +77,7 @@ class TeamRuleTests(unittest.TestCase):
                 for team in (best, *others):
                     if team.get("status", "ok") == "ok" and team.get("p_card"):
                         built += 1
+                        self.assertEqual(team_rule_problems({"P": team["p_card"], **{f"S{i}": c for i, c in enumerate(team["s_cards"], 1)}}, scenario="283"), [])
                         # 七草はづき and other support characters are ordinary support cards in the 283 Stage
                         s = team["s_cards"]
                         idols = [cards[c]["idol"] for c in (team["p_card"], *s)]

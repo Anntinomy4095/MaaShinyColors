@@ -340,13 +340,13 @@
     "SC.Produce.Config.Wing.SpecialS3": {
         "recognition": "DirectHit",
         "attach": {
-            "special_s3": true
+            "special_s3": false
         }
     },
     "SC.Produce.Config.Wing.SpecialS4": {
         "recognition": "DirectHit",
         "attach": {
-            "special_s4": true
+            "special_s4": false
         }
     }
 }

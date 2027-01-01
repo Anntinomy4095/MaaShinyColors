@@ -208,6 +208,12 @@ class Watcher:
             unit = reader.read_formation(frame, self.read)
             if unit is not None:
                 readings["formation_unit"] = unit
+        elif screen == "entry":
+            from agent.core.stage283_auto_read import BOX_HEADER, read_stage_select, text
+            from agent.core.stage283_effects import match_name
+            if text(self.read, frame, BOX_HEADER).startswith("ステージ選択"):
+                stage = read_stage_select(frame, self.read)
+                readings["stage_select"] = dict(stage, insight=match_name(stage["insight"] or "", self.catalog))
         elif screen == "popup" and detection.title == "心得詳細":
             readings["insight_detail"] = reader.read_insight_detail(frame, self.read, self.catalog)
         elif screen == "popup" and detection.title == "サポートアイドル詳細":

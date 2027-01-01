@@ -7,7 +7,9 @@ A limited audition is only a bonus (「容易输」「S4补TE不要加」「如�
 target and the route never depends on it. Every season's ordinary auditions still reach the season target (gate +
 route target, 500k in S4 for TE) by themselves; a win simply leaves later seasons fewer ordinary wins to plan from
 the real fans, a loss changes nothing. ``season_plan`` says, per week, whether this season's limited audition is in
-the plan (the user's per-season setting ``seasons``, default all):
+the plan (the user's per-season setting ``seasons``). The setting starts with S1 and S2 on (guides in the
+research doc): on the True End route an S1 win saves one later ordinary audition and an S2 win two; S3 pays the same
+fans as the ordinary one and S4 comes after the 500k are reached, so both save none and are left to the user:
 
 * weeks before the final week: ``reserve`` (plan the ordinary auditions one week earlier so the final week stays
   free) only when the ordinary route of the static table (``season_wins``) fits in ``weeks_left - 1`` weeks with

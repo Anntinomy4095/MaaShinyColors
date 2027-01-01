@@ -591,6 +591,12 @@ def end_summary_of(summary):
     return found
 
 
+def true_end_reached(summary):
+    """The W.I.N.G. run ended with its P card's True End (produce_end: 優勝 with the fans, or the True End story seen)."""
+    end = (end_summary_of(summary) or {}).get("summary") or {}
+    return end.get("true_end") is True and end.get("scenario") != "halo"
+
+
 def publish_end_summary(summary, path=END_SUMMARY_MODULE, now=None):
     """Write the end payload for the UI result view (ui/components/produce-end.js; local, gitignored; the host copies
     it into its ui folder after the run). Display only: nothing in it authorises any action."""
@@ -691,6 +697,8 @@ def stage283_run_config(profile, *, allow_stage283_spend=False, previous_team=No
         option["role_target"] = raw["role_target"]
     if type(raw.get("route")) is int and 0 <= raw["route"] <= 4:
         option["stage_route"] = raw["route"]
+    if raw.get("stage") == "event":
+        option["stage_event"] = True
     if isinstance(raw.get("groups"), list):
         groups = sorted({g for g in raw["groups"] if type(g) is int and 1 <= g <= 3})
         if groups:
@@ -1008,6 +1016,13 @@ def wing_main(args, *, run=None, sleep=None, clock=None, ledger=None):
             segments, last, verdict, why, knowhow_after = _wing_run(args, config, control, run, sleep, clock, deadline,
                                                                     ws, keep=keep, plan=planned > 1)
             played.append(last)
+            try:
+                if true_end_reached(last):
+                    from agent.core.card_scan_actions import drop_true_end
+
+                    drop_true_end(info.get("p_card"))
+            except Exception as exc:  # display data only; never changes the run result
+                print(json.dumps({"true_end_list_error": str(exc)[:200]}), file=sys.stderr)
             hits = ws.target_hits(knowhow_after)
             if planned > 1 and hits:
                 loop_why = "target_hit"

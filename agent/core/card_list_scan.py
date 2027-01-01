@@ -218,7 +218,9 @@ def read_scrollbar(image_rgb) -> Scrollbar:
     runs.append((start, prev))
     s, e = max(runs, key=lambda r: r[1] - r[0])
     thumb_top, thumb_bottom = int(s + top + y0), int(e + top + y0)
-    if thumb_bottom - thumb_top > 300:          # the whole track is white: the list is (re)loading
+    # The whole track is white: the list is (re)loading. A filtered list of a page and a half has a thumb of 314 px
+    # (live 2027-01-02, y 191..504): length alone made it "loading", then "fits on the screen".
+    if thumb_top <= THUMB_TOP_AT_TOP and thumb_bottom >= THUMB_BOTTOM_AT_END:
         return Scrollbar("loading", thumb_top, thumb_bottom)
     return Scrollbar("ok", thumb_top, thumb_bottom)
 

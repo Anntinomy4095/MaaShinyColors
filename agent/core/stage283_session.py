@@ -29,6 +29,7 @@ def empty_session() -> dict:
     return {
         "version": VERSION,
         "insights": [],             # game names in screen order (left to right); None = slot seen, name unread
+        "start_insight": None,      # 心得 the stage chosen on ステージ選択 starts with (event stage), until the run begins
         "insight_count": None,      # owned count last shown by the game (battle top bar, 自主練, 所持心得)
         "stage_rules": {"confirm_max": None, "confirm_exact": None, "effect_text": None},
         "targets": {"lesson": None, "stage": None},  # {"success": n, "great": n|None} from the week board
@@ -99,6 +100,8 @@ def _valid(data) -> dict:
     if isinstance(insights, list) and len(insights) <= MAX_INSIGHTS and all(
             item is None or isinstance(item, str) for item in insights):
         session["insights"] = list(insights)
+    if isinstance(data.get("start_insight"), str):
+        session["start_insight"] = data["start_insight"]
     for key in ("insight_count", "week", "season"):
         if type(data.get(key)) is int and data[key] >= 0:
             session[key] = data[key]
@@ -229,10 +232,17 @@ def _worse_effect(session: dict, rules: dict) -> bool:
 def apply(session: dict, screen: str, readings: dict) -> dict:
     """Return the session updated by one frame's positive readings (pure; the caller saves)."""
     session = copy.deepcopy(session)
+    stage = readings.get("stage_select")
+    if stage and stage.get("kind"):
+        session["start_insight"] = stage.get("insight")
+        return session
     if screen == "formation" and readings.get("formation_source") == "unit_select":
         # The pre-run unit selection (ステージ選択 > ユニット編成) starts a new run.
+        start = session["start_insight"]
         if session["insights"] or session["season"] is not None:
             session = new_run(session)
+        if start:
+            session.update(start_insight=start, insights=[start], insight_count=1)
         session["formation"] = {"source": "unit_select"}
         # Switching unit tabs can leave a partial frame. Never carry the previous unit into the new run.
         session["unit"] = _valid_unit(readings.get("formation_unit"))
@@ -257,6 +267,7 @@ def apply(session: dict, screen: str, readings: dict) -> dict:
             session["targets"] = empty_session()["targets"]
         if season is not None:
             session["season"] = season
+            session["start_insight"] = None
         if board.get("week") is not None:
             session["week"] = board["week"]
         targets = board.get("targets")

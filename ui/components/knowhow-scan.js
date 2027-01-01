@@ -8,6 +8,7 @@
 import { h, jaText } from "./dom.js";
 import { factLine } from "./common.js";
 import { BLOCKER_TEXT as CARD_BLOCKER_TEXT, reasonText as cardReasonText, gateTitle } from "./card-scan.js";
+import { closableNote } from "./scan-note.js";
 
 const CODE = /^[a-z_]{1,40}(?::[a-z0-9,-]{1,200})?$/;
 const SAFE = /^[A-Za-z0-9_:.,-]{1,80}$/;
@@ -185,8 +186,8 @@ export function updateKnowhowScanProgress(root, scan) {
 export function knowhowScanResultNote(scan, { developer = false } = {}) {
   const pending = resumeProgressLabel(scan?.pending_resume);
   if (scan?.state === "idle" && pending) {
-    return h("p", { class: "card-scan-note small tone-warning", role: "status", dataset: { knowhowScanNote: "pending_resume" } },
-      jaText(`上次扫描未完成（已读 ${pending} 本），再次扫描将从断点继续。`));
+    return closableNote(h("p", { class: "card-scan-note small tone-warning", role: "status", dataset: { knowhowScanNote: "pending_resume" } },
+      jaText(`上次扫描未完成（已读 ${pending} 本），再次扫描将从断点继续。`)), `knowhow-resume:${pending}`, { keep: true });
   }
   if (!scan || scan.state !== "finished") return null;
   const reason = reasonText(scan.reason);
@@ -211,8 +212,8 @@ export function knowhowScanResultNote(scan, { developer = false } = {}) {
   const review = Number.isFinite(scan.needs_review) && scan.needs_review > 0 ? `其中 ${scan.needs_review} 本需要你确认。` : "";
   const folder = developer && typeof scan.frames_folder === "string" && SAFE.test(scan.frames_folder)
     ? `存图：dev_assets/private/knowhow-scan/${scan.frames_folder}` : "";
-  return h("p", { class: `card-scan-note small tone-${tone}`, role: "status", dataset: { knowhowScanNote: scan.outcome || "" } },
-    jaText(text), review ? jaText(review) : null, folder ? h("span", { class: "muted num" }, ` ${folder}`) : null);
+  return closableNote(h("p", { class: `card-scan-note small tone-${tone}`, role: "status", dataset: { knowhowScanNote: scan.outcome || "" } },
+    jaText(text), review ? jaText(review) : null, folder ? h("span", { class: "muted num" }, ` ${folder}`) : null), `knowhow:${scan.finished_seq ?? ""}:${scan.outcome || ""}`);
 }
 
 // ----------------------------------------------------------------------------------------------- 自动卖书 → 书库

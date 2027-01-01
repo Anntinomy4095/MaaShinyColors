@@ -251,6 +251,64 @@ class BattleTests(unittest.TestCase):
         self.assertIsNone(memory["pending"])
         self.assertEqual(memory["last_done"]["action"], "confirm")
 
+    BURST = {"tap_burst": True}
+
+    def test_a_row_of_cards_is_tapped_on_one_frame_and_checked_together(self):
+        tap, memory = settle(battle_state(selected=(5,)), options=self.BURST)
+        self.assertEqual([(c["index"], c["selected"]) for c in tap["expect"]["burst"]], [(5, False), (0, True), (2, True)])
+        self.assertEqual(tap["targets"][0], tap["expect"]["burst"][0]["target"])
+        self.assertNotIn("batch", tap["expect"])
+        decision, memory = step(battle_state(selected=(0,), t=1.0), memory, self.BURST)      # still moving
+        self.assertEqual(decision["reason"], "verify:tap_card")
+        decision, memory = settle(battle_state(selected=(0, 2), t=1.5), memory, self.BURST)
+        self.assertEqual(decision["action"], "confirm")
+
+    def test_a_card_missed_by_the_row_is_put_right_one_at_a_time(self):
+        state = battle_state(advice={"kind": "play", "cards": [0, 2, 3]})
+        _, memory = settle(state, options=self.BURST)
+        for t in (1.0, 2.0, 3.0):                       # one tap of the three was not taken
+            left = battle_state(selected=(0,), t=t, advice=state["advice"])
+            decision, memory = step(left, memory, self.BURST)
+        self.assertEqual(decision["reason"], "replan:tap_card")
+        decision, memory = step(dict(left, t=3.5), memory, self.BURST)
+        self.assertEqual((decision["expect"]["index"], "burst" in decision["expect"]), (2, False))
+        self.assertEqual([item["expect"]["index"] for item in decision["expect"]["batch"]], [3])
+        done = battle_state(selected=(0, 2, 3), t=5.0, advice=state["advice"])
+        decision, memory = settle(dict(done, t=6.0), step(battle_state(selected=(0, 2), t=5.0, advice=state["advice"]), memory, self.BURST)[1],
+                                  self.BURST)
+        self.assertEqual(decision["action"], "confirm")
+        self.assertNotIn("blocked_cards", memory)
+
+    def test_a_row_moving_a_linked_pair_finds_the_link(self):
+        """The stage title was not read: both cards of one rank move with one tap, so the row undoes itself."""
+        def frame(selected, t):
+            s = battle_state(selected, screen="battle_stage", advice={"kind": "play", "cards": [0, 1]}, t=t)
+            s["battle"]["hand"][1]["rank"] = s["battle"]["hand"][0]["rank"]
+            return s
+        tap, memory = settle(frame((), 0.0), options=self.BURST)
+        self.assertEqual(len(tap["expect"]["burst"]), 2)
+        for t in (1.5, 2.2, 3.0):
+            decision, memory = step(frame((), t), memory, self.BURST)
+        self.assertEqual(decision["reason"], "replan:tap_card")
+        decision, memory = step(frame((), 3.5), memory, self.BURST)
+        self.assertEqual(decision["expect"]["index"], 0)
+        decision, memory = settle(frame((0, 1), 5.0), memory, self.BURST)
+        self.assertEqual(decision["action"], "confirm")
+
+    def test_a_row_of_taps_on_a_hand_that_stays_unread_pauses(self):
+        _, memory = settle(battle_state(), options=self.BURST)
+        covered = {"screen": "unknown", "t": 8.0, "targets": {"page": None, "buttons": {}}}
+        decision, memory = step(covered, memory, self.BURST)
+        self.assertEqual(decision["reason"], "verify:tap_card")
+        decision, _ = step(dict(covered, t=14.0), memory, self.BURST)
+        self.assertEqual((decision["kind"], decision["reason"]), ("pause", "no_change:tap_card"))
+
+    def test_linked_ranks_and_a_single_card_are_never_tapped_in_a_row(self):
+        linked = battle_state(screen="battle_stage", advice={"kind": "play", "cards": [0, 1]})
+        linked["session"]["stage_rules"]["effect_text"] = "選んだフォトカードと同ランクのフォトカードが強制的に選択される"
+        for state in (linked, battle_state(advice={"kind": "play", "cards": [3]})):
+            self.assertNotIn("burst", settle(state, options=self.BURST)[0]["expect"])
+
     def test_stray_raised_card_is_lowered_first(self):
         decision, _ = settle(battle_state(selected=(5,)))
         self.assertEqual((decision["action"], decision["expect"]["index"], decision["expect"]["selected"]),
@@ -1170,6 +1228,17 @@ class BoardAndEntryTests(unittest.TestCase):
         self.assertEqual(decision2["action"], "start_plan")
         self.assertNotEqual(decision2["expect"].get("plan"), "add")
 
+    def test_cards_are_added_in_the_only_free_week_before_the_last_stage(self):
+        def plan(week=1, exp=700, count=4, mental=400, **memory):
+            st = board("board_plan", PLANS, "eigyo", season=4, mental=mental)
+            st["targets"]["exp"] = exp
+            st["session"].update(week=week, insights=["ポジション：星と月"], insight_count=count)
+            return auto.plan_board(st, auto.options_of({}), memory)
+        self.assertEqual(plan()["expect"]["selected"], "add")
+        for other in (plan(week=2), plan(week=None), plan(exp=599), plan(count=3), plan(card_add_season=4)):
+            self.assertEqual((other["action"], other["expect"].get("plan")), ("start_plan", None))    # 営業
+        self.assertEqual(plan(mental=100)["expect"]["selected"], "rest")
+
     def test_entry_reaches_the_stamina_dialog_only_through_our_own_steps(self):
         units = {f"unit_{n}": [20 + 112 * (n - 1), 85, 110, 40] for n in range(1, 11)}
         units["decide"] = [1100, 640, 160, 50]
@@ -1451,6 +1520,127 @@ class BoardAndEntryTests(unittest.TestCase):
         slot = ex.choose_slot(decision["action"], decision["targets"][0])
         self.assertIsNotNone(slot)
         self.assertEqual(slot.id, "stage283-end-group2")
+
+
+class StageSelectTests(unittest.TestCase):
+    """ステージ選択 with a limited event stage next to the ordinary one."""
+
+    def turn(self, kinds, shown, event, limit=12):
+        """Play the page with ``kinds[n-1]`` the stage on page n until 次へ; the pages visited."""
+        memory, t, pages = None, 0.0, [shown]
+        for _ in range(limit * 3):
+            t += 1.0
+            buttons = {"next": [1100, 640, 160, 50]}
+            if shown < len(kinds):
+                buttons["stage_page_next"] = [945, 335, 30, 40]
+            if shown > 1:
+                buttons["stage_page_prev"] = [300, 335, 30, 40]
+            page = (shown, len(kinds)) if len(kinds) > 1 else None
+            state = {"screen": "entry", "t": t, "session": {},
+                     "targets": {"page": "stage_select", "buttons": buttons,
+                                 "stage": {"page": page, "kind": kinds[shown - 1], "insight": None}}}
+            decision, memory = step(state, memory, {"stage_event": event})
+            if decision["kind"] != "act":
+                continue
+            if decision["action"] == "entry_next":
+                return pages
+            self.assertEqual(decision["action"], "stage_page")
+            shown = decision["expect"]["shown"]
+            pages.append(shown)
+        self.fail(pages)
+
+    def test_the_wanted_stage_is_turned_to_from_either_page(self):
+        two = ["normal", "event"]
+        self.assertEqual(self.turn(two, 1, True), [1, 2])
+        self.assertEqual(self.turn(two, 2, True), [2])
+        self.assertEqual(self.turn(two, 1, False), [1])
+        self.assertEqual(self.turn(two, 2, False), [2, 1])      # the game keeps the stage of the last run
+        self.assertEqual(self.turn(["normal", "event", "normal"], 1, True), [1, 2])
+
+    def test_without_an_event_stage_the_ordinary_one_is_taken(self):
+        self.assertEqual(self.turn(["normal"], 1, True), [1])
+        self.assertEqual(self.turn(["normal", "normal"], 1, True)[-1:], [2])
+
+    def test_an_unread_page_does_not_start_the_other_stage(self):
+        for stage, event in (({"page": (1, 2), "kind": None}, False), ({"page": None, "kind": "event"}, False)):
+            state = {"screen": "entry", "session": {}, "targets": {
+                "page": "stage_select", "buttons": {"next": [1100, 640, 160, 50]}, "stage": stage}}
+            memory = None
+            for i in range(12):
+                decision, memory = step(dict(state, t=float(i)), memory, {"stage_event": event})
+                self.assertEqual(decision["kind"], "wait", (stage, i))
+
+    def test_the_real_pages(self):
+        folder, model = ROOT / "dev_assets" / "private" / "stage283" / "stage-select", private_dir("models/ppocr_v6_small")
+        if not (folder / "event.png").is_file() or model is None or not (model / "rec.onnx").is_file():
+            self.skipTest("private ステージ選択 frames or OCR model not available")
+        import tempfile
+
+        import numpy as np
+        from PIL import Image
+        from agent.core import stage283_auto_read as ar, stage283_effects, stage283_exec as ex
+        from agent.core.stage283_session import SessionStore
+        sys.path.insert(0, str(ROOT / "tools"))
+        from tools import stage283_watch_worker as worker
+
+        read = worker.CachedReader(worker.maa_line_reader(model))
+        want = {"plain": ((1, 2), "normal", None), "event": ((2, 2), "event", "繋がる心")}
+        with tempfile.TemporaryDirectory() as tmp:
+            watcher = worker.Watcher(read, SessionStore(Path(tmp) / "session.json"), stage283_effects.load_catalog())
+            for name in ("plain", "event", "unit", "plain", "unit"):
+                with Image.open(folder / f"{name}.png") as im:
+                    frame = np.asarray(im.convert("RGB"))
+                state = watcher.state(frame)
+                targets = ar.read_targets(frame, read, state)
+                if name == "unit":      # the run starts with the 心得 of the stage chosen before
+                    self.assertEqual(state["session"]["insights"], started)
+                    continue
+                stage = targets["stage"]
+                self.assertEqual((stage["page"], stage["kind"]), want[name][:2])
+                started = [want[name][2]] if want[name][2] else []
+                for event in (False, True):
+                    decision, _ = settle(dict(state, targets=targets, t=1.0), options={"stage_event": event})
+                    self.assertEqual(decision["action"], "entry_next" if event == (name == "event") else "stage_page")
+                    self.assertIsNotNone(ex.choose_slot(decision["action"], decision["targets"][0]))
+
+
+class SixInsightTests(unittest.TestCase):
+    """The event stage starts with a 心得 that cannot be forgotten and has six slots (live 2027-01-02)."""
+
+    def test_the_locked_one_is_never_opened_or_forgotten(self):
+        def first_look(locked):
+            # Names unread after a resume: the held cards are looked at one by one.
+            offer = jishuren_state([{"selected": True, "cost": 400}],
+                                   {"name": "複雑なテクニック", "verdict": "full", "tier": "good", "rank": 7, "multiply": True},
+                                   exp=500, count=6, slots=6)
+            offer["targets"]["owned_locked"] = locked
+            decision, _ = settle(offer)
+            return decision["action"], decision["expect"].get("index")
+
+        self.assertEqual(first_look([]), ("select_owned", 0))
+        self.assertEqual(first_look([0]), ("select_owned", 1))
+
+    def test_native_page_of_six(self):
+        folder = ROOT / "dev_assets" / "private" / "stage283" / "six-insights"
+        model = private_dir("models/ppocr_v6_small")
+        if not (folder / "sixth.png").is_file() or model is None or not (model / "rec.onnx").is_file():
+            self.skipTest("private 自主練 frames or OCR model not available")
+        import numpy as np
+        from PIL import Image
+        from agent.core import stage283_auto_read as ar, stage283_exec as ex, stage283_read
+        from tools import stage283_watch_worker as worker
+
+        read = worker.CachedReader(worker.maa_line_reader(model))
+        for name, selected in (("locked", None), ("sixth", 5)):
+            with Image.open(folder / f"{name}.png") as im:
+                frame = np.asarray(im.convert("RGB"))
+            got = stage283_read.read_jishuren(frame, read)
+            self.assertEqual((got["insight_count"], got["insight_max"]), (6, 6))
+            targets = ar.read_targets(frame, read, {"screen": "jishuren"})
+            self.assertEqual((targets["owned_locked"], targets["owned_selected"]), ([0], selected))
+        self.assertEqual(targets["forget_refund"], 100)
+        self.assertEqual(ex.choose_slot("forget", targets["buttons"]["forget"]).name, "Jishuren.Forget6")
+        self.assertEqual(ex.choose_slot("select_owned", auto.owned_target(5)).name, "Jishuren.Owned6")
 
 
 class SelectionMarkTests(unittest.TestCase):

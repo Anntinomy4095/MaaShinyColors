@@ -106,10 +106,7 @@ class NativeGenericTrainingTests(unittest.TestCase):
             self.replay()
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
+BADGED_CONFIRM = 'dev_assets/private/benefit-notice/confirm.png'
 PLAIN_CONFIRM = 'dev_assets/private/training-confirm-plain-20261031/confirm-no-campaign.png'
 
 
@@ -122,3 +119,31 @@ class ConfirmWithoutCampaignBubbleTests(unittest.TestCase):
             self.assertTrue(probe.hits(frame, 'SC.Training.Anchor.Confirm.Start'), frame)
         self.assertTrue(probe.hits(PLAIN_CONFIRM, 'SC.Training.ConfirmShell.Guard'))
         self.assertTrue(probe.hits(PLAIN_CONFIRM, 'SC.Training.Anchor.Confirm.BronzeTicket'))
+        self.assertFalse(probe.hits('dev_assets/private/benefit-notice/after.png', 'SC.Training.Anchor.Confirm.Start'))
+
+    @unittest.skipUnless(maa_probe.maa_ready(BADGED_CONFIRM), '需要 2027-01-01 训练确认截图')
+    def test_start_anchor_when_the_campaign_badge_covers_its_first_line(self):
+        probe = maa_probe.NodeProbe()
+        self.assertTrue(probe.hits(BADGED_CONFIRM, 'SC.Training.ConfirmShell.Guard'))
+        self.assertTrue(probe.hits(BADGED_CONFIRM, 'SC.Training.Anchor.Confirm.OnlyBronzeOne'))
+
+
+BADGED = 'dev_assets/private/issue-20270101/training-badge.png'
+
+
+@unittest.skipUnless(maa_probe.maa_ready(BADGED, ZERO, ONE, AFTER, CONFIRM), '需要训练原生截图、Maa与私有模板包')
+class SubmitUnderCampaignBadgeTests(unittest.TestCase):
+    def test_the_badge_over_the_button_does_not_hide_it(self):
+        """2027-01-01: 「大成功発生中！あと3回」 covers the top of 「トレーニング」; the button template alone scored 0.907."""
+        probe = maa_probe.NodeProbe()
+        submit = 'SC.Training.Anchor.One.Submit'
+        self.assertFalse(probe.hits(BADGED, submit + '.Plain'))
+        for frame in (BADGED, ONE, b5.ONE):
+            self.assertTrue(probe.hits(frame, submit + '.Text'), frame)
+            self.assertTrue(probe.hits(frame, submit), frame)
+        for frame in (ZERO, AFTER, b5.ZERO, CONFIRM):      # greyed out, or dimmed behind the dialog
+            self.assertFalse(probe.hits(frame, submit), frame)
+
+
+if __name__ == '__main__':
+    unittest.main()

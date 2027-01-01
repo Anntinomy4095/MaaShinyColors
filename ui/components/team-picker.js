@@ -12,11 +12,14 @@ import { gameAssets, idolNumber, badgeIcon, attrIconKey, cardArt } from "./game-
 import { openGridPicker, pickerButton } from "./card-picker.js";
 import { idolWords, specialtyWords } from "./name-fold.js";
 import { ownedCards } from "./team-store.js";
+import { trueEndRead, trueEndOpen } from "./true-end.js";
 
 const RARITY_ORDER = ["UR", "SSR", "SR", "R", "N"];
 // Idol numbers whose every card may only take the Guest slot (mirror of team_slot_rules._GUEST_ONLY: 91 七草はづき,
 // 804 黒川あかね; test_team_v2_constraints checks that both lists agree).
 export const GUEST_ONLY_IDOLS = Object.freeze(["091", "804"]);
+// A 283 Stage unit has no Guest and takes 七草はづき in any S slot (mirror of team_slot_rules._STAGE283_STARTERS).
+export const STAGE283_STARTERS = Object.freeze(["091"]);
 
 /** True for a support character's card (Guest slot only). */
 export function guestOnly(id) {
@@ -28,14 +31,16 @@ export function isUrSupport(id) {
   return /^205[0-9]{7}$/.test(id);
 }
 
-/** Why `card` cannot take `slot` ("p" | "active" | "guest") in a team that already holds `used` ({id: slot label}), or
+/** Why `card` cannot take `slot` ("p" | "active" | "guest" | "s283") in a team that already holds `used` ({id: slot label}), or
  *  null. Same card > same idol > Guest only; ownership is checked by the caller. */
 export function slotBlock(cardId, slot, used = {}) {
   if (used[cardId]) return { lock: "已在编队", tip: `已在 ${used[cardId]}` };
   const idol = idolNumber(cardId);
   const other = Object.entries(used).find(([id]) => idolNumber(id) === idol);
   if (idol && other) return { lock: "同一偶像", sub2: `同偶像在 ${other[1]}`, tip: `同一偶像已在 ${other[1]}：同一编队不能重复偶像（P / S / Guest）` };
-  if (slot !== "guest" && guestOnly(cardId)) return { lock: "仅 Guest", tip: "仅 Guest：这名偶像只能放在 Guest" };
+  if (slot === "s283" && guestOnly(cardId)) {
+    if (!STAGE283_STARTERS.includes(idol)) return { lock: "283 不可用", tip: "这名偶像不能编入 283 Stage" };
+  } else if (slot !== "guest" && guestOnly(cardId)) return { lock: "仅 Guest", tip: "仅 Guest：这名偶像只能放在 Guest" };
   if (isUrSupport(cardId) && Object.keys(used).some(isUrSupport))
     return { lock: "UR 已满", tip: "每队最多 1 张 UR 支援卡（含 Guest）" };
   return null;
@@ -94,6 +99,8 @@ export function cardFilters(cards) {
       test: (e, v) => idolNumber(e.id) === v },
     { label: "特长", value: "", options: [["", "全部特长"], ["Vo", "Vo"], ["Da", "Da"], ["Vi", "Vi"], ["均衡", "均衡"]],
       test: (e, v) => specialtyShort(e.card?.specialty).includes(v) },
+    // P cards only, once 资源 has read them: the same 「未达成」 as the game's own filter
+    ...(trueEndRead() && cards.some((c) => c.id.startsWith("1")) ? [{ label: "TE", value: "", options: [["", "全部"], ["open", "未达成"]], test: (e) => trueEndOpen(e.id) }] : []),
   ];
 }
 

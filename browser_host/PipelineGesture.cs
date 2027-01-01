@@ -147,6 +147,45 @@ internal static class PipelineGesture
         return new(true, true, $"native_skip_taps_sent_{sent}_postcondition_required");
     }
 
+    /// <summary>
+    /// SC.PipelineTapSequence.v1: an ordinary guarded <see cref="Click"/> at point 0 of the verified frame, then one short tap
+    /// at each later point, hovering there first. The first Down invalidates the frame, so the later taps need
+    /// <paramref name="extraGuard"/>; a refusal ends the sequence and keeps the taps already sent. Every Down is released.
+    /// </summary>
+    internal static async Task<NavigationResult> TapSequence(Func<string?> guard, Func<string?> extraGuard, Action consumeFrame,
+        Action<CoreWebView2MouseEventKind, CoreWebView2MouseEventVirtualKeys, int> send, int count, int holdMs, int spacingMs,
+        Action? onDown = null, Func<int, Task>? delay = null)
+    {
+        delay ??= ms => Task.Delay(ms);
+        void Send(CoreWebView2MouseEventKind kind, CoreWebView2MouseEventVirtualKeys keys, int index)
+        {
+            if (kind == CoreWebView2MouseEventKind.LeftButtonDown) { onDown?.Invoke(); }
+            send(kind, keys, index);
+        }
+        var result = await Click(guard, consumeFrame, (kind, keys) => Send(kind, keys, 0), delay, holdMs: holdMs);
+        if (!result.ok) { return result; }
+        var sent = 1;
+        try
+        {
+            for (; sent < count; sent++)
+            {
+                if (extraGuard() is not null) { break; }
+                Send(CoreWebView2MouseEventKind.Move, CoreWebView2MouseEventVirtualKeys.None, sent);
+                await delay(Math.Max(0, spacingMs - holdMs));
+                if (extraGuard() is not null) { break; }
+                consumeFrame(); // A frame captured between two taps never authorises another action.
+                try
+                {
+                    Send(CoreWebView2MouseEventKind.LeftButtonDown, CoreWebView2MouseEventVirtualKeys.LeftButton, sent);
+                    await delay(holdMs);
+                }
+                finally { send(CoreWebView2MouseEventKind.LeftButtonUp, CoreWebView2MouseEventVirtualKeys.None, sent); }
+            }
+        }
+        catch (Exception exception) { return new(false, true, "native_input_failed_no_retry: " + exception.Message); }
+        return new(true, true, $"native_tap_sequence_sent_{sent}_postcondition_required");
+    }
+
     /// <summary>Interpolated pointer path from <paramref name="start"/> to <paramref name="end"/>: one point per step,
     /// the last one exactly <paramref name="end"/>.</summary>
     internal static Point[] DragPath(Point start, Point end, int steps)

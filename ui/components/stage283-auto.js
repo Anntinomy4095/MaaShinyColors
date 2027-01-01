@@ -5,6 +5,7 @@ import { foldSection, oneOpen, sectionDeck, STATUS_HINT } from "./common.js";
 import { unitPicker } from "./choice.js";
 import { liveStartProblems } from "./daily-panel.js";
 import { stage283LoopReading } from "./display.js";
+import { gameDay } from "./store.js";
 import { noticeCard } from "./notice-card.js";
 import { outcomeText } from "./outcomes.js";
 import { anyCardArt } from "./game-assets.js";
@@ -23,6 +24,13 @@ export const STAT = [["auto", "自动"], ["Vo", "Vo"], ["Da", "Da"], ["Vi", "Vi"
 export const TEAM = [["auto", "自动编队"], ["unit", "指定编队"]];
 export const RUNS = [[1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]];
 export const ROUTE = [[0, "默认"], [1, "1"], [2, "2"], [3, "3"], [4, "风险最小"]];
+// ステージ選択 的限时活动舞台（游戏日，含首尾）：活动结束后这一行不再显示，按普通舞台开局
+export const EVENT_STAGE = { from: "2027-01-01", to: "2027-01-29", name: "繋がる心" };
+export const STAGE = [["normal", "普通"], ["event", `『${EVENT_STAGE.name}』`]];
+export const eventStageOpen = (state) => {
+  const day = gameDay(state.now ? new Date(state.now) : new Date());
+  return EVENT_STAGE.from <= day && day <= EVENT_STAGE.to;
+};
 export const GROUPS = [1, 2, 3];
 const TEAM_TIP = { auto: "按持有卡牌推荐编队，写入所选编队", unit: "用所选编队原样开局" };
 // 风格 rules, in the tooltip only
@@ -71,7 +79,8 @@ export function autoModel(state) {
   const p = /^1\d{9}$/.test(saved.p) ? saved.p : "";   // 自动编队的 P 卡；空 = 由推荐选择
   // 自动编队里选用的一队（P + 4 张 S）；空 = 综合推荐
   const pick = Array.isArray(saved.pick) && saved.pick.length === 5 && saved.pick.every((id) => /^[12]\d{9}$/.test(id)) ? saved.pick : null;
-  return { mode, slot, stat, team, p, pick, runs, route, groups, ...strategyOf(state.host?.stage283?.strategy) };
+  const stage = saved.stage === "event" ? "event" : "normal";
+  return { mode, slot, stat, team, p, pick, runs, route, ...(stage === "event" ? { stage } : {}), groups, ...strategyOf(state.host?.stage283?.strategy) };
 }
 
 /**
@@ -186,7 +195,7 @@ const FOLD = { strategy: "s283a-strategy", team: "s283a-team", assist: "s283a-as
 function seg(label, options, value, pick, key, tips = {}, disabled = false) {
   return h("div", { class: "segmented text-seg s283a-seg", role: "radiogroup", "aria-label": label }, options.map(([k, text]) =>
     h("button", { type: "button", class: `segment${value === k ? " is-selected" : ""}`, role: "radio", "aria-checked": String(value === k),
-      title: tips[k] || null, disabled, dataset: { focusKey: `s283a-${key}-${k}` }, onclick: () => { if (!disabled && value !== k) pick(k); } }, h("span", { text }))));
+      title: tips[k] || null, disabled, dataset: { focusKey: `s283a-${key}-${k}` }, onclick: () => { if (!disabled && value !== k) pick(k); } }, h("span", {}, jaText(text)))));
 }
 
 /** One settings line, the same grid as the W.I.N.G. 编队 lines (team.css .team-line). */
@@ -244,7 +253,7 @@ function recommendLines({ state, actions, preview, data, busy, disabled, pick, r
   const replace = ({ id, index }) => {
     if (index === 0) { pickP(); return; }
     const shown = members(top.proposal);
-    openTeamCardPicker({ kind: "S", slotLabel: "S", value: id, used: Object.fromEntries(shown.filter((x) => x !== id).map((x) => [x, x === shown[0] ? "P" : "S"])),
+    openTeamCardPicker({ kind: "S", slotLabel: "S", slot: "s283", value: id, used: Object.fromEntries(shown.filter((x) => x !== id).map((x) => [x, x === shown[0] ? "P" : "S"])),
       owned: new Set(owned.s), editOwned: () => editOwnedCards(state, actions, "S"), goResources: actions.setTab ? () => actions.setTab("resources") : null,
       onSelect: (next) => { if (next !== id) search(replaceCard(id, next, "s283")); } });
   };
@@ -267,7 +276,7 @@ export function stage283AutoView(state, actions) {
   }
   const m = autoModel(state);
   const save = (patch) => actions.setPref?.("stage283_auto", {
-    mode: m.mode, slot: m.slot, stat: m.stat, team: m.team, ...(m.p ? { p: m.p } : {}), ...(m.pick ? { pick: m.pick } : {}), runs: m.runs, route: m.route, groups: m.groups, ...patch,
+    mode: m.mode, slot: m.slot, stat: m.stat, team: m.team, ...(m.p ? { p: m.p } : {}), ...(m.pick ? { pick: m.pick } : {}), runs: m.runs, route: m.route, ...(m.stage ? { stage: m.stage } : {}), groups: m.groups, ...patch,
   });
   /** P 偶像：持有的 P 卡，或「自动」（由推荐选择）。 */
   const pickP = () => openTeamCardPicker({ kind: "P", slotLabel: "P 偶像", value: m.p, owned: new Set(ownedCards(state).p),
@@ -307,11 +316,12 @@ export function stage283AutoView(state, actions) {
   }
   const go = (key) => (event) => openFold(event?.currentTarget, key);
   const fact = (key, text, title) => h("button", { class: "wing-fact", type: "button", title, dataset: { focusKey: `s283a-fact-${key}` },
-    onclick: go(key === "stat" || key === "runs" || key === "route" || key === "groups" ? (semi ? FOLD.assist : FOLD.team) : FOLD.strategy) }, text);
+    onclick: go(key === "stat" || key === "runs" || key === "stage" || key === "route" || key === "groups" ? (semi ? FOLD.assist : FOLD.team) : FOLD.strategy) }, text);
   const autoFacts = [
     fact("stat", statText, "主属性"),
     h("span", { class: "wing-hero-sep", "aria-hidden": "true", text: "·" }),
     fact("runs", `${m.runs} 局`, "局数"),
+    ...(m.stage && eventStageOpen(state) ? [h("span", { class: "wing-hero-sep", "aria-hidden": "true", text: "·" }), fact("stage", jaText(STAGE[1][1]), "活动舞台")] : []),
     ...(m.route > 0 ? [h("span", { class: "wing-hero-sep", "aria-hidden": "true", text: "·" }), fact("route", `路线 ${ROUTE.find(([k]) => k === m.route)[1]}`, "内容选择路线")] : []),
     ...(m.groups.length ? [h("span", { class: "wing-hero-sep", "aria-hidden": "true", text: "·" }), fact("groups", `分组 ${m.groups.join("/")}`, "结算分组")] : []),
   ];
@@ -362,6 +372,8 @@ export function stage283AutoView(state, actions) {
         autoTeam ? h("span", { class: "team-overwrite", role: "note", text: `将覆盖编队 ${m.slot}` }) : null),
       line("主属性", seg("主属性", STAT, m.stat, (k) => { resetTeamConstraints("s283"); save({ stat: k, pick: undefined }); }, "stat")),
       line("局数", seg("局数", RUNS, m.runs, (k) => save({ runs: k }), "runs", runsTips)),
+      eventStageOpen(state) ? line("舞台", seg("舞台", STAGE, m.stage || "normal", (k) => save({ stage: k === "event" ? k : undefined }), "stage",
+        { normal: "常驻舞台", event: `限时活动舞台，开局自带心得『${EVENT_STAGE.name}』` })) : null,
       line("路线", seg("路线", ROUTE, m.route, (k) => save({ route: k }), "route",
         { 0: "保持游戏当前选中", 1: "SELECT 1", 2: "SELECT 2", 3: "SELECT 3", 4: "开局时比较三条路线的舞台效果，选择风险最低的一条" })),
       line("结算分组", h("div", { class: "s283a-groups", role: "group", "aria-label": "结算分组" }, GROUPS.map((g) => {

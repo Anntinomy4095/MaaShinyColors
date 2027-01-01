@@ -50,6 +50,7 @@ SOURCE = {
     "cancel_card_pick": "card_pick キャンセル button (leaves card_pick without changes)",
     "confirm_card_plan": "フォトカード追加/削除確認 OK (live 2026-12-21 S3 W3; band top 168, OK 659-834 x 455-526)",
     "nav_home_stage283": "home bar 283ステージ (captures-20261202-115012Z tap (926,640); label 864-953 x 635-673 on five homes)",
+    "stage_page": "ステージ選択 page arrow, shown while there is an event stage (live 2027-01-01; no spend)",
     "choose_route": "ステージ内容選択 SELECT 1-3 tabs (12-18 recording t=10-18 s; the default SELECT 1 is the pink one)",
     "route_cell": "ステージ内容選択 effect cell, shows its 効果詳細 (12-18 recording t=7-27 s)",
     "drag_insight": "battle bar 心得 「スライドで順番を変更」 (12-18 recording t=1036-1038 s: a drag inserts)",
@@ -82,7 +83,7 @@ def click_node(slot: ex.Slot) -> dict:
                 "enabled": False}
     return {"recognition": "And", "all_of": parts[::-1] if slot.consuming else parts, **({"box_index": 0} if dynamic else {}),
             "target": True if dynamic else list(slot.rect),
-            "action": "Click", "pre_delay": 0, "post_delay": 300, "rate_limit": 250, "max_hit": 2000,
+            "action": "Click", "pre_delay": 0, "post_delay": 100 if slot.name.startswith("Battle.Card.") else 300, "rate_limit": 250, "max_hit": 2000,
             "timeout": 20000, "next": [P + "After"], "on_error": [P + "Stop.ClickUnconfirmed"], "enabled": False}
 
 
@@ -122,13 +123,13 @@ def pipeline() -> dict:
         "doc": "每次截图：Python 读屏+规划一次，只有规划目标所在的槽位 Pick 命中，同帧原生守卫通过才点击。",
         "recognition": "DirectHit", "pre_delay": 0, "post_delay": 0, "timeout": 30000,
         "next": ex.loop_order(), "on_error": [P + "Stop.Lost"], "enabled": False}
-    nodes[P + "Hold"] = {**state("wait"), "pre_delay": 0, "post_delay": 250, "next": [P + "Nav.Loop"],
-                         "enabled": False}
+    nodes[P + "Hold"] = {**state("wait"), "pre_delay": 0, "post_delay": 100, "timeout": 30000, "next": ex.loop_order(),
+                         "on_error": [P + "Stop.Lost"], "enabled": False}
     nodes[P + "Halted"] = {**state("halted"), "pre_delay": 0, "post_delay": 0, "action": "Custom",
                            "custom_action": "SC.Stage283.Stop", "custom_action_param": {"reason": "halted"},
                            "enabled": False}
-    nodes[P + "After"] = {**state("after"), "pre_delay": 0, "post_delay": 0, "timeout": 5000,
-                          "next": [P + "Nav.Loop"], "on_error": [P + "Stop.Uncertain"], "enabled": False}
+    nodes[P + "After"] = {**state("after"), "pre_delay": 0, "post_delay": 0, "timeout": 30000,
+                          "next": ex.loop_order(), "on_error": [P + "Stop.Uncertain"], "enabled": False}
     for name, reason in (("Begin", "begin"), ("Lost", "lost"), ("Uncertain", "uncertain"),
                          ("ClickUnconfirmed", "clickUnconfirmed"), ("NotHome", "not_home")):
         nodes[P + "Stop." + name] = stop_node(reason)

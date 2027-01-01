@@ -407,7 +407,7 @@ class CardScanButtonTests(unittest.TestCase):
             "  pendingResume: { cards_read: 42, tabs: ['support'], categories: ['twilight'], stop_below_ssr: true } });"
             "const wasOpen2 = Boolean(d2.open); const text2 = d2.textContent;"
             "const confirmBtn2 = findByDataset(d2, 'cardScanConfirm'); const restartBtn2 = findByDataset(d2, 'cardScanRestart');"
-            "const scopeDisabled = findByText(d2, '只扫 P 卡')?.disabled ?? false;"
+            "const scopeDisabled = findByText(d2, 'P 卡')?.disabled ?? false;"
             "for (const fn of confirmBtn2.listeners.click || []) fn();"
             "let restartOpts = null;"
             "const d3 = cs.openCardScanConfirm({ onConfirm: (o) => { restartOpts = o; },"
@@ -416,10 +416,17 @@ class CardScanButtonTests(unittest.TestCase):
             "let modifiedOpts = null;"
             "const d4 = cs.openCardScanConfirm({ onConfirm: (o) => { modifiedOpts = o; },"
             "  pendingResume: { cards_read: 42, tabs: ['support'], categories: ['twilight'], stop_below_ssr: true } });"
-            "for (const fn of findByText(d4, '只扫 P 卡').listeners.click || []) fn();"
+            "for (const fn of findByText(d4, 'P 卡').listeners.click || []) fn();"
             "const modifiedBtnText = findByDataset(d4, 'cardScanConfirm').textContent;"
             "const modifiedRestartHidden = Boolean(findByDataset(d4, 'cardScanRestart').hidden);"
             "for (const fn of findByDataset(d4, 'cardScanConfirm').listeners.click || []) fn();"
+            # every pool starts ticked; none ticked cannot start; TE 未达成 is its own read without pool / rarity choices
+            "const boxes = (n) => (n.attributes?.type === 'checkbox' ? [n] : []).concat((n.childNodes || []).flatMap(boxes));"
+            "const press = (n) => { for (const fn of n.listeners.click || []) fn(); }; const te = {};"
+            "const d5 = cs.openCardScanConfirm({ onConfirm: (o) => { te.opts = o; } }); const go5 = findByDataset(d5, 'cardScanConfirm');"
+            "te.ticked = boxes(d5).filter((b) => 'checked' in b.attributes).length; te.boxes = boxes(d5).length;"
+            "press(findByText(d5, '全部')); te.noneBlocked = Boolean(go5.disabled); te.noneTicked = boxes(d5).filter((b) => 'checked' in b.attributes).length;"
+            "press(findByText(d5, 'TE 未达成')); te.enabled = !go5.disabled; press(go5);"
             "const note1 = cs.cardScanResultNote({ state: 'finished', outcome: 'scanned', imported: true, cards: 68, unconfirmed: 0 });"
             "const note2 = cs.cardScanResultNote({ state: 'finished', outcome: 'scanned', imported: true, cards: 78, unconfirmed: 1 });"
             "const st = await import('./ui/components/storage.js');"
@@ -429,7 +436,7 @@ class CardScanButtonTests(unittest.TestCase):
             "  hasOldPreset: text1.includes('不筛选'), hasAllPreset: text1.includes('全部'), freshOpts,"
             "  wasOpen2, closed2: !d2.open, hasNull2: text2.includes('null'), hasRestart2: Boolean(restartBtn2 && !restartBtn2.hidden),"
             "  scopeDisabled, resumeOpts, restartOpts, modifiedBtnText, modifiedRestartHidden, modifiedOpts,"
-            "  noteText1: note1?.textContent, noteText2: note2?.textContent, cardResetModel: stModel.cardReset }));",
+            "  te, noteText1: note1?.textContent, noteText2: note2?.textContent, cardResetModel: stModel.cardReset }));",
             {},
         )
         self.assertTrue(out["wasOpen1"] and out["closed1"])
@@ -448,6 +455,9 @@ class CardScanButtonTests(unittest.TestCase):
                                               "stop_below_ssr": True, "resume": True})
         self.assertEqual(out["restartOpts"], {"tabs": ["support"], "categories": ["twilight"],
                                                "stop_below_ssr": True, "resume": False})
+        self.assertEqual((out["te"]["ticked"], out["te"]["boxes"]), (10, 10))
+        self.assertEqual((out["te"]["noneTicked"], out["te"]["noneBlocked"], out["te"]["enabled"]), (0, True, True))
+        self.assertEqual(out["te"]["opts"], {"tabs": ["produce"], "categories": ["te_open"], "stop_below_ssr": False, "resume": False})
         self.assertEqual(out["modifiedBtnText"], "开始扫描")
         self.assertTrue(out["modifiedRestartHidden"])
         self.assertEqual(out["modifiedOpts"], {"tabs": ["produce"], "categories": ["twilight"],

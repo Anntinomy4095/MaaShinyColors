@@ -147,6 +147,31 @@ class TaskPageJsTests(unittest.TestCase):
         self.assertNotIn("开始", [x[1] for x in out["wingDev"]])
         self.assertEqual(out["startup"], [])                                        # nothing to group: plain list
 
+    def test_limited_auditions_share_one_row_of_toggle_chips(self):
+        out = run_node("await import('./tests/fixtures/ui/fake_dom.mjs');" + self.PRELUDE +
+                       "const d = await import('./ui/components/display.js');"
+                       "const { groupField } = await import('./ui/components/option-field.js');"
+                       "const { groupSummary } = await import('./ui/components/card-picker.js');"
+                       "const e = entry('AutoProduce'), G = '限定试镜';"
+                       "const at = (now) => d.optionRows({ ...base, now }, task('AutoProduce'), e).filter((r) => r.group === G || (r.key || '').includes(G));"
+                       "const rows = at('2027-01-02T12:00:00+09:00'), keys = rows[0].keys;"
+                       "const values = Object.fromEntries(keys.map((k) => [k, schema.options[k].default_case]));"
+                       "const off = Object.fromEntries(keys.map((k) => [k, 'No']));"
+                       "const sent = [];"
+                       "const field = groupField({ state: base, group: G, keys, values, disabled: false, focusKey: 'x', onChange: (c) => sent.push(c) });"
+                       "const all = (n) => [n, ...n.childNodes.flatMap(all)];"
+                       "const chips = all(field).filter((n) => n.classList?.contains('chip')), tap = (n) => [n.listeners.click].flat().forEach((f) => f({}));"
+                       "tap(chips[2]); tap(chips[0]);"
+                       "console.log(JSON.stringify({ rows: rows.length, keys, after: at('2027-01-20T12:00:00+09:00').length, sent,"
+                       " pressed: chips.map((c) => c.getAttribute('aria-pressed')),"
+                       " some: groupSummary(base, G, keys, values), none: groupSummary(base, G, keys, off) }));")
+        self.assertEqual(out["rows"], 1)
+        self.assertEqual(out["keys"], [f"Produce限定试镜S{n}" for n in range(1, 5)])
+        self.assertEqual(out["after"], 0)                                           # the event is over: no row
+        self.assertEqual(out["pressed"], ["true", "true", "false", "false"])
+        self.assertEqual(out["sent"], [{"Produce限定试镜S3": "Yes"}, {"Produce限定试镜S1": "No"}])
+        self.assertEqual((out["some"], out["none"]), ("S1、S2", "不打"))
+
     def test_attention_collects_results_and_blockers(self):
         out = run_node(self.PRELUDE +
                        "const s = { ...base, taskStatus: { Shop: { status: 'uncertain' }, Training: { status: 'succeeded' },"

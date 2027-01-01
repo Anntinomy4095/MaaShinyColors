@@ -99,7 +99,7 @@ DEFAULT_PARAMS = {
     "win_model": None,                # audition P(win) provider (wing_score.WinModel); None = built-in logistic
     # ---- 強化週間 limited auditions (wing_special) ----
     "special_window": False,          # an event window is open (the navigator sets it; pure callers default off)
-    "special_seasons": (1, 2, 3, 4),  # Produce setting 「限定试镜」 S1–S4 (default all: 自动)
+    "special_seasons": (1, 2),  # Produce setting 「限定试镜」 S1–S4; S3 / S4 save True End no later audition
     "special_min_ratio": None,        # primary / 推奨 per Live mode (None: wing_special.DEFAULT_MIN_RATIO)
     "special_prep_weeks": 2,          # an unmet Me condition is prepared only when it fits in this many weeks
 }

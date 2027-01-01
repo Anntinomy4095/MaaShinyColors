@@ -337,6 +337,37 @@ class ResourceCardsTests(unittest.TestCase):
         self.assertEqual(out["sSelected"], "false")
         self.assertIn("P 卡1S 卡4", out["text"])
 
+    def test_true_end_item_filters_and_counts_the_jewels(self):
+        # TE 未达成 on the page with the jewels to get (SSR 6000, SR 3000), and 未达成 in 筛选
+        out = self.run_node(
+            "const t = await import('./ui/components/true-end.js'); const p = await import('./ui/components/team-picker.js'); const ti = await import('./ui/components/team-import.js');"
+            "const P = (id, rarity) => ({ id, idol: '月岡 恋鐘', title: id, rarity, src: `game-assets/cards/${id}.png`, specialty: 'Vocal' });"
+            "const cards = [P('1040010010', 'SSR'), P('1040010020', 'SSR'), P('1030010010', 'SR'), P('1050010010', 'UR')];"
+            "g.useGameAssets({ cards: [], p_cards: cards });"
+            "const state = { bridgeKind: 'host', prefs: { owned_cards: { p: cards.map((c) => c.id), s: [], details: {} } }, annotations: {}, runReadings: [], readings: [] };"
+            "const ids = (v) => { const r = []; (function walk(x) { if (/rc-tile/.test(x?.attributes?.class || '')) r.push(x.dataset.card); (x?.childNodes || []).forEach(walk); })(v); return r.sort(); };"
+            "const draw = () => m.holdingsView(state, { itemScan: m.cleanItemScan(null), cardScan: { cards: [] }, levelScan: { cards: [] } }, {});"
+            "const before = draw(); const none = { text: before.textContent, chip: Boolean(find(before, 'rc-te-row')), picker: p.cardFilters(cards).map((f) => f.label) };"
+            "const scan = ti.cleanScan({ cards: [], true_end: { generated_at: '2027-01-01T14:40:59+00:00', open: ['1040010020', '1030010010', '1050010010', 'x', 5], count: 3 } });"
+            "t.setTrueEnd(scan.trueEnd); const view = draw(); const row = view.textContent;"
+            "click(find(view, 'rc-te-row')); const shown = ids(view); const badge = find(view, 'rc-filter').textContent; const on = find(view, 'rc-te-row').getAttribute('aria-pressed');"
+            "click(find(view, 'rc-filter')); const option = find(view, 'rc-te').textContent; click(find(view, 'rc-te')); const all = ids(view);"
+            "const te = p.cardFilters(cards).find((f) => f.label === 'TE');"
+            "const picked = cards.filter((c) => te.test({ id: c.id, card: c }, 'open')).map((c) => c.id);"
+            "const s = p.cardFilters([{ id: '2040010010', rarity: 'SSR', idol: '月岡 恋鐘', specialty: 'Vocal' }]).map((f) => f.label);"
+            "console.log(JSON.stringify({ none, row, shown, badge, on, option, all: all.length, options: te.options, picked, s, jewels: t.trueEndJewels(['SSR', 'SR', 'UR']), bad: t.cleanTrueEnd({ open: 'x' }) }));")
+        self.assertIn("TE 未达成未读取", out["none"]["text"])
+        self.assertFalse(out["none"]["chip"])
+        self.assertNotIn("TE", out["none"]["picker"])
+        self.assertIn("TE 未达成315,000", out["row"])
+        self.assertEqual(out["shown"], ["1030010010", "1040010020", "1050010010"])
+        self.assertEqual((out["badge"], out["on"], out["option"], out["all"]), ("筛选1", "true", "未达成3", 4))
+        self.assertEqual(out["options"], [["", "全部"], ["open", "未达成"]])
+        self.assertEqual(out["picked"], ["1040010020", "1030010010", "1050010010"])
+        self.assertNotIn("TE", out["s"])
+        self.assertEqual(out["jewels"], {"total": 15000, "lines": ["UR 1 张 × 6,000", "SSR 1 张 × 6,000", "SR 1 张 × 3,000"]})
+        self.assertIsNone(out["bad"])
+
     def test_rarity_attribute_and_sort_fold_behind_filter_toggle(self):
         # 2026-12-24: one toolbar row (P/S + search + 筛选); status / sort / rarity / attribute open from 筛选 and a chosen
         # filter keeps applying (and is counted on the toggle) while the drawer is closed. The unit icon of the shown unit

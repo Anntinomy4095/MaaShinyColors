@@ -127,7 +127,7 @@ class ActionTableTests(unittest.TestCase):
         # 2026-12-19 283 Stage executor (tools/stage283_exec_build.py): the last entries, one consuming start.
         stage283 = [a.id for a in self.table.actions if a.family in ("stage283", "stage283-start")]
         stage283_team = [a.id for a in self.table.actions if a.family == "stage283-team"]
-        self.assertEqual(len(stage283), 345)  # + 12 route cells, 25 心得 drags, 心得詳細 close, 4 portraits, skill dialog close / fire
+        self.assertEqual(len(stage283), 349)  # + 12 route cells, 25 心得 drags, 心得詳細 close, 4 portraits, skill dialog close / fire, 2 stage page arrows, sixth held 心得
         self.assertEqual(len(stage283_team), 72)  # 自动编队 (opened 2026-12-23), non-consuming
         self.assertTrue(all(self.table.get(i).enabled and not self.table.get(i).consuming for i in stage283_team))
         self.assertTrue({f"stage283-card-pick-slot{i}" for i in range(1, 11)}.issubset(stage283))

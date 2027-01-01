@@ -5,6 +5,7 @@ with fake readers, and (private, opt-in) a replay of recorded frames through the
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -348,6 +349,108 @@ class ExecutorTests(unittest.TestCase):
             self.assertEqual(ss.load(store.path)["deck"], {"added": picked, "deleted": 0, "deleted_cards": [],
                                                            "bonus_cards": 1, "tracked_from_start": False})
 
+    def test_cards_of_one_frame_go_out_in_a_row_when_the_host_can(self):
+        from tests.test_stage283_auto import battle_state
+
+        def hand():
+            state = battle_state()
+            return {**{k: v for k, v in state.items() if k not in ("targets", "t")}, "in_stage283": True, "_targets": state["targets"]}
+
+        class Host(FakeAuthority):
+            taps = None
+            def tap_sequence_supported(self):
+                return True
+            def stage_taps(self, action, then):
+                self.taps = (action, then)
+        executor = self.make([hand()], authority=Host())
+        self.frame(executor)
+        rnd, image = self.frame(executor)
+        self.assertEqual(executor.pick(None, image, rnd.slot.id), rnd.slot.rect)
+        cards = [ex.choose_slot("tap_card", c["target"]).id for c in rnd.decision["expect"]["burst"]]
+        self.assertEqual(len(cards), 2)
+        self.assertEqual(self.authority.taps, (cards[0], cards[1:]))
+        # an older host: one card, the next one after its frame
+        executor = self.make([hand()])
+        self.frame(executor)
+        rnd, image = self.frame(executor)
+        self.assertEqual((len(rnd.decision["expect"]["batch"]), "burst" in rnd.decision["expect"]), (1, False))
+
+    def test_the_gate_sends_the_row_only_for_hand_cards_on_the_same_frame(self):
+        from agent.core import webview_controller as wc
+        from tests.test_task_launcher import RISK_POLICY
+
+        table, sha = pa.default_table(), "ab" * 32
+        cards = [s.id for s in ex.BY_ACTION["tap_card"][::12]][:3]
+        node = table.get(cards[0]).nodes[0]
+        session = {"version": 2, "frame_binding_protocol": wc.PIPELINE_FRAME_BINDING_PROTOCOL, "host": "127.0.0.1", "port": 50009,
+                   "token": "a" * 64, "pid": 4343, "input_enabled": True, "browser_demo_only": False,
+                   "transport": wc.PIPELINE_TRANSPORT, "actions": table.ids, "consuming_actions": table.consuming_ids,
+                   "action_table_sha256": table.sha256, "spend_secret": "07" * 32, "audit_root": str(launcher.PRIVATE / "run_logs"),
+                   "tap_sequence_protocol": wc.TAP_SEQUENCE_PROTOCOL,
+                   "limits": {"min_interval_ms": 800, "interval_jitter_max_ms": 200, "per_action_per_minute": 60, "run_max": 0,
+                              "run_spend_max": 8, "grant_max_ttl_ms": 5000, "session_max_ms": 3_600_000}}
+        status = {"ready": True, "browser_demo": False, "input_enabled": False, "width": 1280, "height": 720,
+                  "composition_game": True, "minimized": False, "window_visible": True, "webview_visible": True,
+                  "supervised_navigation": None, "pipeline_input": True, "frame_sha256": sha, "frame_age_ms": 10.0,
+                  "source_capture_width": 1280, "source_capture_height": 720, "capture_seq": 1, "frame_binding_seq": 2,
+                  "capture_pending": False}
+
+        def request(then, session=session, action=cards[0], **more):
+            return wc.pipeline_click_request(session, status, sha, action, capture_seq=1, frame_binding_seq=2,
+                                             node_name=table.get(action).nodes[0], then_actions=then, **more)
+        self.assertEqual(request(cards[1:])["then_actions"], cards[1:])
+        play = ex.BY_ACTION["confirm"][0].id
+        old = {k: v for k, v in session.items() if k != "tap_sequence_protocol"}
+        for bad in (lambda: request([]), lambda: request([cards[0]]), lambda: request([play]), lambda: request([SPEND]),
+                    lambda: request(cards[1:], action=play), lambda: request(cards[1:], session=old),
+                    lambda: request([s.id for s in ex.BY_ACTION["tap_card"][1:9]]), lambda: request(cards[1:], hold_ms=500)):
+            self.assertRaises(ValueError, bad)
+
+        audit = Path(tempfile.mkdtemp(dir=launcher.PRIVATE, prefix="s283-gate-"))
+        self.addCleanup(shutil.rmtree, audit, True)
+        sent = []
+        gate = wc.WebViewInputGate(SimpleNamespace(status=lambda: status), wc.RunConfig(True, launcher.SUPERVISED_TASK_FAMILIES[TASK]),
+                                   {"pipeline": wc.Endpoint("pipeline", session)}, wc.SpendGate(), wc.AuditLog(audit),
+                                   lambda _, r: sent.append(r) or {"ok": True, "attempted": True, "reason": "sent"},
+                                   policy=RISK_POLICY, action_table=table)
+        gate.restrict_actions(launcher.stage283_task_actions(()), launcher.SUPERVISED_TASK_NODE_PREFIXES[TASK])
+        gate.frame_guard_enabled, gate.frame_binding = True, None
+        authority = wc.LiveSpendAuthority(gate)
+
+        def frame():
+            gate._frame = wc.FrameCapture(**{**dict.fromkeys((f.name for f in dataclasses.fields(wc.FrameCapture))),
+                                             "sha256": sha, "captured_at": gate.clock(), "shape": (720, 1280, 3), "capture_seq": len(sent) + 1,
+                                             "host_capture_seq": 1, "host_binding_seq": 2})
+            return gate._frame
+
+        def click(bound):
+            permit = SimpleNamespace(node_name=node, action=cards[0], frame=bound, task_id=1, reco_id=1)
+            with patch.object(gate.frame_permits, "take", return_value=permit), \
+                 patch.object(gate.frame_permits, "refusal", return_value=None):
+                return gate.click(*table.centre(cards[0]))
+        frame()
+        self.assertIsNone(authority.stage_taps(cards[0], cards[1:]))
+        self.assertTrue(click(gate._frame))
+        frame()
+        self.assertTrue(click(gate._frame))                    # staged once only
+        frame()
+        authority.stage_taps(cards[0], cards[1:])
+        self.assertTrue(click(frame()))                        # read on another frame: the first card alone
+        self.assertEqual([r.get("then_actions") for r in sent], [cards[1:], None, None])
+        self.assertEqual(authority.stage_taps(cards[0], [play]), "tap_sequence_not_allowed")
+        gate.endpoints["pipeline"].session.pop("tap_sequence_protocol")
+        self.assertEqual(authority.stage_taps(cards[0], cards[1:]), "tap_sequence_host_unavailable")
+
+    def test_a_wait_decides_on_its_next_capture(self):
+        nodes = json.loads((ROOT / "assets/resource/base/pipeline/stage283.json").read_text(encoding="utf-8"))
+        calls = []
+        executor = self.make([stage_select()])
+        self.frame(executor)
+        executor.prefer_likely(SimpleNamespace(override_next=lambda name, order: calls.append((name, order)) or True))
+        self.assertEqual([name for name, _ in calls], ["SC.Stage283." + n for n in ex.LOOP_NODES])
+        for name in ex.LOOP_NODES:
+            self.assertEqual(nodes["SC.Stage283." + name]["next"], ex.loop_order())
+
     def test_pick_only_the_decided_slot(self):
         executor = self.make([stage_select()], spend=True)
         rnd, image = self.frame(executor)
@@ -663,10 +766,10 @@ class Batch1PrepTests(unittest.TestCase):
         from agent.core import card_inventory as ci
         from tools import stage283_exec_build as builder
 
-        self.assertEqual(len(ex.SLOTS), 417)
+        self.assertEqual(len(ex.SLOTS), 421)
         enabled = [s for s in ex.SLOTS if s.enabled]
         team = [s for s in ex.SLOTS if s.team_edit]
-        self.assertEqual(len(enabled), 417)
+        self.assertEqual(len(enabled), 421)
         self.assertEqual(len(team), 72)
         self.assertTrue(all(s.enabled and not s.consuming and s.family == ex.TEAM_FAMILY for s in team))
         default_ids = ex.task_action_ids()

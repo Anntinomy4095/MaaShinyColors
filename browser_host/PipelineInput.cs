@@ -11,9 +11,11 @@ internal sealed record PipelineFrameRequest(string Action, string FrameSha256, i
 internal sealed record PipelineSpendGrant(string Action, string FrameSha256, string Nonce, long ExpiresAt,
     long CaptureSequence, long BindingSequence, string Hmac);
 internal sealed record PipelineClickRequest(PipelineFrameRequest Frame, PipelineSpendGrant? Grant, string? NodeName = null, Point? Target = null,
-    AppealTiming? AppealTiming = null, int? HoldMs = null, Point? DragTo = null, int? DragMs = null)
+    AppealTiming? AppealTiming = null, int? HoldMs = null, Point? DragTo = null, int? DragMs = null, string[]? ThenActions = null)
 {
     internal string Action => Frame.Action;
+    /// <summary>The point of every tap of a tap sequence, the first included; chosen by the gate after admission.</summary>
+    internal Point[]? SequencePoints { get; set; }
     internal AppealTimingObservation? TimingObservation { get; set; }
 }
 /// <summary>
@@ -60,6 +62,12 @@ internal static class PipelineInputPolicy
         SkipTapJitterMaxMs = 100, SkipTapPerMinute = 120;
     internal static bool IsSkipTap(PipelineActionTable table, string action) =>
         SkipTapCount(action) > 0 && table.IsAction(action) && !table.IsConsuming(action);
+    /// <summary>2027-01-01 user (283 Stage: 「能不能加速点击」): one request taps several hand cards of the same verified frame in
+    /// a row (<c>then_actions</c>, each once). Only hand-card slots, which select and never play; the next frame checks the
+    /// whole selection. The gap before the request and after its last tap stays the ordinary one.</summary>
+    internal const string TapSequenceProtocol = "SC.PipelineTapSequence.v1";
+    internal const string TapSequencePattern = "\\Astage283-battle-card-x[0-9]{1,4}\\z";
+    internal const int TapSequenceMax = 8, TapSequenceHoldMs = 60, TapSequenceSpacingMs = 250;
     private static readonly string[] RequestKeys = { "action", "capture_seq", "command", "frame_binding_seq", "frame_sha256",
         "nonce", "protocol_version", "source_height", "source_width", "token" };
     private static readonly string[] RunBeginKeys = { "command", "nonce", "protocol_version", "token" };
@@ -150,6 +158,19 @@ internal static class PipelineInputPolicy
         return drag.Value.Contains(end) ? null : "pipeline_drag_end_out_of_bounds";
     }
 
+    /// <summary>A tap sequence holds 2..<see cref="TapSequenceMax"/> different enabled hand-card actions and nothing else.</summary>
+    internal static string? SequenceRefusal(PipelineActionTable table, PipelineClickRequest request)
+    {
+        if (request.ThenActions is not string[] then) { return null; }
+        if (then.Length < 1 || then.Length >= TapSequenceMax) { return "pipeline_sequence_length_invalid"; }
+        if (request.Grant is not null || request.Target is not null || request.AppealTiming is not null || request.HoldMs is not null ||
+            request.DragTo is not null || request.DragMs is not null) { return "pipeline_sequence_not_combinable"; }
+        var all = then.Prepend(request.Action).ToArray();
+        if (all.Distinct(StringComparer.Ordinal).Count() != all.Length) { return "pipeline_sequence_repeated_action"; }
+        return all.All(id => Regex.IsMatch(id, TapSequencePattern) && table.IsAction(id) && !table.IsConsuming(id) && table.WheelOf(id) is null &&
+            table.DragOf(id) is null) ? null : "pipeline_sequence_not_allowed";
+    }
+
     /// <summary>True when the request names <see cref="RunBeginCommand"/> (the body is then parsed by <see cref="ParseRunBegin"/>).</summary>
     internal static bool IsRunBegin(JsonElement root) => root.ValueKind == JsonValueKind.Object &&
         root.TryGetProperty("command", out var command) && command.ValueKind == JsonValueKind.String && command.GetString() == RunBeginCommand;
@@ -174,7 +195,7 @@ internal static class PipelineInputPolicy
         if (root.ValueKind != JsonValueKind.Object) { throw new InvalidOperationException("Pipeline 请求必须为对象。"); }
         var names = Names(root);
         var hasGrant = names.Contains("spend_grant", StringComparer.Ordinal);
-        if (!names.Where(name => name != "spend_grant" && name != "node_name" && name != "target" && name != "appeal_timing" && name != "hold_ms" && name != "drag_to" && name != "drag_ms").SequenceEqual(RequestKeys) ||
+        if (!names.Where(name => name != "spend_grant" && name != "node_name" && name != "target" && name != "appeal_timing" && name != "hold_ms" && name != "drag_to" && name != "drag_ms" && name != "then_actions").SequenceEqual(RequestKeys) ||
             !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Text(root, "token")), Encoding.UTF8.GetBytes(token)) ||
             Text(root, "command") != Command || root.GetProperty("protocol_version").GetInt32() != ProtocolVersion)
         { throw new InvalidOperationException("Pipeline 请求字段或认证无效。"); }
@@ -254,7 +275,17 @@ internal static class PipelineInputPolicy
         if ((dragTo is not null || dragMs is not null) && (timing is not null || hold is not null || hasGrant))
         { throw new InvalidOperationException("拖动不能与定时、长按或消费授权同用。"); }
         if (DragRefusal(table, action, target, dragTo, dragMs) is string dragRefusal) { throw new InvalidOperationException(dragRefusal); }
-        return new(new(action, sha, width, height, nonce, captureSequence, bindingSequence), grant, node, target, timing, hold, dragTo, dragMs);
+        string[]? then = null;
+        if (root.TryGetProperty("then_actions", out var thenValue))
+        {
+            if (thenValue.ValueKind != JsonValueKind.Array || thenValue.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
+            { throw new InvalidOperationException("连续点击必须为动作列表。"); }
+            then = thenValue.EnumerateArray().Select(item => item.GetString()!).ToArray();
+        }
+        var request = new PipelineClickRequest(new(action, sha, width, height, nonce, captureSequence, bindingSequence), grant, node, target, timing,
+            hold, dragTo, dragMs, then);
+        if (SequenceRefusal(table, request) is string sequenceRefusal) { throw new InvalidOperationException(sequenceRefusal); }
+        return request;
     }
 }
 
@@ -360,6 +391,7 @@ internal sealed class PipelineInputGate
             if (request.AppealTiming?.Refusal(action, request.NodeName) is string timingRefusal) { return timingRefusal; }
             if (!IsExplore(action) && PipelineInputPolicy.DragRefusal(Table, action, request.Target, request.DragTo, request.DragMs) is string dragRefusal)
             { return dragRefusal; }
+            if (PipelineInputPolicy.SequenceRefusal(Table, request) is string sequenceRefusal) { return sequenceRefusal; }
             var consuming = IsConsuming(action);
             var grant = request.Grant;
             if (consuming)
@@ -386,21 +418,26 @@ internal sealed class PipelineInputGate
             var t = _monotonicMs();
             if (_first is double first && t - first >= Limits.SessionMaxMs) { return "session_time_cap_reached"; }
             if (_last is double last && t - last < GapMs(action)) { return "rate_limited_min_interval"; }
-            if (!_recent.TryGetValue(action, out var queue)) { queue = new(); _recent[action] = queue; }
-            while (queue.Count > 0 && t - queue.Peek() >= 60000) { queue.Dequeue(); }
-            if (queue.Count >= (IsSkipTap(action) ? PipelineInputPolicy.SkipTapPerMinute : Limits.PerActionPerMinute)) { return "rate_limited_per_action_minute"; }
+            var queues = new List<Queue<double>>();
+            foreach (var id in (request.ThenActions ?? Array.Empty<string>()).Prepend(action))
+            {
+                if (!_recent.TryGetValue(id, out var queue)) { queue = new(); _recent[id] = queue; }
+                while (queue.Count > 0 && t - queue.Peek() >= 60000) { queue.Dequeue(); }
+                if (queue.Count >= (IsSkipTap(id) ? PipelineInputPolicy.SkipTapPerMinute : Limits.PerActionPerMinute)) { return "rate_limited_per_action_minute"; }
+                queues.Add(queue);
+            }
             var jitter = _random(Limits.IntervalJitterMaxMs + 1);
             if (jitter < 0 || jitter > Limits.IntervalJitterMaxMs) { return "interval_jitter_invalid"; }
             _nonces.Add(request.Frame.Nonce);
             if (consuming) { _grants.Add(grant!.Hmac); _spendCount++; _hostSpendCount++; }
-            _runCount++; _last = t; _first ??= t; queue.Enqueue(t);
+            _runCount++; _last = t; _first ??= t; queues.ForEach(queue => queue.Enqueue(t));
             _requiredGapMs = Limits.MinIntervalMs + jitter;
             _skipJitterMs = Math.Min(jitter, PipelineInputPolicy.SkipTapJitterMaxMs);
             return null;
         }
     }
 
-    /// <summary>A delayed appeal (or each tap of a skip burst) advances the next gap from its actual Down without a second admission.</summary>
+    /// <summary>A delayed appeal (or each tap of a skip burst or a tap sequence) advances the next gap from its actual Down without a second admission.</summary>
     internal void RecordTimedDown()
     {
         lock (_sync) { _last = Math.Max(_last ?? 0, _monotonicMs()); }
@@ -469,6 +506,8 @@ internal sealed class PipelineInputGate
         point = point is Point p ? new[] { p.X, p.Y } : null,
         drag_to = request.DragTo is Point to ? new[] { to.X, to.Y } : null,
         drag_ms = request.DragMs,
+        then_actions = request.ThenActions,
+        then_points = request.SequencePoints?.Skip(1).Select(p => new[] { p.X, p.Y }).ToArray(),
         appeal_timing = request.TimingObservation,
     };
 
@@ -506,7 +545,11 @@ internal sealed class PipelineInputGate
         }
         if (Admit(request) is string refusal) { return Refuse(refusal); }
         Point point;
-        try { point = request.Target ?? SamplePoint(request.Action); }
+        try
+        {
+            point = request.Target ?? SamplePoint(request.Action);
+            request.SequencePoints = request.ThenActions?.Select(SamplePoint).Prepend(point).ToArray();
+        }
         catch (Exception exception) { return Refuse("click_point_failed_no_input: " + exception.Message); }
         try
         {

@@ -102,7 +102,7 @@ MANUAL_OPTIONAL = {"live_mode": "policy", "event_default_choice": 0, "accept_pro
                    "tuning": {}, "sp_spend_down": False, "reward_read": True, "reward_protect_lv5": False,
                    "reward_reroll": False, "reward_ok": False, "knowhow_lock": False, "knowhow_sell": False,
                    "knowhow_sell_strategy": "useless_only",
-                   "special_s1": True, "special_s2": True, "special_s3": True, "special_s4": True,
+                   "special_s1": True, "special_s2": True, "special_s3": False, "special_s4": False,
                    "learn_plan": []}
 # 推荐编队 v2 learn plan: set by tools/ui_wing.py only when the run's team is the adopted v2 proposal; the
 # SP planner (wing_sp params["learn_plan"]) then prefers that order. Empty = the planner's own order.
@@ -236,7 +236,7 @@ DEFAULT_TRUE_END = {
                "sp_order": "skills_first", "cap_margin": 100, "promise": "neutral", "tuning": {},
                "sp_spend_down": False, "reward_read": True, "reward_protect_lv5": False, "reward_reroll": False,
                "reward_ok": False, "knowhow_lock": False, "knowhow_sell": False, "knowhow_sell_strategy": "useless_only",
-               "special_s1": True, "special_s2": True, "special_s3": True, "special_s4": True},
+               "special_s1": True, "special_s2": True, "special_s3": False, "special_s4": False},
     "time_budget": {"max_minutes_per_run": 90, "max_total_minutes": 90},
     "caps": {"max_runs": 1, "max_stamina": 30, "max_skip_tickets": 0, "max_p_items": 0},
 }

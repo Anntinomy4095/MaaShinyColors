@@ -87,7 +87,7 @@ WING_AUDITION_TABLE = {   # season -> ((fan_reward, required_rank, difficulty), 
 
 # 強化週間: while one runs, each season's final week adds a limited audition,
 # so that week's audition tab is surveyed instead of taken from the table. Game days (05:00 JST), inclusive.
-SPECIAL_AUDITION_WINDOWS = (("2026-10-20", "2026-11-10"),)
+SPECIAL_AUDITION_WINDOWS = (("2026-10-20", "2026-11-10"), ("2026-12-17", "2027-01-12"))
 
 
 def special_window_active(day: str | None = None) -> bool:

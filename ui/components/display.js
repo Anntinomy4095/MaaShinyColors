@@ -271,10 +271,13 @@ export function groupNote(state, group) {
   return state.annotations.option_groups?.[group] || {};
 }
 
-/** Group of an option shown through a multi-select picker (`control: "item_picker"` + `group`), or null. */
+/** Controls whose options share one row with the other members of their `group`. */
+const GROUP_CONTROLS = ["item_picker", "team_slot", "switch_chips"];
+
+/** Group of an option shown in one row with others (`control` of GROUP_CONTROLS + `group`), or null. */
 export function optionGroup(state, key) {
   const note = optionNote(state, key);
-  return (note.control === "item_picker" || note.control === "team_slot") && note.group ? note.group : null;
+  return GROUP_CONTROLS.includes(note.control) && note.group ? note.group : null;
 }
 
 /**

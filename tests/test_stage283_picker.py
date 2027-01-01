@@ -8,6 +8,8 @@ from tests.private_frames import needs_frames
 
 CAP = Path(__file__).resolve().parents[1] / "dev_assets/private/captures-20261221-111312Z"
 
+LONG_THUMB = Path(__file__).resolve().parents[1] / "dev_assets/private/picker-long-thumb/page-and-a-half.png"
+
 
 def tile(card, col=1, **fields):
     return {"status": "accepted", "card_id": card, "slot": f"r1c{col}", **fields}
@@ -42,6 +44,30 @@ class PickerTests(_PickerCase):
         self.assertEqual(self.step(bad)["action"], "wait")
         blank = dict(bad, now=2.5, picker_tiles=[tile("other"), tile(None, 2, status="rejected", blank=True)])
         self.assertEqual(self.step(blank)["reason"], "team_edit_scan_incomplete")
+
+    def test_filtered_list_without_a_scrollbar_ends_only_after_a_second_look(self):
+        short = dict(page(tile("other"), thumb=None), picker_filter_on=True, picker_scrollbar="none", now=1.0)
+        self.assertEqual(self.step(short)["reason"], "picker_recheck_end")
+        longer = dict(page(tile("other"), tile("more", 2)), picker_filter_on=True, picker_scrollbar="ok", now=2.5)
+        self.assertEqual(self.step(longer)["action"], "scroll")
+        self.setUp()
+        self.assertEqual(self.step(short)["action"], "wait")
+        self.assertEqual(self.step(dict(short, now=2.5))["reason"], "team_edit_card_not_found")
+
+    @needs_frames(LONG_THUMB)
+    def test_list_of_a_page_and_a_half_is_scrolled(self):
+        import numpy as np
+        from PIL import Image
+
+        from agent.core import wing_screen
+
+        rgb = np.asarray(Image.open(LONG_THUMB).convert("RGB"))
+        for read in (picker.read_picker, wing_screen.read_picker):
+            got = read(rgb, True)
+            self.assertEqual((got["picker_scrollbar"], got["picker_thumb_top"], got["picker_at_bottom"]), ("ok", 191, False))
+        self.active.update(to="2040230040")
+        step = self.step(dict(picker.read_picker(rgb, True), picker_kind="support", picker_filter_on=True, now=1.0))
+        self.assertEqual((step["action"], step["dir"]), ("scroll", "down"))
 
     def test_transient_gap_does_not_poison_the_rest_of_the_list(self):
         first = dict(page(tile("other"), tile(None, 2, status="rejected")), now=1.0)

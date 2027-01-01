@@ -92,6 +92,8 @@ internal static partial class UiSelfTest
             ("scan_start_rejects_budget", Req("cards.scan.start", "{\"confirmed\":true,\"max_scrolls_per_tab\":500}")),
             ("scan_start_rejects_bad_tab", Req("cards.scan.start", "{\"confirmed\":true,\"tabs\":[\"other\"]}")),
             ("scan_start_rejects_bad_category", Req("cards.scan.start", "{\"confirmed\":true,\"categories\":[\"unknown\"]}")),
+            ("scan_start_rejects_mixed_true_end", Req("cards.scan.start", "{\"confirmed\":true,\"tabs\":[\"produce\"],\"categories\":[\"te_open\",\"limited\"]}")),
+            ("scan_start_rejects_support_true_end", Req("cards.scan.start", "{\"confirmed\":true,\"tabs\":[\"support\"],\"categories\":[\"te_open\"]}")),
             ("scan_stop_rejects_fields", Req("cards.scan.stop", "{\"force\":true}")),
         })
         {
@@ -101,6 +103,11 @@ internal static partial class UiSelfTest
         checks.Add(P, "scan_invalid_params_never_reach_scan", fake.Calls.Count == 0);
         Tick();
         checks.Add(P, "scan_start_accepted", Ok(router.Handle(Home, Req("cards.scan.start", "{\"confirmed\":true}"))) && fake.Calls.SequenceEqual(new[] { "start" }));
+        fake.RequestStop();
+        Tick();
+        checks.Add(P, "scan_start_true_end_forwarded",
+            Ok(router.Handle(Home, Req("cards.scan.start", "{\"confirmed\":true,\"tabs\":[\"produce\"],\"categories\":[\"te_open\"],\"stop_below_ssr\":false,\"resume\":false}")))
+            && (fake.LastRequest?.Categories?.SequenceEqual(new[] { "te_open" }) ?? false));
         fake.RequestStop();
         Tick();
         checks.Add(P, "scan_start_custom_options_forwarded",
@@ -351,6 +358,13 @@ internal static partial class UiSelfTest
             var pr = supervisor.Status()["pending_resume"];
             checks.Add(P, "scan_pending_resume_read", pr is not null && (int)pr["cards_read"]! == 3 && (int)pr["skipped_rows"]! == 5
                 && pr["stop_below_ssr"]!.GetValue<bool>() && pr["tabs"]!.AsArray().Select(x => (string?)x).SequenceEqual(new[] { "support" }), pr);
+            // A newer True End read leaves the offer alone, and an unfinished one is never offered.
+            File.WriteAllText(Path.Combine(framesRoot, "card-scan-20261208T011000Z.json"),
+                """{"complete":true,"scope":{"tabs":["produce"],"categories":["te_open"],"stop_below_ssr":false}}""");
+            File.WriteAllText(Path.Combine(framesRoot, "card-scan-20261208T012000Z-partial.json"),
+                """{"complete":false,"scan_id":"s2","scope":{"tabs":["produce"],"categories":["te_open"],"stop_below_ssr":false},"tab_checkpoints":{"produce":{"complete":false,"max_row":1}},"cards":{"c9":{}}}""");
+            pr = supervisor.Status()["pending_resume"];
+            checks.Add(P, "scan_pending_resume_ignores_true_end", pr is not null && (int)pr["cards_read"]! == 3, pr);
             // Any newer complete scan (even with a different/filtered scope) clears older partial resume offers.
             File.WriteAllText(Path.Combine(framesRoot, "card-scan-20261208T020000Z.json"),
                 """{"complete":true,"scope":{"tabs":["produce"],"categories":["twilight"],"stop_below_ssr":false}}""");

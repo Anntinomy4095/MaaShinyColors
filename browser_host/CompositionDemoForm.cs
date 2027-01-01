@@ -1347,11 +1347,20 @@ internal sealed class CompositionDemoForm : Form
                 return PipelineGesture.Drag(guard, ConsumeFrame, point, end, dragMs,
                     (kind, keys, target) => _webView.SendMouseInput(kind, keys, 0, target));
             }
+            // SC.PipelineSkipTap.v2 / SC.PipelineTapSequence.v1: the later taps have no frame of their own; they stop on any
+            // host-state change.
+            string? BetweenTaps() => cancellation.IsCancellationRequested ? "cancelled_before_input"
+                : _externalStopped ? "emergency_stop" : PipelineHostGuard();
+            if (admitted.SequencePoints is Point[] points)
+            {
+                var scaled = points.Select(p => new Point((int)Math.Round(p.X * frame.SourceWidth / 1280.0),
+                    (int)Math.Round(p.Y * frame.SourceHeight / 720.0))).ToArray();
+                return PipelineGesture.TapSequence(guard, BetweenTaps, ConsumeFrame,
+                    (kind, keys, index) => _webView.SendMouseInput(kind, keys, 0, scaled[index]), scaled.Length,
+                    PipelineInputPolicy.TapSequenceHoldMs, PipelineInputPolicy.TapSequenceSpacingMs, gate.RecordTimedDown);
+            }
             if (gate.IsSkipTap(admitted.Action))
             {
-                // SC.PipelineSkipTap.v2: the later taps have no frame of their own; they stop on any host-state change.
-                string? BetweenTaps() => cancellation.IsCancellationRequested ? "cancelled_before_input"
-                    : _externalStopped ? "emergency_stop" : PipelineHostGuard();
                 return PipelineGesture.SkipTaps(guard, BetweenTaps, ConsumeFrame, (kind, keys) => _webView.SendMouseInput(kind, keys, 0, point),
                     PipelineInputPolicy.SkipTapCount(admitted.Action), PipelineInputPolicy.SkipTapHoldMs, PipelineInputPolicy.SkipTapSpacingMs, gate.RecordTimedDown);
             }

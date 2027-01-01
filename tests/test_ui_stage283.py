@@ -581,6 +581,20 @@ console.log(JSON.stringify({ log, up: 'disabled' in all(view, 'unit-picker-step'
         self.assertTrue(out["ready"])
         self.assertEqual(out["fallback"], {"mode": "auto", "slot": 1, "stat": "auto", "team": "unit", "p": "", "pick": None, "runs": 1, "route": 0, "groups": [], "goal": "great", "style": "balanced", "role_target": "auto"})
 
+    def test_event_stage_is_offered_only_while_it_is_open(self):
+        out = self.run_node("""
+const A = await import('./ui/components/stage283-auto.js');
+const log = [];
+const actions = { setPref: (k, v) => log.push(JSON.parse(JSON.stringify(v)).stage ?? null) };
+const at = (now, stage) => A.stage283AutoView({ now, prefs: { stage283_auto: { slot: 2, team: 'unit', ...(stage ? { stage } : {}) } }, host: {} }, actions);
+const open = at('2027-01-10T12:00:00+09:00'), on = at('2027-01-29T12:00:00+09:00', 'event'), over = at('2027-01-30T12:00:00+09:00', 'event');
+key(open, 's283a-stage-event').listeners.click[0]();
+key(on, 's283a-stage-normal').listeners.click[0]();
+console.log(JSON.stringify({ log, label: key(open, 's283a-stage-event').textContent, fact: key(on, 's283a-fact-stage').textContent,
+  before: Boolean(key(open, 's283a-fact-stage')), over: [Boolean(key(over, 's283a-stage-event')), Boolean(key(over, 's283a-fact-stage'))] }));
+""")
+        self.assertEqual(out, {"log": ["event", None], "label": "『繋がる心』", "fact": "『繋がる心』", "before": False, "over": [False, False]})
+
     def test_preview_stage283_team_and_new_controls(self):
         out = self.run_node("""
 const A = await import('./ui/components/stage283-auto.js');

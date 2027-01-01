@@ -1319,7 +1319,8 @@ export default {
                 "general",
                 "collabo",
                 "event",
-                "other"
+                "other",
+                "te_open"
               ]
             }
           },
@@ -2065,6 +2066,13 @@ export default {
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 5
+                },
+                "stage": {
+                  "type": "string",
+                  "enum": [
+                    "event"
+                  ],
+                  "description": "event = ステージ選択 里的限时活动舞台；缺省是常驻舞台。活动结束后按常驻舞台开局。"
                 },
                 "route": {
                   "type": "integer",

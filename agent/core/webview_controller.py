@@ -75,6 +75,9 @@ HOLD_MIN_MS, HOLD_MAX_MS = 300, 4000
 DRAG_PROTOCOL = "SC.PipelineDrag.v1"   # 2026-11-18 user (Collabo Fes): Maa Swipe of a table action with drag_rect
 DRAG_MIN_MS, DRAG_MAX_MS = 150, 3000
 SKIP_TAP_PROTOCOL = "SC.PipelineSkipTap.v2"   # 2026-12-24 user: wing-skip-tap = 3 short taps per frame, wing-skip-one = 1
+TAP_SEQUENCE_PROTOCOL = "SC.PipelineTapSequence.v1"   # 2027-01-01 user: several 283 Stage hand cards of one frame in a row
+TAP_SEQUENCE_ACTION = re.compile(r"stage283-battle-card-x[0-9]{1,4}")
+TAP_SEQUENCE_MAX = 8
 APPEAL_ACTION = "wing-live-appeal-timing"
 APPEAL_NODE = "SC.Wing.Click.Live.live_appeal_timing"
 GRADE_APPEAL_ACTION = "live-appeal-timing"
@@ -122,13 +125,14 @@ def validate_pipeline_session(data, capture_pid, table=None):
     # 2026-10-11 hosts also name the launcher-only run-window handshake; older hosts (lifetime window) omit it.
     # The Agent only validates it here and never sends it (tools/run_tasks.begin_host_run is the launcher's).
     _require(isinstance(data, dict) and set(data) - {"run_begin_command", "appeal_timing_protocol", "hold_protocol", "drag_protocol",
-                                                           "skip_tap_protocol"} == expected,
+                                                           "skip_tap_protocol", "tap_sequence_protocol"} == expected,
              "Pipeline 会话字段无效")
     _require("appeal_timing_protocol" not in data or data["appeal_timing_protocol"] in APPEAL_TIMING_TARGETS,
              "Live 定时协议无效")
     _require("hold_protocol" not in data or data["hold_protocol"] in HOLD_ACTIONS, "长按协议无效")
     _require("drag_protocol" not in data or data["drag_protocol"] == DRAG_PROTOCOL, "拖动协议无效")
     _require("skip_tap_protocol" not in data or data["skip_tap_protocol"] == SKIP_TAP_PROTOCOL, "连点协议无效")
+    _require("tap_sequence_protocol" not in data or data["tap_sequence_protocol"] == TAP_SEQUENCE_PROTOCOL, "连续点击协议无效")
     _require(data.get("run_begin_command", PIPELINE_RUN_BEGIN_COMMAND) == PIPELINE_RUN_BEGIN_COMMAND,
              "Pipeline 运行窗口握手命令无效")
     _require(type(data["version"]) is int and data["version"] == PIPELINE_PROTOCOL_VERSION
@@ -165,7 +169,8 @@ def pipeline_frame_sequences(status):
 
 
 def pipeline_click_request(session, status, frame_sha256, action, nonce=None, table=None, *, capture_seq, frame_binding_seq,
-                           node_name=None, target=None, appeal_timing=None, hold_ms=None, drag_to=None, drag_ms=None):
+                           node_name=None, target=None, appeal_timing=None, hold_ms=None, drag_to=None, drag_ms=None,
+                           then_actions=None):
     """Bind a fixed action to the original permit, never rebase it onto the latest host status."""
     table = pipeline_actions.default_table() if table is None else table
     validate_pipeline_session(session, session.get("pid"), table)
@@ -216,6 +221,14 @@ def pipeline_click_request(session, status, frame_sha256, action, nonce=None, ta
                  and action not in session.get("consuming_actions", ()), "宿主不支持该动作长按")
         _require(type(hold_ms) is int and HOLD_MIN_MS <= hold_ms <= HOLD_MAX_MS, "长按时长无效")
         request["hold_ms"] = hold_ms
+    if then_actions is not None:
+        ids = [action, *then_actions]
+        _require(session.get("tap_sequence_protocol") == TAP_SEQUENCE_PROTOCOL, "宿主尚不支持连续点击（需重建宿主）")
+        _require(2 <= len(ids) <= TAP_SEQUENCE_MAX and len(set(ids)) == len(ids)
+                 and all(isinstance(i, str) and TAP_SEQUENCE_ACTION.fullmatch(i) and i in session["actions"]
+                         and i not in session["consuming_actions"] and table.get(i).enabled for i in ids), "连续点击只用于手牌")
+        _require(all(v is None for v in (target, appeal_timing, hold_ms, drag_to, drag_ms)), "连续点击不能与其他手势同用")
+        request["then_actions"] = list(then_actions)
     entry = table.get(action)
     if entry.drag_rect is not None or drag_to is not None or drag_ms is not None:
         # SC.PipelineDrag.v1: a drag action is only ever dragged, from the recognised start to a point in drag_rect.
@@ -496,6 +509,7 @@ class WebViewInputGate:
         self.appeal_timing_required = False
         self._appeal_timing = None
         self._hold = None
+        self._taps = None
         self.capture_seq = 0
         self.diagnostic_id = uuid.uuid4().hex
         self._input_lock = threading.RLock()
@@ -734,6 +748,7 @@ class WebViewInputGate:
     def _attempt_locked(self, kind, args, resolve):
         timing, self._appeal_timing = self._appeal_timing, None
         hold, self._hold = getattr(self, "_hold", None), None
+        taps, self._taps = getattr(self, "_taps", None), None
         permit = self.frame_permits.take()
         attempt = uuid.uuid4().hex
         record = {"attempt": attempt, "kind": kind, "args": list(args), "frame_sha256": self.latest_frame_sha256,
@@ -827,9 +842,14 @@ class WebViewInputGate:
                                              appeal_timing=appeal_timing,
                                              hold_ms=hold[1] if hold is not None and hold[0] == action else None,
                                              drag_to=list(args[2:4]) if kind == "swipe" else None,
-                                             drag_ms=args[4] if kind == "swipe" else None)
+                                             drag_ms=args[4] if kind == "swipe" else None,
+                                             # the cards were read on this very frame, or only the first is tapped
+                                             then_actions=taps[1] if taps is not None and taps[0] == action
+                                             and taps[2] == permit.frame else None)
             if "drag_to" in request:
                 record.update(drag_to=request["drag_to"], drag_ms=request["drag_ms"])
+            if "then_actions" in request:
+                record["then_actions"] = request["then_actions"]
             if "hold_ms" in request:
                 record["hold_ms"] = request["hold_ms"]
             if grant is not None:
@@ -908,6 +928,31 @@ class LiveSpendAuthority:
             if action not in allowed or not HOLD_MIN_MS <= hold_ms <= HOLD_MAX_MS:
                 return "hold_not_allowed"
             gate._hold = (action, int(hold_ms))
+            return None
+
+    def tap_sequence_supported(self):
+        """True when this run's host taps several hand cards of one frame in a row."""
+        gate = self.gate
+        endpoint = gate.endpoints.get(ENDPOINT_PIPELINE)
+        return (gate.config.pipeline and gate.frame_guard_enabled and endpoint is not None
+                and endpoint.session.get("tap_sequence_protocol") == TAP_SEQUENCE_PROTOCOL)
+
+    def stage_taps(self, action, then_actions):
+        """The next click of ``action`` on the current frame also taps ``then_actions`` (283 Stage hand cards); None when
+        staged, else why only the first card will be tapped."""
+        gate = self.gate
+        with gate._input_lock:
+            gate._taps = None
+            if not self.tap_sequence_supported():
+                return "tap_sequence_host_unavailable"
+            ids = [action, *then_actions]
+            allowed = gate.action_allowlist
+            if (not 2 <= len(ids) <= TAP_SEQUENCE_MAX or len(set(ids)) != len(ids)
+                    or not all(TAP_SEQUENCE_ACTION.fullmatch(i) and (allowed is None or i in allowed) for i in ids)):
+                return "tap_sequence_not_allowed"
+            if gate._frame is None:
+                return "frame_missing_or_stale"
+            gate._taps = (action, list(then_actions), gate._frame)
             return None
 
     def appeal_timing_supported(self, action=APPEAL_ACTION):

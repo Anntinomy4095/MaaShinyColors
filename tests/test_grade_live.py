@@ -12,11 +12,16 @@ from agent.core import fes_live_reader as reader
 from agent.core import grade_task as gt
 from agent.core import task_common as tc
 from tools import run_tasks as launcher
+from tests.private_frames import needs_frames
 from tests.test_task_launcher import HAVE_MAA, TABLE, pipeline_nodes, private_ready
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIVATE = ROOT / "dev_assets/private"
 NOW = dt.datetime(2026, 10, 2, 8, 0, tzinfo=dt.timezone.utc)
+FES_WAIT, FES_TARGET = "issue-20270101/fes-wait-grow-link-plus.png", "issue-20270101/fes-target-grow-tooltip.png"
+# Live 2026-12-31: (icons of the lowered cards, raised card).
+DAILY_ICONS = {"082905-684": (["Vo", "Vo", "Vo"], None), "082909-091": (["Vo", "Vo"], 2),
+               "082946-025": (["Vo", "Vo/Da", "Vo"], None), "082949-400": (["Vo", "Vo"], 2)}
 LIVE_DIR = PRIVATE / "grade-live-manual-20261003-frames"
 AUTO_DIR = PRIVATE / "grade-live-auto-20261003-frames"  # B5i: auto run 2026-10-03 09:45 (resume, then TURN 3 stop)
 # B5j: LIVE REPORT of the 10:16 takeover run (1位, ★88, 20,277, マニー 405 with the 2倍 badge, ミッション報酬 row) after
@@ -251,6 +256,33 @@ class ReaderTests(unittest.TestCase):
         image[630:695, 900:975] = (150, 40, 240)
         image[630:650, 900:975] = (230, 120, 30)   # a Da. band on a Vo. icon (Dance担当 card, auto run 2026-10-03)
         self.assertEqual(reader.icon_attribute(image, 3)[0], "Vo/Da")
+
+    @staticmethod
+    def frame(name):
+        import numpy as np
+        from PIL import Image
+        with Image.open(PRIVATE / name) as image:
+            return np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
+
+    @needs_frames(FES_WAIT, FES_TARGET)
+    def test_icons_of_grow_link_and_plus_cards(self):
+        """2027-01-01: the pink ring and notes made 「Vi.」 read as Vo/Vi, 「Da.」+「Vi.」 as Da and 「Excellent」 as Vo."""
+        wait, target = self.frame(FES_WAIT), self.frame(FES_TARGET)
+        self.assertEqual([reader.icon_attribute(wait, slot)[0] for slot in (1, 2, 3)], ["Vi", "Vi", "Da/Vi"])
+        self.assertEqual([reader.icon_attribute(target, slot)[0] for slot in (1, 3)], ["Vi", None])
+
+    @needs_frames(FES_WAIT, FES_TARGET)
+    def test_selected_grow_card_under_its_tooltip(self):
+        """「GROW✦Lv.0」 covers the raised card's top edge and the tooltip 「スライドで交換」: the icon ring still shows it."""
+        self.assertEqual(reader.raised_card_slot(self.frame(FES_TARGET)), 2)
+        self.assertIsNone(reader.raised_card_slot(self.frame(FES_WAIT)))
+
+    @needs_frames(*(f"live-daily-20261231/{n}.png" for n in DAILY_ICONS))
+    def test_icons_and_selected_cards_of_a_live_run(self):
+        for name, (icons, raised) in DAILY_ICONS.items():
+            image = self.frame(f"live-daily-20261231/{name}.png")
+            self.assertEqual(reader.raised_ring_slot(image), raised, name)
+            self.assertEqual([reader.icon_attribute(image, s)[0] for s in (1, 2, 3) if s != raised], icons, name)
 
 
 # ======================================================================== runtime with a fake screen

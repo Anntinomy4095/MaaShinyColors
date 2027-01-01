@@ -68,7 +68,7 @@
             "consuming": false,
             "rect": [640, 562, 85, 78],
             "source": "native/{mission,match,training,fes}_help/close.png [558,562,167,78] (same button on every first-visit help dialog); B5b: clipped to the right part x>=640 so it stays disjoint from match-skip-clear",
-            "nodes": ["SC.Popup.MissionHelp.Close", "SC.Popup.MatchHelp.Close", "SC.Popup.TrainingHelp.Close", "SC.Popup.FesHelp.Close", "SC.Popup.ProduceEventHelp.Close", "SC.Popup.AnyHelp.Close"]
+            "nodes": ["SC.Popup.MissionHelp.Close", "SC.Popup.MatchHelp.Close", "SC.Popup.TrainingHelp.Close", "SC.Popup.FesHelp.Close", "SC.Popup.ProduceEventHelp.Close", "SC.Popup.AnyHelp.Close", "SC.Popup.Benefit.Close"]
         },
         {
             "id": "popup-pickup-close",
@@ -10369,6 +10369,24 @@
             "nodes": ["SC.Stage283.Click.Jishuren.Forget5"]
         },
         {
+            "id": "stage283-jishuren-owned6",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [75, 383, 40, 40],
+            "source": "所持心得 card (12-18 recording 956 s, live 2026-12-20 full 5/5; centres 95 + 112.4 i)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Owned6"]
+        },
+        {
+            "id": "stage283-jishuren-forget6",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [55, 440, 80, 22],
+            "source": "忘れる pill under the selected 所持心得 (in-run EXP refund, no confirm; 12-18 recording 956 s)",
+            "nodes": ["SC.Stage283.Click.Jishuren.Forget6"]
+        },
+        {
             "id": "stage283-popup-learned-close",
             "family": "stage283",
             "consuming": false,
@@ -10547,6 +10565,24 @@
             "rect": [1100, 640, 160, 50],
             "source": "stage283_auto_read box for entry_next (12-18 audit / 12-02 recordings)",
             "nodes": ["SC.Stage283.Click.Entry.Next"]
+        },
+        {
+            "id": "stage283-entry-stage-page-next",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [945, 335, 30, 40],
+            "source": "ステージ選択 page arrow, shown while there is an event stage (live 2027-01-01; no spend)",
+            "nodes": ["SC.Stage283.Click.Entry.StagePageNext"]
+        },
+        {
+            "id": "stage283-entry-stage-page-prev",
+            "family": "stage283",
+            "consuming": false,
+            "enabled": true,
+            "rect": [300, 335, 30, 40],
+            "source": "ステージ選択 page arrow, shown while there is an event stage (live 2027-01-01; no spend)",
+            "nodes": ["SC.Stage283.Click.Entry.StagePagePrev"]
         },
         {
             "id": "stage283-entry-unit1",

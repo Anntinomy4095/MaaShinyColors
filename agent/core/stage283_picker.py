@@ -150,6 +150,9 @@ def picker_step(obs, edit_state, active, *, verified_intents=None, max_scrolls: 
     # with overlap can report an absent card; stale wheels are not end markers.
     if filtered and obs.get("picker_scrollbar") == "none" and abs(offset - wte.GRID_TOP_OFFSET) <= 2:
         top = at_top = at_bottom = True      # a short filtered list has no scrollbar
+        visit.setdefault("short_at", now)
+    else:
+        visit.pop("short_at", None)
     if top is None or (top and not at_top):
         return wait("picker_scrollbar_unread")
     if at_top:
@@ -180,6 +183,9 @@ def picker_step(obs, edit_state, active, *, verified_intents=None, max_scrolls: 
     if at_bottom:
         if visit.get("incomplete"):
             return pause("team_edit_scan_incomplete")
+        # The track is white for a moment on a list that just opened too: ending the scan takes a second look.
+        if now is not None and now - (visit.get("short_at") or 0) < WAIT_ROUND_S:
+            return {"action": "wait", "reason": "picker_recheck_end"}
         scope = sorted((edit_state.get("filter") or {}).get("idol_codes", ())) if filtered else None
         return {**pause("team_edit_card_not_found"), "picker_kind": kind, "seen": visit["seen"], "scope": scope}
     return scroll("down")

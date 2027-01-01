@@ -41,6 +41,7 @@ internal sealed class PipelineInputBridge : IDisposable
                 audit_root = gate.AuditRoot, run_begin_command = PipelineInputPolicy.RunBeginCommand,
                 appeal_timing_protocol = AppealTiming.Protocol, hold_protocol = PipelineInputPolicy.HoldProtocol,
                 drag_protocol = PipelineInputPolicy.DragProtocol, skip_tap_protocol = PipelineInputPolicy.SkipTapProtocol,
+                tap_sequence_protocol = PipelineInputPolicy.TapSequenceProtocol,
                 limits = new
                 {
                     min_interval_ms = gate.Limits.MinIntervalMs, interval_jitter_max_ms = gate.Limits.IntervalJitterMaxMs,

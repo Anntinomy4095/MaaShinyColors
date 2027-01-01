@@ -27,6 +27,7 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
 from agent.core import card_list_scan as cs
+from agent.core import card_scan_filter as cf
 from agent.core.file_replace import replace_file
 from agent.core.task_actions import SINK, _params
 
@@ -123,6 +124,35 @@ def _merge_inventory_payload(old: dict | None, new: dict) -> dict:
     return {**new, "cards": [by_id[k] for k in sorted(by_id)]}
 
 
+def true_end_export(result: dict, generated_at: str) -> dict | None:
+    """``true_end`` of inventory-scan.js from a finished 「True End ミッション：未達成」 read: the P cards still without their True
+    End. None when the list was not read to its end (the earlier answer stays)."""
+    tab = next((t for t in result.get("tabs") or () if t.get("tab") == "produce"), None)
+    if result.get("complete") is not True or tab is None:
+        return None
+    ids = sorted(c for c in {*(result.get("cards") or {}), *(result.get("candidates") or {})} if c.startswith("1"))
+    return {"generated_at": generated_at, "open": ids, "count": tab.get("expected_count") or len(ids)}
+
+
+def drop_true_end(card_id: str | None) -> bool:
+    """Take a P card whose True End Maa just reached off the list of the last read. False: no list, or not on it."""
+    from tools import card_inventory_scan
+
+    data = _read_js_export(card_inventory_scan.OUT_FILE)
+    true_end = (data or {}).get("true_end")
+    if not isinstance(true_end, dict) or card_id not in (true_end.get("open") or ()):
+        return False
+    data["true_end"] = {**true_end, "open": [c for c in true_end["open"] if c != card_id],
+                        "count": max(0, int(true_end.get("count") or 0) - 1)}
+    card_inventory_scan.write_module(data)
+    return True
+
+
+def _true_end_record(data) -> bool:
+    """A 「True End：未達成」 read: about a minute, always read anew, so it neither resumes nor ends another scan's resume."""
+    return cf.TE_OPEN in (((data.get("scope") or {}).get("categories") or ()) if isinstance(data, dict) else ())
+
+
 def latest_partial(run_dir: Path | str, scope: dict | None = None) -> dict | None:
     """Newest non-empty resumable card-scan-*-partial.json newer than any complete scan."""
     root = Path(run_dir)
@@ -137,7 +167,7 @@ def latest_partial(run_dir: Path | str, scope: dict | None = None) -> dict | Non
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if isinstance(data, dict):
+            if isinstance(data, dict) and not _true_end_record(data):
                 stamp = name.removesuffix(".json")
                 if stamp > newest_complete:
                     newest_complete = stamp
@@ -152,7 +182,7 @@ def latest_partial(run_dir: Path | str, scope: dict | None = None) -> dict | Non
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if data.get("complete") is not False:
+        if data.get("complete") is not False or _true_end_record(data):
             continue
         if scope is not None and data.get("scope") != scope:
             continue
@@ -199,6 +229,7 @@ class CardScanRuntime:
         self.stop_reason = None
         self._last_ckpt_scrolls = 0
         self._last_ckpt_tabs = 0
+        self.popup_frames = 0
 
     def note_error(self, where, exc):
         self.errors.append(f"{where}: {type(exc).__name__}: {str(exc)[:160]}")
@@ -274,6 +305,18 @@ class CardScanRuntime:
                 LOGGER.exception("CardScan frame save failed")
         return decision
 
+    def _save_popup(self, rgb):
+        """Every 絞り込み frame of a run that saves its frames (the list frames alone do not show a wrong tick)."""
+        if self.frame_dir is None:
+            return
+        from PIL import Image
+
+        self.popup_frames += 1
+        try:
+            Image.fromarray(rgb).save(self.frame_dir / f"popup-{self.popup_frames:03d}.png")
+        except OSError:
+            LOGGER.exception("CardScan popup frame save failed")
+
     def _write_checkpoint(self):
         if self.session is None or self.result is not None or not self.run_name:
             return
@@ -343,12 +386,11 @@ class CardScanRuntime:
             if self.session is None or self.readers is None:
                 return False
             if self.popup_cache is None:
-                from agent.core import card_scan_filter as cf
-
                 rgb = image[:, :, ::-1].copy()
                 items = self.readers.popup_ocr(rgb, cf.CONTENT)
                 count_text = self.readers.text(rgb, cf.POPUP_COUNT_BOX)
                 self.popup_cache = self.session.observe_popup(rgb, items, count_text)
+                self._save_popup(rgb)
             step = self.popup_cache
             if step.kind == "tick":
                 self.filter_tick_box = step.box
@@ -429,10 +471,13 @@ class CardScanRuntime:
             except OSError:
                 pass
         written = []
-        if (result["cards"] or result.get("candidates")) and self.write_import:
+        te_scan = self.options is not None and cf.TE_OPEN in self.options.categories
+        # No card at all is an answer too when only the cards without a True End were asked for.
+        if (result["cards"] or result.get("candidates") or te_scan and result["complete"]) and self.write_import:
             from tools import card_inventory_scan, owned_levels_scan
 
             payloads = cs.import_payloads(result, self.clock().isoformat(timespec="seconds"))
+            before = _read_js_export(card_inventory_scan.OUT_FILE) or {}
             partial_scope = (self.options is not None
                              and (self.options.tabs != cs.SCAN_TABS or bool(self.options.categories)
                                   or self.options.stop_below_ssr))
@@ -441,6 +486,9 @@ class CardScanRuntime:
                     _read_js_export(owned_levels_scan.OUT_FILE), payloads["owned_levels"])
                 payloads["inventory"] = _merge_inventory_payload(
                     _read_js_export(card_inventory_scan.OUT_FILE), payloads["inventory"])
+            true_end = (true_end_export(result, payloads["inventory"]["generated_at"]) if te_scan else None) or before.get("true_end")
+            if true_end:
+                payloads["inventory"]["true_end"] = true_end
             owned_levels_scan.write_module(payloads["owned_levels"])
             card_inventory_scan.write_module(payloads["inventory"])
             written = ["ui/game-assets/owned-levels.js", "ui/game-assets/inventory-scan.js"]

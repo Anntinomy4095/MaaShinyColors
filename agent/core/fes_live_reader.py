@@ -8,7 +8,6 @@ attribute comes from the hue of its round appeal icon (only Vo. was sampled: Da.
 """
 from __future__ import annotations
 
-import colorsys
 import re
 
 from agent.core import fes_live_policy as policy
@@ -24,7 +23,15 @@ MULTIPLIER_TEXT = {"Vo": [0, 47, 70, 26], "Da": [0, 215, 70, 26], "Vi": [0, 381,
 MEMORY_BOX = [1170, 650, 95, 48]                   # 「10%」 inside the memory appeal gauge
 CARD_X = (300, 530, 760)                           # left edge of each card (portrait + appeal icon), 230 px apart
 CARD_LABEL_H = (596, 36)                           # 「LINK✦」 / 「PLUS✦」 above the card
-ICON_BOX = (140, 630, 75, 65)                      # appeal icon relative to the card x: dx, y, w, h
+# Label tiles of the appeal icon relative to the card x (dx, y, w, h): a single 「Vi.」 tile covers both, two attributes
+# stand one above the other (24 samples: 0.69-0.89 of the tile's colour, anything else 0.00-0.24).
+ICON_TILES = ((165, 639, 22, 18), (152, 662, 20, 21))
+TILE_SHARE = 0.5
+# Pink ring around the icon: centre dx, centre y of a lowered / a raised card, radii. Its height tells which card is
+# selected where 「GROW✦Lv.0」 covers the card's top edge and a skill tooltip covers 「スライドで交換」 (0.84-1.00 in place,
+# 0.07-0.26 elsewhere).
+ICON_RING = (175, 665, 632, 37.0, 39.5)
+RING_SHARE = 0.5
 SWAP_HINT_X = tuple(x + 40 for x in CARD_X)        # 「スライドで交換」 under the selected card (measured on slot 3: x 800)
 # Raised-card border & judge prediction arrows on live target screen (fallback when card skill tooltip covers スライドで交換, issue #2 2026-12-01).
 RAISED_CARD_TOP_Y = (587, 594)
@@ -47,12 +54,8 @@ RANKING_BADGE = [80, 140, 130, 100]   # 「N位」 laurel of row 0
 RANKING_PT = [690, 198, 140, 46]      # 「20,751」 (pt label left out) of row 0
 RANKING_EDGE = [1212, 160, 4, 50]     # right edge of the row frame: pink on the own row, light grey otherwise
 RANKING_OWN_SHARE = 0.5
-# Hue bands (degrees) of the appeal icon; Vo measured (median 331), Da measured on the dual Vo./Da. icon (200–220,
-# auto run 2026-10-03), Vi not yet sampled.
-HUE_BANDS = (("Vo", 300, 350), ("Da", 190, 250), ("Vi", 20, 65))
-MIN_ICON_PIXELS = 120
-# A dual-attribute icon (e.g. 「Vo./Da.」, Dance担当 card) shows a second band with >= this share and pixel count.
-DUAL_SHARE, DUAL_MIN_PIXELS = 0.2, 60
+# Hue bands (degrees) of the label tiles; all three measured (Vi and Da/Vi on 2027-01-01).
+HUE_BANDS = (("Vo", 300, 352), ("Da", 190, 250), ("Vi", 15, 65))
 
 
 # The official Grade live shows TURN x/5 (seen 2026-12-24), x/6 or x/7; the rehearsal x/10. The
@@ -201,29 +204,33 @@ def ranks_from_multipliers(multipliers):
     return {a: (rank[m or 1.0], m or 1.0) for a, m in multipliers.items()}
 
 
+def _tile_attribute(image, x, tile):
+    """(attribute filling this label tile, its share): the tile's own colour, with room for its white text."""
+    import numpy as np
+    dx, y, w, h = tile
+    bgr = image[y:y + h, x + dx:x + dx + w].astype(float) / 255.0
+    b, g, r = bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2]
+    top, spread = bgr.max(axis=2), bgr.max(axis=2) - bgr.min(axis=2)
+    d = np.where(spread > 0, spread, 1.0)
+    hue = np.where(top == r, (60 * (g - b) / d) % 360, np.where(top == g, 60 * (b - r) / d + 120, 60 * (r - g) / d + 240))
+    vivid = (spread > 0.45 * top) & (top > 0.5)
+    shares = {name: float((vivid & (hue >= low) & (hue <= high)).mean()) for name, low, high in HUE_BANDS}
+    best = max(shares, key=shares.get)
+    return (best if shares[best] >= TILE_SHARE else None), round(shares[best], 2)
+
+
 def icon_attribute(image, slot):
-    """Appeal attribute of a card from the hue of its icon (BGR image); None when unclassified."""
-    dx, y, w, h = ICON_BOX
-    x = CARD_X[slot - 1] + dx
-    patch = image[y:y + h, x:x + w]
-    hues = []
-    for b, g, r in patch.reshape(-1, 3)[::5]:
-        hue, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-        if sat > 0.45 and val > 0.5:
-            hues.append(hue * 360.0)
-    if len(hues) < MIN_ICON_PIXELS:
-        return None, len(hues), None
-    hues.sort()
-    median = hues[len(hues) // 2]
-    counts = {name: sum(low <= h <= high for h in hues) for name, low, high in HUE_BANDS}
-    for name, low, high in HUE_BANDS:
-        if low <= median <= high:
-            second = [n for n in counts if n != name and counts[n] >= DUAL_MIN_PIXELS
-                      and counts[n] >= DUAL_SHARE * len(hues)]
-            if len(second) == 1:  # 「Vo./Da.」 style icon: both attributes, in fixed Vo/Da/Vi order
-                name = "/".join(a for a in policy.ATTRIBUTES if a in (name, second[0]))
-            return name, len(hues), round(median)
-    return None, len(hues), round(median)
+    """(attribute, upper tile share, lower tile share) of a card's appeal icon (BGR image).
+
+    Only the label tiles count: 「Vi.」 fills both places, 「Da.」 over 「Vi.」 one each. The ring and the notes around them
+    are pink on every icon (read as Vo until 2027-01-01), and 「Excellent」 has no tile: attribute None."""
+    x = CARD_X[slot - 1]
+    upper, upper_share = _tile_attribute(image, x, ICON_TILES[0])
+    lower, lower_share = _tile_attribute(image, x, ICON_TILES[1])
+    name = None
+    if upper and lower:
+        name = "/".join(a for a in policy.ATTRIBUTES if a in (upper, lower))
+    return name, upper_share, lower_share
 
 
 def card_label(text):
@@ -240,14 +247,29 @@ def swap_hint_slot(box_x):
     return best + 1 if distances[best] <= 40 else None
 
 
-def raised_card_slot(image):
-    """Fallback target-stage card detection when the skill tooltip covers 「スライドで交換」.
+def _ring_share(image, x, y):
+    import numpy as np
+    dx, _, _, inner, outer = ICON_RING
+    size = int(outer) + 2
+    yy, xx = np.mgrid[-size:size + 1, -size:size + 1]
+    radius = np.hypot(yy, xx)
+    on_ring = (radius >= inner) & (radius <= outer)
+    best = 0.0
+    for top in (y - 1, y, y + 1):
+        patch = image[top - size:top + size + 1, x + dx - size:x + dx + size + 1].astype(int)[on_ring]
+        best = max(best, float(((patch[:, 2] > 190) & (patch[:, 1] < 130) & (patch[:, 0] > 70)).mean()))
+    return best
 
-    Requires exactly one card raised to ``RAISED_CARD_TOP_Y`` (with the other two at ``UNRAISED_CARD_TOP_Y``)
-    AND a judge prediction arrow (pink ``Excellent!!`` or orange arrow) beside the judges. Returns 1..3 or None.
-    """
-    if getattr(image, "shape", None) != (720, 1280, 3):
-        return None
+
+def raised_ring_slot(image):
+    """The one card whose icon ring stands at the raised height while both others stand at the lowered one, or None."""
+    _, low, high, _, _ = ICON_RING
+    places = [(_ring_share(image, x, high) >= RING_SHARE, _ring_share(image, x, low) >= RING_SHARE) for x in CARD_X]
+    raised = [slot for slot, place in enumerate(places, 1) if place == (True, False)]
+    return raised[0] if len(raised) == 1 and places.count((False, True)) == 2 else None
+
+
+def _raised_edge_slot(image):
     dx0, dx1 = RAISED_CARD_X_SLICE
     hi_vals, lo_vals = [], []
     for x in CARD_X:
@@ -260,6 +282,21 @@ def raised_card_slot(image):
         return None
     chosen = raised[0]
     if not all(hi_vals[i] <= 0.15 and lo_vals[i] >= 0.50 for i in range(3) if i + 1 != chosen):
+        return None
+    return chosen
+
+
+def raised_card_slot(image):
+    """Fallback target-stage card detection when the skill tooltip covers 「スライドで交換」.
+
+    Requires exactly one raised card (its icon ring, else its top edge at ``RAISED_CARD_TOP_Y`` with the other two at
+    ``UNRAISED_CARD_TOP_Y``) AND a judge prediction arrow (pink ``Excellent!!`` or orange arrow) beside the judges.
+    Returns 1..3 or None.
+    """
+    if getattr(image, "shape", None) != (720, 1280, 3):
+        return None
+    chosen = raised_ring_slot(image) or _raised_edge_slot(image)
+    if chosen is None:
         return None
     ax0, ax1 = JUDGE_ARROW_X
     arrows = []
@@ -352,10 +389,10 @@ def read_turn(vision, image, max_turns=7):
     for slot in (1, 2, 3):
         x = CARD_X[slot - 1]
         label = _text_read(vision, image, [x, CARD_LABEL_H[0], 110, CARD_LABEL_H[1]])
-        appeal, pixels, hue = icon_attribute(image, slot)
+        appeal, upper, lower = icon_attribute(image, slot)
         link, plus = card_label(label)
         cards.append(policy.Card(slot, appeal, link, plus))
-        raw["cards"].append({"slot": slot, "label": label, "appeal": appeal, "icon_pixels": pixels, "hue": hue})
+        raw["cards"].append({"slot": slot, "label": label, "appeal": appeal, "tiles": [upper, lower]})
     reasons = [] if turn else ["turn_unreadable"]
     judges, judge_reasons = read_judges(raw["judges"], raw["multipliers"])
     reasons += judge_reasons

@@ -239,6 +239,7 @@ export function pickerItems(state, keys) {
 export function groupSummary(state, group, keys, values) {
   const on = keys.filter((k) => values[k] === "Yes");
   if (!on.length) return groupNote(state, group).empty || "未选";
+  if (groupNote(state, group).control === "chips") return on.map((k) => optionNote(state, k).chip || optionLabel(state, k)).join("、");
   const first = optionLabel(state, on[0]);
   return on.length === 1 ? first : `${first} 等 ${on.length} 项`;
 }

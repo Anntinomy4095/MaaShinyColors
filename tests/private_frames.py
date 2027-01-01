@@ -8,10 +8,10 @@ from pathlib import Path
 PRIVATE = Path(__file__).resolve().parents[1] / "dev_assets" / "private"
 
 
-def needs_frames(*frames: str):
+def needs_frames(*frames: str | Path):
     """``frames``: paths under dev_assets/private the test cannot run without."""
     missing = [name for name in frames if not (PRIVATE / name).is_file()]
-    return unittest.skipIf(missing, "缺少截图：" + (missing[0] if missing else ""))
+    return unittest.skipIf(missing, "缺少截图：" + (str(missing[0]) if missing else ""))
 
 
 def needs_manifest_frames(manifest: Path):

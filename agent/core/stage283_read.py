@@ -29,6 +29,8 @@ BOX_GAP = (1095, 300, 1272, 338)       # 目標まであと n pt (bubble)
 BOX_GAP_BUBBLE = (1095, 290, 1272, 338) # white bubble mask (0.637-0.692 open vs 0.000-0.260 closed across 25 frames)
 GAP_BUBBLE_WHITE_MIN = 0.45
 BOX_TOTAL = (1040, 318, 1268, 362)     # 累計 n pt (when the bubble is closed)
+BOX_TOTAL_INK = (1130, 326, 1272, 352) # its orange digits (0.081 and more of the box); the bubble's are dark (0.000)
+TOTAL_ORANGE_MIN = 0.04
 BOX_STAR1 = (1110, 370, 1140, 400)     # stage bar: success star (orange when reached, navy when not)
 BOX_ATTR_LABEL = (1195, 478, 1252, 503)  # Vo. / Da. / Vi. above the stage multiplier
 BOX_MULTIPLIER = (1190, 502, 1252, 545)
@@ -912,6 +914,14 @@ def _gap_bubble_open(frame: np.ndarray) -> bool:
     return float(white.mean()) >= GAP_BUBBLE_WHITE_MIN
 
 
+def _total_shown(frame: np.ndarray) -> bool:
+    """True when orange 累計 digits stand in BOX_TOTAL. While the bubble slides in or out its dark 「あと n pt」 reaches
+    this box too (live 2027-01-01: 2,380 left was taken as the score, 1,620)."""
+    px = _crop(frame, BOX_TOTAL_INK).astype(np.int16)
+    orange = (px[..., 0] > 215) & (px[..., 1] > 70) & (px[..., 1] < 190) & (px[..., 2] < 110)
+    return float(orange.mean()) >= TOTAL_ORANGE_MIN
+
+
 def read_target(frame: np.ndarray, read: TextReader, kind: str | None, targets: dict | None):
     """Remaining gap from the 目標まであと bubble or 累計, bound to the tier by the bar's success star."""
     targets = targets or {}
@@ -928,7 +938,7 @@ def read_target(frame: np.ndarray, read: TextReader, kind: str | None, targets: 
         goal = {"success": success, "great": great}.get(tier)
         if goal is not None and gap <= goal:
             current = goal - gap
-    else:
+    elif _total_shown(frame):
         total = read_line(read, frame, BOX_TOTAL, r"([0-9][0-9,]*)pt", 0.8, numeric=True, retry=True)
         if total is not None:
             current = _int(total[1])
@@ -1080,7 +1090,7 @@ def read_board(frame: np.ndarray, read: TextReader) -> dict:
 def read_jishuren(frame: np.ndarray, read: TextReader, catalog: dict | None = None) -> dict:
     from agent.core.stage283_effects import match_name
 
-    count = read_line(read, frame, BOX_JISHUREN_COUNT, r"([0-5])/([0-9])", 0.8)
+    count = read_line(read, frame, BOX_JISHUREN_COUNT, r"([0-9])/([0-9])", 0.8)   # 6/6 on the event stage
     lines = [text for text, score in read(_crop(frame, BOX_JISHUREN_NAME)) if text and score >= 0.8]
     name = match_name(lines[0], catalog) if len(lines) == 1 else None
     return {"insight_count": None if count is None else int(count[1]),

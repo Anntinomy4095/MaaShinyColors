@@ -135,6 +135,14 @@ class UiEngineDailyTests(unittest.TestCase):
                                             + ["--daily", "--wing"]), 2)
         run_main.assert_not_called()
 
+    def test_true_end_reached_needs_a_wing_end_that_says_so(self):
+        def run(**summary):
+            return {"tasks": [{"name": "Wing", "reports": [{"kind": "wing", "end_summary": {"version": 1, "summary": summary}}]}]}
+        self.assertTrue(ui_engine.true_end_reached(run(scenario="wing", true_end=True)))
+        for other in (run(scenario="wing", true_end=False), run(scenario="wing", true_end=None), run(scenario="halo", true_end=True),
+                      {"tasks": [{"reports": [{"kind": "wing"}]}]}, None):
+            self.assertFalse(ui_engine.true_end_reached(other))
+
     def test_end_summary_is_published_for_the_ui(self):
         payload = {"version": 1, "summary": {"rank": "B+"}, "recommendation": {}, "reward_missing": ["book_2"]}
         summary = {"tasks": [{"name": "Wing", "reports": [{"kind": "fail"}, {"kind": "wing", "end_summary": payload}]}]}
@@ -435,6 +443,9 @@ class Stage283EngineTests(unittest.TestCase):
         self.assertEqual(cfg_spend["allow_spend"], ["stage283-produce-start"])
         self.assertEqual(cfg_spend["tasks"][0]["option"]["stage_route"], 2)
         self.assertEqual(cfg_spend["tasks"][0]["option"]["end_groups"], [1, 3])
+        self.assertNotIn("stage_event", cfg_spend["tasks"][0]["option"])
+        event = ui_engine.stage283_run_config({"stage283_auto": {"stage": "event"}})["tasks"][0]["option"]
+        self.assertIs(event["stage_event"], True)
         least = ui_engine.stage283_run_config({"stage283_auto": {"route": 4, "order": True, "skills": True}})["tasks"][0]["option"]
         self.assertEqual(least["stage_route"], 4)
         self.assertFalse({"use_skills", "auto_order"} & set(least))     # switches of earlier versions

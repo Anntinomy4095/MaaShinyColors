@@ -148,6 +148,12 @@ class UiSchemaExportTests(unittest.TestCase):
             self.assertEqual({c["name"] for c in self.schema["options"][key]["cases"]}, {"Yes", "No"}, key)
             self.assertIn(note["group"], annotations["option_groups"], key)
             self.assertIn(note["item"], annotations["items"], key)
+        for key, note in annotations["options"].items():
+            if note.get("control") != "switch_chips":
+                continue  # one row of toggle chips: Yes/No switches with a short chip name, in a declared `chips` group
+            self.assertEqual({c["name"] for c in self.schema["options"][key]["cases"]}, {"Yes", "No"}, key)
+            self.assertEqual(annotations["option_groups"][note["group"]]["control"], "chips", key)
+            self.assertTrue(note["chip"], key)
         card_options = [k for k, n in annotations["options"].items() if n.get("control") == "card_picker"]
         self.assertEqual(card_options, ["训练卡"])
         self.assertNotIn("cards", annotations)   # 2026-10-10: the picker reads names from the card manifest, not per-case notes

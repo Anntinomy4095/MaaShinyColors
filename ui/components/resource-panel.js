@@ -23,6 +23,7 @@ import { itemIcon, itemSpec, readingItemKey, gameAssets, badgeIcon, attrIconKey,
 import { cleanScan, openInventoryImport } from "./team-import.js";
 import { loadLevelScan, cleanLevelScan } from "./team-levels-import.js";
 import { ownedCards, saveOwnedCards, normalizeOwned } from "./team-store.js";
+import { setTrueEnd } from "./true-end.js";
 import { ownedFingerprint } from "./team-proposal.js";
 import { cardScanGate, gateTitle, openCardScanConfirm, cardScanProgress, cardScanResultNote } from "./card-scan.js";
 import { scanSuffix, bumpScanVersion } from "./scan-version.js";
@@ -212,6 +213,7 @@ export async function loadHoldings() {
   const [items, cards, levelScan] = await Promise.all([load("../game-assets/item-scan.js"), load("../game-assets/inventory-scan.js"),
     loadLevelScan().catch(() => cleanLevelScan(null))]);
   holdingsCache = { itemScan: cleanItemScan(items), cardScan: cleanScan(cards), levelScan };
+  setTrueEnd(holdingsCache.cardScan.trueEnd);
   return holdingsCache;
 }
 
@@ -410,6 +412,7 @@ export function holdingsView(state, holdings, { actions = {}, onImport, onReload
   const card = { owned, onCommit, onDeclined, onUndoAuto, now };
   const cards = cardsView(entries, { ...card, onReload, onBulkOwned: onImport, autoBatch: lastBatch(owned, auto), wide: Boolean(state?.wide),
     rejected: unrecognisedTiles({ cardScan: holdings?.cardScan, levelScan: holdings?.levelScan }), hasCardScan: Boolean(holdings?.cardScan?.cards?.length),
+    jewel: () => resIcon(state, "jewel", { size: 16 }),
     scan: scanParts(cardScanGate(state?.policy, state?.host), state?.host?.card_scan, scanTime(holdings), { onCardScan, onCardScanStop, dev: state?.prefs?.developer === true, now }) });
 
   // 提醒: the same lines (key + text) as 主页, so a closed line is closed on both pages

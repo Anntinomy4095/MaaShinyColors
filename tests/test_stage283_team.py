@@ -312,6 +312,19 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(partial["evidence"][unread]["bonus_estimate"], {"Vo": 6, "Da": 1, "Vi": 1})
         self.assertNotEqual(full["version"], partial["version"])
 
+    def test_hazuki_on_stage_passes_the_final_check(self):
+        pool = owned(self.ps, list(S)[:4] + ["2040910010"])
+        for attr in ("auto", "Vo", "Da", "Vi"):
+            with self.subTest(attr=attr):
+                team = st.prepare(pool, cards=library(), specialties=specs(), main_attr=attr, lock=["2040910010"])
+                self.assertEqual((team["status"], team["rule_problems"], team["reason"]), ("ok", [], None))
+                self.assertIn("2040910010", team["s_cards"])
+
+    def test_rule_problems_are_shown_in_words(self):
+        for code in ("team_S3_guest_only", "team_duplicate_idol:idol#1:P/S1", "team_too_many_s_ur", "team_s_requires_four"):
+            text = st._reason_text("rejected", [], [code])
+            self.assertNotRegex(text, "team_|idol#")
+
     def test_skill_tags_only_order_equal_cards(self):
         # A newly observed Lv.1 support must not jump ahead of four Lv.80s on incomplete evidence.
         low = self.ss[-1]

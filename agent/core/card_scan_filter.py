@@ -9,6 +9,8 @@ Verified against 2026-12-08 native 1280x720 popup captures (captures-20261208-02
   - Support: プレリュード / キャスティング / トワイライツ / パラレル / 期間限定 / 通常ガシャ / コラボガシャ / 各種イベント / その他
 - Category labels x-start near (233, 413, 593, 773, 952); their checkbox centres sit 26 px left at
   (207, 387, 567, 747, 927), rows at header_y + 66 and header_y + 139.
+- Same popup, P tab, 2027-01-02 frames (card-scan-20270101T143931Z/popup-006, 007): 「True End ミッション」 達成済み / 未達成 uses the
+  same columns; 「コミュ（True End 除く）」 with its own 達成済み / 未達成 follows right below.
 """
 from __future__ import annotations
 
@@ -51,15 +53,22 @@ CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "other": ("その他", ("その他",)),
 }
 
+# 「TrueEndミッション」 達成済み / 未達成 (P tab only, one section above 「コミュ（True End 除く）」): which owned P cards still miss their
+# True End. Its own scan: never mixed with 登場種類 keys.
+TE_OPEN = "te_open"
+TE_OPTIONS = {TE_OPEN: "未達成"}
+
 CATEGORY_KEYS = tuple(CATEGORIES)
 
 TAB_CATEGORIES = {
-    "produce": ("casting", "twilight", "mysongs", "parallel", "limited", "general", "collabo", "event", "other"),
+    "produce": ("casting", "twilight", "mysongs", "parallel", "limited", "general", "collabo", "event", "other", TE_OPEN),
     "support": ("prelude", "casting", "twilight", "parallel", "limited", "general", "collabo", "event", "other"),
 }
 
 SECTION_HEADER = "登場種類"
 NEXT_SECTION_HEADER = "アイドルの状態"
+TE_SECTION_HEADER = "trueend"
+TE_NEXT_SECTION_HEADER = "コミュ"
 
 
 def _norm(text: str | None) -> str:
@@ -82,6 +91,11 @@ def click_box(box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
 def normalize_categories(keys: Iterable[str] | None) -> tuple[str, ...]:
     if not keys:
         return ()
+    keys = list(keys)
+    if any(k in TE_OPTIONS for k in keys):
+        if len(set(keys)) != 1:
+            raise ValueError("True End 筛选不能与登場種類同时使用")
+        return (keys[0],)
     seen, out = set(), []
     for k in keys:
         if not isinstance(k, str) or k not in CATEGORIES:
@@ -102,6 +116,32 @@ def _match_category(text: str) -> str | None:
         if any(_norm(alias) in norm for alias in aliases):
             return key
     return None
+
+
+def locate_te_section(items: list[dict]) -> tuple[str, dict[str, tuple[int, int, int, int]]]:
+    """Same answers as ``locate_section_and_boxes`` for the True End section. 「コミュ（True End 除く）」 right below also names
+    True End, so a header with コミュ or 除く is the next section, and the option must sit between the two."""
+    headers = [(int(i["box"][1]), _norm(i.get("text")).lower()) for i in items if "trueend" in _norm(i.get("text")).lower()]
+    own = [y for y, text in headers if _norm(TE_NEXT_SECTION_HEADER) not in text and "除" not in text]
+    below = [y for y, text in headers if y not in own]
+    if len(own) != 1:
+        return ("need_scroll_up", {}) if below and not own else ("not_found", {})
+    top = own[0]
+    bottom = min((y for y in below if y > top), default=CONTENT[1] + CONTENT[3])
+    boxes: dict[str, tuple[int, int, int, int]] = {}
+    for key, label in TE_OPTIONS.items():
+        hits = [i["box"] for i in items if _norm(i.get("text")) == _norm(label) and top + 20 <= int(i["box"][1]) < bottom]
+        if len(hits) != 1:
+            continue
+        x, y, _w, h = hits[0]
+        col = min(range(len(LABEL_X_COLS)), key=lambda idx: abs(x - LABEL_X_COLS[idx]))
+        if abs(x - LABEL_X_COLS[col]) > 50:
+            continue
+        box = (CHECK_CX_COLS[col] - CHECK_SIZE // 2, int(y + h / 2) - CHECK_SIZE // 2, CHECK_SIZE, CHECK_SIZE)
+        tx, ty, tw, th = TICK_RECT
+        if tx <= box[0] and box[0] + box[2] <= tx + tw and ty <= box[1] and box[1] + box[3] <= ty + th:
+            boxes[key] = box
+    return ("ready", boxes) if boxes else ("need_scroll_up" if top < 110 else "need_scroll_down", {})
 
 
 def locate_section_and_boxes(items: list[dict]) -> tuple[str, dict[str, tuple[int, int, int, int]]]:
@@ -156,6 +196,7 @@ class CardScanFilterPlan:
         self.wanted = normalize_categories(wanted_keys)
         if not self.wanted:
             raise ValueError("wanted_keys 不能为空")
+        self.locate = locate_te_section if self.wanted[0] in TE_OPTIONS else locate_section_and_boxes
         self.stale = bool(stale)
         self.phase = "open_requested"
         self.total: int | None = None
@@ -259,7 +300,7 @@ class CardScanFilterPlan:
             self.holds = 0
 
         if self.phase == "seek_section":
-            status, boxes = locate_section_and_boxes(items)
+            status, boxes = self.locate(items)
             if status == "ready" and all(k in boxes for k in self.wanted):
                 self.phase = "ticking"
                 self.holds = 0
@@ -291,7 +332,7 @@ class CardScanFilterPlan:
                     return FilterStep("scroll", "filter_seek_section", direction=self.direction)
 
         if self.phase == "ticking":
-            status, boxes = locate_section_and_boxes(items)
+            status, boxes = self.locate(items)
             if status != "ready":
                 self.phase = "seek_section"
                 return FilterStep("scroll", "filter_reseek_section", direction="down")

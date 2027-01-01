@@ -288,6 +288,13 @@ class PartialResumeAndMergeTests(unittest.TestCase):
             found = csa.latest_partial(root, {"tabs": ["support"], "categories": ["limited"], "stop_below_ssr": True})
             self.assertIsNotNone(found)
             self.assertEqual(found["scan_id"], "s1")
+            # ... but not a True End read (its own one-minute scan), which is never resumed either
+            te = {"tabs": ["produce"], "categories": ["te_open"], "stop_below_ssr": False}
+            (root / "card-scan-20261208T011000Z.json").write_text(json.dumps({"complete": True, "scope": te}), encoding="utf-8")
+            (root / "card-scan-20261208T012000Z-partial.json").write_text(json.dumps({
+                "complete": False, "scan_id": "s2", "scope": te, "tab_checkpoints": {"produce": {}}, "cards": {"1040010010": {}}}), encoding="utf-8")
+            self.assertEqual(csa.latest_partial(root)["scan_id"], "s1")
+            self.assertIsNone(csa.latest_partial(root, te))
             # Any newer complete scan (even with another scope) supersedes older partials
             c1 = root / "card-scan-20261208T020000Z.json"
             c1.write_text(json.dumps({
@@ -323,6 +330,43 @@ class PartialResumeAndMergeTests(unittest.TestCase):
             rt.flush_on_task_end(control_reason="stop_flag")
             self.assertEqual(rt.outcome, "stopped:stop_flag")
             self.assertTrue(list(Path(tmp).glob("card-scan-*-partial.json")))
+
+    def _finish(self, tmp, categories, result):
+        """finish() with both UI modules redirected to ``tmp``; returns what it wrote as the card inventory."""
+        from unittest.mock import patch
+        from tools import card_inventory_scan, owned_levels_scan
+
+        out = {"inv": Path(tmp) / "inventory-scan.js", "own": Path(tmp) / "owned-levels.js"}
+        def writer(key):
+            return lambda data, out_file=None: out[key].write_text(f"export default {json.dumps(data)};\n", encoding="utf-8")
+        rt = csa.CardScanRuntime(run_dir=tmp, save_frames=False, write_import=True)
+        rt.options = csa.cs.ScanOptions(tabs=("produce",), categories=categories)
+        session = Mock(frames=2, final=None, records=[], tabs=[Mock(scrolls=1, resumed=False, complete=True)])
+        session.result.return_value = {"outcome": "all_tabs_scanned", "candidates": {}, "conflicts": [], "details": {}, "rejected_tiles": 0, **result}
+        rt.session, rt.run_name = session, "card-scan-20270102T000000Z"
+        with patch.object(card_inventory_scan, "OUT_FILE", out["inv"]), patch.object(owned_levels_scan, "OUT_FILE", out["own"]), \
+                patch.object(card_inventory_scan, "write_module", writer("inv")), patch.object(owned_levels_scan, "write_module", writer("own")):
+            rt.finish(None, {})
+            self.dropped = csa.drop_true_end("1040030050"), csa.drop_true_end("1040030050")
+        return csa._read_js_export(out["inv"])
+
+    def test_true_end_list_is_written_kept_by_other_scans_and_loses_an_achieved_card(self):
+        card = {"confidence": 0.99, "frames": 2}
+        tab = {"tab": "produce", "complete": True, "expected_count": 2, "accepted": 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            data = self._finish(tmp, ("te_open",), {"complete": True, "tabs": [tab], "cards": {"1040030050": card, "1040030140": card}})
+            self.assertEqual(self.dropped, (True, False))                      # a run reached 1040030050's True End
+            self.assertEqual((data["true_end"]["open"], data["true_end"]["count"]), (["1040030140"], 1))
+            stamp = data["true_end"]["generated_at"]
+            # an ordinary scan and an unfinished True End read keep the last answer
+            data = self._finish(tmp, ("limited",), {"complete": True, "tabs": [tab], "cards": {"1040040020": card}})
+            self.assertEqual((data["true_end"]["open"], data["true_end"]["generated_at"]), (["1040030140"], stamp))
+            data = self._finish(tmp, ("te_open",), {"complete": False, "tabs": [tab], "cards": {"1040040020": card}})
+            self.assertEqual(data["true_end"]["open"], ["1040030140"])
+            # none left: an empty list is an answer
+            data = self._finish(tmp, ("te_open",), {"complete": True, "tabs": [{**tab, "expected_count": 0}], "cards": {}})
+            self.assertEqual((data["true_end"]["open"], data["true_end"]["count"]), ([], 0))
+            self.assertGreaterEqual(len(data["cards"]), 3)
 
     def test_periodic_checkpoint_written_every_5_scrolls_and_cleaned_on_complete(self):
         with tempfile.TemporaryDirectory() as tmp:

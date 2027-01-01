@@ -190,6 +190,54 @@
         "method": 5
     },
     "SC.Training.Anchor.One.Submit": {
+        "doc": "「トレーニング」按钮可按：亮粉底（未选券时变暗），且认出整块按钮图或按钮文字（活动角标「大成功発生中！あと3回」会盖住按钮上沿，2027-01-01）。",
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Anchor.One.Submit.Pink",
+            "SC.Training.Anchor.One.Submit.Label"
+        ]
+    },
+    "SC.Training.Anchor.One.Submit.Label": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Training.Anchor.One.Submit.Plain",
+            "SC.Training.Anchor.One.Submit.Text"
+        ]
+    },
+    "SC.Training.Anchor.One.Submit.Text": {
+        "recognition": "OCR",
+        "roi": [
+            1094,
+            642,
+            160,
+            42
+        ],
+        "expected": [
+            "^トレーニング$"
+        ]
+    },
+    "SC.Training.Anchor.One.Submit.Pink": {
+        "recognition": "ColorMatch",
+        "roi": [
+            1097,
+            645,
+            153,
+            44
+        ],
+        "method": 4,
+        "lower": [
+            225,
+            50,
+            120
+        ],
+        "upper": [
+            255,
+            190,
+            225
+        ],
+        "count": 3000
+    },
+    "SC.Training.Anchor.One.Submit.Plain": {
         "recognition": "TemplateMatch",
         "template": "native/training_one/submit.png",
         "roi": [
@@ -276,6 +324,54 @@
         "method": 5
     },
     "SC.Training.Anchor.Confirm.Start": {
+        "doc": "「トレーニング開始」按钮可按：亮粉底，且认出按钮文字图或第二行「開始」。活动角标「大成功発生中！あと3回」的尖角会压到第一行文字。",
+        "recognition": "And",
+        "all_of": [
+            "SC.Training.Anchor.Confirm.Start.Pink",
+            "SC.Training.Anchor.Confirm.Start.Label"
+        ]
+    },
+    "SC.Training.Anchor.Confirm.Start.Label": {
+        "recognition": "Or",
+        "any_of": [
+            "SC.Training.Anchor.Confirm.Start.Plain",
+            "SC.Training.Anchor.Confirm.Start.Text"
+        ]
+    },
+    "SC.Training.Anchor.Confirm.Start.Text": {
+        "recognition": "OCR",
+        "roi": [
+            660,
+            505,
+            136,
+            34
+        ],
+        "expected": [
+            "^開始$"
+        ]
+    },
+    "SC.Training.Anchor.Confirm.Start.Pink": {
+        "recognition": "ColorMatch",
+        "roi": [
+            655,
+            510,
+            145,
+            28
+        ],
+        "method": 4,
+        "lower": [
+            225,
+            50,
+            120
+        ],
+        "upper": [
+            255,
+            190,
+            225
+        ],
+        "count": 1800
+    },
+    "SC.Training.Anchor.Confirm.Start.Plain": {
         "doc": "按钮文字部分（y>=485）：超成功活动期按钮上方的「超成功発生中！」气泡不在模板内，有无气泡都匹配。",
         "recognition": "TemplateMatch",
         "template": "native/training_confirm/start_label.png",

@@ -5,8 +5,8 @@ export const schema = {
   "interface": {
     "name": "MaaShinyColors",
     "label": "MaaShinyColors（开发监督版）",
-    "title": "MaaShinyColors v0.2.3",
-    "version": "0.2.3",
+    "title": "MaaShinyColors v0.2.4",
+    "version": "0.2.4",
     "interface_version": 2
   },
   "run_config": {
@@ -2413,7 +2413,7 @@ export const schema = {
       "key": "Produce限定试镜S1",
       "type": "switch",
       "label": "S1 限定试镜（+4万）",
-      "description": "第 1 季已达标且胜率足够时，最终周参加限定试镜。",
+      "description": "+4 万粉丝。最终周已有 1 万粉丝时参加，之后少打 1 场普通试镜。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2428,7 +2428,7 @@ export const schema = {
       "key": "Produce限定试镜S2",
       "type": "switch",
       "label": "S2 限定试镜（+10万）",
-      "description": "第 2 季已达标且胜率足够时，最终周参加限定试镜。",
+      "description": "+10 万粉丝。最终周思い出 Lv2 时参加，之后少打 2 场普通试镜。",
       "default_case": "Yes",
       "cases": [
         {
@@ -2443,8 +2443,8 @@ export const schema = {
       "key": "Produce限定试镜S3",
       "type": "switch",
       "label": "S3 限定试镜（+5万）",
-      "description": "第 3 季已达标且胜率足够时，最终周参加限定试镜。",
-      "default_case": "Yes",
+      "description": "+5 万粉丝。粉丝与普通试镜相同，另加属性。True End 不需要。",
+      "default_case": "No",
       "cases": [
         {
           "name": "Yes"
@@ -2458,8 +2458,8 @@ export const schema = {
       "key": "Produce限定试镜S4",
       "type": "switch",
       "label": "S4 限定试镜（+25万）",
-      "description": "第 4 季已达标且胜率足够时，最终周参加限定试镜。",
-      "default_case": "Yes",
+      "description": "+25 万粉丝。需要 Me 500。粉丝达标后，或普通试镜已补不够时参加。True End 一般不需要。",
+      "default_case": "No",
       "cases": [
         {
           "name": "Yes"
@@ -4715,7 +4715,7 @@ export const demo = {
 };
 export const annotations = {
   "annotations_version": 2,
-  "description": "UI 显示层（不写入 interface.json，不是 PI 标准字段）：control=stepper＝紧凑 − n + 计数器（chips＝快捷值，unit＝单位，note＝控件下一行说明）；control=stage_target＝quick_cases 分段 + 自定义下拉（hints＝当前选择的说明）；always_show＝只有一个分支也显示（只读）；任务 layout=flat＝设置不分折叠卡、按任务顺序平铺；任务与选项的简短显示名、开发者可见性、道具图标、互斥提示；under＝仅在父开关为 Yes 时显示的子项；control=item_picker＋group＝同组开关合并为一行、在多选弹窗中编辑；control=team_slot＋group（option_groups 的 control=team）＝Produce 编队卡位合并为一行编队条；control=segmented＝强制分段按钮；settings_only＝未迁移任务也在主界面显示设置（运行仍是不点击的占位）；show_when＝仅当同任务其他选项为指定分支时显示；active_dates＝仅在这些游戏日区间（含首尾）内显示（活动期设置）；require_any＝任务启用但这些开关全为 No 时显示提醒（只影响显示，不改变运行配置）；heading＝在该选项前显示的分组小标题（随该选项一起隐藏）；control=switch＋switch_on＝两分支 select 显示为开关（switch_on 为“开”的分支）；dev_cases＝仅开发者选项可见的分支（当前值总显示）；control=unit_grid＝编队 1–20 数字网格（同 W.I.N.G. 编队条），overwrite_when＝同任务其他选项为指定分支时显示「将覆盖编队 N」。",
+  "description": "UI 显示层（不写入 interface.json，不是 PI 标准字段）：control=stepper＝紧凑 − n + 计数器（chips＝快捷值，unit＝单位，note＝控件下一行说明）；control=stage_target＝quick_cases 分段 + 自定义下拉（hints＝当前选择的说明）；always_show＝只有一个分支也显示（只读）；任务 layout=flat＝设置不分折叠卡、按任务顺序平铺；任务与选项的简短显示名、开发者可见性、道具图标、互斥提示；under＝仅在父开关为 Yes 时显示的子项；control=item_picker＋group＝同组开关合并为一行、在多选弹窗中编辑；control=switch_chips＋group（option_groups 的 control=chips）＝同组开关合并为一行，chip 是各开关的短名，直接点选；control=team_slot＋group（option_groups 的 control=team）＝Produce 编队卡位合并为一行编队条；control=segmented＝强制分段按钮；settings_only＝未迁移任务也在主界面显示设置（运行仍是不点击的占位）；show_when＝仅当同任务其他选项为指定分支时显示；active_dates＝仅在这些游戏日区间（含首尾）内显示（活动期设置）；require_any＝任务启用但这些开关全为 No 时显示提醒（只影响显示，不改变运行配置）；heading＝在该选项前显示的分组小标题（随该选项一起隐藏）；control=switch＋switch_on＝两分支 select 显示为开关（switch_on 为“开”的分支）；dev_cases＝仅开发者选项可见的分支（当前值总显示）；control=unit_grid＝编队 1–20 数字网格（同 W.I.N.G. 编队条），overwrite_when＝同任务其他选项为指定分支时显示「将覆盖编队 N」。",
   "tasks": {
     "Startup": {
       "name": "启动"
@@ -5930,10 +5930,17 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S1",
+      "chip": "S1",
+      "control": "switch_chips",
+      "group": "限定试镜",
       "active_dates": [
         [
           "2026-10-20",
           "2026-11-10"
+        ],
+        [
+          "2026-12-17",
+          "2027-01-12"
         ]
       ]
     },
@@ -5942,10 +5949,17 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S2",
+      "chip": "S2",
+      "control": "switch_chips",
+      "group": "限定试镜",
       "active_dates": [
         [
           "2026-10-20",
           "2026-11-10"
+        ],
+        [
+          "2026-12-17",
+          "2027-01-12"
         ]
       ]
     },
@@ -5954,10 +5968,17 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S3",
+      "chip": "S3",
+      "control": "switch_chips",
+      "group": "限定试镜",
       "active_dates": [
         [
           "2026-10-20",
           "2026-11-10"
+        ],
+        [
+          "2026-12-17",
+          "2027-01-12"
         ]
       ]
     },
@@ -5966,10 +5987,17 @@ export const annotations = {
         "Produce剧本": "W.I.N.G."
       },
       "label": "限定试镜 S4",
+      "chip": "S4",
+      "control": "switch_chips",
+      "group": "限定试镜",
       "active_dates": [
         [
           "2026-10-20",
           "2026-11-10"
+        ],
+        [
+          "2026-12-17",
+          "2027-01-12"
         ]
       ]
     },
@@ -6155,6 +6183,11 @@ export const annotations = {
     }
   },
   "option_groups": {
+    "限定试镜": {
+      "label": "限定试镜",
+      "control": "chips",
+      "empty": "不打"
+    },
     "商店其他商品": {
       "label": "其他商品",
       "title": "其他商品（本日限定）",

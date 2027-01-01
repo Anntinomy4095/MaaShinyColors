@@ -176,7 +176,8 @@ def _accepted(reading) -> str | None:
     return None
 
 
-def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | None = None) -> list[str]:
+def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | None = None, *,
+                       scenario: str = "WING") -> list[str]:
     """Produce team rules: no idol twice across P / S / guest, all five S-side cards distinct,
     P is a P card and S / guest are S cards, the guest is owned (when an owned list is given)."""
     from agent.core.card_inventory import idol_of
@@ -193,7 +194,7 @@ def team_rule_problems(expected: Mapping[str, str], owned: Mapping[str, Any] | N
             continue
         if card[0] != ("1" if slot == "P" else "2"):
             problems.append(f"team_{slot}_wrong_kind")
-        elif slot in ("S1", "S2", "S3", "S4") and guest_only(card):
+        elif slot in ("S1", "S2", "S3", "S4") and guest_only(card, scenario):
             problems.append(f"team_{slot}_guest_only")
         idol = idol_of(card)
         if idol in idols:

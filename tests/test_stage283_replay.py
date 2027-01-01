@@ -314,6 +314,9 @@ class GapBubbleAndBoardGuardTests(unittest.TestCase):
 
         dark = np.zeros((720, 1280, 3), dtype=np.uint8)
         self.assertFalse(reader._gap_bubble_open(dark))
+        self.assertIsNone(reader.read_target(dark, lambda crop: [("156pt", 0.99)], "lesson", {"success": 600, "great": None}))
+        x, y, right, bottom = reader.BOX_TOTAL_INK
+        dark[y:bottom, right - 30:right] = (250, 130, 30)     # orange 累計 digits
         seen_boxes = []
 
         def fake_read(crop):

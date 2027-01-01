@@ -16,6 +16,8 @@ _IDOL_NUMBER = re.compile(r"(?:idol[#-])?([0-9]{1,3})\Z")
 # Hazuki card announcement: https://gameo.jp/imassc/145030
 # Akane introduction: https://gameo.jp/imassc/138219
 _GUEST_ONLY = frozenset({"91", "804"})
+# A 283 Stage unit has no Guest; its card list shows Hazuki, who takes any S slot there.
+_STAGE283_STARTERS = frozenset({"91"})
 # External collaboration scenario matrix:
 # https://wikiwiki.jp/shinycolors/%E3%82%B3%E3%83%A9%E3%83%9C%E3%82%A2%E3%82%A4%E3%83%89%E3%83%AB
 _EXTERNAL_COLLAB = frozenset({"801", "802", "803", "804"})
@@ -91,11 +93,13 @@ def is_ur_support(card: Any) -> bool:
     return _enza_id(data).startswith("205")
 
 
-def guest_only(card: Any) -> bool:
-    """A support character (Hazuki, Akane, any card marked サポートキャラクター): Guest slot only. A plain 10-digit
-    card id is enough; an unknown card is not guest-only (the other checks decide)."""
+def guest_only(card: Any, scenario: str = "WING") -> bool:
+    """A support character (Hazuki, Akane, any card marked サポートキャラクター): Guest slot only, except Hazuki in
+    ``scenario`` "283". A plain 10-digit card id is enough; an unknown card is not guest-only (the other checks decide)."""
     data = _data(card) if not isinstance(card, str) else {"card_id": card}
     number = identity(data).removeprefix("idol#")
+    if scenario == "283" and number in _STAGE283_STARTERS:
+        return False
     return number in _GUEST_ONLY or _text(_field(data, "card_role")) in {"support_character", "サポートキャラクター"}
 
 
@@ -116,7 +120,7 @@ def eligible(card: Any, slot: str, scenario: str = "WING") -> bool:
     if not key:
         return False
     number = key.removeprefix("idol#")
-    if guest_only(data) and slot != "guest":
+    if guest_only(data, scenario) and slot != "guest":
         return False
     if number in _EXTERNAL_COLLAB:
         code = _text(scenario).replace(".", "").upper()

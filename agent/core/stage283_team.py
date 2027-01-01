@@ -35,12 +35,11 @@ from agent.core.team_slot_rules import eligible, identity
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "ui" / "game-assets" / "manifest.json"
-MODEL_VERSION = "stage283-team-v7"
+MODEL_VERSION = "stage283-team-v8"
 ATTRIBUTES = ("Vo", "Da", "Vi")
 POSITIONS = ("ステラ", "ルーナ", "ソール", "ノヴァ")   # S1..S4 on the 283 ユニット編成 page
 SLOTS = ("P", "S1", "S2", "S3", "S4")
 SCENARIO = "283"
-HAZUKI = "idol#91"
 MIN_S_RARITY = "SSR"
 RARITY_RANK = {"UR": 4, "SSR": 3, "SR": 2, "R": 1, "N": 0}
 # 283 stage-skill tag of an S card (shown under its name on ユニット編成) -> preference. Mental recovery first, then
@@ -85,8 +84,7 @@ def _rows(owned: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]], kind
         if not card:
             excluded[card_id] = "no_card_data"
             continue
-        # 七草はづき is Guest-only in Produce teams; a 283 unit has no Guest and takes her in any support slot.
-        if not eligible(card, slot, SCENARIO) and not (kind == "S" and identity(card) == HAZUKI):
+        if not eligible(card, slot, SCENARIO):
             excluded[card_id] = "not_eligible"
             continue
         rank = rarity(card)
@@ -519,11 +517,22 @@ def input_version(owned: Mapping[str, Any] | None, *, main_attr: str = "auto", u
     return _digest(canon)
 
 
+def _problem_text(problem: str) -> str:
+    """The player's wording of one ``team_rule_problems`` code."""
+    if problem.endswith("_guest_only"):
+        return "支援角色只能放在 Guest"
+    if problem.startswith("team_duplicate_idol"):
+        return "编队里有重复偶像"
+    if problem == "team_too_many_s_ur":
+        return "每队最多 1 张 UR 支援卡"
+    return "推荐的编队不完整"
+
+
 def _reason_text(status: str, notes: list[str], rule_problems: list[str]) -> str | None:
     if status == "ok":
         return None
     if rule_problems:
-        return "规则冲突：" + ", ".join(rule_problems[:3])
+        return "；".join(dict.fromkeys(_problem_text(p) for p in rule_problems))
     if "owned_cards_missing" in notes:
         return "请先同步持有卡牌"
     if "pick_unusable" in notes:
@@ -613,7 +622,7 @@ def prepare(owned_cards: Any, *, main_attr: str = "auto", unit_slot: int = 1, p_
                    role_target=role_target, skill_tags=skill_tags, min_s_rarity=min_s_rarity,
                    bonuses=bonuses) if extras else None
     expected = expected_slots(team)
-    problems = team_rule_problems(expected) if team.get("status") == "ok" else []
+    problems = team_rule_problems(expected, scenario=SCENARIO) if team.get("status") == "ok" else []
     status = "ok" if team.get("status") == "ok" and not problems else "rejected"
     if status != "ok":
         expected = {}

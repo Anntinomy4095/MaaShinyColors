@@ -401,8 +401,14 @@ function ensureSectionStyles() {
   document.head.append(h("link", { rel: "stylesheet", href: SECTION_STYLE_HREF }));
 }
 
+function groupLabel(id, label, changed, title) {
+  return h("div", { class: "field-label-row", title: title || null },
+    h("span", { class: "field-label", id: `${id}-label` }, jaText(label)),
+    changed ? h("span", { class: "field-changed", title: "已修改", role: "img", "aria-label": "已修改" }) : null);
+}
+
 /**
- * One row for an item_picker group of Yes/No switches: label, a summary button (「银训练券 等 2 项」 / 「未选」) that
+ * One row for a group of Yes/No switches. `chips` groups: one toggle chip per switch. item_picker groups: label, a summary button (「银训练券 等 2 项」 / 「未选」) that
  * opens the multi-select picker, and the changed-mark when any member differs from its default.
  */
 export function groupField({ state, group, keys, values, disabled, onChange, focusKey, actions = null }) {
@@ -410,12 +416,19 @@ export function groupField({ state, group, keys, values, disabled, onChange, foc
   if (note.control === "team") return teamField({ state, group, keys, values, disabled, onChange, focusKey, actions });
   const id = nextId("grp");
   const changed = keys.some((k) => values[k] !== state.schema.options[k].default_case);
+  if (note.control === "chips") {
+    const chips = h("div", { class: "switch-chips", role: "group", "aria-labelledby": `${id}-label` }, keys.map((k, i) => {
+      const on = values[k] === "Yes";
+      return h("button", { type: "button", disabled, class: `chip${on ? " is-on" : ""}`, "aria-pressed": on ? "true" : "false",
+        title: state.schema.options[k].description || null, dataset: { focusKey: `${focusKey}:${i}` },
+        text: optionNote(state, k).chip || optionLabel(state, k), onclick: () => onChange({ [k]: on ? "No" : "Yes" }) });
+    }));
+    return h("div", { class: "field form-row kind-segmented" }, groupLabel(id, note.label || group, changed, note.note), h("div", { class: "field-control" }, chips));
+  }
   const on = keys.filter((k) => values[k] === "Yes");
   const lead = h("span", { class: "group-lead", "aria-hidden": "true" },
     on.length ? itemIcon(itemSpec(state, optionNote(state, on[0]).item), { size: 24, label: "" }) : icon("dot", { size: 16 }));
-  const labelRow = h("div", { class: "field-label-row", title: note.note || null },
-    h("span", { class: "field-label", id: `${id}-label` }, jaText(note.label || group)),
-    changed ? h("span", { class: "field-changed", title: "已修改", role: "img", "aria-label": "已修改" }) : null);
+  const labelRow = groupLabel(id, note.label || group, changed, note.note);
   const control = pickerButton({
     id, disabled, focusKey, labelledBy: `${id}-label`, lead, text: groupSummary(state, group, keys, values),
     title: on.map((k) => optionLabel(state, k)).join("、") || null,

@@ -54,7 +54,9 @@ DEFAULT_OPTIONS = {
     "idle_pause_s": 45.0,           # waiting longer than this without progress pauses
     "pause_at_stage": False,        # sampling: stop on the stage board before 開始 (効果変更 is unsampled)
     "stage_route": 0,               # ステージ内容選択: 0 keeps the game's default, 1-3 picks SELECT 1-3, 4 the least risk
+    "stage_event": False,           # ステージ選択: True takes the limited event stage while there is one
     "end_groups": [],               # ステージアイドル誕生: グループ 1-3 to tick before OK (none = untouched)
+    "tap_burst": False,             # the host taps several hand cards of one frame in a row (set by the executor)
     "team_source": "unit",          # unit = keep current slots, auto = verify the executor's frozen team first
 }
 # seconds an action may take to show its expected result
@@ -64,7 +66,7 @@ BUDGET_S = {
     "close_popup": 8.0, "error_reload": 30.0, "choose_attr": 4.0, "start_lesson": 30.0, "choose_plan": 4.0, "start_plan": 20.0,
     "choose_eigyo": 4.0, "start_eigyo": 20.0, "extra_eigyo": 20.0, "resume_produce": 30.0, "confirm_rest": 20.0, "end_birth": 30.0, "reroll_effect": 10.0, "end_ok": 30.0, "enter_jishuren": 20.0, "start_stage": 30.0, "result_ok": 20.0,
     "choose_route": 4.0, "toggle_group": 5.0,
-    "entry_produce": 20.0, "entry_next": 20.0, "choose_unit": 4.0, "decide_unit": 20.0, "decide_route": 10.0,
+    "entry_produce": 20.0, "entry_next": 20.0, "stage_page": 20.0, "choose_unit": 4.0, "decide_unit": 20.0, "decide_route": 10.0,
     "start_produce": 60.0,
     "open_support": 8.0, "fire_skill": 20.0,
     "pick_card": 4.0, "confirm_card_pick": 20.0, "cancel_card_pick": 15.0, "confirm_card_plan": 15.0,
@@ -74,13 +76,15 @@ BATTLE = ("battle_lesson", "battle_stage")
 # Optional looks and drags: one that shows nothing is given up and the run goes on.
 SKIPPABLE = {"route_cell": 4.0, "drag_insight": 5.0, "open_support": 5.0, "fire_skill": 12.0}
 MAX_TAP_MISSES = 4           # card taps per turn that raised another card or none: the hand is read again and re-planned
+BURST_MAX = 8                # cards tapped in a row on one frame (webview_controller.TAP_SEQUENCE_MAX)
+BURST_SETTLE_S = 1.5         # after such a row a still hand with another selection is corrected one card at a time
 UNREAD_TAP_S = 12.0          # after a card tap the hand may stay unread this long (animation, a covered card)
 MAX_SKILL_FAILS = 2          # taps on a skill without effect in one lesson or stage
 MAX_ORDER_FAILS = 2          # drags without effect in one lesson or stage
 ORDER_MAX = 6                # 心得 on the bar whose places are bound
 # Free buttons whose first tap the game may swallow while an animation still runs (結果, live 2026-12-25): the same
 # button is tapped again while the same page stands still. Never an action that spends or learns anything.
-RETAP = {"result_ok", "end_birth", "close_popup"}
+RETAP = {"result_ok", "end_birth", "close_popup", "stage_page"}
 RETAP_AFTER_S = 4.0
 RETAP_MAX = 4
 
@@ -100,7 +104,7 @@ def options_of(raw) -> dict:
         out["role_target"] = raw["role_target"]
     if type(raw.get("runs")) is int and 0 <= raw["runs"] <= 5:
         out["runs"] = raw["runs"]
-    for key in ("new_run", "allow_unsampled", "pause_at_stage"):
+    for key in ("new_run", "allow_unsampled", "pause_at_stage", "tap_burst", "stage_event"):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
     if type(raw.get("stamina_cost")) is int and raw["stamina_cost"] > 0:
@@ -165,6 +169,7 @@ def signature(state: dict) -> str:
             [(o.get("box"), o.get("selected")) for o in targets.get("offers") or []], targets.get("owned_selected")]
     if state.get("screen") in BATTLE:
         data += [battle.get("turn"), battle.get("confirm_left"), battle.get("change_left"), battle.get("mental"),
+                 (battle.get("target") or {}).get("current"),
                  _hand_sig(battle.get("hand")), advice.get("kind"), advice.get("cards"), advice.get("zone"),
                  [(s.get("charge"), s.get("charge_max")) for s in battle.get("supports") or ()]]
     if targets.get("support"):
@@ -179,6 +184,8 @@ def signature(state: dict) -> str:
                  session.get("insights"), session.get("insight_count")]
     if targets.get("page") == "run_end":
         data += [targets.get("groups_checked")]
+    if targets.get("page") == "stage_select":
+        data += [targets.get("stage")]
     if targets.get("page") == "stage_route":
         data += [targets.get("route_detail"), [bool(c.get("selected")) for c in targets.get("route_cells") or ()]]
     if state.get("screen") == "card_pick":
@@ -207,6 +214,28 @@ def _tap_batch(taps: list, guard: dict) -> dict:
     if rest:
         expect = dict(expect, batch=[{"target": t, "expect": e, "reason": r} for t, e, r in rest])
     return _act("tap_card", target, expect, guard, reason)
+
+
+def _tap_burst(taps: list, guard: dict) -> dict:
+    """Up to BURST_MAX cards tapped in a row on this one frame; the next frames must show all of them as planned."""
+    taps = taps[:BURST_MAX]
+    target, first, _ = taps[0]
+    burst = [{"target": t, **{k: e[k] for k in ("index", "position", "rank", "selected")}} for t, e, _ in taps]
+    expect = {k: v for k, v in first.items() if k != "selection_move"}   # one move per observed group only
+    return _act("tap_card", target, dict(expect, burst=burst), guard, "; ".join(r for _, _, r in taps))
+
+
+def _burst_missed(pending: dict, state: dict, memory: dict, now: float) -> bool:
+    """The hand stands still in the same turn with another selection than the row of taps asked for (a tap the game did not
+    take, or cards that move together). The rest of this turn is then tapped card by card."""
+    expect, battle = pending["expect"], state.get("battle") or {}
+    if (memory["stable"] < 2 or now - pending["t0"] < BURST_SETTLE_S + 0.3 * len(expect["burst"])
+            or state.get("screen") != expect["screen"] or state.get("error") or _targets(state).get("loading")
+            or battle.get("turn") != expect["turn"] or battle.get("confirm_left") != expect["confirm_left"]
+            or len(battle.get("hand") or ()) != expect["count"]):
+        return False
+    memory["single_taps"] = expect["hand_key"]
+    return True
 
 
 def _next_in_batch(pending: dict, state: dict):
@@ -269,10 +298,13 @@ def verify(pending: dict, state: dict) -> str:
             return "ok"
         if turn != expect["turn"] or left != expect["confirm_left"] or len(hand) != expect["count"]:
             return "wait"
-        card = hand[expect["index"]]
-        if expect["rank"] is not None and (card.get("position"), card.get("rank")) != (expect["position"], expect["rank"]):
-            return "wait"     # a face-down card (rank None) may turn over when raised
-        return "ok" if card.get("selected") == expect["selected"] else "wait"
+        for want in expect.get("burst") or (expect,):
+            card = hand[want["index"]]
+            if want["rank"] is not None and (card.get("position"), card.get("rank")) != (want["position"], want["rank"]):
+                return "wait"     # a face-down card (rank None) may turn over when raised
+            if card.get("selected") != want["selected"]:
+                return "wait"
+        return "ok"
     if action in ("confirm", "zone_confirm"):
         if screen in ("result", "week_board") or page in ("run_end", "run_overall") or targets.get("tip"):
             return "ok"     # a tip pops up only after the turn has been scored
@@ -401,6 +433,9 @@ def verify(pending: dict, state: dict) -> str:
         return "ok" if screen in ("week_board", "jishuren", "popup") else "wait"
     if action == "start_plan" and screen == "popup" and targets.get("work_report") and "close" in targets.get("buttons", {}):
         return "ok"
+    if action == "stage_page":
+        shown = (targets.get("stage") or {}).get("page")
+        return "ok" if page == "stage_select" and shown and shown[0] == expect["shown"] else "wait"
     goal_page = {"start_plan": "eigyo_select", "entry_produce": "stage_select", "entry_next": "unit_select",
                  "decide_unit": "stage_route"}.get(action)
     if goal_page:
@@ -570,6 +605,8 @@ def plan_battle(state: dict, options: dict, memory: dict | None = None) -> dict:
                 expect["selection_move"] = move
                 selected.symmetric_difference_update({index})
             taps.append((target, expect, f"{'raise' if raise_ else 'lower'} card {index} for {kind} {sorted(want)}"))
+        if len(taps) > 1 and options.get("tap_burst") and (memory is None or memory.get("single_taps") != key):
+            return _tap_burst(taps, guard)
         return _tap_batch(taps, guard)
     if kind == "change":
         if "change" not in buttons:
@@ -687,6 +724,14 @@ def plan_jishuren(state: dict, options: dict, memory: dict) -> dict:
             visit.pop("reserved_offer", None)
     if before != count:
         visit.update(owned_count=count, owned=_known_owned(session, count, options, slots) if count >= slots else {})
+    for index in targets.get("owned_locked") or ():
+        # The 心得 an event stage starts with cannot be forgotten: it has no 忘れる button to look for.
+        known = session.get("insights") or []
+        if index < count and (visit["owned"].get(str(index)) or {}).get("tier") != "unknown":
+            old = visit["owned"].get(str(index)) or {}
+            name = old.get("name") or (known[index] if len(known) > index else None)
+            visit["owned"][str(index)] = {"name": name, "tier": "unknown", "rank": old.get("rank"),
+                                          "multiply": old.get("multiply"), "refund": 0, "seen": True}
     memory["visit"] = visit
     guard = {"screen": "jishuren", "offers": len(offers), "exp": exp, "insights": [count, slots]}
     learn = state.get("learn")
@@ -898,10 +943,9 @@ def _plan_replace(targets: dict, visit: dict, count: int, exp: int, guard: dict,
 
 
 def owned_target(index: int) -> list[int]:
-    from agent.core.stage283_auto_read import owned_centre
+    from agent.core.stage283_auto_read import owned_centre, owned_dy
 
-    cx = owned_centre(index)
-    return [cx - 30, 215, 60, 55]
+    return [owned_centre(index) - 30, 215 + owned_dy(index), 60, 55]
 
 
 def same_lineup(old, new, tolerance: int = 8) -> bool:
@@ -1008,7 +1052,9 @@ def plan_board(state: dict, options: dict, memory: dict | None = None) -> dict:
             return _act("start_plan", buttons["start"], {"plan": "delete"}, guard, "start フォトカード削除")
         want_add = (can_craft and isinstance(exp, int) and "plan_add" in buttons
                     and isinstance(season, int) and memory.get("card_add_season") != season
-                    and ((season in (2, 3) and exp >= add_exp) or (season == 1 and exp >= 1000)))
+                    and ((season in (2, 3) and exp >= add_exp) or (season == 1 and exp >= 1000)
+                         # the only free week before the last stage: rather two more cards than another 営業 (sim 2026-12-31)
+                         or (season == 4 and session.get("week") == 1 and count >= 4 and exp >= 600)))
         if want_add:
             if targets["selected"] != "add":
                 return _act("choose_plan", buttons["plan_add"], {"page": page, "selected": "add"}, guard,
@@ -1060,7 +1106,7 @@ def plan_board(state: dict, options: dict, memory: dict | None = None) -> dict:
 
 
 # Risk is shared with route selection. Only a proven scoring contradiction stops entry.
-EFFECT_WAITS = 4
+EFFECT_WAITS = 6
 
 
 class StageRisk(NamedTuple):
@@ -1513,6 +1559,37 @@ def _look_at_routes(targets: dict, memory: dict, guard: dict) -> dict | None:
     return None
 
 
+def _turn_stage_page(targets: dict, options: dict, memory: dict, guard: dict) -> dict | None:
+    """ステージ選択 keeps the stage shown last, and a limited event stage has its own page: turn to the wanted one. None when the
+    shown stage is the one to take (also when the wanted event stage is on no page: then the ordinary stage)."""
+    stage = targets.get("stage") or {}
+    page, kind, buttons = stage.get("page"), stage.get("kind"), targets.get("buttons") or {}
+    if not page and (kind == "event" or options.get("stage_event")) and kind != ("event" if options.get("stage_event") else "normal"):
+        memory["stage_unread"] = memory.get("stage_unread", 0) + 1
+        if kind == "event" or memory["stage_unread"] <= 5:
+            return _wait("readings:stage_page")     # a missed counter must not start the other stage
+    if not page or page[1] == 1:
+        return None                 # one stage only
+    if kind is None:
+        return _wait("readings:stage")
+    seen = memory.setdefault("stage_pages", {})
+    seen[str(page[0])] = kind
+    event = options.get("stage_event") and (len(seen) < page[1] or "event" in seen.values())
+    want = "event" if event else "normal"
+    if kind == want:
+        memory.pop("stage_pages", None)
+        return None
+    goal = next((int(n) for n, k in seen.items() if k == want), None)
+    if goal is None:
+        goal = next((n for n in range(page[1], 0, -1) if str(n) not in seen), None)
+    if goal is None:
+        return _wait("readings:stage")
+    step, name = (1, "stage_page_next") if goal > page[0] else (-1, "stage_page_prev")
+    if name not in buttons:
+        return _wait("button:" + name)
+    return _act("stage_page", buttons[name], {"shown": page[0] + step}, guard, f"{page[0] + step} / {page[1]}")
+
+
 def plan_entry(state: dict, options: dict, memory: dict) -> dict:
     targets = _targets(state)
     buttons = targets.get("buttons") or {}
@@ -1525,6 +1602,9 @@ def plan_entry(state: dict, options: dict, memory: dict) -> dict:
             return _wait("button:produce")
         return _act("entry_produce", buttons["produce"], {}, guard, "プロデュース")
     if page == "stage_select":
+        turn = _turn_stage_page(targets, options, memory, guard)
+        if turn is not None:
+            return turn
         if "next" not in buttons:
             return _wait("button:next")
         return _act("entry_next", buttons["next"], {}, guard, "次へ")
@@ -1713,6 +1793,14 @@ def _step(state: dict, options: dict, memory: dict) -> dict:
             if _may_retap(pending, state, memory, now):
                 return dict(_act(pending["action"], pending["target"], pending["expect"], {"screen": state.get("screen")},
                                  "tap again"), retaps=pending["retaps"] + 1)
+            if pending["expect"].get("burst"):
+                if _burst_missed(pending, state, memory, now):
+                    memory["pending"] = None
+                    memory["idle_since"] = now
+                    return _wait("replan:tap_card")
+                if now - pending["t0"] > UNREAD_TAP_S:
+                    return _pause("no_change:tap_card")
+                return _wait("verify:tap_card")
             if now - pending["t0"] > BUDGET_S.get(pending["action"], 10.0):
                 if pending["action"] != "tap_card":
                     return _pause(("uncertain:" if pending["action"] == "start_produce" else "no_change:") + pending["action"])

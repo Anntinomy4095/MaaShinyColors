@@ -47,6 +47,8 @@ EXPECTED_TARGETS = {
     "SC.Popup.EventFanReward.Close": [558, 391, 164, 76],
     "SC.Popup.ProduceEventHelp.Close": [640, 562, 85, 78],
     "SC.Popup.EventFanReceipt.Close": [562, 550, 42, 64],
+    # 2027-01-01 live: the New Year 「ご利益」 notice over the S card training page; OK lies on the help 閉じる place.
+    "SC.Popup.Benefit.Close": [640, 562, 85, 78],
     # 2026-10-26 live: the 育成イベント 「ミッション達成累積報酬」 receipt (items already sent) closes on the reward OK.
     "SC.Popup.EventMissionReceipt.Close": [606, 481, 119, 81],
     "SC.Nav.ProduceEvent.Back": [20, 628, 74, 66],

@@ -5,12 +5,13 @@ import { h } from "./dom.js";
 import { scanSuffix } from "./scan-version.js";
 import { anyCardArt } from "./game-assets.js";
 import { openGridPicker } from "./card-picker.js";
+import { cleanTrueEnd } from "./true-end.js";
 
 const ID = /^[12]\d{9}$/;
 
 /** Validated scan: {cards: [{id, score, verify, frames}], frames: n, generatedAt} (anything unexpected dropped). */
 export function cleanScan(data) {
-  const out = { cards: [], frames: 0, generatedAt: "", rejected: 0 };
+  const out = { cards: [], frames: 0, generatedAt: "", rejected: 0, trueEnd: cleanTrueEnd(data?.true_end) };
   if (!data || typeof data !== "object" || data.version !== 1) return out;
   const seen = new Set();
   for (const card of Array.isArray(data.cards) ? data.cards.slice(0, 3000) : []) {

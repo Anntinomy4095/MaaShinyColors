@@ -4,6 +4,8 @@
 // owned-card profile itself: once the host reports the import files written, resource-panel.js re-reads them and the normal
 // auto-accept flow applies (high-confidence automatically, the rest to 需要你确认).
 import { h, jaText, append } from "./dom.js";
+import { TE_SCAN } from "./true-end.js";
+import { closableNote } from "./scan-note.js";
 
 const CODE = /^[a-z_]{1,40}(?::[a-z0-9,-]{1,200})?$/;
 const SAFE = /^[A-Za-z0-9_:.-]{1,80}$/;
@@ -63,9 +65,11 @@ export const CATEGORY_OPTIONS = [
 const CATEGORY_LABEL = Object.fromEntries(CATEGORY_OPTIONS.map((c) => [c.key, `${c.label}（${c.zh}）`]));
 
 const SCOPE_OPTIONS = [
-  { key: "all", label: "P + S 全部", tabs: ["support", "produce"] },
-  { key: "support", label: "只扫 S 卡", tabs: ["support"] },
-  { key: "produce", label: "只扫 P 卡", tabs: ["produce"] },
+  { key: "all", label: "P + S", tabs: ["support", "produce"] },
+  { key: "support", label: "S 卡", tabs: ["support"] },
+  { key: "produce", label: "P 卡", tabs: ["produce"] },
+  // its own read: the P cards still without their True End; no 卡池 / rarity choice
+  { key: "te", label: "TE 未达成", tabs: ["produce"], title: "只读未达成 True End 的 P 卡，约 1 分半" },
 ];
 
 const SPECIAL_CATS = ["limited", "twilight", "parallel", "casting", "mysongs", "prelude"];
@@ -158,7 +162,9 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
 
   let scopeKey = hasResume ? scopeKeyOf(pendingResume.tabs) : "all";
   let stopBelowSsr = hasResume ? Boolean(pendingResume.stop_below_ssr) : false;
-  const chosenCats = new Set(hasResume && Array.isArray(pendingResume.categories) ? pendingResume.categories : []);
+  // every pool is ticked until the user unticks some; a saved scan without categories read them all
+  const allCats = CATEGORY_OPTIONS.map((c) => c.key);
+  const chosenCats = new Set(pendingSel?.categories.length ? pendingSel.categories : allCats);
 
   const dialog = h("dialog", { class: "dialog card-scan-dialog", "aria-labelledby": "card-scan-confirm-title" });
   const close = () => { dialog.close(); dialog.remove(); };
@@ -169,6 +175,7 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
   };
 
   const currentSelection = () => {
+    if (scopeKey === "te") return { tabs: [...TE_SCAN.tabs], categories: [...TE_SCAN.categories], stop_below_ssr: TE_SCAN.stop_below_ssr };
     const tabs = SCOPE_OPTIONS.find((s) => s.key === scopeKey)?.tabs || ["support", "produce"];
     const visKeys = visibleOptions().map((c) => c.key);
     const activeCats = visKeys.filter((k) => chosenCats.has(k));
@@ -250,6 +257,7 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
         class: `segment${selected ? " is-selected" : ""}`,
         role: "radio",
         "aria-checked": String(selected),
+        title: opt.title || null, dataset: { cardScanScope: opt.key },
         onclick: () => { scopeKey = opt.key; renderControls(); },
       }, opt.label);
     }));
@@ -259,17 +267,22 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
     const visActive = new Set([...chosenCats].filter((k) => visSet.has(k)));
     const specialList = SPECIAL_CATS.filter((k) => visSet.has(k));
     const commonList = COMMON_CATS.filter((k) => visSet.has(k));
-    const isAll = visActive.size === 0 || visActive.size === vis.length;
+    const isAll = visActive.size === vis.length;
+    const te = scopeKey === "te";
+    filterSection.hidden = te;
+    ssrRow.hidden = te;
+    confirmBtn.disabled = !te && visActive.size === 0;
     const isSpecial = !isAll && sameSet(specialList, visActive);
     const isCommon = !isAll && sameSet(commonList, visActive);
 
     presetRow.replaceChildren(
       h("button", { type: "button", class: `card-scan-preset${isAll ? " is-active" : ""}`,
-        onclick: () => { chosenCats.clear(); renderControls(); } }, "全部"),
+        "aria-pressed": String(isAll), title: isAll ? "全部取消" : "全选",
+        onclick: () => { chosenCats.clear(); if (!isAll) for (const k of allCats) chosenCats.add(k); renderControls(); } }, "全部"),
       h("button", { type: "button", class: `card-scan-preset${isSpecial ? " is-active" : ""}`,
-        onclick: () => { chosenCats.clear(); for (const k of specialList) chosenCats.add(k); renderControls(); } }, "限定/特殊池"),
+        onclick: () => { chosenCats.clear(); for (const k of SPECIAL_CATS) chosenCats.add(k); renderControls(); } }, "限定/特殊池"),
       h("button", { type: "button", class: `card-scan-preset${isCommon ? " is-active" : ""}`,
-        onclick: () => { chosenCats.clear(); for (const k of commonList) chosenCats.add(k); renderControls(); } }, "常用卡池"));
+        onclick: () => { chosenCats.clear(); for (const k of COMMON_CATS) chosenCats.add(k); renderControls(); } }, "常用卡池"));
 
     catGrid.replaceChildren(...vis.map((cat) => {
       const checked = chosenCats.has(cat.key);
@@ -284,6 +297,11 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
   };
 
   filterSection.append(presetRow, catGrid);
+  const ssrRow = h("div", { class: "card-scan-ssr-row" },
+    h("div", { class: "card-scan-ssr-copy" },
+      h("span", { class: "small", text: "只扫 UR / SSR" }),
+      h("span", { class: "muted small", text: "默认排序下扫到 SR 即停" })),
+    ssrToggle);
 
   renderControls();
 
@@ -302,11 +320,7 @@ export function openCardScanConfirm({ onConfirm, libraryMissing = false, pending
       h("div", { class: "card-scan-sec-label", text: "扫描范围" }),
       scopeGroup),
     filterSection,
-    h("div", { class: "card-scan-ssr-row" },
-      h("div", { class: "card-scan-ssr-copy" },
-        h("span", { class: "small", text: "只扫 UR / SSR" }),
-        h("span", { class: "muted small", text: "默认排序下扫到 SR 即停" })),
-      ssrToggle),
+    ssrRow,
     h("ul", { class: "card-scan-lines" }, [...(libraryMissing ? [LIBRARY_LINE] : []), ...CONFIRM_LINES]
       .map((line) => h("li", { class: "small" }, jaText(line)))),
     actionsRow,
@@ -354,14 +368,18 @@ export function cardScanResultNote(scan) {
   if (scan.state !== "finished") {
     if (pending && Number.isInteger(pending.cards_read) && pending.cards_read > 0) {
       const scope = resumeScopeSummary(pending);
-      return h("p", { class: "card-scan-note small tone-warning", role: "status", dataset: { cardScanNote: "pending_resume" } },
-        jaText(`上次未扫完：已读 ${pending.cards_read} 张${scope ? `（${scope}）` : ""}，点「扫描持有卡」可续扫。`));
+      return closableNote(h("p", { class: "card-scan-note small tone-warning", role: "status", dataset: { cardScanNote: "pending_resume" } },
+        jaText(`上次未扫完：已读 ${pending.cards_read} 张${scope ? `（${scope}）` : ""}，点「扫描持有卡」可续扫。`)),
+      `card-resume:${pending.cards_read}:${scope}`, { keep: true });
     }
     return null;
   }
   const cards = Number.isInteger(scan.cards) ? `读到 ${scan.cards} 张` : "";
   const reason = reasonText(scan.reason);
   const canResume = Boolean(pending && Number.isInteger(pending.cards_read) && pending.cards_read > 0);
+  // what the read left behind: imported, kept for 续扫, or nothing (stopped before the first page, or a TE read)
+  const kept = scan.imported === true ? `已读部分已保存${cards ? `（${cards}）` : ""}` : canResume ? "已读进度已保存" : "";
+  const stop = kept ? `${kept}${canResume ? "，点「扫描持有卡」可续扫" : ""}。` : "";
   let text;
   let tone = "warning";
   if (scan.outcome === "scanned" && scan.imported === true) {
@@ -371,8 +389,8 @@ export function cardScanResultNote(scan) {
   }
   else if (scan.outcome === "scanned") text = `上次扫描已读完，但未导入：${reason || "导入文件不可用"}。`;
   else if (scan.outcome === "uncertain") text = `上次扫描结果不确定：${reason || "进程被终止"}。请在游戏中核对；结果未导入。`;
-  else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。${scan.imported === true ? `已读部分已保存${cards ? `（${cards}）` : ""}` : "已读进度已保存"}${canResume ? "，点「扫描持有卡」可续扫" : ""}。`;
-  else if (scan.outcome === "partial") text = `上次扫描未读完：${reason || "原因未知"}。${scan.imported === true ? `已读部分已保存${cards ? `（${cards}）` : ""}` : "已读进度已保存"}${canResume ? "，点「扫描持有卡」可续扫" : "，可再扫一次"}。`;
+  else if (scan.outcome === "stopped") text = `上次扫描已停止：${reason || "已停止"}。${stop}`;
+  else if (scan.outcome === "partial") text = `上次扫描未读完：${reason || "原因未知"}。${stop || "可再扫一次。"}`;
   else text = `上次扫描失败：${reason || "原因未知"}。${canResume ? "已保存此前进度，可续扫。" : "结果未导入。"}`;
   const tabs = Array.isArray(scan.tabs) && scan.outcome !== "scanned"
     ? scan.tabs.filter((t) => TAB_TEXT[t?.tab]).map((t) => `${TAB_TEXT[t.tab]}${t.complete ? "已读完" : `读到 ${Number.isInteger(t.accepted) ? t.accepted : 0} 格`}`).join("，") : "";
@@ -380,7 +398,7 @@ export function cardScanResultNote(scan) {
     ? ` · 筛选：${pending.categories.map((c) => CATEGORY_LABEL[c]).slice(0, 3).join("、")}${pending.categories.length > 3 ? "等" : ""}` : "";
   const restoreTip = scan.outcome !== "scanned" && Array.isArray(pending?.categories) && pending.categories.length > 0
     ? "（若游戏内仍开着筛选，请点「リセット（重置）→ 決定（确定）」恢复）" : "";
-  return h("p", { class: `card-scan-note small tone-${tone}`, role: "status", dataset: { cardScanNote: scan.outcome || "" } },
+  return closableNote(h("p", { class: `card-scan-note small tone-${tone}`, role: "status", dataset: { cardScanNote: scan.outcome || "" } },
     jaText(text), tabs ? jaText(`（${tabs}）`) : null, usedCats && scan.outcome !== "scanned" ? jaText(usedCats) : null,
-    restoreTip ? jaText(restoreTip) : null);
+    restoreTip ? jaText(restoreTip) : null), `card:${scan.finished_seq ?? ""}:${scan.outcome || ""}`);
 }

@@ -62,10 +62,12 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
     internal const int SessionMinutes = 50;
     internal const int TaskTimeoutS = 2700;
     internal static readonly string[] ValidTabs = { "support", "produce" };
+    /// <summary>「True End ミッション：未達成」 (P tab): its own read, never mixed with 登場種類.</summary>
+    internal const string TrueEndOpen = "te_open";
     internal static readonly string[] ValidCategories =
     {
         "prelude", "casting", "twilight", "mysongs", "parallel",
-        "limited", "general", "collabo", "event", "other",
+        "limited", "general", "collabo", "event", "other", TrueEndOpen,
     };
     private static readonly string[] ImportModules = { "owned-levels.js", "inventory-scan.js" };
 
@@ -143,7 +145,8 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         if (request.Categories is { } cats)
         {
             if (cats.Count > ValidCategories.Length || cats.Distinct(StringComparer.Ordinal).Count() != cats.Count
-                || !cats.All(c => ValidCategories.Contains(c, StringComparer.Ordinal)))
+                || !cats.All(c => ValidCategories.Contains(c, StringComparer.Ordinal))
+                || (cats.Contains(TrueEndOpen) && (cats.Count != 1 || request.Tabs is not ["produce"])))
             { return false; }
         }
         return true;
@@ -298,7 +301,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         process.BeginErrorReadLine();
         run.Process = process;
         _run = run;
-        Log("info", "开始扫描，约 10–20 分钟");
+        Log("info", req.Categories?.Contains(TrueEndOpen) == true ? "开始读取 TE 未达成，约 1 分半" : "开始扫描，约 10–20 分钟");
         return null;
     }
 
@@ -389,6 +392,9 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
         return new ScopeKey(tabs, categories, stopBelowSsr);
     }
 
+    /// <summary>「True End：未達成」 is read anew every time: it neither resumes nor ends another scan's resume.</summary>
+    private static bool IsTrueEndRead(ScopeKey scope) => scope.Categories.Contains(TrueEndOpen);
+
     private PendingResumeSummary? ReadPendingResume()
     {
         try
@@ -408,7 +414,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
                 try
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
-                    if (doc.RootElement.ValueKind != JsonValueKind.Object) { continue; }
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object || IsTrueEndRead(ParseScope(doc.RootElement))) { continue; }
                     var prefix = file.Name.Length >= prefixLen ? file.Name[..prefixLen] : file.Name;
                     if (newestComplete is null || string.CompareOrdinal(prefix, newestComplete) > 0) { newestComplete = prefix; }
                 }
@@ -430,6 +436,7 @@ internal sealed partial class UiCardScanSupervisor : IUiCardScan, IDisposable
                     if (!root.TryGetProperty("complete", out var cProp) || cProp.ValueKind != JsonValueKind.False) { continue; }
                     if (!root.TryGetProperty("tab_checkpoints", out var tc) || tc.ValueKind != JsonValueKind.Object) { continue; }
                     var scope = ParseScope(root);
+                    if (IsTrueEndRead(scope)) { continue; }
                     var scanId = root.TryGetProperty("scan_id", out var sid) && sid.ValueKind == JsonValueKind.String ? sid.GetString() ?? "" : "";
                     var ids = new HashSet<string>(StringComparer.Ordinal);
                     if (root.TryGetProperty("cards", out var cards) && cards.ValueKind == JsonValueKind.Object)

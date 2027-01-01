@@ -65,6 +65,14 @@ BOX_END_BIRTH_TOP = (1080, 630, 1255, 668)   # first line of the two-line button
 BOX_END_TITLE = (60, 14, 330, 60)
 BOX_END_OK = (1085, 630, 1265, 705)
 BOX_NEXT = (1100, 640, 1260, 690)          # ステージ選択 次へ, ユニット編成 決定
+# ステージ選択 with an event stage (live 2027-01-01): 「1 / 2」, 「期間限定イベント」 over the card, its text and the white arrows,
+# which swing ~10 px (right 925-988, left mirrored at 283-343, y 315-395)
+BOX_STAGE_PAGE = (322, 95, 425, 125)
+BOX_STAGE_LIMITED = (740, 110, 912, 135)
+BOX_STAGE_EVENT_TEXT = (343, 505, 690, 534)   # 「心得『繋がる心』を習得した状態で」
+BOX_STAGE_PLAIN_TEXT = (343, 518, 700, 546)   # 「自分だけのステージアイドルを育成！」
+BOX_STAGE_PAGE_NEXT = (945, 335, 975, 375)
+BOX_STAGE_PAGE_PREV = (300, 335, 330, 375)
 BOX_SLOT_P = (26, 413, 101, 488)             # 283 ユニット編成 P card entry (S01 captures-20261221-111312Z)
 BOX_SLOT_S = {                               # 283 ユニット編成 S1..S4 card entries (S02 captures-20261221-111312Z)
     "S1": (604, 220, 683, 299),
@@ -269,27 +277,44 @@ def learn_button(frame, read, offer: dict) -> tuple[list[int] | None, int | None
 
 
 OWNED_X0, OWNED_STEP = 95, 112.4   # 所持心得 card centres, left-aligned (12-18 recording, 12-20 live)
-OWNED_MAX = 5
+OWNED_COLS, OWNED_ROW_STEP = 5, 158
+OWNED_MAX = 6    # the event stage gives one 心得 more: 6/6, the sixth on a second row (live 2027-01-02)
+LOCKED_MAX = 170    # label of a card that cannot be forgotten (dimmed, 「Ev.」, 【忘れる】不可): 124, others >= 247
 
 
 def owned_centre(index: int) -> int:
-    return int(round(OWNED_X0 + OWNED_STEP * index))
+    return int(round(OWNED_X0 + OWNED_STEP * (index % OWNED_COLS)))
+
+
+def owned_dy(index: int) -> int:
+    return OWNED_ROW_STEP * (index // OWNED_COLS)
 
 
 def owned_card_box(index: int) -> tuple:
-    cx = owned_centre(index)
-    return (cx - 40, 200, cx + 40, 300)
+    cx, dy = owned_centre(index), owned_dy(index)
+    return (cx - 40, 200 + dy, cx + 40, 300 + dy)
 
 
 def forget_pill_box(index: int) -> tuple:
     """The blue 忘れる pill (label over the refund) under a selected owned 心得."""
-    cx = owned_centre(index)
-    return (cx - 62, 278, cx + 62, 330)
+    cx, dy = owned_centre(index), owned_dy(index)
+    return (cx - 62, 278 + dy, cx + 62, 330 + dy)
 
 
 def forget_label_box(index: int) -> tuple:
-    cx = owned_centre(index)
-    return (cx - 55, 278, cx + 55, 305)
+    cx, dy = owned_centre(index), owned_dy(index)
+    return (cx - 55, 278 + dy, cx + 55, 305 + dy)
+
+
+def locked_owned(frame) -> list[int]:
+    """Held 心得 the game does not let go (the one an event stage starts with). A dimmed page names none."""
+    out = []
+    for i in range(OWNED_MAX):
+        cx, dy = owned_centre(i), owned_dy(i)
+        label = _crop(frame, (cx - 12, 283 + dy, cx + 38, 298 + dy))
+        if label.size and np.percentile(label.max(axis=2), 90) < LOCKED_MAX:
+            out.append(i)
+    return out if len(out) < 3 else []
 
 
 def _pill_blue(frame, box) -> float:
@@ -305,11 +330,12 @@ def selected_owned(frame, read) -> int | None:
 
 def _owned(frame, read, out: dict) -> None:
     """The selected owned 心得 (its 忘れる pill and refund); unselected cards show the refund on their label."""
+    out["owned_locked"] = locked_owned(frame)
     index = out["owned_selected"] = selected_owned(frame, read)
     if index is not None:
-        cx = owned_centre(index)
+        cx, dy = owned_centre(index), owned_dy(index)
         out["buttons"]["forget"] = xywh(forget_pill_box(index))
-        out["forget_refund"] = number(read, frame, (cx - 40, 303, cx + 40, 326), 0.8)
+        out["forget_refund"] = number(read, frame, (cx - 40, 303 + dy, cx + 40, 326 + dy), 0.8)
 
 
 def _jishuren(frame, read, out: dict) -> None:
@@ -446,6 +472,20 @@ def _popup(frame, read, out: dict) -> None:
                 buttons["ok"] = ok_low
 
 
+def read_stage_select(frame, read) -> dict:
+    """The stage card in the middle of ステージ選択: ``page`` (shown, all) when a counter is there, ``kind`` "event" (a limited
+    event stage) / "normal" / None (unread), and the 心得 name its text says the run starts with (as read)."""
+    page = re.fullmatch(r"([1-9])/([1-9])", text(read, frame, BOX_STAGE_PAGE, 0.6).replace(" ", ""))
+    page = (int(page[1]), int(page[2])) if page and int(page[1]) <= int(page[2]) else None
+    line = text(read, frame, BOX_STAGE_EVENT_TEXT, 0.6)
+    named = re.search(r"心得.?[『「]+(.+?)[』」]+を?習得", line)
+    if "習得した状態" in line or "期間限定" in text(read, frame, BOX_STAGE_LIMITED, 0.6):
+        kind = "event"
+    else:
+        kind = "normal" if "ステージアイドル" in text(read, frame, BOX_STAGE_PLAIN_TEXT, 0.6) else None
+    return {"page": page, "kind": kind, "insight": named[1] if named and kind == "event" else None}
+
+
 def _entry(frame, read, out: dict) -> None:
     header = text(read, frame, BOX_HEADER)
     buttons = out["buttons"]
@@ -458,6 +498,12 @@ def _entry(frame, read, out: dict) -> None:
         found = _button(read, frame, BOX_NEXT, "次")
         if found and pink(frame, BOX_NEXT) >= 0.3:
             buttons["next"] = found
+        out["stage"] = read_stage_select(frame, read)
+        shown, pages = out["stage"]["page"] or (1, 1)
+        if shown < pages:
+            buttons["stage_page_next"] = xywh(BOX_STAGE_PAGE_NEXT)
+        if shown > 1:
+            buttons["stage_page_prev"] = xywh(BOX_STAGE_PAGE_PREV)
 
 
 def unit_tab(slot: int) -> tuple:

@@ -68,7 +68,7 @@ LOG_TAIL = 60
 # 12-18 recording shows a 143.5 s Now Loading between weeks, so the idle stop waits 180 s instead of 45 s.
 RUN_DEFAULTS = {"runs": 1, "idle_pause_s": 180.0}
 OPTION_KEYS = {"unit_slot", "main_attr", "goal", "style", "role_target", "new_run", "allow_unsampled", "idle_pause_s", "pause_at_stage",
-               "stage_route", "end_groups", "team_source", "owned_cards", "team_version", "team_members", "allow_team_edit",
+               "stage_route", "stage_event", "end_groups", "team_source", "owned_cards", "team_version", "team_members", "allow_team_edit",
                "team_only", "p_card", "team_pick"}
 
 # ---------------------------------------------------------------- slots (table actions + Click nodes)
@@ -166,9 +166,9 @@ def _slots() -> tuple:
         "Reload")
     add("Jishuren.Quit", "quit_jishuren", _xywh(ar.BOX_JISHUREN_QUIT), "Jishuren")
     for index in range(ar.OWNED_MAX):
-        cx = ar.owned_centre(index)
-        add(f"Jishuren.Owned{index + 1}", "select_owned", (cx - 20, 225, 40, 40), "Jishuren")
-        add(f"Jishuren.Forget{index + 1}", "forget", (cx - 40, 282, 80, 22), f"Forget{index + 1}")
+        cx, dy = ar.owned_centre(index), ar.owned_dy(index)
+        add(f"Jishuren.Owned{index + 1}", "select_owned", (cx - 20, 225 + dy, 40, 40), "Jishuren")
+        add(f"Jishuren.Forget{index + 1}", "forget", (cx - 40, 282 + dy, 80, 22), f"Forget{index + 1}")
     # Dialog buttons follow the title band (top 211 for 習得 / 自主練, 134 for 使用確認 on 12-18; 201-220 / 119-149 fit).
     add("Popup.LearnedClose", "close_popup", (575, 425, 130, 36), "PopupLearned")
     add("Popup.InsightClose", "close_popup", (575, 464, 130, 36), "PopupInsight")
@@ -190,6 +190,8 @@ def _slots() -> tuple:
     add("End.Ok", "end_ok", (1105, 645, 140, 45), "EndBirth")
     add("Entry.Produce", "entry_produce", _xywh(ar.BOX_PRODUCE_CARD), "ProduceTop")
     add("Entry.Next", "entry_next", _xywh(ar.BOX_NEXT), "StageSelect")
+    add("Entry.StagePageNext", "stage_page", _xywh(ar.BOX_STAGE_PAGE_NEXT), "StagePage")
+    add("Entry.StagePagePrev", "stage_page", _xywh(ar.BOX_STAGE_PAGE_PREV), "StagePage")
     for slot in range(1, 11):
         add(f"Entry.Unit{slot}", "choose_unit", _xywh(ar.unit_tab(slot)), f"UnitTab{slot}")
     add("Entry.UnitDecide", "decide_unit", _xywh(ar.BOX_NEXT), "UnitDecide")
@@ -258,6 +260,9 @@ SCREEN_GROUPS = {"battle_lesson": ("Battle",), "battle_stage": ("Battle",), "wee
                  "jishuren": ("Jishuren",), "result": ("Result", "End"), "entry": ("Entry",),
                  "formation": ("Entry", "Team"), "team_picker": ("Team",), "card_pick": ("CardPick",),
                  "popup": ("Popup", "Team")}
+
+
+LOOP_NODES = ("Nav.Loop", "Hold", "After")   # a wait or a settled tap decides on its next capture, without a detour
 
 
 def loop_order(screen=None) -> list[str]:
@@ -395,6 +400,7 @@ def guard_nodes() -> dict:
     put("Is.EndOkPink", _color(ar.BOX_END_OK, *PINK, 4000))
     put("Is.ProduceTop", _ocr(ar.BOX_PRODUCE_ANCHOR, ["ステ.ジアイドルを育成"]))
     put("Is.StageSelectHeader", _ocr(ar.BOX_HEADER, ["^ステ.ジ選択"]))
+    put("Is.StagePage", _ocr(ar.BOX_STAGE_PAGE, ["^[1-9] ?/ ?[2-9]$"]))
     put("Is.Next", _ocr(ar.BOX_NEXT, ["次"]))
     put("Is.NextPink", _color(ar.BOX_NEXT, *PINK, 2400))
     put("Is.UnitCrumbs", _ocr((300, 8, 980, 60), ["ステ.ジ選択"], threshold=0.4))
@@ -456,6 +462,7 @@ def guard_nodes() -> dict:
     both("Result", "Is.ResultOk")
     both("ProduceTop", "Is.ProduceTop")
     both("StageSelect", "Is.StageSelectHeader", "Is.Next", "Is.NextPink")
+    both("StagePage", "Is.StageSelectHeader", "Is.StagePage", "Is.NextPink")
     both("UnitDecide", "Is.UnitCrumbs", "Is.Decide", "Is.NextPink")
     both("UnitSlot", "Is.UnitCrumbs")
     both("TeamPicker", "Is.TeamPickerTitle")
@@ -483,7 +490,7 @@ ACTION_TEXT = {
     "confirm_quit": "结束自主練", "close_popup": "关闭弹窗", "error_reload": "错误重载", "choose_attr": "选课程", "start_lesson": "上课",
     "choose_plan": "选营业", "start_plan": "开始予定", "choose_eigyo": "选营业档", "start_eigyo": "去营业", "extra_eigyo": "追加营业", "resume_produce": "继续培育", "confirm_rest": "确认休息", "end_birth": "诞生舞台偶像", "reroll_effect": "换舞台效果", "end_ok": "结算确认",
     "enter_jishuren": "进入自主練", "start_stage": "上台", "result_ok": "看结果", "entry_produce": "进入プロデュース",
-    "entry_next": "选舞台", "choose_unit": "选编队", "decide_unit": "确定编队", "decide_route": "确定路线",
+    "entry_next": "选舞台", "stage_page": "翻到另一个舞台", "choose_unit": "选编队", "decide_unit": "确定编队", "decide_route": "确定路线",
     "choose_route": "选路线", "route_cell": "看路线效果", "drag_insight": "调整心得顺序", "toggle_group": "选分组",
     "start_produce": "开始一局（体力 −30）", "nav_home_stage283": "打开 283ステージ",
     "pick_card": "选照片卡", "confirm_card_pick": "确认选牌", "cancel_card_pick": "取消选牌", "confirm_card_plan": "确认卡片日程",
@@ -662,6 +669,7 @@ def options_of(option) -> dict:
               "allow_unsampled": lambda v: type(v) is bool,
               "pause_at_stage": lambda v: type(v) is bool,
               "stage_route": lambda v: type(v) is int and 0 <= v <= auto.ROUTE_LEAST_RISK,
+              "stage_event": lambda v: type(v) is bool,
               "end_groups": lambda v: (isinstance(v, list) and len(v) <= 3 and len(set(v)) == len(v)
                                        and all(type(x) is int and 1 <= x <= 3 for x in v)),
               "team_source": lambda v: v in ("unit", "auto"),
@@ -750,6 +758,8 @@ class Stage283Executor:
         option = dict(p.get("options") or {})
         self.reset()
         self.options = options_of(option)
+        supported = getattr(self.authority, "tap_sequence_supported", None)
+        self.options["tap_burst"] = bool(callable(supported) and supported())
         self.auto_team_plan = None
         if self.options["team_source"] == "auto":
             plan = self.auto_team_plan = self._prepare_team()
@@ -1270,7 +1280,7 @@ class Stage283Executor:
             return "pause", None, {"kind": "pause", "reason": reason}, memory
 
         slot = choose_slot(action, decision["targets"][0], decision.get("drag_to"))
-        if slot is None:
+        if slot is None or None in self._burst_slots(decision):
             return pause("geometry:" + action)
         if slot.team_edit and (not self.options.get("allow_team_edit") or self.options["team_source"] != "auto"):
             return pause("team_edit_not_allowed")
@@ -1295,6 +1305,12 @@ class Stage283Executor:
             return "stale", slot, {"kind": "stale", "reason": "decision_too_slow", "action": action}, memory
         self.stale = 0
         return "act", slot, decision, memory
+
+    @staticmethod
+    def _burst_slots(decision) -> list:
+        """The slots of the further cards tapped in a row with this one (None: outside every slot)."""
+        burst = (decision.get("expect") or {}).get("burst") or ()
+        return [choose_slot(decision["action"], item["target"]) for item in burst[1:]]
 
     def _observe_ledger(self, state):
         """Unresolved プロデュース開始 entries: an in-run screen confirms them; ステージ選択 (no run in progress) clears them."""
@@ -1359,6 +1375,9 @@ class Stage283Executor:
         if action == "nav_home_stage283":
             self.nav = {"t0": self.clock()}
             self.nav_taps += 1
+        then = [slot.id for slot in self._burst_slots(rnd.decision)]
+        if then and (refusal := self.authority.stage_taps(rnd.slot.id, then)):
+            self._log("tap_burst", refusal=refusal)     # only the first card goes out; the next frames put the rest right
         mark = getattr(self.authority, "click_mark", None)
         try:
             mark = mark() if callable(mark) else None
@@ -1381,7 +1400,8 @@ class Stage283Executor:
             screen = (rnd.state or {}).get("screen")
         if screen in SCREEN_GROUPS and screen != self.order_for:
             try:
-                if context.override_next(NODE_PREFIX + "Nav.Loop", loop_order(screen)):
+                # every node that leads to the next decision (stage283_exec_build.LOOP_NODES)
+                if all([context.override_next(NODE_PREFIX + name, loop_order(screen)) for name in LOOP_NODES]):
                     self.order_for = screen
             except Exception:  # noqa: BLE001 - speed only; the full list stays valid in any order
                 LOGGER.exception("283 Stage loop order not applied")

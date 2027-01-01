@@ -293,6 +293,8 @@ class SlotRuleTests(unittest.TestCase):
         text = (ROOT / "ui" / "components" / "team-picker.js").read_text(encoding="utf-8")
         ui = set(json.loads(text.split("GUEST_ONLY_IDOLS = Object.freeze(", 1)[1].split(")", 1)[0]))
         self.assertEqual({str(int(n)) for n in ui}, set(rules._GUEST_ONLY))
+        stage = set(json.loads(text.split("STAGE283_STARTERS = Object.freeze(", 1)[1].split(")", 1)[0]))
+        self.assertEqual({str(int(n)) for n in stage}, set(rules._STAGE283_STARTERS))
 
     @unittest.skipUnless(__import__("shutil").which("node"), "node not installed")
     def test_picker_disables_guest_only_and_same_idol(self):
@@ -301,6 +303,9 @@ class SlotRuleTests(unittest.TestCase):
                   "console.log(JSON.stringify({"
                   " activeHazuki: T.slotBlock('2040910020', 'active', {})?.lock,"
                   " guestHazuki: T.slotBlock('2040910020', 'guest', {}),"
+                  " hazuki283: T.slotBlock('2040910020', 's283', {}),"
+                  " akane283: T.slotBlock('2048040010', 's283', {})?.lock,"
+                  " sameIdol283: T.slotBlock('2040910020', 's283', {'2040910010':'S'})?.lock,"
                   " pAkane: T.slotBlock('2048040010', 'p', {})?.lock,"
                   " sameIdol: T.slotBlock('2040020020', 'guest', used)?.lock,"
                   " same: T.slotBlock('2040020010', 'active', used)?.lock,"
@@ -311,7 +316,8 @@ class SlotRuleTests(unittest.TestCase):
         out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=str(ROOT), capture_output=True,
                              text=True, encoding="utf-8", timeout=60)
         data = json.loads(out.stdout.strip().splitlines()[-1])
-        self.assertEqual(data, {"activeHazuki": "仅 Guest", "guestHazuki": None, "pAkane": "仅 Guest",
+        self.assertEqual(data, {"activeHazuki": "仅 Guest", "guestHazuki": None, "hazuki283": None, "akane283": "283 不可用",
+                                "sameIdol283": "同一偶像", "pAkane": "仅 Guest",
                                 "sameIdol": "同一偶像", "same": "已在编队", "free": None,
                                 "urGuest": "UR 已满", "urActive": "UR 已满", "urWithP": None})
 

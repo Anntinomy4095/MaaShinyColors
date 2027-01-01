@@ -2,7 +2,7 @@
 
 A limited audition is a bonus only: no target counts on it, the final week is reserved only when the
 ordinary route has a fallback, the final-week entry needs the win estimate and a margin, and each season can be
-switched off. Also covers how its Live is played (own policy / the game's Auto)."""
+switched. Also covers how its Live is played (own policy / the game's Auto)."""
 from __future__ import annotations
 
 import dataclasses
@@ -33,12 +33,15 @@ def final_week(season, fans, *, vo=480, me=200, rank="E", page=True, locked=Fals
     return run_state(season, 8, fans, vo, me=me, rank=rank, sp=0, auditions=SEASON_AUDITIONS[season] + limited, **kw)
 
 
+ALL = {"provisional_cap": None, "special_seasons": (1, 2, 3, 4)}
+
+
 def score(state, window=True, **params):
-    return wp.decide(state, "vo_score", params={"provisional_cap": None, "special_window": window, **params})
+    return wp.decide(state, "vo_score", params={**ALL, "special_window": window, **params})
 
 
 def rules(state, window=True, **params):
-    return wp.decide(state, "vo_highest", params={"provisional_cap": None, "special_window": window, **params})
+    return wp.decide(state, "vo_highest", params={**ALL, "special_window": window, **params})
 
 
 def plan(state, **kw):
@@ -191,10 +194,15 @@ class RuleTableTests(unittest.TestCase):
 
 
 class SettingTests(unittest.TestCase):
-    def test_default_is_all_seasons_and_each_can_be_switched_off(self):
+    def test_default_is_the_two_that_help_true_end_and_each_can_be_switched(self):
         params = pc.wing_params(pc.ProduceConfig.from_task_options({}))
-        self.assertEqual(params["policy"]["special_seasons"], (1, 2, 3, 4))
-        off = pc.ProduceConfig.from_task_options({"special_s2": False, "special_s4": False})
+        self.assertEqual(params["policy"]["special_seasons"], (1, 2))
+        for season in (1, 2, 3):      # later ordinary auditions of the True End route a win saves
+            fans = {1: 10_000, 2: 10_000, 3: 100_000}[season]
+            saved = (wsp.ordinary_wins(fans, season + 1, "true_end")
+                     - wsp.ordinary_wins(fans + wsp.SPECIALS[season].reward, season + 1, "true_end"))
+            self.assertEqual(saved, {1: 1, 2: 2, 3: 0}[season])
+        off = pc.ProduceConfig.from_task_options({"special_s2": False, "special_s3": True})
         self.assertEqual(pc.wing_params(off)["policy"]["special_seasons"], (1, 3))
         with self.assertRaises(ValueError):
             pc.ProduceConfig.from_task_options({"special_s1": "yes"})
@@ -204,8 +212,8 @@ class SettingTests(unittest.TestCase):
         tasks = json.loads((ROOT / "assets" / "tasks" / "auto_produce.json").read_text(encoding="utf-8"))
         keys = [f"Produce限定试镜S{i}" for i in range(1, 5)]
         self.assertTrue(set(keys) <= set(tasks["task"][0]["option"]))
-        for key in keys:
-            self.assertEqual(tasks["option"][key]["default_case"], "Yes")
+        for season, key in enumerate(keys, 1):
+            self.assertEqual(tasks["option"][key]["default_case"], "Yes" if season < 3 else "No")
             self.assertEqual(notes[key]["active_dates"], [list(w) for w in sc.SPECIAL_AUDITION_WINDOWS])
 
 

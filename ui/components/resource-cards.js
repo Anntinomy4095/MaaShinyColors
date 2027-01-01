@@ -17,6 +17,7 @@ import { normalizeOwned, MAX_LEVEL, MAX_LIMIT_BREAK } from "./team-store.js";
 import { IDOL_UNITS } from "./knowhow-data.js";
 import { unitBar, unitName } from "./idol-art.js";
 import { pager } from "./pager.js";
+import { trueEndRead, trueEndOpen, trueEndJewels } from "./true-end.js";
 import { flip, enter } from "./motion.js";
 
 const RARITY_ORDER = ["UR", "SSR", "SR", "R", "N"];
@@ -176,6 +177,7 @@ export function filterCards(entries, view) {
     && (view.status === "all" || !view.status || (view.status === "pending" ? e.status === "pending" || e.status === "conflict" : view.status === "confirmed" ? e.status === "confirmed" || e.status === "auto" : e.status === view.status))
     && (!view.rarity?.length || view.rarity.includes(e.rarity))
     && (!view.attr?.length || view.attr.some((a) => e.attrs.includes(a)))
+    && (!view.te || trueEndOpen(e.id))
     && (!q || e.search.includes(q) || e.name.includes(q)));
   const rar = (e) => { const i = RARITY_ORDER.indexOf(e.rarity); return i < 0 ? 9 : i; };
   const lv = (e) => (e.shown.level ?? -1) * 10 + (e.shown.limit_break ?? -1);
@@ -471,7 +473,7 @@ function defaultView(entries) {
     kind,
     sort: ["idol", "rarity", "lv"].includes(saved.sort) ? saved.sort : "idol",
     unit: saved.unit === "" || UNIT_NAMES.includes(saved.unit) ? saved.unit : first ? first[0] : "",
-    status: "all", rarity: [], attr: [], q: "", open: "", page: 0,
+    status: "all", rarity: [], attr: [], te: false, q: "", open: "", page: 0,
   };
 }
 let view = null;  // kept across panel re-renders (module scope), like the store keeps open drawers
@@ -523,7 +525,7 @@ function keepFocus(root, change) {
  * `onUndoAuto(ids)` reverts auto-applied cards; `autoBatch` = ids of the latest auto-apply still in force; `scan` =
  * { date, title, control, note } from the panel. The returned element has `showPending()` for the page's notice.
  */
-export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAuto, onReload, autoBatch = [], owned, scan = {}, rejected = 0, hasCardScan = true, wide = false, now = Date.now() } = {}) {
+export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAuto, onReload, autoBatch = [], owned, scan = {}, jewel = null, rejected = 0, hasCardScan = true, wide = false, now = Date.now() } = {}) {
   if (!view && entries.length) view = defaultView(entries);   // not before the scan files have loaded (kind default)
   const root = h("section", { class: "owned", "aria-label": "持有卡牌", dataset: { key: "owned" } });
   const body = h("div", { class: "cards", dataset: { key: "cards" } });
@@ -544,7 +546,8 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
     if (how === "flip" && live()) flip(root.parentElement, redraw); else redraw();
     if (how === "enter" && live()) enter(listBox.querySelectorAll(".idol, .rc-flat > .rc-tile, .rq-row"), { y: 6, step: 16 });
   };
-  const clearAll = () => { search.value = ""; set({ status: "all", rarity: [], attr: [], q: "", open: "" }); };
+  const clearAll = () => { search.value = ""; set({ status: "all", rarity: [], attr: [], te: false, q: "", open: "" }); };
+  const toggleTe = () => set(view.te ? { te: false } : { kind: "p", status: "all", te: true, open: "" }, { how: "enter" });
   const search = h("input", { type: "search", class: "input rc-search", placeholder: "偶像或卡名", "aria-label": "搜索偶像或卡名",
     dataset: { focusKey: "rc-search" }, props: { value: view?.q || "" }, oninput: (e) => set({ q: e.target.value, open: "" }) });
 
@@ -555,15 +558,15 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
       const other = view.kind === "p" ? "s" : "p";
       if (matches(other, "pending")) view.kind = other; else view.status = "all";
     }
-    const active = view.rarity.length + view.attr.length + (view.status !== "all");
+    const active = view.rarity.length + view.attr.length + (view.status !== "all") + (view.te ? 1 : 0);
     const kinds = h("div", { class: "segmented kind", role: "group", "aria-label": "卡牌类型" }, ["p", "s"].map((k) =>
       h("button", { type: "button", class: `segment${view.kind === k ? " is-selected" : ""}`, "aria-pressed": String(view.kind === k),
-        dataset: { focusKey: `rc-kind-${k}` }, onclick: () => set({ kind: k, status: "all", rarity: [], attr: [], open: "" }, { how: "enter" }) },
+        dataset: { focusKey: `rc-kind-${k}` }, onclick: () => set({ kind: k, status: "all", rarity: [], attr: [], te: false, open: "" }, { how: "enter" }) },
       `${k === "s" ? "S" : "P"} 卡`, h("small", { class: "num" }, String(matches(k, "all"))))));
     const filterBtn = h("button", { type: "button", class: `btn filter-btn${filtersOpen || active ? " is-on" : ""}`, "aria-expanded": String(filtersOpen),
-      title: "状态 · 排序 · 稀有度 · 属性", dataset: { focusKey: "rc-filter" }, onclick: () => { filtersOpen = !filtersOpen; set({}, { keep: true, how: "flip" }); } },
+      title: "状态 · True End · 排序 · 稀有度 · 属性", dataset: { focusKey: "rc-filter" }, onclick: () => { filtersOpen = !filtersOpen; set({}, { keep: true, how: "flip" }); } },
     "筛选", active ? h("b", { class: "num" }, String(active)) : null);
-    body.replaceChildren(...[h("div", { class: "bar" }, kinds, h("div", { class: "search-wrap" }, icon("search", { size: 16 }), search), filterBtn),
+    body.replaceChildren(...[trueEndRow(), h("div", { class: "bar" }, kinds, h("div", { class: "search-wrap" }, icon("search", { size: 16 }), search), filterBtn),
       filtersOpen ? filterRows() : null, listBox].filter(Boolean));
     paint();
   }
@@ -580,6 +583,8 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
       row("状态", h("div", { class: "chip-row", role: "group", "aria-label": "按状态筛选" }, status("all", "全部", null),
         status("pending", "待确认", counts.pending, "已识别，持有或 Lv/凸 未确认"), status("unknown", "未识别", counts.unknown, "已持有，Lv/凸 未知"),
         status("confirmed", "已确认", counts.confirmed + counts.auto))),
+      view.kind === "p" && trueEndRead() ? row("TE", h("div", { class: "chip-row", role: "group", "aria-label": "按 True End 筛选" },
+        chip("未达成", { pressed: view.te, count: mine.filter((e) => trueEndOpen(e.id)).length, focusKey: "rc-te", onclick: toggleTe }))) : null,
       row("排序", choiceChips({ label: "排序", value: view.sort, focusKey: "rc-sort", cls: "rc-sort", onPick: (v) => set({ sort: v }),
         options: [["idol", "偶像", "按偶像排序"], ["rarity", "稀有度", "按稀有度排序"], ["lv", "Lv", "按 Lv/凸 排序"]] })),
       rarities.length ? row("稀有度", h("div", { class: "chip-row", role: "group", "aria-label": "按稀有度筛选" }, rarities.map((r) =>
@@ -595,10 +600,10 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
     const { cols, rows } = currentSize(wide);
     listBox.style?.setProperty?.("--cols", String(cols));
     const list = filterCards(entries, view);
-    const flat = Boolean(view.q.trim()) || view.status === "pending" || view.status === "unknown";
+    const flat = Boolean(view.q.trim()) || view.te || view.status === "pending" || view.status === "unknown";
     const names = view.unit ? IDOL_UNITS.find(([u]) => u === view.unit)[1] : null;
     const scope = flat || !names ? list : list.filter((e) => names.includes(e.name));
-    const narrowed = view.rarity.length > 0 || view.attr.length > 0 || view.status !== "all";
+    const narrowed = view.rarity.length > 0 || view.attr.length > 0 || view.te || view.status !== "all";
     const opened = !flat && view.open ? scope.filter((e) => e.name === view.open) : [];
     const parts = [];
     let title, back = null, pages, page, content, total = scope.length;
@@ -610,7 +615,7 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
     const grid = (cards, named) => h("div", { class: `rc-grid rc-flat${named ? " is-named" : ""}`, role: "group", "aria-label": `${view.kind === "p" ? "P" : "S"} 卡 ${total} 张` },
       cut(cards, (cols + 1) * rows).map((e) => tile(e)));
     if (flat || (!names && view.sort !== "idol")) {
-      title = view.q.trim() ? "搜索结果" : flat ? STATUS_TEXT[view.status] : "全部偶像";
+      title = view.q.trim() ? "搜索结果" : view.te && view.status === "all" ? "TE 未达成" : flat ? STATUS_TEXT[view.status] : "全部偶像";
       if (flat) back = ["清除", clearAll, "rc-clear", "close"];
       content = view.status === "pending" ? h("ul", { class: "rq-list" }, cut(queueOf(scope), rows + 1).map((e) => queueRow(e, { onConfirm: confirm, onEdit: edit })))
         : grid(scope, true);
@@ -720,6 +725,21 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
       } }, icon("more", { size: 16 })) : null;
   }
 
+  /** 「TE 未达成 67 ◆396,000」: how many P cards still miss their True End and the free jewels they give. */
+  function trueEndRow() {
+    const read = trueEndRead();
+    if (!read && !entries.some((e) => e.kind === "p")) return null;
+    if (!read) return h("div", { class: "row te-row", title: "在「扫描持有卡」里选「TE 未达成」读取", dataset: { key: "te" } }, h("b", {}, "TE 未达成"), h("span", { class: "dim push" }, "未读取"));
+    const list = entries.filter((e) => e.kind === "p" && trueEndOpen(e.id));
+    const jewels = trueEndJewels(list.map((e) => e.rarity));
+    return h("div", { class: "row te-row", dataset: { key: "te" } },
+      h("button", { type: "button", class: `chip te-chip${view?.te ? " is-on" : ""}`, "aria-pressed": String(Boolean(view?.te)), title: "只看未达成的 P 卡", dataset: { focusKey: "rc-te-row" },
+        onclick: toggleTe },
+      h("span", {}, "TE 未达成"), h("span", { class: "chip-count num" }, String(list.length))),
+      list.length ? h("span", { class: "te-jewel num", title: ["首次达成可获得", ...jewels.lines].join("\n") }, jewel?.() || null, jewels.total.toLocaleString("en-US")) : null,
+      h("span", { class: "dim num push", title: read.at ? `上次读取：${formatTime(read.at)}` : null }, read.at ? relativeTime(read.at, now) : ""));
+  }
+
   /** The latest auto-apply, with undo; closing it keeps the confirmations. Tiles a scan could not read are counted here. */
   function noteRow() {
     const auto = autoBatch.length && !autoNoticeClosed(autoBatch);
@@ -744,7 +764,7 @@ export function cardsView(entries, { onCommit, onDeclined, onBulkOwned, onUndoAu
   root.showPending = () => {
     if (!view) return;
     search.value = "";
-    set({ kind: queueOf(entries).find((e) => needsDecision(e) && e.kind === "p") ? "p" : "s", status: "pending", rarity: [], attr: [], q: "", open: "" }, { how: "enter" });
+    set({ kind: queueOf(entries).find((e) => needsDecision(e) && e.kind === "p") ? "p" : "s", status: "pending", rarity: [], attr: [], te: false, q: "", open: "" }, { how: "enter" });
   };
   return root;
 }

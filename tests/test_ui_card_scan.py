@@ -147,6 +147,7 @@ class PageLogicTests(unittest.TestCase):
             "  ok: note({ state: 'finished', outcome: 'scanned', imported: true, cards: 233 }),"
             "  noimport: note({ state: 'finished', outcome: 'scanned', imported: false, reason: 'import_files_missing' }),"
             "  partial: note({ state: 'finished', outcome: 'partial', imported: false, reason: 'scroll_budget_exhausted',"
+            "    pending_resume: { cards_read: 212, tabs: ['support'], categories: [] },"
             "    tabs: [{ tab: 'support', complete: false, accepted: 212 }, { tab: 'produce', complete: false, accepted: 0 }] }),"
             "  stopped: note({ state: 'finished', outcome: 'stopped', reason: 'user_stop' }),"
             "  uncertain: note({ state: 'finished', outcome: 'uncertain', reason: 'killed_after_stop' }),"
@@ -162,13 +163,31 @@ class PageLogicTests(unittest.TestCase):
         self.assertIn("S 卡读到 212 格", out["partial"])
         self.assertIn("已读进度已保存", out["partial"])       # 0.1.12: an unfinished scan keeps its progress for 续扫
         self.assertNotIn("完成", out["partial"])
-        self.assertIn("你停止了扫描", out["stopped"])
+        self.assertEqual(out["stopped"], "上次扫描已停止：你停止了扫描。")   # nothing was read: nothing is said to be saved
         self.assertIn("结果不确定", out["uncertain"])
         self.assertIn("异常退出（3）", out["failed"])
         self.assertNotIn("<img", out["hostile"])
         self.assertEqual(out["reasons"][0], "滚动后与上一页对不上（页面可能还在加载或有弹窗）")
         self.assertEqual(out["reasons"][1], "扫描程序异常退出（7）")
         self.assertEqual(out["reasons"][3], "")
+
+    def test_result_note_can_be_closed_until_the_next_result(self):
+        # 「上次扫描已停止…」 stayed until the next scan
+        out = node(
+            "const kept = {}; globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } };"
+            "const k = await import('./ui/components/knowhow-scan.js');"
+            "const btn = (n) => (n.attributes?.['aria-label'] === '关闭' ? n : (n.childNodes || []).reduce((a, c) => a || btn(c), null));"
+            "const close = (n) => { for (const fn of btn(n).listeners.click) fn(); };"
+            "const run = (show, a, b) => { const first = show(a); close(first); return [Boolean(first), show(a) === null, Boolean(show(b))]; };"
+            "const stop = (seq) => ({ state: 'finished', outcome: 'stopped', reason: 'user_stop', finished_seq: seq });"
+            "const wait = (n) => ({ state: 'idle', pending_resume: { cards_read: n, tabs: ['support'], categories: [] } });"
+            "const cards = run(m.cardScanResultNote, stop(1), stop(2)); const before = Object.keys(kept).length;"
+            "const resume = run(m.cardScanResultNote, wait(42), wait(90)); const after = Object.keys(kept).length;"
+            "const books = run(k.knowhowScanResultNote, stop(1), stop(2));"
+            "console.log(JSON.stringify({ cards, resume, books, before, after }));")
+        for key in ("cards", "resume", "books"):
+            self.assertEqual(out[key], [True, True, True], key)
+        self.assertEqual((out["before"], out["after"]), (0, 1))   # finished_seq starts over with the program, so only 续扫 is remembered
 
     def test_scan_version_cache_buster(self):
         out = node(

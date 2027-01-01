@@ -245,6 +245,61 @@ internal static class PipelineInputSelfTest
         check(!result.ok && result.attempted && events[^1] == up);
     }
 
+    /// <summary>SC.PipelineTapSequence.v1: which actions may ride together, the gap after it, its taps and stops.</summary>
+    internal static async Task RunTapSequenceChecks(string parent, Action<bool> check)
+    {
+        var table = PipelineActionTable.Default;
+        string[] cards = { "stage283-battle-card-x160", "stage283-battle-card-x208", "stage283-battle-card-x304" };
+        var mono = 0.0;
+        var gate = new PipelineInputGate(new byte[32], System.IO.Path.Combine(parent, "sequence", "run_logs"), () => DateTimeOffset.UtcNow, () => mono,
+            new PipelineLimits(), table, n => n - 1, (ms, _) => { mono += ms; return Task.CompletedTask; });
+        string Json(object then) => JsonSerializer.Serialize(new
+        {
+            action = cards[0], capture_seq = 1, command = PipelineInputPolicy.Command, frame_binding_seq = 1, frame_sha256 = new string('a', 64),
+            nonce = Hex(16), protocol_version = 2, source_height = 720, source_width = 1280, token = "t", node_name = table.Get(cards[0]).Nodes![0],
+            then_actions = then,
+        });
+        PipelineClickRequest Parsed(object then) { using var json = JsonDocument.Parse(Json(then)); return PipelineInputPolicy.Parse(json.RootElement, "t", table); }
+        bool Refused(object then) { try { Parsed(then); return false; } catch (InvalidOperationException) { return true; } }
+        // Only different hand-card slots, at most 8 taps; never the play button, a consuming action or a non-list.
+        check(Parsed(cards[1..]).ThenActions!.SequenceEqual(cards[1..]));
+        check(Refused(Array.Empty<string>()) && Refused(new[] { cards[0] }) && Refused(new[] { cards[1], cards[1] }) && Refused("x") && Refused(new[] { 1 }));
+        check(Refused(new[] { "stage283-produce-start" }) && Refused(new[] { "wing-commu-skip" }) && Refused(new[] { "stage283-battle-card-x1" }));
+        check(Refused(table.Ids.Where(id => id.StartsWith("stage283-battle-card-x", StringComparison.Ordinal) && id != cards[0]).Take(8).ToArray()));
+        foreach (var id in table.Ids.Where(id => id.StartsWith("stage283-battle-", StringComparison.Ordinal) && !id.Contains("-card-x"))) { check(Refused(new[] { id })); }
+        // Executed: one admission, a point inside every slot, all taps in the audit; the next action waits from the last tap.
+        Point[]? points = null;
+        var sent = await gate.Execute(Parsed(cards[1..]), () => null, _ => true, (admitted, _, _) =>
+        {
+            points = admitted.SequencePoints; mono += 500; gate.RecordTimedDown();
+            return Task.FromResult(new NavigationResult(true, true, "ok"));
+        }, CancellationToken.None);
+        check(sent.ok && points!.Length == 3 && points.Zip(cards).All(pair => table.Get(pair.Second).Rect.Contains(pair.First)));
+        check(gate.RunCount == 1 && gate.WaitMs("stage283-battle-card-x160") == 1000 &&
+            File.ReadAllText(gate.AuditPath(gate.GameDay())).Contains("\"then_actions\":[\"stage283-battle-card-x208\",\"stage283-battle-card-x304\"]", StringComparison.Ordinal));
+        // The gesture: hover and tap each point in order, the frame invalidated by each Down.
+        var events = new List<(CoreWebView2MouseEventKind, int)>(); var consumed = 0; var downs = 0; var waited = new List<int>();
+        Task Delay(int ms) { waited.Add(ms); return Task.CompletedTask; }
+        const CoreWebView2MouseEventKind move = CoreWebView2MouseEventKind.Move, down = CoreWebView2MouseEventKind.LeftButtonDown, up = CoreWebView2MouseEventKind.LeftButtonUp;
+        var result = await PipelineGesture.TapSequence(() => null, () => null, () => consumed++, (kind, _, index) => events.Add((kind, index)), 3, 60, 250, () => downs++, Delay);
+        check(result.ok && consumed == 3 && downs == 3 && events.SkipWhile(e => e.Item1 == move).SequenceEqual(new[]
+            { (down, 0), (up, 0), (move, 1), (down, 1), (up, 1), (move, 2), (down, 2), (up, 2) }) && waited.Skip(2).SequenceEqual(new[] { 60, 190, 60, 190, 60 }));
+        // Stopped between two taps: the rest is not sent. Refused before the first: nothing is pressed.
+        events.Clear(); var betweens = 0;
+        result = await PipelineGesture.TapSequence(() => null, () => ++betweens > 2 ? "emergency_stop" : null, () => { }, (kind, _, index) => events.Add((kind, index)), 3, 60, 250, null, Delay);
+        check(result.ok && result.reason.Contains("_sent_2_") && events.Count(e => e.Item1 == down) == 2 && events.Count(e => e.Item1 == up) == 2);
+        events.Clear();
+        result = await PipelineGesture.TapSequence(() => "frame_changed", () => null, () => { }, (kind, _, index) => events.Add((kind, index)), 3, 60, 250, null, Delay);
+        check(!result.ok && !result.attempted && events.Count == 0);
+        // A failing Down is still released and reported as uncertain.
+        result = await PipelineGesture.TapSequence(() => null, () => null, () => { }, (kind, _, index) =>
+        {
+            events.Add((kind, index));
+            if (kind == down && index == 1) { throw new InvalidOperationException("down failed"); }
+        }, 3, 60, 250, null, Delay);
+        check(!result.ok && result.attempted && events[^1] == (up, 1));
+    }
+
     // Offline vocabulary for the gate checks: five navigation rects and four consuming rects.
     private const string TestTable = """
         {"version": 1, "canvas": [1280, 720], "margin_percent": 20, "min_inner_px": 4, "families": ["t"],
@@ -270,6 +325,7 @@ internal static class PipelineInputSelfTest
         await RunTargetChecks(parent, report);
         await RunDragChecks(parent, report);
         await RunSkipTapChecks(parent, report);
+        await RunTapSequenceChecks(parent, report);
         void Reject(System.Action action) { var rejected = false; try { action(); } catch { rejected = true; } check(rejected); }
 
         // Flag dependency: default off, requires the Composition game HTTPS host.
@@ -330,7 +386,7 @@ internal static class PipelineInputSelfTest
         // 2026-12-23: 72 stage283-team actions (自动编队), enabled and non-consuming; only an auto-team run may send them.
         var stage283 = table.Actions.Where(action => action.Family is "stage283" or "stage283-start").ToArray();
         var stage283Team = table.Actions.Where(action => action.Family == "stage283-team").ToArray();
-        check(stage283.Length == 345 && stage283.All(action => action.Id.StartsWith("stage283-", StringComparison.Ordinal)) &&
+        check(stage283.Length == 349 && stage283.All(action => action.Id.StartsWith("stage283-", StringComparison.Ordinal)) &&
             stage283.Where(action => action.Consuming).Select(action => action.Id).SequenceEqual(new[] { "stage283-produce-start" }) &&
             stage283.Where(action => action.Family == "stage283-start").Select(action => action.Id).SequenceEqual(new[] { "stage283-produce-start" }));
         check(stage283Team.Length == 72 && stage283Team.All(action => action.Id.StartsWith("stage283-team-", StringComparison.Ordinal) &&
@@ -1175,13 +1231,14 @@ internal static class PipelineInputSelfTest
             var data = session.RootElement;
             check(data.GetProperty("transport").GetString() == PipelineInputPolicy.Transport &&
                 data.GetProperty("spend_secret").GetString() == shipped.SecretHex && data.GetProperty("pid").GetInt32() == Environment.ProcessId);
-            check(data.GetProperty("version").GetInt32() == 2 && data.EnumerateObject().Count() == 20 &&
+            check(data.GetProperty("version").GetInt32() == 2 && data.EnumerateObject().Count() == 21 &&
                 data.GetProperty("run_begin_command").GetString() == PipelineInputPolicy.RunBeginCommand &&
                 data.GetProperty("frame_binding_protocol").GetString() == PipelineInputPolicy.FrameBindingProtocol &&
                 data.GetProperty("appeal_timing_protocol").GetString() == AppealTiming.Protocol &&
                 data.GetProperty("hold_protocol").GetString() == PipelineInputPolicy.HoldProtocol &&
                 data.GetProperty("drag_protocol").GetString() == PipelineInputPolicy.DragProtocol &&
-                data.GetProperty("skip_tap_protocol").GetString() == PipelineInputPolicy.SkipTapProtocol);
+                data.GetProperty("skip_tap_protocol").GetString() == PipelineInputPolicy.SkipTapProtocol &&
+                data.GetProperty("tap_sequence_protocol").GetString() == PipelineInputPolicy.TapSequenceProtocol);
             check(data.GetProperty("actions").EnumerateArray().Select(item => item.GetString()).SequenceEqual(table.Ids));
             check(data.GetProperty("consuming_actions").EnumerateArray().Select(item => item.GetString())
                 .SequenceEqual(new[] { "shop-exchange-confirm", "training-start", "grade-rehearsal-easy", "grade-rehearsal-normal",

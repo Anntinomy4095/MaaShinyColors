@@ -936,7 +936,7 @@
         "Produce限定试镜S1": {
             "type": "switch",
             "label": "S1 限定试镜（+4万）",
-            "description": "第 1 季已达标且胜率足够时，最终周参加限定试镜。",
+            "description": "+4 万粉丝。最终周已有 1 万粉丝时参加，之后少打 1 场普通试镜。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -964,7 +964,7 @@
         "Produce限定试镜S2": {
             "type": "switch",
             "label": "S2 限定试镜（+10万）",
-            "description": "第 2 季已达标且胜率足够时，最终周参加限定试镜。",
+            "description": "+10 万粉丝。最终周思い出 Lv2 时参加，之后少打 2 场普通试镜。",
             "default_case": "Yes",
             "cases": [
                 {
@@ -992,8 +992,8 @@
         "Produce限定试镜S3": {
             "type": "switch",
             "label": "S3 限定试镜（+5万）",
-            "description": "第 3 季已达标且胜率足够时，最终周参加限定试镜。",
-            "default_case": "Yes",
+            "description": "+5 万粉丝。粉丝与普通试镜相同，另加属性。True End 不需要。",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",
@@ -1020,8 +1020,8 @@
         "Produce限定试镜S4": {
             "type": "switch",
             "label": "S4 限定试镜（+25万）",
-            "description": "第 4 季已达标且胜率足够时，最终周参加限定试镜。",
-            "default_case": "Yes",
+            "description": "+25 万粉丝。需要 Me 500。粉丝达标后，或普通试镜已补不够时参加。True End 一般不需要。",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",

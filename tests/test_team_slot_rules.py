@@ -38,6 +38,16 @@ class TeamSlotRulesTests(unittest.TestCase):
                 self.assertTrue(eligible(row, "guest"))
                 self.assertFalse(eligible(row, "active"))
 
+    def test_hazuki_is_an_ordinary_support_only_in_283(self):
+        from agent.core.wing_team_edit import team_rule_problems
+        hazuki, akane = {"card_id": "2040910010", "kind": "S"}, {"card_id": "2048040010", "kind": "S"}
+        self.assertTrue(eligible(hazuki, "active", "283"))
+        self.assertFalse(eligible(akane, "active", "283"))
+        for i in range(1, 5):
+            slots = {"P": "1040010010", **{f"S{n}": f"20400{n + 1}0010" for n in range(1, 5)}, f"S{i}": "2040910010"}
+            self.assertEqual(team_rule_problems(slots, scenario="283"), [])
+            self.assertIn(f"team_S{i}_guest_only", team_rule_problems(slots))
+
     def test_collaboration_character_is_not_the_same_as_collaboration_support(self):
         akane = {"enzaId": "2048040010"}
         ruby = {"enzaId": "2048010010"}

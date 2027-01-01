@@ -13,6 +13,7 @@ from tests.maa_probe import MODEL, maa_ready
 
 ROOT = Path(__file__).resolve().parents[1]
 CAP_DIR = ROOT / "dev_assets/private/captures-20261208-024611Z"
+TE_DIR = ROOT / "dev_assets/private/card-scan/card-scan-20270101T143931Z"
 
 
 def _popup_ocr():
@@ -41,7 +42,7 @@ class CardScanFilterUnitTests(unittest.TestCase):
 
     def _popup_items(self, hdr_y=210, tab="produce"):
         items = [{"text": "登場種類", "box": [180, hdr_y, 120, 24]}]
-        keys = cf.TAB_CATEGORIES[tab]
+        keys = [k for k in cf.TAB_CATEGORIES[tab] if k in cf.CATEGORIES]
         for idx, k in enumerate(keys):
             row = idx // 5
             col = idx % 5
@@ -88,6 +89,34 @@ class CardScanFilterUnitTests(unittest.TestCase):
         r_done = plan.observe_list("絞り込み")
         self.assertEqual((r_done.kind, plan.phase), ("done", "restored"))
 
+    def _te_items(self, hdr_y=200, gap=150, label="未達成"):
+        """True End ミッション with its two options, then 「コミュ（True End 除く）」 that has a 未達成 of its own."""
+        y2 = hdr_y + gap
+        return [{"text": "TrueEndミッション", "box": [180, hdr_y, 190, 24]},
+                {"text": "達成済み", "box": [233, hdr_y + 56, 90, 20]}, {"text": label, "box": [413, hdr_y + 56, 70, 20]},
+                {"text": "コミュ（True End除く）", "box": [180, y2, 240, 24]},
+                {"text": "達成済み", "box": [233, y2 + 56, 90, 20]}, {"text": "未達成", "box": [413, y2 + 56, 70, 20]}]
+
+    def test_true_end_section_is_its_own_scan_and_never_the_story_section(self):
+        self.assertEqual(cf.normalize_categories(["te_open"]), ("te_open",))
+        with self.assertRaises(ValueError):
+            cf.normalize_categories(["te_open", "limited"])
+        status, boxes = cf.locate_te_section(self._te_items(200))
+        self.assertEqual((status, list(boxes)), ("ready", ["te_open"]))
+        x, y, w, h = boxes["te_open"]
+        self.assertEqual((x + w // 2, y + h // 2), (cf.CHECK_CX_COLS[1], 266))
+        # an unread option of the right section never falls through to the 未達成 of the story section below
+        self.assertEqual(cf.locate_te_section(self._te_items(200, label="??"))[1], {})
+        self.assertEqual(cf.locate_te_section(self._te_items(200)[3:])[0], "need_scroll_up")   # scrolled past it
+        self.assertEqual(cf.locate_te_section([{"text": "入手順", "box": [233, 180, 80, 20]}])[0], "not_found")
+
+        plan = cf.CardScanFilterPlan(("te_open",))
+        plan.observe_list("絞り込み")
+        step = plan.observe_popup(self._rgb(), self._te_items(200), "353")
+        self.assertEqual((step.kind, step.reason), ("tick", "tick:te_open"))
+        step = plan.observe_popup(self._rgb([boxes["te_open"]]), self._te_items(200), "67")
+        self.assertEqual((step.kind, plan.filtered), ("apply", 67))
+
     def test_zero_match_resets_and_cancels(self):
         items = self._popup_items(hdr_y=210, tab="produce")
         _, boxes = cf.locate_section_and_boxes(items)
@@ -115,13 +144,27 @@ class CardScanFilterUnitTests(unittest.TestCase):
         self.assertEqual((tick_step.kind, tick_step.reason), ("tick", "tick:general"))
 
 
+@unittest.skipUnless(TE_DIR.is_dir() and maa_ready(), "需要 2027-01-02 True End 筛选原生帧")
+class NativeTrueEndCaptureTests(unittest.TestCase):
+    def test_every_popup_frame_answers_with_the_true_end_box_or_scrolls(self):
+        read_items, _ = _popup_ocr()
+        answers = {}
+        for path in sorted(TE_DIR.glob("popup-*.png")):
+            rgb = np.asarray(Image.open(path).convert("RGB"))
+            answers[path.stem] = cf.locate_te_section(read_items(rgb, cf.CONTENT))
+        ready = {name: boxes["te_open"] for name, (status, boxes) in answers.items() if status == "ready"}
+        self.assertTrue({"popup-006", "popup-007"} <= set(ready), answers)
+        for box in ready.values():
+            self.assertLessEqual(abs(box[0] + box[2] // 2 - cf.CHECK_CX_COLS[1]), 3)
+
+
 @unittest.skipUnless(CAP_DIR.is_dir() and maa_ready(), "需要 2026-12-08 筛选原生帧")
 class Native20261208CaptureTests(unittest.TestCase):
     def test_popup_frames_locate_all_categories_and_ticked_states(self):
         read_items, _ = _popup_ocr()
         cases = (
-            ("frame-000028.png", set(cf.TAB_CATEGORIES["produce"]), {"casting"}),
-            ("frame-000056.png", set(cf.TAB_CATEGORIES["produce"]), {"twilight", "mysongs", "parallel"}),
+            ("frame-000028.png", set(cf.TAB_CATEGORIES["produce"]) - {cf.TE_OPEN}, {"casting"}),
+            ("frame-000056.png", set(cf.TAB_CATEGORIES["produce"]) - {cf.TE_OPEN}, {"twilight", "mysongs", "parallel"}),
             ("frame-000111.png", set(cf.TAB_CATEGORIES["support"]), {"twilight"}),
             ("frame-000137.png", set(cf.TAB_CATEGORIES["support"]), set()),
         )
